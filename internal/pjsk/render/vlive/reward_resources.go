@@ -1,6 +1,9 @@
 package vlive
 
 import (
+	"path/filepath"
+	"strings"
+
 	"haruki-cloud/internal/pjsk/render/assets"
 	"haruki-cloud/internal/pjsk/render/provider"
 )
@@ -19,10 +22,11 @@ func (a *ProviderAdapter) MasterRows(filename string) (map[int]map[string]any, b
 	return provider.LoadMasterRows(a.Context(), a.P, filename)
 }
 
-// newResourceRewardImagePath resolves the icon of a JP 7.0.0 resource type
-// (honor_background, honor_word, virtual_item); "" on regions without the
-// rows, so such a reward is skipped as before.
-func (c *Controller) newResourceRewardImagePath(source DataSource, resourceType string, resourceID int) string {
+// masterRewardImagePath resolves rewards that need an asset bundle name from masterdata.
+func (c *Controller) masterRewardImagePath(source DataSource, resourceType string, resourceID int) string {
+	if strings.EqualFold(strings.TrimSpace(resourceType), "stamp") {
+		return c.stampRewardImagePath(source, resourceID)
+	}
 	rowSource, ok := source.(masterRowDataSource)
 	if !ok {
 		return ""
@@ -36,4 +40,41 @@ func (c *Controller) newResourceRewardImagePath(source DataSource, resourceType 
 		return ""
 	}
 	return assets.ResolveRegionAssetPath(c.assets, "jp", rel)
+}
+
+type stampRewardDataSource interface {
+	GetStampAssetBundleName(id int) string
+}
+
+func (a *ProviderAdapter) GetStampAssetBundleName(id int) string {
+	if id <= 0 {
+		return ""
+	}
+	stamps := a.P.Stamps()
+	if stamps == nil {
+		return ""
+	}
+	items, err := stamps.GetAll(a.Context())
+	if err != nil {
+		return ""
+	}
+	for _, item := range items {
+		if item.ID == id {
+			return strings.TrimSpace(item.AssetBundleName)
+		}
+	}
+	return ""
+}
+
+func (c *Controller) stampRewardImagePath(source DataSource, resourceID int) string {
+	stamps, ok := source.(stampRewardDataSource)
+	if !ok {
+		return ""
+	}
+	bundle := stamps.GetStampAssetBundleName(resourceID)
+	if bundle == "" {
+		return ""
+	}
+	region := c.resolveRegion(source.DefaultRegion().String())
+	return assets.ResolveRegionAssetPath(c.assets, region.String(), filepath.Join("stamp", bundle, bundle+".png"))
 }

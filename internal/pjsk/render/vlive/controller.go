@@ -337,7 +337,7 @@ func (c *Controller) buildRewardBoxItems(source DataSource, box *provider.Resour
 	for _, detail := range box.Details {
 		imagePath := c.rewardImagePath(detail.ResourceType, detail.ResourceID)
 		if strings.TrimSpace(imagePath) == "" {
-			imagePath = c.newResourceRewardImagePath(source, detail.ResourceType, detail.ResourceID)
+			imagePath = c.masterRewardImagePath(source, detail.ResourceType, detail.ResourceID)
 		}
 		if strings.TrimSpace(imagePath) == "" {
 			continue

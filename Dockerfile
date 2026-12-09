@@ -19,7 +19,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     go build -ldflags="-w -s -X haruki-cloud/version.Version=${VERSION}" -o haruki-server .
 
 # ── Runtime stage ─────────────────────────────────────────────────────────────
-FROM alpine:3.24
+FROM alpine:3.25
 
 RUN apk add --no-cache ca-certificates postgresql-client tzdata \
     && addgroup -S -g 10001 haruki \

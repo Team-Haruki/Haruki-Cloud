@@ -68,6 +68,22 @@ other = "请指定谱面样式：black 或 white"
 description = "谱面样式不是 black 或 white。"
 other = "谱面样式只能是 black 或 white"
 
+[profile.sk_layout.required]
+description = "/sk样式 没有写样式。"
+other = "请指定活动排名样式：“新”或“旧”"
+
+[profile.sk_layout.invalid]
+description = "/sk样式 写的不是可识别的样式。"
+other = "活动排名样式只能是“新”或“旧”"
+
+[profile.sk_layout.name.rich]
+description = "活动排名样式的名称：新样式（每名玩家一行）。用在 /sk样式 的设置成功回复里。"
+other = "新版"
+
+[profile.sk_layout.name.classic]
+description = "活动排名样式的名称：旧样式（文字列表）。用在 /sk样式 的设置成功回复里。"
+other = "旧版"
+
 [profile.timezone.required]
 description = "设置时区时没有写时区。"
 other = "请写时区，例如“+8”“JST”或“Asia/Shanghai”"

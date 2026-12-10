@@ -371,6 +371,26 @@ func (sekaiHandlers) ProfileChartStyleHandle() HarukiSekaiCommandHandler {
 	}, executeProfile)
 }
 
+func (sekaiHandlers) ProfileSKLayoutHandle() HarukiSekaiCommandHandler {
+	return bindRequestExecutor(HarukiSekaiCommandHandler{
+		Commands: []string{
+			"/sk style", "/pjsk sk style",
+			"/sk样式", "/sk版本", "/设置sk样式", "/冲榜样式", "/查榜样式", //copylint:ignore 指令触发词
+		},
+		Path:        "profile/sk-layout",
+		ParseUIDArg: common.BoolPtr(false),
+		handleFunc: func(ctx HarrukiSekaiHandlerContext) (*CommandRequest, error) {
+			args := strings.TrimSpace(ctx.GetArgs())
+			if args == "" {
+				return nil, usererror.Misuse(i18n.M("profile.sk_layout.required"))
+			}
+			params := newProfileSettingsParams(ctx)
+			params.SKLayout = args
+			return makeCommandRequestWithParams(ctx, parser.ModuleProfile, accountdata.ProfileModeSetSKLayout, params), nil
+		},
+	}, executeProfile)
+}
+
 func (sekaiHandlers) ProfileArrestDifficultyHandle() HarukiSekaiCommandHandler {
 	return bindRequestExecutor(HarukiSekaiCommandHandler{
 		Commands: []string{

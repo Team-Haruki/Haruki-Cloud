@@ -367,7 +367,7 @@ Edge：`← user_bindings`（多对一，CASCADE 删除）
 
 补充说明：
 
-1. `settings` 当前承载 `pjsk_enabled_difficulties`、`noncompliant_bg_count`、`time_zone`、`chart_style` 等配置。
+1. `settings` 当前承载 `pjsk_enabled_difficulties`、`noncompliant_bg_count`、`time_zone`、`chart_style`、`sk_layout` 等配置。
 2. 新增设置项通过 JSONB 向后兼容，不再为每个选项单独开列。
 
 ### 6.7 `alias_admins` 表（别名管理员）

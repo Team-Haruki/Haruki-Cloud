@@ -310,6 +310,7 @@ func executeSKQuery(rc *RequestContext, skCtrl *sk.Controller) (skExecutionResul
 		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
 			return skExecutionResult{}, err
 		}
+		applyRequesterSKLayout(rc, &trackerReq)
 		payload, err := skCtrl.BuildQueryRequestFromTracker(trackerReq)
 		if err != nil {
 			return skExecutionResult{}, normalizeSKSelfRankingNotFoundError(selfQuery, trackerReq.Region, err)
@@ -329,12 +330,24 @@ func executeSKQuery(rc *RequestContext, skCtrl *sk.Controller) (skExecutionResul
 	return skImageResult(skCtrl.RenderQueryImage(req))
 }
 
+// applyRequesterSKLayout picks the image layout for a ranking query,
+// check-room, check-water-meter or player-trace request: the one the request
+// names, else the requester's saved preference. A request that names none and
+// a requester who saved none keep the classic layout.
+func applyRequesterSKLayout(rc *RequestContext, req *sk.TrackerRankQuery) {
+	if rc == nil || req == nil || strings.TrimSpace(req.Layout) != "" {
+		return
+	}
+	req.Layout = resolveRequesterHarukiUserSKLayout(rc.Ctx, rc.App, rc.Platform, rc.PlatformUserID)
+}
+
 func executeSKCheckRoom(rc *RequestContext, skCtrl *sk.Controller) (skExecutionResult, error) {
 	if trackerReq, ok := trackerRankQueryFromParams(rc.Cmd); ok {
 		selfQuery := isSKSelfTrackerQuery(rc, trackerReq)
 		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
 			return skExecutionResult{}, err
 		}
+		applyRequesterSKLayout(rc, &trackerReq)
 		payload, err := skCtrl.BuildCheckRoomRequestFromTracker(trackerReq)
 		if err != nil {
 			return skExecutionResult{}, normalizeSKSelfRankingNotFoundError(selfQuery, trackerReq.Region, err)
@@ -360,6 +373,7 @@ func executeSKCSB(rc *RequestContext, skCtrl *sk.Controller) (skExecutionResult,
 		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
 			return skExecutionResult{}, err
 		}
+		applyRequesterSKLayout(rc, &trackerReq)
 		payload, err := skCtrl.BuildCSBRequestFromTracker(trackerReq)
 		if err != nil {
 			return skExecutionResult{}, normalizeSKSelfRankingNotFoundError(selfQuery, trackerReq.Region, err)
@@ -420,6 +434,7 @@ func executeSKPlayerTrace(rc *RequestContext, skCtrl *sk.Controller) (drawing.Im
 		}
 	}
 	if trackerReq.UserID != nil || len(trackerReq.Ranks) > 0 {
+		applyRequesterSKLayout(rc, &trackerReq)
 		payload, err := skCtrl.BuildPlayerTraceFromTracker(trackerReq)
 		if err != nil {
 			return drawing.ImageResult{}, normalizeSKSelfRankingNotFoundError(selfQuery, trackerReq.Region, err)

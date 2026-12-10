@@ -109,6 +109,17 @@ func (c *TrackerClient) GetCloudSKQuery(server string, eventID int, characterID 
 	return c.getAs[CloudRankQueryResponse](path)
 }
 
+// GetCloudSKRankProfiles reads the current holders of ranks together with
+// their display profile. Ranks the tracker has no row for are left out.
+func (c *TrackerClient) GetCloudSKRankProfiles(server string, eventID int, characterID *int, ranks []int) (*CloudRankQueryResponse, error) {
+	values := cloudSKValues(ranks, nil, 3600)
+	values.Set("includeAdjacent", "false")
+	values.Set("skipMissing", "true")
+	values.Set("includeProfile", "true")
+	path := fmt.Sprintf("/api/v2/cloud/events/%s/%d/leaderboards/%s/sk/query?%s", server, eventID, trackerLeaderboardScope(characterID), values.Encode())
+	return c.getAs[CloudRankQueryResponse](path)
+}
+
 func (c *TrackerClient) GetCloudSKCheckRoom(server string, eventID int, characterID *int, ranks []int, userID *int64, skipMissing bool, intervalSeconds int64) (*CloudCheckRoomResponse, error) {
 	values := cloudSKValues(ranks, userID, intervalSeconds)
 	values.Set("includeAdjacent", "true")

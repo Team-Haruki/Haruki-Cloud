@@ -59,6 +59,10 @@ func (c *Controller) BuildPlayerTraceFromTracker(req TrackerRankQuery) (*drawing
 		return nil, err
 	}
 	payload.WlCharaIconPath = c.playerTraceCharacterIcon(normalized)
+	if payload.Layout = normalizeSKLayout(req.Layout); payload.Layout != "" {
+		profiles := c.tracedPlayerProfiles(normalized, payload.Ranks, payload.Ranks2)
+		payload.Profile, payload.Profile2 = profiles[0], profiles[1]
+	}
 	return c.BuildPlayerTraceRequest(payload)
 }
 

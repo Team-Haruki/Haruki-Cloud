@@ -359,6 +359,33 @@ func TestDispatchSupportsCSBMode(t *testing.T) {
 	}
 }
 
+// The style command starts with "/sk", the ranking query's trigger: it must
+// reach the setting, not draw a ranking.
+func TestDispatchRoutesSKStyleToTheSettingNotTheQuery(t *testing.T) {
+	EnsureCommandHandlersRegistered()
+
+	for _, message := range []string{"/sk样式 新", "/sk style new", "/sk版本 旧", "/pjsk sk style old", "/查榜样式 rich"} {
+		t.Run(message, func(t *testing.T) {
+			resolved, err := dispatchForTest(context.Background(), Event{
+				Platform: "qq",
+				Message: onebot11.Message{
+					{Type: "text", Data: map[string]any{"text": message}},
+				},
+				UserId: "12345",
+			})
+			if err != nil {
+				t.Fatalf("dispatch: %v", err)
+			}
+			if resolved == nil {
+				t.Fatal("expected command request, got nil")
+			}
+			if resolved.Module != parser.ModuleProfile || resolved.Mode != accountdata.ProfileModeSetSKLayout {
+				t.Fatalf("unexpected resolved target: module=%v mode=%s", resolved.Module, resolved.Mode)
+			}
+		})
+	}
+}
+
 func TestMatchCommandHandlerPrefersArrestDifficultyOverArrest(t *testing.T) {
 	EnsureCommandHandlersRegistered()
 

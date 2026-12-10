@@ -27,6 +27,11 @@ type UserSettings struct {
 	// ChartStyle is the user's preferred chart preview style name.
 	// Supported values: "black", "white". Empty = black.
 	ChartStyle string `json:"chart_style,omitempty"`
+
+	// SKLayout is the user's preferred layout of the ranking query,
+	// check-room, check-water-meter and player-trace images. Supported
+	// values: "classic", "rich". Empty = classic.
+	SKLayout string `json:"sk_layout,omitempty"`
 }
 
 type UserPreference struct {

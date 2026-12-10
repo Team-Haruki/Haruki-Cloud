@@ -14,6 +14,7 @@ import (
 	"haruki-cloud/internal/pjsk/displaytime"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/sekai"
+	"haruki-cloud/internal/pjsk/sklayout"
 	"haruki-cloud/utils/usererror"
 )
 
@@ -38,6 +39,7 @@ const (
 	ProfileModeSetTimeZone   = "profile-set-timezone"
 	ProfileModeSetArrestDiff = "profile-set-arrest-difficulty"
 	ProfileModeSetChartStyle = "profile-set-chart-style"
+	ProfileModeSetSKLayout   = "profile-set-sk-layout"
 	ProfileModeBGUpload      = "profile-bg-upload"
 	ProfileModeBGClear       = "profile-bg-clear"
 	ProfileModeBGAdjust      = "profile-bg-adjust"
@@ -57,6 +59,7 @@ type ProfileSettingsCommandParams struct {
 	TimeZone          string                    `json:"time_zone,omitempty"`
 	DifficultyToggles []ProfileDifficultyToggle `json:"difficulty_toggles,omitempty"`
 	ChartStyle        string                    `json:"chart_style,omitempty"`
+	SKLayout          string                    `json:"sk_layout,omitempty"`
 	ImageURL          string                    `json:"image_url,omitempty"`
 	Blur              *int                      `json:"blur,omitempty"`
 	Alpha             *int                      `json:"alpha,omitempty"`
@@ -76,6 +79,7 @@ func DecodeProfileSettingsParams(raw json.RawMessage) (ProfileSettingsCommandPar
 	params.Server = strings.TrimSpace(strings.ToLower(params.Server))
 	params.TimeZone = strings.TrimSpace(params.TimeZone)
 	params.ChartStyle = strings.TrimSpace(strings.ToLower(params.ChartStyle))
+	params.SKLayout = strings.TrimSpace(strings.ToLower(params.SKLayout))
 	params.ImageURL = strings.TrimSpace(params.ImageURL)
 	for i := range params.DifficultyToggles {
 		params.DifficultyToggles[i].Difficulty = normalizeProfileDifficulty(params.DifficultyToggles[i].Difficulty)
@@ -121,6 +125,8 @@ func ExecuteProfileSettingsCommand(ctx context.Context, service *BindingService,
 		return executeProfileArrestDifficultyMode(ctx, service, params)
 	case ProfileModeSetChartStyle:
 		return executeProfileChartStyleMode(ctx, service, params)
+	case ProfileModeSetSKLayout:
+		return executeProfileSKLayoutMode(ctx, service, params)
 	case ProfileModeBGUpload, ProfileModeBGClear, ProfileModeBGAdjust:
 		return executeProfileBackgroundMode(ctx, service, mode, params, resolveBinding)
 	default:
@@ -367,6 +373,30 @@ func executeProfileChartStyleMode(ctx context.Context, service *BindingService, 
 	return []byte(i18n.T("account.settings.chart_style_set", i18n.Data{"Style": style})), nil
 }
 
+func executeProfileSKLayoutMode(ctx context.Context, service *BindingService, params ProfileSettingsCommandParams) ([]byte, error) {
+	layout := sklayout.Normalize(params.SKLayout)
+	if layout == "" {
+		return nil, usererror.Invalid(i18n.M("profile.sk_layout.invalid"))
+	}
+	userID, settings, err := loadProfileUserSettings(ctx, service, params)
+	if err != nil {
+		return nil, err
+	}
+	settings.SKLayout = layout
+	if err := UpsertUserSettings(ctx, service.pjskDB, userID, settings); err != nil {
+		return nil, usererror.Wrap(usererror.CodeUnavailable, i18n.M("profile.settings.save_failed"), fmt.Errorf("save sk layout: %w", err))
+	}
+	return []byte(i18n.T("account.settings.sk_layout_set", i18n.Data{"Layout": skLayoutName(layout)})), nil
+}
+
+// skLayoutName is the word the reply uses for a layout: the one the user types.
+func skLayoutName(layout string) string {
+	if layout == sklayout.Rich {
+		return i18n.T("profile.sk_layout.name.rich")
+	}
+	return i18n.T("profile.sk_layout.name.classic")
+}
+
 func executeProfileBackgroundMode(ctx context.Context, service *BindingService, mode string, params ProfileSettingsCommandParams, resolve profileBindingResolver) ([]byte, error) {
 	binding, err := resolve()
 	if err != nil {
@@ -422,6 +452,7 @@ func profileSettingsModeMutates(mode string, params ProfileSettingsCommandParams
 		ProfileModeSetTimeZone,
 		ProfileModeSetArrestDiff,
 		ProfileModeSetChartStyle,
+		ProfileModeSetSKLayout,
 		ProfileModeBGUpload,
 		ProfileModeBGClear:
 		return true

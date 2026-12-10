@@ -680,6 +680,40 @@ func TestExecuteProfileSettingsCommandSetChartStyleRejectsInvalidValue(t *testin
 	testutil.RequireUserError(t, err, usererror.CodeInput, "profile.chart_style.invalid")
 }
 
+func TestExecuteProfileSettingsCommandSetSKLayout(t *testing.T) {
+	service := newProfileBindingTestService(t, map[string]map[string]string{})
+
+	for input, want := range map[string]string{"新": "新版", "new": "新版", "rich": "新版", "旧": "旧版", "old": "旧版", "经典": "旧版"} {
+		text, err := accountdata.ExecuteProfileSettingsCommand(context.Background(), service, accountdata.ProfileModeSetSKLayout, accountdata.ProfileSettingsCommandParams{
+			Platform:       "qq",
+			PlatformUserID: "42",
+			Server:         "jp",
+			SKLayout:       input,
+		})
+		if err != nil {
+			t.Fatalf("set sk layout %q: %v", input, err)
+		}
+		if got := string(text); got != i18n.T("account.settings.sk_layout_set", i18n.Data{"Layout": want}) {
+			t.Fatalf("unexpected sk layout set text for %q:\n%s", input, got)
+		}
+	}
+}
+
+func TestExecuteProfileSettingsCommandSetSKLayoutRejectsInvalidValue(t *testing.T) {
+	service := newProfileBindingTestService(t, map[string]map[string]string{})
+
+	_, err := accountdata.ExecuteProfileSettingsCommand(context.Background(), service, accountdata.ProfileModeSetSKLayout, accountdata.ProfileSettingsCommandParams{
+		Platform:       "qq",
+		PlatformUserID: "42",
+		Server:         "jp",
+		SKLayout:       "card",
+	})
+	if err == nil {
+		t.Fatal("expected invalid sk layout error, got nil")
+	}
+	testutil.RequireUserError(t, err, usererror.CodeInput, "profile.sk_layout.invalid")
+}
+
 func TestExecuteProfileSettingsCommandSetArrestDifficulty(t *testing.T) {
 	service := newProfileBindingTestService(t, map[string]map[string]string{})
 

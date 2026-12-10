@@ -116,6 +116,27 @@ type CloudRankInfo struct {
 	RecordStartAt   *int64  `json:"recordStartAt,omitempty"`
 	SpeedWindow     *int64  `json:"speedWindow,omitempty"`
 	CharacterID     *int    `json:"characterId,omitempty"`
+	// Profile is sent only to a request that asked for it (includeProfile).
+	Profile *CloudRankProfile `json:"profile,omitempty"`
+}
+
+// CloudRankProfile is what the tracker knows about how a ranked player looks:
+// the leader card, the profile honors, the player frames and the Cheerful
+// Carnival team.
+type CloudRankProfile struct {
+	CheerfulTeamID            *int                   `json:"cheerfulTeamId,omitempty"`
+	CardID                    *int                   `json:"cardId,omitempty"`
+	CardLevel                 *int                   `json:"cardLevel,omitempty"`
+	CardMasterRank            *int                   `json:"cardMasterRank,omitempty"`
+	CardSpecialTrainingStatus *string                `json:"cardSpecialTrainingStatus,omitempty"`
+	CardDefaultImage          *string                `json:"cardDefaultImage,omitempty"`
+	ProfileHonors             []RankingProfileHonor  `json:"profileHonors,omitempty"`
+	UserPlayerFrames          []CloudRankPlayerFrame `json:"userPlayerFrames,omitempty"`
+}
+
+type CloudRankPlayerFrame struct {
+	PlayerFrameID           *int    `json:"playerFrameId,omitempty"`
+	PlayerFrameAttachStatus *string `json:"playerFrameAttachStatus,omitempty"`
 }
 
 type CloudRankQueryResponse struct {

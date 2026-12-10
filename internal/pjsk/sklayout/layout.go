@@ -11,7 +11,9 @@ const (
 	// player frame.
 	Rich = "rich"
 
-	Default = Classic
+	// Default is the layout of a user who has not chosen one, including a
+	// user with no binding. A user who chose the classic layout keeps it.
+	Default = Rich
 )
 
 // aliases are the words a user may type for a layout besides its code.

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	usersenttest "haruki-cloud/database/users/enttest"
+	"haruki-cloud/internal/identity"
 	"testing"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 	renderregion "haruki-cloud/internal/pjsk/region"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/render/sk"
+	"haruki-cloud/internal/pjsk/sklayout"
 	"haruki-cloud/internal/testutil"
 	"haruki-cloud/utils/usererror"
 )
@@ -101,13 +104,64 @@ func TestApplyRequesterSKLayoutKeepsAnExplicitLayout(t *testing.T) {
 		t.Fatalf("explicit layout changed to %q", explicit.Layout)
 	}
 
-	// No app, no saved preference: the request keeps the classic layout.
-	none := sk.TrackerRankQuery{}
-	applyRequesterSKLayout(rc, &none)
-	if none.Layout != "" {
-		t.Fatalf("expected no layout, got %q", none.Layout)
+	// A request that names the classic layout keeps it.
+	classic := sk.TrackerRankQuery{Layout: "classic"}
+	applyRequesterSKLayout(rc, &classic)
+	if classic.Layout != "classic" {
+		t.Fatalf("explicit classic layout changed to %q", classic.Layout)
 	}
 
-	applyRequesterSKLayout(nil, &none)
+	// No app, no saved preference: the request gets the default layout.
+	none := sk.TrackerRankQuery{}
+	applyRequesterSKLayout(rc, &none)
+	if none.Layout != sklayout.Default || sklayout.Default != sklayout.Rich {
+		t.Fatalf("expected the rich default, got %q", none.Layout)
+	}
+
+	untouched := sk.TrackerRankQuery{}
+	applyRequesterSKLayout(nil, &untouched)
+	if untouched.Layout != "" {
+		t.Fatalf("a nil request context must not set a layout, got %q", untouched.Layout)
+	}
 	applyRequesterSKLayout(rc, nil)
+}
+
+func TestApplyRequesterSKLayoutKeepsASavedClassicChoice(t *testing.T) {
+	ctx := context.Background()
+	stamp := time.Now().UnixNano()
+	pjskClient := pjskenttest.Open(t, "sqlite3", fmt.Sprintf("file:handler_sk_layout_bind_%d?mode=memory&cache=shared&_fk=1", stamp))
+	t.Cleanup(func() { _ = pjskClient.Close() })
+	usersClient := usersenttest.Open(t, "sqlite3", fmt.Sprintf("file:handler_sk_layout_users_%d?mode=memory&cache=shared&_fk=1", stamp))
+	t.Cleanup(func() { _ = usersClient.Close() })
+	service := accountdata.NewBindingService(pjskClient, identity.NewResolver(usersClient), handlerTestBindingValidator{})
+	if _, err := service.Bind(ctx, "qq", "42", "12345678901234"); err != nil {
+		t.Fatalf("bind: %v", err)
+	}
+	harukiUserID, _, _ := service.ResolveUserBinding(ctx, "qq", "42", accountdata.GlobalDefaultBindingScope)
+	if harukiUserID <= 0 {
+		t.Fatalf("bound requester has no haruki user id: %d", harukiUserID)
+	}
+	rc := &RequestContext{
+		Ctx:            ctx,
+		App:            &renderapp.App{PJSK: pjskClient, Bindings: service},
+		Platform:       "qq",
+		PlatformUserID: "42",
+	}
+
+	// Bound, nothing saved: the default.
+	unset := sk.TrackerRankQuery{}
+	applyRequesterSKLayout(rc, &unset)
+	if unset.Layout != sklayout.Rich {
+		t.Fatalf("a bound requester without a preference got %q", unset.Layout)
+	}
+
+	// Bound, classic saved: the saved choice, not the default.
+	if err := accountdata.UpsertUserSettings(ctx, pjskClient, harukiUserID, &schema.UserSettings{SKLayout: sklayout.Classic}); err != nil {
+		t.Fatalf("save settings: %v", err)
+	}
+	saved := sk.TrackerRankQuery{}
+	applyRequesterSKLayout(rc, &saved)
+	if saved.Layout != sklayout.Classic {
+		t.Fatalf("a saved classic choice was replaced with %q", saved.Layout)
+	}
 }

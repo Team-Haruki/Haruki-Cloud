@@ -13,6 +13,7 @@ import (
 	renderregion "haruki-cloud/internal/pjsk/region"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/render/sk"
+	"haruki-cloud/internal/pjsk/sklayout"
 	"haruki-cloud/internal/testutil"
 	"haruki-cloud/utils/usererror"
 )
@@ -101,13 +102,38 @@ func TestApplyRequesterSKLayoutKeepsAnExplicitLayout(t *testing.T) {
 		t.Fatalf("explicit layout changed to %q", explicit.Layout)
 	}
 
-	// No app, no saved preference: the request keeps the classic layout.
-	none := sk.TrackerRankQuery{}
-	applyRequesterSKLayout(rc, &none)
-	if none.Layout != "" {
-		t.Fatalf("expected no layout, got %q", none.Layout)
+	// A request that names the classic layout keeps it.
+	classic := sk.TrackerRankQuery{Layout: "classic"}
+	applyRequesterSKLayout(rc, &classic)
+	if classic.Layout != "classic" {
+		t.Fatalf("explicit classic layout changed to %q", classic.Layout)
 	}
 
-	applyRequesterSKLayout(nil, &none)
+	// No app, no saved preference: the request gets the default layout.
+	none := sk.TrackerRankQuery{}
+	applyRequesterSKLayout(rc, &none)
+	if none.Layout != sklayout.Default || sklayout.Default != sklayout.Rich {
+		t.Fatalf("expected the rich default, got %q", none.Layout)
+	}
+
+	untouched := sk.TrackerRankQuery{}
+	applyRequesterSKLayout(nil, &untouched)
+	if untouched.Layout != "" {
+		t.Fatalf("a nil request context must not set a layout, got %q", untouched.Layout)
+	}
 	applyRequesterSKLayout(rc, nil)
+}
+
+func TestApplyRequesterSKLayoutKeepsASavedClassicChoice(t *testing.T) {
+	ctx := context.Background()
+	db := pjskenttest.Open(t, "sqlite3", fmt.Sprintf("file:handler_sk_layout_classic_%d?mode=memory&cache=shared&_fk=1", time.Now().UnixNano()))
+	t.Cleanup(func() { _ = db.Close() })
+	if err := accountdata.UpsertUserSettings(ctx, db, 1, &schema.UserSettings{SKLayout: sklayout.Classic}); err != nil {
+		t.Fatalf("save settings: %v", err)
+	}
+	app := &renderapp.App{PJSK: db}
+	if got := resolveHarukiUserSKLayout(ctx, app, 1); got != sklayout.Classic {
+		t.Fatalf("saved classic layout = %q", got)
+	}
+	// A saved choice reads back non-empty, so applyRequesterSKLayout never replaces it with the default.
 }

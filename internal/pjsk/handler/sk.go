@@ -17,6 +17,7 @@ import (
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/render/sk"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
+	"haruki-cloud/internal/pjsk/sklayout"
 	"haruki-cloud/utils/logger"
 	"haruki-cloud/utils/usererror"
 )
@@ -332,13 +333,15 @@ func executeSKQuery(rc *RequestContext, skCtrl *sk.Controller) (skExecutionResul
 
 // applyRequesterSKLayout picks the image layout for a ranking query,
 // check-room, check-water-meter or player-trace request: the one the request
-// names, else the requester's saved preference. A request that names none and
-// a requester who saved none keep the classic layout.
+// names, else the requester's saved preference, else sklayout.Default.
 func applyRequesterSKLayout(rc *RequestContext, req *sk.TrackerRankQuery) {
 	if rc == nil || req == nil || strings.TrimSpace(req.Layout) != "" {
 		return
 	}
 	req.Layout = resolveRequesterHarukiUserSKLayout(rc.Ctx, rc.App, rc.Platform, rc.PlatformUserID)
+	if req.Layout == "" {
+		req.Layout = sklayout.Default
+	}
 }
 
 func executeSKCheckRoom(rc *RequestContext, skCtrl *sk.Controller) (skExecutionResult, error) {

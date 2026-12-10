@@ -23,7 +23,7 @@ func TestNormalizeAcceptsCodesAndAliases(t *testing.T) {
 			t.Fatalf("Normalize(%q) = %q, want %q", input, got, want)
 		}
 	}
-	if Default != Classic {
-		t.Fatalf("the default layout must stay classic, got %q", Default)
+	if Default != Rich {
+		t.Fatalf("users who chose no layout get the rich one, got %q", Default)
 	}
 }

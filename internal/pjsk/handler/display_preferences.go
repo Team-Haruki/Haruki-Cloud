@@ -55,7 +55,7 @@ func resolveHarukiUserSKLayout(ctx context.Context, app *renderapp.App, harukiUs
 
 // resolveRequesterHarukiUserSKLayout is the layout the requester chose for the
 // player-centred SK images (ranking query, check room, check water meter,
-// player trace); "" means none chosen (the classic one).
+// player trace); "" means none chosen (sklayout.Default applies).
 func resolveRequesterHarukiUserSKLayout(ctx context.Context, app *renderapp.App, platform, platformUserID string) string {
 	// Every ranking query passes through here, so a deployment without a
 	// binding store must read as "no preference", not fail the query.

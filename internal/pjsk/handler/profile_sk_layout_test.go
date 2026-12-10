@@ -14,6 +14,7 @@ import (
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/render/sk"
 	"haruki-cloud/internal/testutil"
+	"haruki-cloud/utils/usererror"
 )
 
 func TestProfileSKLayoutHandleParsesArgs(t *testing.T) {
@@ -59,7 +60,7 @@ func TestProfileSKLayoutHandleRequiresArgs(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected missing args error, got nil")
 	}
-	testutil.RequireUserError(t, err, "", "profile.sk_layout.required")
+	testutil.RequireUserError(t, err, usererror.CodeUsage, "profile.sk_layout.required")
 }
 
 func TestResolveHarukiUserSKLayoutReadsTheSavedPreference(t *testing.T) {

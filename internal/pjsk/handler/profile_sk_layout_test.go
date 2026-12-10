@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	usersenttest "haruki-cloud/database/users/enttest"
+	"haruki-cloud/internal/identity"
 	"testing"
 	"time"
 
@@ -126,14 +128,40 @@ func TestApplyRequesterSKLayoutKeepsAnExplicitLayout(t *testing.T) {
 
 func TestApplyRequesterSKLayoutKeepsASavedClassicChoice(t *testing.T) {
 	ctx := context.Background()
-	db := pjskenttest.Open(t, "sqlite3", fmt.Sprintf("file:handler_sk_layout_classic_%d?mode=memory&cache=shared&_fk=1", time.Now().UnixNano()))
-	t.Cleanup(func() { _ = db.Close() })
-	if err := accountdata.UpsertUserSettings(ctx, db, 1, &schema.UserSettings{SKLayout: sklayout.Classic}); err != nil {
+	stamp := time.Now().UnixNano()
+	pjskClient := pjskenttest.Open(t, "sqlite3", fmt.Sprintf("file:handler_sk_layout_bind_%d?mode=memory&cache=shared&_fk=1", stamp))
+	t.Cleanup(func() { _ = pjskClient.Close() })
+	usersClient := usersenttest.Open(t, "sqlite3", fmt.Sprintf("file:handler_sk_layout_users_%d?mode=memory&cache=shared&_fk=1", stamp))
+	t.Cleanup(func() { _ = usersClient.Close() })
+	service := accountdata.NewBindingService(pjskClient, identity.NewResolver(usersClient), handlerTestBindingValidator{})
+	if _, err := service.Bind(ctx, "qq", "42", "12345678901234"); err != nil {
+		t.Fatalf("bind: %v", err)
+	}
+	harukiUserID, _, _ := service.ResolveUserBinding(ctx, "qq", "42", accountdata.GlobalDefaultBindingScope)
+	if harukiUserID <= 0 {
+		t.Fatalf("bound requester has no haruki user id: %d", harukiUserID)
+	}
+	rc := &RequestContext{
+		Ctx:            ctx,
+		App:            &renderapp.App{PJSK: pjskClient, Bindings: service},
+		Platform:       "qq",
+		PlatformUserID: "42",
+	}
+
+	// Bound, nothing saved: the default.
+	unset := sk.TrackerRankQuery{}
+	applyRequesterSKLayout(rc, &unset)
+	if unset.Layout != sklayout.Rich {
+		t.Fatalf("a bound requester without a preference got %q", unset.Layout)
+	}
+
+	// Bound, classic saved: the saved choice, not the default.
+	if err := accountdata.UpsertUserSettings(ctx, pjskClient, harukiUserID, &schema.UserSettings{SKLayout: sklayout.Classic}); err != nil {
 		t.Fatalf("save settings: %v", err)
 	}
-	app := &renderapp.App{PJSK: db}
-	if got := resolveHarukiUserSKLayout(ctx, app, 1); got != sklayout.Classic {
-		t.Fatalf("saved classic layout = %q", got)
+	saved := sk.TrackerRankQuery{}
+	applyRequesterSKLayout(rc, &saved)
+	if saved.Layout != sklayout.Classic {
+		t.Fatalf("a saved classic choice was replaced with %q", saved.Layout)
 	}
-	// A saved choice reads back non-empty, so applyRequesterSKLayout never replaces it with the default.
 }

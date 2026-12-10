@@ -57,6 +57,15 @@ func (c *Controller) RegisterEventSource(events EventSource) {
 	c.events.RegisterSource(events)
 }
 
+// SetPlayerProfileBuilder enables the rich layout. Without a builder a rich
+// request draws its rows without profiles.
+func (c *Controller) SetPlayerProfileBuilder(builder PlayerProfileBuilder) {
+	if c == nil {
+		return
+	}
+	c.profiles = builder
+}
+
 func (c *Controller) SetCensor(svc CensorService) {
 	if c == nil {
 		return

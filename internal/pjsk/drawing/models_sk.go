@@ -14,6 +14,24 @@ type RankInfo struct {
 	Min20Time3Speed *int   `json:"min20_times_3_speed,omitempty"`
 	HourRound       *int   `json:"hour_round,omitempty"`
 	RecordStartAt   *int64 `json:"record_start_at,omitempty"`
+	// Profile is drawn by the rich layout only; a rank without it keeps its
+	// name and score.
+	Profile *RankPlayerProfile `json:"profile,omitempty"`
+	// TrackerUserID identifies the row's player while the payload is built.
+	// It never reaches Drawing.
+	TrackerUserID string `json:"-"`
+}
+
+// SKLayoutRich selects the ranking-row layout of the player-centred SK pages.
+// Any other value, or none, draws the classic text layout.
+const SKLayoutRich = "rich"
+
+// RankPlayerProfile is how a ranked player looks on a ranking row: leader
+// card thumbnail, honor plates and player frame, in the profile page's shapes.
+type RankPlayerProfile struct {
+	LeaderImagePath *string           `json:"leader_image_path,omitempty"`
+	Honors          []HonorRequest    `json:"honors,omitempty"`
+	FramePaths      *PlayerFramePaths `json:"frame_paths,omitempty"`
 }
 
 type SpeedInfo struct {
@@ -65,6 +83,7 @@ type SKRequest struct {
 	CharaIconPath   *string    `json:"chara_icon_path,omitempty"`
 	PrevRanks       *RankInfo  `json:"prev_ranks,omitempty"`
 	NextRanks       *RankInfo  `json:"next_ranks,omitempty"`
+	Layout          string     `json:"layout,omitempty"`
 }
 
 type CFRequest struct {
@@ -77,6 +96,7 @@ type CFRequest struct {
 	AggregateAt     int64      `json:"aggregate_at"`
 	UpdateAt        int64      `json:"update_at"`
 	WlCharaIconPath *string    `json:"wl_chara_icon_path,omitempty"`
+	Layout          string     `json:"layout,omitempty"`
 }
 
 type CSBRequest struct {
@@ -87,6 +107,9 @@ type CSBRequest struct {
 	AggregateAt     int64      `json:"aggregate_at"`
 	UpdateAt        int64      `json:"update_at"`
 	WlCharaIconPath *string    `json:"wl_chara_icon_path,omitempty"`
+	Layout          string     `json:"layout,omitempty"`
+	// Profile is the traced player's, drawn by the rich layout only.
+	Profile *RankPlayerProfile `json:"profile,omitempty"`
 }
 
 type SpeedRequest struct {
@@ -113,6 +136,11 @@ type PlayerTraceRequest struct {
 	CompareRankTrace     []RankInfo `json:"compare_rank_trace,omitempty"`
 	CompareRankLatest    *RankInfo  `json:"compare_rank_latest,omitempty"`
 	CompareRankLineScore *int       `json:"compare_rank_line_score,omitempty"`
+	Layout               string     `json:"layout,omitempty"`
+	// Profile and Profile2 belong to the players of Ranks and Ranks2; the
+	// rich layout draws them above the chart.
+	Profile  *RankPlayerProfile `json:"profile,omitempty"`
+	Profile2 *RankPlayerProfile `json:"profile2,omitempty"`
 }
 
 type RankTraceRequest struct {

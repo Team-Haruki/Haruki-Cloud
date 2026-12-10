@@ -243,6 +243,10 @@ other = "无"
 description = "/谱面样式 设置成功。占位符：Style=谱面样式名（英文代码，例如“black”）。"
 other = "已将谱面样式设为 {{.Style}}"
 
+[account.settings.sk_layout_set]
+description = "/sk样式 设置成功。占位符：Layout=样式名（“新版”或“旧版”）。"
+other = "已将活动排名样式设为{{.Layout}}"
+
 [account.bg.uploaded]
 description = "上传个人信息背景成功。占位符：Region=区服显示名。"
 other = "已更新{{.Region}}个人信息背景"

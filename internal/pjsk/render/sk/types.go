@@ -8,6 +8,7 @@ import (
 	renderassets "haruki-cloud/internal/pjsk/render/assets"
 	renderevent "haruki-cloud/internal/pjsk/render/event"
 	"haruki-cloud/internal/pjsk/render/masterdata"
+	renderprofile "haruki-cloud/internal/pjsk/render/profile"
 	regionsource "haruki-cloud/internal/pjsk/render/source"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/internal/storage"
@@ -42,6 +43,10 @@ type TrackerRankQuery struct {
 	EventStartAt     *int64  `json:"event_start_at,omitempty"`
 	EventAggregateAt *int64  `json:"event_aggregate_at,omitempty"`
 	BannerImgPath    *string `json:"banner_img_path,omitempty"`
+	// Layout selects the page layout of the query, check-room, check-water-
+	// meter and player-trace images (drawing.SKLayoutRich); anything else
+	// draws the classic layout.
+	Layout string `json:"layout,omitempty"`
 }
 
 // ── Data sources ────────────────────────────────────────────────────────────
@@ -56,6 +61,18 @@ type trackerCloudV2Source interface {
 	GetCloudSKLine(server string, eventID int, characterID *int, ranks []int, userID *int64, skipMissing bool, intervalSeconds int64) (*sekaiapi.CloudLineResponse, error)
 	GetCloudSKSpeed(server string, eventID int, characterID *int, ranks []int, intervalSeconds, unitSeconds int64, skipMissing bool) (*sekaiapi.CloudSpeedResponse, error)
 	GetCloudSKTrace(server string, eventID int, characterID *int, subjectType string, subject string, limit int) (*sekaiapi.CloudTraceResponse, error)
+}
+
+// trackerRankProfileSource is the optional tracker capability behind the rich
+// layout: the current holders of ranks together with their display profile.
+type trackerRankProfileSource interface {
+	GetCloudSKRankProfiles(server string, eventID int, characterID *int, ranks []int) (*sekaiapi.CloudRankQueryResponse, error)
+}
+
+// PlayerProfileBuilder turns a tracked player's raw display data into the
+// asset paths Drawing needs. *profile.Controller implements it.
+type PlayerProfileBuilder interface {
+	BuildRankPlayerProfile(ctx context.Context, region renderregion.Value, player renderprofile.RankPlayer) *drawing.RankPlayerProfile
 }
 
 type trackerEventStatusSource interface {
@@ -97,6 +114,7 @@ type Controller struct {
 	events        *regionsource.Registry[EventSource]
 	assets        *renderassets.AssetHelper
 	censor        CensorService
+	profiles      PlayerProfileBuilder
 	requestCtx    context.Context
 }
 

@@ -266,6 +266,7 @@ func executeProfile(rc *RequestContext) (onebot11.Message, error) {
 		accountdata.ProfileModeSetTimeZone,
 		accountdata.ProfileModeSetArrestDiff,
 		accountdata.ProfileModeSetChartStyle,
+		accountdata.ProfileModeSetSKLayout,
 		accountdata.ProfileModeBGUpload, accountdata.ProfileModeBGClear:
 		if rc.App.Bindings == nil {
 			return nil, accountdata.ErrBindingServiceUnavailable

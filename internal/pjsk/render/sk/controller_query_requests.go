@@ -80,6 +80,9 @@ func (c *Controller) BuildQueryRequestFromTracker(req TrackerRankQuery) (*drawin
 	}
 	c.populateQueryAdjacentRanks(&payload, normalized, ranks)
 	c.populateQueryCharacterIcon(&payload, normalized)
+	if payload.Layout = normalizeSKLayout(req.Layout); payload.Layout != "" {
+		c.attachRankProfiles(normalized, payload.Ranks)
+	}
 	return c.BuildQueryRequest(payload)
 }
 
@@ -217,6 +220,9 @@ func (c *Controller) BuildCheckRoomRequestFromTracker(req TrackerRankQuery) (*dr
 	c.populateCheckRoomAdjacentRanks(&payload, normalized, selection)
 	wg.Wait()
 	payload.Ranks = selection.infos
+	if payload.Layout = normalizeSKLayout(req.Layout); payload.Layout != "" {
+		c.attachRankProfiles(normalized, payload.Ranks)
+	}
 	return c.BuildCheckRoomRequest(payload)
 }
 
@@ -391,6 +397,9 @@ func (c *Controller) BuildCSBRequestFromTracker(req TrackerRankQuery) (*drawing.
 		return nil, err
 	}
 	payload.Ranks = appendIdleTrackerRankTraceAt(trace, now)
+	if payload.Layout = normalizeSKLayout(req.Layout); payload.Layout != "" {
+		payload.Profile = c.tracedPlayerProfiles(normalized, trace)[0]
+	}
 	return c.BuildCSBRequest(payload)
 }
 

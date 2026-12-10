@@ -229,6 +229,10 @@ other = "无法识别参数，请使用游戏 UID 或 u序号"
 description = "路由 profile/info-panel（信息面板）的参数无法识别时的原因行。"
 other = "无法识别参数，请写 su（抓包数据）、ms（烤森）或 all，可以加 u序号"
 
+[guidance.profile_sk_layout]
+description = "路由 profile/sk-layout（活动排名样式）的参数无法识别时的原因行。"
+other = "无法识别参数，请写“新”或“旧”"
+
 [guidance.profile_timezone]
 description = "路由 profile/timezone（设置时区）的参数无法识别时的原因行。"
 other = "无法识别参数，请写 UTC 偏移（如 +8）、时区缩写（如 JST）或 IANA 时区名（如 Asia/Shanghai）"

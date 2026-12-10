@@ -67,6 +67,7 @@ var routeGuidance = map[string]i18n.Message{
 	"profile/custom-profile-card": i18n.M("guidance.profile_custom_profile_card"),
 	"profile/default":             i18n.M("guidance.profile_default"),
 	"profile/info-panel":          i18n.M("guidance.profile_info_panel"),
+	"profile/sk-layout":           i18n.M("guidance.profile_sk_layout"),
 	"profile/timezone":            i18n.M("guidance.profile_timezone"),
 	"profile/uid":                 i18n.M("guidance.profile_uid"),
 	"profile/unbind":              i18n.M("guidance.profile_unbind"),

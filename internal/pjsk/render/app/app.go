@@ -99,6 +99,9 @@ func New(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Client, cfg Config) *Ap
 	profileController := databaseControllers.profiles
 	framePreferences := playerframe.NewToolboxPreferences(cfg.Toolbox)
 	profileController.SetFramePreferences(framePreferences)
+	if profileController != nil {
+		skController.SetPlayerProfileBuilder(profileController)
+	}
 	stampController := databaseControllers.stamps
 	vliveController := databaseControllers.virtual
 	masterProvider := databaseControllers.provider

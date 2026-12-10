@@ -232,6 +232,7 @@ var regionAgnosticHelpRoutes = []string{
 	"profile/arrest-difficulty",
 	"profile/bind",
 	"profile/chart-style",
+	"profile/sk-layout",
 	"profile/timezone",
 }
 

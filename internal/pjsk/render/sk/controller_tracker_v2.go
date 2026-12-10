@@ -345,6 +345,9 @@ func rankInfoFromCloudV2(item sekaiapi.CloudRankInfo) drawing.RankInfo {
 		Score: drawing.IntPtr(item.Score),
 		Time:  formatTrackerTimestamp(item.Timestamp),
 	}
+	if item.UserID != nil {
+		info.TrackerUserID = strings.TrimSpace(*item.UserID)
+	}
 	if item.AverageRound != nil {
 		value := *item.AverageRound
 		info.AverageRound = &value

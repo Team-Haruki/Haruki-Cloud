@@ -114,6 +114,9 @@ func rankPlayerFromCloud(item sekaiapi.CloudRankInfo) renderprofile.RankPlayer {
 	if profile.CardID != nil {
 		player.CardID = *profile.CardID
 	}
+	player.CardLevel = profile.CardLevel
+	player.CardMasterRank = derefInt(profile.CardMasterRank)
+	player.CardSpecialTrainingStatus = derefString(profile.CardSpecialTrainingStatus)
 	if profile.CardDefaultImage != nil {
 		player.CardDefaultImage = *profile.CardDefaultImage
 	}

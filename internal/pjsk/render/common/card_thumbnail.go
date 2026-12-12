@@ -103,3 +103,45 @@ func BuildCardThumbnail(helper *assets.AssetHelper, card *masterdata.Card, regio
 		IsPcard:           opts.IsPcard,
 	}
 }
+
+// OwnedCard is how a player holds a card: the state an owned card's thumbnail
+// shows. Level is nil when the source does not know it.
+type OwnedCard struct {
+	Level                 *int
+	MasterRank            int
+	SpecialTrainingStatus string
+	DefaultImage          string
+}
+
+// BuildOwnedCardThumbnail is a card as its owner holds it, drawn the way the
+// card box draws an owned card: the art the owner shows, after-training stars
+// once trained, and the master rank. The level bar needs a known level, so a
+// card without one is drawn without it.
+func BuildOwnedCardThumbnail(helper *assets.AssetHelper, card *masterdata.Card, region renderregion.Value, owned OwnedCard) drawing.CardFullThumbnailRequest {
+	afterTraining := strings.EqualFold(strings.TrimSpace(owned.DefaultImage), "special_training") && HasAfterTrainingArt(card)
+	rareImageType := "normal"
+	if strings.EqualFold(strings.TrimSpace(owned.SpecialTrainingStatus), "done") {
+		rareImageType = "after_training"
+	}
+	rareImgPath := assets.ResolveAssetPath(helper, assets.StaticImagesDir, filepath.Join("card", "rare_star_"+rareImageType+".png"))
+	if card.CardRarityType == "rarity_birthday" {
+		rareImgPath = assets.ResolveAssetPath(helper, assets.StaticImagesDir, filepath.Join("card", "rare_birthday.png"))
+	}
+	return BuildCardThumbnail(helper, card, region, ThumbnailOptions{
+		AfterTraining: afterTraining,
+		ThumbnailPath: ResolveCardThumbnailPath(helper, region, card.AssetBundleName, afterTraining),
+		RareImgPath:   rareImgPath,
+		TrainRank:     new(owned.MasterRank),
+		Level:         owned.Level,
+		IsPcard:       owned.Level != nil,
+	})
+}
+
+// HasAfterTrainingArt reports whether a card has after-training art: only
+// 3- and 4-star cards do.
+func HasAfterTrainingArt(card *masterdata.Card) bool {
+	if card == nil {
+		return false
+	}
+	return card.CardRarityType == "rarity_3" || card.CardRarityType == "rarity_4"
+}

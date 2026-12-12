@@ -28,10 +28,13 @@ const SKLayoutRich = "rich"
 
 // RankPlayerProfile is how a ranked player looks on a ranking row: leader
 // card thumbnail, honor plates and player frame, in the profile page's shapes.
+// LeaderCard is the composed thumbnail the card box draws; Drawing prefers it
+// and falls back to the bare art in LeaderImagePath.
 type RankPlayerProfile struct {
-	LeaderImagePath *string           `json:"leader_image_path,omitempty"`
-	Honors          []HonorRequest    `json:"honors,omitempty"`
-	FramePaths      *PlayerFramePaths `json:"frame_paths,omitempty"`
+	LeaderImagePath *string                   `json:"leader_image_path,omitempty"`
+	LeaderCard      *CardFullThumbnailRequest `json:"leader_card,omitempty"`
+	Honors          []HonorRequest            `json:"honors,omitempty"`
+	FramePaths      *PlayerFramePaths         `json:"frame_paths,omitempty"`
 }
 
 type SpeedInfo struct {

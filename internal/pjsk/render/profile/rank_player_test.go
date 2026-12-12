@@ -15,7 +15,7 @@ func newRankPlayerTestController() *Controller {
 	source := &testProfileSource{
 		region: renderregion.JP,
 		cards: map[int]*masterdata.Card{
-			1001: {ID: 1001, CharacterID: 1, AssetBundleName: "res001_no001"},
+			1001: {ID: 1001, CharacterID: 1, AssetBundleName: "res001_no001", CardRarityType: "rarity_4", Attr: "cool"},
 		},
 		honors: map[int]*masterdata.Honor{
 			10052: {
@@ -91,5 +91,48 @@ func TestBuildRankPlayerProfileKeepsOnlyWhatResolves(t *testing.T) {
 	}
 	if profile := (*Controller)(nil).BuildRankPlayerProfile(context.Background(), renderregion.JP, RankPlayer{CardID: 1001}); profile != nil {
 		t.Fatalf("expected no profile from a nil controller, got %+v", profile)
+	}
+}
+
+func TestBuildRankPlayerProfileComposesTheLeaderCardAsTheCardBoxDoes(t *testing.T) {
+	controller := newRankPlayerTestController()
+
+	profile := controller.BuildRankPlayerProfile(context.Background(), renderregion.JP, RankPlayer{
+		CardID:                    1001,
+		CardLevel:                 new(60),
+		CardMasterRank:            5,
+		CardSpecialTrainingStatus: "done",
+		CardDefaultImage:          "special_training",
+	})
+	if profile == nil || profile.LeaderCard == nil {
+		t.Fatalf("expected a composed leader card, got %+v", profile)
+	}
+	card := profile.LeaderCard
+	if card.CardID != 1001 || card.Rare != "rarity_4" || !card.IsPcard || card.Level == nil || *card.Level != 60 {
+		t.Fatalf("unexpected leader card: %+v", card)
+	}
+	if !strings.HasSuffix(card.CardThumbnailPath, "thumbnail/chara/res001_no001_after_training.png") ||
+		!strings.HasSuffix(card.RareImgPath, "card/rare_star_after_training.png") ||
+		!strings.HasSuffix(card.FrameImgPath, "card/frame_rarity_4.png") ||
+		!strings.HasSuffix(card.AttrImgPath, "card/attr_cool.png") {
+		t.Fatalf("unexpected leader card images: %+v", card)
+	}
+	if card.TrainRank == nil || *card.TrainRank != 5 || card.TrainRankImgPath == nil || !strings.HasSuffix(*card.TrainRankImgPath, "card/train_rank_5.png") {
+		t.Fatalf("unexpected master rank: %+v", card)
+	}
+	if profile.LeaderImagePath == nil {
+		t.Fatal("the bare art stays for a Drawing that does not read leader_card")
+	}
+
+	// A tracker row without the card's level draws the thumbnail without the level bar.
+	untrained := controller.BuildRankPlayerProfile(context.Background(), renderregion.JP, RankPlayer{CardID: 1001, CardDefaultImage: "original"})
+	if untrained == nil || untrained.LeaderCard == nil {
+		t.Fatalf("expected a composed leader card, got %+v", untrained)
+	}
+	card = untrained.LeaderCard
+	if card.IsPcard || card.Level != nil || card.TrainRankImgPath != nil ||
+		!strings.HasSuffix(card.CardThumbnailPath, "res001_no001_normal.png") ||
+		!strings.HasSuffix(card.RareImgPath, "card/rare_star_normal.png") {
+		t.Fatalf("unexpected leader card without a level: %+v", card)
 	}
 }

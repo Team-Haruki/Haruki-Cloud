@@ -50,13 +50,16 @@ func richTestRow(rank int, userID string, score int, cardID int) sekaiapi.CloudR
 		row.UserID = &userID
 	}
 	if cardID > 0 {
-		status, image := "first", "special_training"
-		honorID, honorLevel, seq, frameID := 95, 9, 1, 10001
+		status, image, training := "first", "special_training", "done"
+		honorID, honorLevel, seq, frameID, level, masterRank := 95, 9, 1, 10001, 60, 5
 		row.Profile = &sekaiapi.CloudRankProfile{
-			CardID:           &cardID,
-			CardDefaultImage: &image,
-			ProfileHonors:    []sekaiapi.RankingProfileHonor{{Seq: &seq, HonorID: &honorID, HonorLevel: &honorLevel}},
-			UserPlayerFrames: []sekaiapi.CloudRankPlayerFrame{{PlayerFrameID: &frameID, PlayerFrameAttachStatus: &status}, {}},
+			CardID:                    &cardID,
+			CardLevel:                 &level,
+			CardMasterRank:            &masterRank,
+			CardSpecialTrainingStatus: &training,
+			CardDefaultImage:          &image,
+			ProfileHonors:             []sekaiapi.RankingProfileHonor{{Seq: &seq, HonorID: &honorID, HonorLevel: &honorLevel}},
+			UserPlayerFrames:          []sekaiapi.CloudRankPlayerFrame{{PlayerFrameID: &frameID, PlayerFrameAttachStatus: &status}, {}},
 		}
 	}
 	return row
@@ -112,6 +115,9 @@ func TestAttachRankProfilesKeepsAProfileOnlyForTheSameHolder(t *testing.T) {
 	player := builder.players[0]
 	if player.UserID != "100" || player.CardID != 1404 || player.CardDefaultImage != "special_training" {
 		t.Fatalf("unexpected player: %+v", player)
+	}
+	if player.CardLevel == nil || *player.CardLevel != 60 || player.CardMasterRank != 5 || player.CardSpecialTrainingStatus != "done" {
+		t.Fatalf("unexpected leader card state: %+v", player)
 	}
 	if len(player.Honors) != 1 || player.Honors[0].HonorID != 95 || player.Honors[0].HonorLevel != 9 || player.Honors[0].Seq != 1 {
 		t.Fatalf("unexpected honors: %+v", player.Honors)

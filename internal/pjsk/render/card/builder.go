@@ -344,24 +344,12 @@ func (b *Builder) buildBoxThumbnailInfo(card *masterdata.Card, region renderregi
 	}
 
 	if userCard != nil {
-		afterTraining := strings.EqualFold(userCard.DefaultImage, "special_training") && hasAfterTrainingCard(card)
-		rareImageType := "normal"
-		if strings.EqualFold(userCard.SpecialTrainingStatus, "done") {
-			rareImageType = "after_training"
-		}
-		thumbnailPath := common.ResolveCardThumbnailPath(b.assets, region, card.AssetBundleName, afterTraining)
-		rareImgPath := assets.ResolveAssetPath(b.assets, assets.StaticImagesDir, filepath.Join("card", "rare_star_"+rareImageType+".png"))
-		if card.CardRarityType == "rarity_birthday" {
-			rareImgPath = assets.ResolveAssetPath(b.assets, assets.StaticImagesDir, filepath.Join("card", "rare_birthday.png"))
-		}
 		return []drawing.CardFullThumbnailRequest{
-			common.BuildCardThumbnail(b.assets, card, region, common.ThumbnailOptions{
-				AfterTraining: afterTraining,
-				ThumbnailPath: thumbnailPath,
-				RareImgPath:   rareImgPath,
-				TrainRank:     drawing.IntPtr(userCard.MasterRank),
-				Level:         drawing.IntPtr(userCard.Level),
-				IsPcard:       true,
+			common.BuildOwnedCardThumbnail(b.assets, card, region, common.OwnedCard{
+				Level:                 drawing.IntPtr(userCard.Level),
+				MasterRank:            userCard.MasterRank,
+				SpecialTrainingStatus: userCard.SpecialTrainingStatus,
+				DefaultImage:          userCard.DefaultImage,
 			}),
 		}
 	}
@@ -379,10 +367,7 @@ func (b *Builder) buildBoxThumbnailInfo(card *masterdata.Card, region renderregi
 }
 
 func hasAfterTrainingCard(card *masterdata.Card) bool {
-	if card == nil {
-		return false
-	}
-	return card.CardRarityType == "rarity_3" || card.CardRarityType == "rarity_4"
+	return common.HasAfterTrainingArt(card)
 }
 
 func onlyHasAfterTrainingCard(card *masterdata.Card) bool {

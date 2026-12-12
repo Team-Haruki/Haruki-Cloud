@@ -6,6 +6,7 @@ import (
 
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
+	"haruki-cloud/internal/pjsk/render/common"
 	renderhonor "haruki-cloud/internal/pjsk/render/honor"
 	"haruki-cloud/internal/pjsk/render/playerframe"
 	"haruki-cloud/internal/pjsk/render/snapshot"
@@ -15,15 +16,19 @@ import (
 // It is the display half of another player's profile, so nothing here comes
 // from the requester's own account data.
 type RankPlayer struct {
-	UserID           string
-	CardID           int
-	CardDefaultImage string
-	Honors           []snapshot.RawUserProfileHonor
-	Frames           []snapshot.RawUserFrame
+	UserID                    string
+	CardID                    int
+	CardLevel                 *int
+	CardMasterRank            int
+	CardSpecialTrainingStatus string
+	CardDefaultImage          string
+	Honors                    []snapshot.RawUserProfileHonor
+	Frames                    []snapshot.RawUserFrame
 }
 
 // BuildRankPlayerProfile resolves a ranked player's leader thumbnail, honor
-// plates and player frame the way the profile page does. It returns nil when
+// plates and player frame the way the profile page does. The leader card is
+// sent both as the card box's composed thumbnail and as bare art. It returns nil when
 // the region has no masterdata or the player has nothing to draw.
 //
 // The frame is the operator override for the account, else the one equipped in
@@ -49,6 +54,12 @@ func (c *Controller) BuildRankPlayerProfile(ctx context.Context, region renderre
 			if path := c.buildLeaderImagePathFromSource(source, player.CardID, trained, region); strings.TrimSpace(path) != "" {
 				profile.LeaderImagePath = &path
 			}
+			profile.LeaderCard = new(common.BuildOwnedCardThumbnail(c.assets, card, region, common.OwnedCard{
+				Level:                 player.CardLevel,
+				MasterRank:            player.CardMasterRank,
+				SpecialTrainingStatus: player.CardSpecialTrainingStatus,
+				DefaultImage:          player.CardDefaultImage,
+			}))
 		}
 	}
 	if len(player.Honors) > 0 {
@@ -57,7 +68,7 @@ func (c *Controller) BuildRankPlayerProfile(ctx context.Context, region renderre
 	}
 	profile.FramePaths = playerframe.ResolveAccount(source, c.frameOverrides, region, strings.TrimSpace(player.UserID), player.Frames)
 
-	if profile.LeaderImagePath == nil && len(profile.Honors) == 0 && profile.FramePaths == nil {
+	if profile.LeaderImagePath == nil && profile.LeaderCard == nil && len(profile.Honors) == 0 && profile.FramePaths == nil {
 		return nil
 	}
 	return profile

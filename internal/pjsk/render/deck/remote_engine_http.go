@@ -64,10 +64,14 @@ func isRetryableStatus(statusCode int) bool {
 // count it again (see recordCommandFailure). unreachable reports a
 // connection-level failure (upstream.ConnTrace.NeverProcessed): the target
 // never got the request, so the command may move to another target.
+// retriesSkipped reports that same-target retries were left out because the
+// execution was set to fail over (remoteExecution.failover); a command that
+// cannot fail over after all repeats on that target with full retries.
 type deckAttemptError struct {
-	err         error
-	counted     bool
-	unreachable bool
+	err            error
+	counted        bool
+	unreachable    bool
+	retriesSkipped bool
 }
 
 func (e *deckAttemptError) Error() string { return e.err.Error() }
@@ -78,6 +82,13 @@ func (e *deckAttemptError) Unwrap() error { return e.err }
 func isDeckTargetUnreachable(err error) bool {
 	attemptErr, ok := errors.AsType[*deckAttemptError](err)
 	return ok && attemptErr.unreachable
+}
+
+// deckRetriesSkipped reports an unreachable-target error whose same-target
+// retries were skipped for a failover.
+func deckRetriesSkipped(err error) bool {
+	attemptErr, ok := errors.AsType[*deckAttemptError](err)
+	return ok && attemptErr.unreachable && attemptErr.retriesSkipped
 }
 
 // deckRetryCeiling is the longest wait before retry n (n >= 1):
@@ -163,11 +174,12 @@ func (r *RemoteDeckRecommender) postEncoded(ctx context.Context, exec *remoteExe
 			r.recordFailure(exec.state)
 		}
 		if outcome.done || !r.allowDeckRetry(exec, outcome.retry, attempt, &gatewayRetried) {
-			return finishDeckPost(outcome)
+			skipped := outcome.retry == deckRetryConnect && exec.failover && attempt < r.maxRetries
+			return finishDeckPost(outcome, skipped)
 		}
 		wait := deckRetryBackoff(r.retryWaitTime, attempt+1, rand.Int64N)
 		if !retryFitsDeadline(ctx, wait) {
-			return finishDeckPost(outcome)
+			return finishDeckPost(outcome, false)
 		}
 		if err := waitForDeckRetry(ctx, wait); err != nil {
 			return err
@@ -202,11 +214,12 @@ func (r *RemoteDeckRecommender) allowDeckRetry(exec *remoteExecution, kind deckR
 // finishDeckPost returns the call's final error, marked as a
 // deckAttemptError when the attempt counted against the breaker or never
 // reached the target.
-func finishDeckPost(outcome deckPostOutcome) error {
+func finishDeckPost(outcome deckPostOutcome, retriesSkipped bool) error {
 	if outcome.err == nil || (!outcome.breaker && outcome.retry != deckRetryConnect) {
 		return outcome.err
 	}
-	return &deckAttemptError{err: outcome.err, counted: outcome.breaker, unreachable: outcome.retry == deckRetryConnect}
+	unreachable := outcome.retry == deckRetryConnect
+	return &deckAttemptError{err: outcome.err, counted: outcome.breaker, unreachable: unreachable, retriesSkipped: unreachable && retriesSkipped}
 }
 
 // executeDeckPostAttempt sends one POST. A JSON body goes out zstd-encoded

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -63,22 +64,49 @@ func (r *RemoteDeckRecommender) RecommendBatchContext(ctx context.Context, req R
 	}
 	var tried []string
 	var lastErr error
+	// rerunKey names the target the command repeats on, with full retries,
+	// after its connection failures there skipped same-target retries for
+	// a failover that then found no other target. It is set at most once.
+	rerunKey := ""
 	for {
-		exec, err := r.acquireExecutionFor(ctx, userdataKey, tried)
-		if err != nil {
-			if lastErr != nil && ctx.Err() == nil {
-				return nil, lastErr
-			}
-			return nil, err
+		var exec *remoteExecution
+		var err error
+		if rerunKey != "" {
+			exec, err = r.acquireExecutionOn(ctx, userdataKey, rerunKey)
+		} else {
+			exec, err = r.acquireExecutionFor(ctx, userdataKey, tried)
 		}
-		exec.failover = len(tried)+1 < len(r.targetStates)
+		if err != nil {
+			if lastErr == nil || ctx.Err() != nil {
+				return nil, err
+			}
+			if rerunKey == "" && deckRetriesSkipped(lastErr) {
+				rerunKey = tried[len(tried)-1]
+				continue
+			}
+			return nil, lastErr
+		}
 		target := exec.state.target
+		key := remoteTargetKey(target)
+		// Fail over only when another target would take the command;
+		// otherwise this target keeps its full same-target retries.
+		exec.failover = rerunKey == "" && r.otherTargetMayAccept(append(slices.Clone(tried), key))
 		results, err := r.recommendOnExecution(ctx, exec, req)
-		if err == nil || !exec.failover || !isDeckTargetUnreachable(err) || ctx.Err() != nil {
+		if err == nil || rerunKey != "" || !isDeckTargetUnreachable(err) || ctx.Err() != nil {
 			return results, err
 		}
+		if !exec.failover {
+			// A shared ready or upload flight led by a command that could
+			// fail over skipped the retries this command is owed.
+			if !deckRetriesSkipped(err) {
+				return results, err
+			}
+			rerunKey = key
+			lastErr = err
+			continue
+		}
 		// The target never got the request: try the command on another one.
-		tried = append(tried, remoteTargetKey(target))
+		tried = append(tried, key)
 		lastErr = err
 		commandtrace.RecordOperation(ctx, "deck.failover", 0)
 		if r.logger != nil {

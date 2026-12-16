@@ -300,3 +300,138 @@ func TestRemoteEngineProviderMaxRetriesConfig(t *testing.T) {
 		}
 	}
 }
+
+func newFailoverTestRecommender(t *testing.T, targets []upstream.TargetConfig, transport http.RoundTripper, request RecommendRequest) *RemoteDeckRecommender {
+	t.Helper()
+	remote := newTestRemoteDeckRecommenderWithTargets(targets, &http.Client{Transport: transport})
+	remote.maxRetries = 3
+	remote.retryWaitTime = time.Millisecond
+	remote.logger = logger.NewLogger("DeckRetryTest", "ERROR", nil)
+	for _, state := range remote.targetStates {
+		state.musicMetaHash = hashPayload(request.MusicMeta)
+	}
+	return remote
+}
+
+// A target that refuses connections keeps its full same-target retries when
+// the only other target is skipped for a recent failure: the command could
+// not fail over there anyway.
+func TestDeckRecommendKeepsRetriesWhenNoOtherTargetAccepts(t *testing.T) {
+	refusing := upstream.TargetConfig{Name: "a", BaseURL: refusedDeckURL(t)}
+	skipped := upstream.TargetConfig{Name: "b", BaseURL: refusedDeckURL(t)}
+	transport := &countingTransport{next: http.DefaultTransport}
+	request := testRemoteRecommendRequest()
+	remote := newFailoverTestRecommender(t, []upstream.TargetConfig{refusing, skipped}, transport, request)
+	now := time.Now().UnixNano()
+	skippedState := remote.targetStates[remoteTargetKey(skipped)]
+	skippedState.consecutiveFailures.Store(1)
+	skippedState.lastFailureAtNanos.Store(now)
+	skippedState.lastHealthProbeAtNanos.Store(now)
+
+	ctx, trace := commandtrace.WithTrace(context.Background())
+	_, err := remote.RecommendBatchContext(ctx, request)
+	if !isDeckTargetUnreachable(err) {
+		t.Fatalf("err = %T %v, want the connection failure", err, err)
+	}
+	if got := transport.calls.Load(); got != 1+3 {
+		t.Fatalf("attempts = %d, want 1 + max_retries(3)", got)
+	}
+	if _, ok := traceOperation(trace.Snapshot(), "deck.failover"); ok {
+		t.Fatal("no failover is possible, none must be recorded")
+	}
+}
+
+// hookTransport runs before for every request, then forwards it.
+type hookTransport struct {
+	calls  atomic.Int32
+	before func(*http.Request)
+	next   http.RoundTripper
+}
+
+func (h *hookTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	h.calls.Add(1)
+	h.before(req)
+	return h.next.RoundTrip(req)
+}
+
+// When the failover finds no other target after all (here the other one
+// failed in the meantime), the command repeats on the first target with
+// its full retries instead of failing with the single skipped-retry error.
+func TestDeckRecommendRerunsWithFullRetriesWhenFailoverFindsNoTarget(t *testing.T) {
+	first := upstream.TargetConfig{Name: "a", BaseURL: refusedDeckURL(t)}
+	second := upstream.TargetConfig{Name: "b", BaseURL: refusedDeckURL(t)}
+	request := testRemoteRecommendRequest()
+	var remote *RemoteDeckRecommender
+	var firstState, secondState *remoteTargetState
+	transport := &hookTransport{next: http.DefaultTransport}
+	transport.before = func(req *http.Request) {
+		// Whichever target is tried first, the other one fails meanwhile.
+		other := secondState
+		if "http://"+req.URL.Host == second.BaseURL {
+			other = firstState
+		}
+		if other.consecutiveFailures.Load() == 0 {
+			now := time.Now().UnixNano()
+			other.consecutiveFailures.Store(1)
+			other.lastFailureAtNanos.Store(now)
+			other.lastHealthProbeAtNanos.Store(now)
+		}
+	}
+	remote = newFailoverTestRecommender(t, []upstream.TargetConfig{first, second}, transport, request)
+	firstState = remote.targetStates[remoteTargetKey(first)]
+	secondState = remote.targetStates[remoteTargetKey(second)]
+
+	ctx, trace := commandtrace.WithTrace(context.Background())
+	_, err := remote.RecommendBatchContext(ctx, request)
+	if !isDeckTargetUnreachable(err) {
+		t.Fatalf("err = %T %v, want the connection failure", err, err)
+	}
+	// One attempt with failover, then 1 + max_retries on the same target.
+	if got := transport.calls.Load(); got != 1+1+3 {
+		t.Fatalf("attempts = %d, want 5", got)
+	}
+	if failover, ok := traceOperation(trace.Snapshot(), "deck.failover"); !ok || failover.Count != 1 {
+		t.Fatalf("deck.failover = %+v found=%v", failover, ok)
+	}
+}
+
+// A command that cannot fail over but joins a ready flight led by one that
+// could gets that leader's error without same-target retries; it then runs
+// the work itself with its full retries.
+func TestDeckRecommendFollowerOfFailoverFlightGetsFullRetries(t *testing.T) {
+	transport := &countingTransport{next: http.DefaultTransport}
+	request := testRemoteRecommendRequest()
+	target := upstream.TargetConfig{Name: "a", BaseURL: refusedDeckURL(t)}
+	remote := newFailoverTestRecommender(t, []upstream.TargetConfig{target}, transport, request)
+	state := remote.targetStates[remoteTargetKey(target)]
+	state.musicMetaHash = ""
+
+	release := make(chan struct{})
+	leaderDone := state.readyGroup.DoChan("ready", func() (any, error) {
+		<-release
+		return remoteReadyFlightResult{
+			err:    &deckAttemptError{err: errors.New("connection refused"), counted: true, unreachable: true, retriesSkipped: true},
+			leader: new(remoteReadyFlightToken),
+		}, nil
+	})
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		close(release)
+	}()
+
+	ctx, trace := commandtrace.WithTrace(context.Background())
+	_, err := remote.RecommendBatchContext(ctx, request)
+	<-leaderDone
+	if !isDeckTargetUnreachable(err) {
+		t.Fatalf("err = %T %v, want the connection failure", err, err)
+	}
+	if _, ok := traceOperation(trace.Snapshot(), "deck.ready_shared"); !ok {
+		t.Fatal("the command did not join the leader's ready flight")
+	}
+	if got := transport.calls.Load(); got < 1+3 {
+		t.Fatalf("attempts = %d, want the follower's own 1 + max_retries(3)", got)
+	}
+	if deckRetriesSkipped(err) {
+		t.Fatal("the final error must come from a run with full retries")
+	}
+}

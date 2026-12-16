@@ -29,8 +29,9 @@ backend:
   # so they keep their own TTL above that interval; 404s are cached shorter.
   # Approving or deleting an alias clears the affected keys immediately.
   # Negative alias_api_cache_ttl = api_cache_ttl; negative not-found TTL = 404s uncached.
+  # Cached 404s / empty results never live longer than 10m.
   alias_api_cache_ttl: "12h"            # env HARUKI_BACKEND_ALIAS_API_CACHE_TTL
-  alias_api_not_found_cache_ttl: "1h"   # env HARUKI_BACKEND_ALIAS_API_NOT_FOUND_CACHE_TTL
+  alias_api_not_found_cache_ttl: "10m"  # env HARUKI_BACKEND_ALIAS_API_NOT_FOUND_CACHE_TTL
   # Main listener connection limits. 0 = default, negative = unlimited.
   # write_timeout starts after the handler returns, so long renders are not cut;
   # idle_timeout stays above the reverse proxy's upstream keep-alive (Caddy 2m).

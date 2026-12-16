@@ -2,6 +2,7 @@ package chunithm
 
 import (
 	"haruki-cloud/api"
+	"haruki-cloud/config"
 	"haruki-cloud/database/chunithm/maindb"
 	"haruki-cloud/database/chunithm/maindb/chunithmmusicalias"
 
@@ -17,7 +18,8 @@ func (h *AliasHandler) GetMusicIDByAlias(c fiber.Ctx) error {
 	if !api.ValidateAlias(aliasStr) {
 		return api.JSONResponse(c, fiber.StatusBadRequest, "invalid alias")
 	}
-	return api.WithCache(c, h.svc.redisClient, CacheNSAlias, func(_ string) (any, error) {
+	opts := api.CacheOptions{KeyParams: aliasByAliasKeyParams(aliasStr)}
+	return api.WithCacheOptions(c, h.svc.redisClient, CacheNSAlias, opts, func(_ string) (any, error) {
 		rows, err := h.svc.client.ChunithmMusicAlias.
 			Query().
 			Where(chunithmmusicalias.AliasEQ(aliasStr)).
@@ -38,7 +40,11 @@ func (h *AliasHandler) GetAliasesByMusicID(c fiber.Ctx) error {
 	if musicID <= 0 {
 		return api.JSONResponse(c, fiber.StatusBadRequest, "invalid music_id")
 	}
-	return api.WithCache(c, h.svc.redisClient, CacheNSAlias, func(_ string) (any, error) {
+	opts := api.CacheOptions{
+		NotFoundTTL: config.Cfg.Backend.APICacheTTL,
+		KeyParams:   aliasByMusicIDKeyParams(musicID),
+	}
+	return api.WithCacheOptions(c, h.svc.redisClient, CacheNSAlias, opts, func(_ string) (any, error) {
 		rows, err := h.svc.client.ChunithmMusicAlias.
 			Query().
 			Where(chunithmmusicalias.MusicIDEQ(musicID)).
@@ -47,6 +53,11 @@ func (h *AliasHandler) GetAliasesByMusicID(c fiber.Ctx) error {
 			return nil, err
 		}
 		aliases := extractAliasStrings(rows)
+		if len(aliases) == 0 {
+			// Any music_id can be asked for; an empty answer is only kept
+			// for the short negative TTL.
+			return api.EmptyResult{Data: AllAliasesResponse{Aliases: aliases}}, nil
+		}
 		return AllAliasesResponse{Aliases: aliases}, nil
 	})
 }
@@ -54,8 +65,8 @@ func (h *AliasHandler) GetAliasesByMusicID(c fiber.Ctx) error {
 func registerAliasRoutes(router fiber.Router, client *maindb.Client, redisClient *redis.Client) {
 	svc := NewAliasService(client, redisClient)
 	h := NewAliasHandler(svc)
-	r := router.Group("/alias")
+	r := router.Group(aliasGroupPath)
 
-	r.Get("/music-id", h.GetMusicIDByAlias)
-	r.Get("/:music_id", h.GetAliasesByMusicID)
+	r.Get(aliasByAliasPath, h.GetMusicIDByAlias)
+	r.Get(aliasByMusicIDPath, h.GetAliasesByMusicID)
 }

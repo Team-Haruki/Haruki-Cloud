@@ -185,7 +185,7 @@ backend:                   # 服务基础配置
   allow_insecure_internal_api: false # 仅 dev/beta 时可开启；production 下强制关闭（env 也无法重新打开）
   access_log_probes: false           # true 时成功的 /readyz 探测也写访问日志；失败的探测总会记录
   alias_api_cache_ttl: "12h"         # 公开别名查询缓存（高于约 6h 的爬取间隔）；审核通过/删除别名时立即清除对应 key
-  alias_api_not_found_cache_ttl: "1h" # 公开别名查询 404 的缓存时间；负值不缓存
+  alias_api_not_found_cache_ttl: "10m" # 公开别名查询 404 的缓存时间；负值不缓存；超过 10m 按 10m 计
   read_timeout: "30s"                # 主监听读完整个请求的上限；不写或 "0s" = 默认 30s，负值不限（时长须写成带单位的字符串，裸整数无法解析）
   write_timeout: "120s"              # 写响应的上限（handler 返回后才开始计时，长渲染不受影响）；不写或 "0s" = 默认 120s；events.embedded=true 时不设（SSE 长连接）
   idle_timeout: "180s"               # keep-alive 空闲上限；不写或 "0s" = 默认 180s（高于 Caddy 上游 2m 空闲超时）
@@ -318,6 +318,19 @@ GET  /api/v2/bot/:botId/command/manifests （无请求体，不在 Noise 之内�
 适用路径：/api/v2/public/pjsk/alias/*,  /api/v2/public/chunithm/*,
           /api/v3/bot/:bot_id/auth, /api/v3/bot/:bot_id/logout
 ```
+
+公开查询的 Redis 缓存（`api.WithCacheOptions` / `api.CacheQuery`）键为
+`<namespace>:<路由模板小写>:query=<sha256|none>`，例如
+`hdb:pjsk:alias:/api/v2/public/pjsk/alias/:alias_type/:alias_type_id:query=…`。
+哈希只覆盖各路由显式列出、已校验并规范化的参数（`CacheOptions.KeyParams`，如
+`alias_type`、`alias_type_id`、`alias`、`music_id`、`version`），请求中的其他
+query 参数、路径大小写、末尾斜杠和数字前导零都不会产生新键。失效方用
+`api.BuildCacheKey` 按同一路由模板重建键（PJSK 别名见
+`api/public/pjsk/alias_cache.go`）。否定结果（`CacheableStatusError` 404、
+`EmptyResult` 空列表）只按 `NotFoundTTL` 缓存，且不超过
+`config.MaxAPINegativeCacheTTL`（10m）；未设置则不缓存。CHUNITHM
+`difficulty-info` 请求的版本不存在时返回最新版本，该结果按曲目 ID 缓存，
+不按请求的版本字符串缓存。
 
 ---
 

@@ -678,7 +678,8 @@ type BackendConfig struct {
 	// affected keys. 0 = default (12h), negative = api_cache_ttl.
 	AliasAPICacheTTL time.Duration `yaml:"alias_api_cache_ttl"`
 	// AliasAPINotFoundCacheTTL caches public alias 404s, cleared on approval.
-	// 0 = default (1h), negative = not cached.
+	// 0 = default (10m), negative = not cached; capped at
+	// MaxAPINegativeCacheTTL.
 	AliasAPINotFoundCacheTTL time.Duration `yaml:"alias_api_not_found_cache_ttl"`
 	AccessLogPath            string        `yaml:"access_log_path"`
 	// AccessLogProbes also logs successful readiness probes (/readyz).
@@ -1507,11 +1508,17 @@ var Cfg Config
 
 // The public alias-by-id crawler sweeps every 6 hours; a 12h TTL keeps one
 // sweep's keys alive through the next. 404s expire sooner because a pending
-// alias can be approved at any time (approvals also clear the key).
+// alias can be approved at any time (approvals also clear the key), and
+// because every distinct miss is a new key in the shared Redis.
 const (
 	DefaultAliasAPICacheTTL         = 12 * time.Hour
-	DefaultAliasAPINotFoundCacheTTL = time.Hour
+	DefaultAliasAPINotFoundCacheTTL = 10 * time.Minute
 )
+
+// MaxAPINegativeCacheTTL caps how long a public API keeps a negative answer
+// (404 or empty result) in Redis, whatever the configured TTL. Misses are
+// cheap to produce with arbitrary inputs, so they must not pile up for hours.
+const MaxAPINegativeCacheTTL = 10 * time.Minute
 
 // profileEnvVar selects the deployment profile and overrides the YAML profile.
 const profileEnvVar = "HARUKI_PROFILE"

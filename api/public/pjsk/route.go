@@ -8,7 +8,7 @@ import (
 )
 
 func RegisterPJSKRoutes(app *fiber.App, client *pjsk.Client, redisClient *redis.Client) {
-	group := app.Group("/api/v2/public/pjsk")
+	group := app.Group(publicPJSKPrefix)
 	// Keep alias query endpoints public; mutation/audit operations are disabled.
 	registerAliasRoutes(group, client, redisClient)
 }

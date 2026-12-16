@@ -64,7 +64,9 @@ func (h *MusicHandler) GetDifficultyInfo(c fiber.Ctx) error {
 	if version == "" {
 		return api.JSONResponse(c, fiber.StatusBadRequest, "version required")
 	}
-	key, cached, hit, err := api.CacheQuery(ctx, c, h.svc.redisClient, CacheNSMusic)
+	keyParams := musicIDKeyParams(musicID)
+	keyParams.Set("version", version)
+	key, cached, hit, err := api.CacheQuery(ctx, c, h.svc.redisClient, CacheNSMusic, keyParams)
 	if err != nil {
 		return api.InternalError(c)
 	}
@@ -89,6 +91,16 @@ func (h *MusicHandler) GetDifficultyInfo(c fiber.Ctx) error {
 	}
 	if !entchuniMusic.IsNotFound(err) {
 		return api.InternalError(c)
+	}
+	// No row for the requested version: the answer is the latest version's
+	// whatever was asked for, so it is cached once per music_id rather than
+	// once per arbitrary version string.
+	key, cached, hit, err = api.CacheQuery(ctx, c, h.svc.redisClient, CacheNSMusic, musicIDKeyParams(musicID))
+	if err != nil {
+		return api.InternalError(c)
+	}
+	if hit {
+		return api.SendCachedJSON(c, fiber.StatusOK, cached)
 	}
 	latest, err := h.svc.client.ChunithmMusicDifficulty.
 		Query().
@@ -119,7 +131,7 @@ func (h *MusicHandler) GetBasicInfo(c fiber.Ctx) error {
 	if musicID <= 0 {
 		return api.JSONResponse(c, fiber.StatusBadRequest, errInvalidMusicID)
 	}
-	key, cached, hit, err := api.CacheQuery(ctx, c, h.svc.redisClient, CacheNSMusic)
+	key, cached, hit, err := api.CacheQuery(ctx, c, h.svc.redisClient, CacheNSMusic, musicIDKeyParams(musicID))
 	if err != nil {
 		return api.InternalError(c)
 	}
@@ -154,7 +166,7 @@ func (h *MusicHandler) GetChartData(c fiber.Ctx) error {
 	if musicID <= 0 {
 		return api.JSONResponse(c, fiber.StatusBadRequest, errInvalidMusicID)
 	}
-	key, cached, hit, err := api.CacheQuery(ctx, c, h.svc.redisClient, CacheNSMusic)
+	key, cached, hit, err := api.CacheQuery(ctx, c, h.svc.redisClient, CacheNSMusic, musicIDKeyParams(musicID))
 	if err != nil {
 		return api.InternalError(c)
 	}

@@ -13,8 +13,6 @@ import (
 	"haruki-cloud/database/sekai/card"
 	"haruki-cloud/database/sekai/cardsupplie"
 	"haruki-cloud/database/sekai/event"
-	"haruki-cloud/database/sekai/gamecharacterunit"
-	"haruki-cloud/database/sekai/worldbloom"
 	"haruki-cloud/database/sekai/worldbloomchapterrankingrewardrange"
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/pjsk/notfound"
@@ -43,9 +41,11 @@ type dbEventProvider struct {
 	cardLinks   dbMasterIndex[map[int][]int64]
 	deckBonuses dbMasterIndex[map[int][]*masterdata.EventDeckBonus]
 	allEvents   dbMasterIndex[[]*masterdata.Event]
-
-	unitMu    sync.RWMutex
-	unitCache map[int]string
+	worldBlooms dbMasterIndex[map[int][]*masterdata.WorldBloom]
+	// banEvents maps a banner character ID to the region's box events
+	// (marathon or cheerful carnival with one bonus unit) whose banner card
+	// is that character's, in start order.
+	banEvents dbMasterIndex[map[int][]*masterdata.Event]
 
 	supplyMu    sync.RWMutex
 	supplyCache map[int]string
@@ -59,7 +59,6 @@ func (p *dbEventProvider) init() {
 	p.once.Do(func() {
 		p.eventCache = make(map[int]*masterdata.Event)
 		p.cardCache = make(map[int]*masterdata.Card)
-		p.unitCache = make(map[int]string)
 		p.supplyCache = make(map[int]string)
 		p.wbRangesByChapter = make(map[worldBloomChapterRankingRewardKey][]masterdata.WorldBloomChapterRankingRewardRange)
 	})
@@ -245,22 +244,31 @@ func (p *dbEventProvider) GetBannerCharacterID(ctx context.Context, eventID int)
 	if err != nil {
 		return 0, err
 	}
+	characterID, ok := selectBannerCharacterID(cards, func(supplyID int) bool {
+		return p.isFestivalCard(ctx, supplyID)
+	})
+	if !ok {
+		return 0, fmt.Errorf("no valid banner card found for event %d", eventID)
+	}
+	return characterID, nil
+}
 
-	minCardID := -1
+// selectBannerCharacterID returns the character of the lowest-ID card that is
+// not a festival card, or false when every card is a festival card.
+func selectBannerCharacterID(cards []*masterdata.Card, isFestival func(supplyID int) bool) (int, bool) {
 	var selected *masterdata.Card
 	for _, cardInfo := range cards {
-		if p.isFestivalCard(ctx, cardInfo.CardSupplyID) {
+		if cardInfo == nil || isFestival(cardInfo.CardSupplyID) {
 			continue
 		}
-		if minCardID == -1 || cardInfo.ID < minCardID {
-			minCardID = cardInfo.ID
+		if selected == nil || cardInfo.ID < selected.ID {
 			selected = cardInfo
 		}
 	}
 	if selected == nil {
-		return 0, fmt.Errorf("no valid banner card found for event %d", eventID)
+		return 0, false
 	}
-	return selected.CharacterID, nil
+	return selected.CharacterID, true
 }
 
 func (p *dbEventProvider) GetDeckBonuses(ctx context.Context, eventID int) ([]*masterdata.EventDeckBonus, error) {
@@ -283,101 +291,48 @@ func (p *dbEventProvider) GetDeckBonuses(ctx context.Context, eventID int) ([]*m
 	return result, nil
 }
 
+// GetBanEvents lists the character's box events in start order from the
+// banner index, which is built once per masterdata generation. A load error
+// yields nil and is retried on the next call.
 func (p *dbEventProvider) GetBanEvents(ctx context.Context, charID int) []*masterdata.Event {
 	p.init()
-	entities, err := p.client.Event.Query().
-		Where(event.ServerRegionEQ(p.region.String())).
-		Order(event.ByStartAt()).
-		All(ctx)
+	index, err := p.banEvents.get(ctx, "events.ban_index", p.loadBanEventIndex)
 	if err != nil {
 		return nil
 	}
-
-	result := make([]*masterdata.Event, 0)
-	for _, entity := range entities {
-		eventInfo := common.ConvertEventEntity(entity)
-		if eventInfo.EventType != "marathon" && eventInfo.EventType != "cheerful_carnival" {
-			continue
-		}
-		bannerCID, err := p.GetBannerCharacterID(ctx, eventInfo.ID)
-		if err != nil || bannerCID != charID {
-			continue
-		}
-		if !p.isBoxEvent(ctx, eventInfo.ID) {
-			continue
-		}
+	events := index[charID]
+	result := make([]*masterdata.Event, 0, len(events))
+	for _, eventInfo := range events {
 		result = append(result, common.CloneEvent(eventInfo))
 	}
 	return result
 }
 
-func (p *dbEventProvider) isBoxEvent(ctx context.Context, eventID int) bool {
-	bonuses, err := p.GetDeckBonuses(ctx, eventID)
-	if err != nil || len(bonuses) == 0 {
-		return false
-	}
-	return eventUsesSingleBonusUnit(ctx, bonuses, p.getBonusUnit)
-}
-
-func (p *dbEventProvider) getBonusUnit(ctx context.Context, gameCharacterUnitID int) (string, bool) {
-	if gameCharacterUnitID == 0 {
-		return "", false
-	}
-	p.init()
-
-	p.unitMu.RLock()
-	if cached, ok := p.unitCache[gameCharacterUnitID]; ok {
-		p.unitMu.RUnlock()
-		return cached, cached != ""
-	}
-	p.unitMu.RUnlock()
-
-	entity, err := p.client.Gamecharacterunit.Query().
-		Where(gamecharacterunit.ServerRegionEQ(p.region.String()), gamecharacterunit.GameIDEQ(int64(gameCharacterUnitID))).
-		Only(ctx)
-	if err != nil {
-		return "", false
-	}
-
-	unit, ok := normalizeEventBonusUnit(entity.Unit)
-	p.unitMu.Lock()
-	p.unitCache[gameCharacterUnitID] = unit
-	p.unitMu.Unlock()
-	return unit, ok
-}
-
+// GetWorldBloomChapters serves an event's chapters in chapter start order
+// from the region's world bloom index, else from the local files when the
+// database has none for the event or the index cannot be loaded.
 func (p *dbEventProvider) GetWorldBloomChapters(ctx context.Context, eventID int) []*masterdata.WorldBloom {
-	items, err := p.client.Worldbloom.Query().
-		Where(worldbloom.ServerRegionEQ(p.region.String()), worldbloom.EventIDEQ(int64(eventID))).
-		Order(worldbloom.ByChapterStartAt()).
-		All(ctx)
+	byEvent, err := p.worldBloomIndex(ctx)
 	if err != nil {
 		if p.local != nil {
 			return p.local.GetWorldBloomChapters(ctx, eventID)
 		}
 		return nil
 	}
-
-	result := make([]*masterdata.WorldBloom, 0, len(items))
-	for _, item := range items {
-		var gameCharacterID *int
-		if item.GameCharacterID != 0 {
-			gameCharacterID = new(int(item.GameCharacterID))
+	chapters := byEvent[eventID]
+	if len(chapters) == 0 {
+		if p.local != nil {
+			return p.local.GetWorldBloomChapters(ctx, eventID)
 		}
-		result = append(result, &masterdata.WorldBloom{
-			ID:              item.ID,
-			EventID:         int(item.EventID),
-			GameCharacterID: gameCharacterID,
-			ChapterNo:       int(item.ChapterNo),
-			ChapterStartAt:  item.ChapterStartAt,
-			AggregateAt:     item.AggregateAt,
-			ChapterEndAt:    item.ChapterEndAt,
-			IsSupplemental:  item.IsSupplemental,
-			ChapterType:     item.WorldBloomChapterType,
-		})
+		return []*masterdata.WorldBloom{}
 	}
-	if len(result) == 0 && p.local != nil {
-		return p.local.GetWorldBloomChapters(ctx, eventID)
+	result := make([]*masterdata.WorldBloom, 0, len(chapters))
+	for _, chapter := range chapters {
+		clone := *chapter
+		if chapter.GameCharacterID != nil {
+			clone.GameCharacterID = new(*chapter.GameCharacterID)
+		}
+		result = append(result, &clone)
 	}
 	return result
 }
@@ -504,33 +459,55 @@ func (p *dbEventProvider) getCardsByIDs(ctx context.Context, ids []int64) ([]*ma
 		return result, nil
 	}
 
-	entities, err := p.client.Card.Query().
-		Where(card.ServerRegionEQ(p.region.String()), card.GameIDIn(missing...)).
-		All(ctx)
+	fetched, err := p.fetchCards(ctx, missing, generation)
 	if err != nil {
 		return nil, err
 	}
-
-	p.cardMu.Lock()
-	for _, entity := range entities {
-		model, err := common.ConvertCardEntity(entity)
-		if err != nil {
-			p.cardMu.Unlock()
-			return nil, err
-		}
-		if p.cardGeneration == generation {
-			p.cardCache[model.ID] = model
-		}
-		for _, idx := range missingIndex[int64(model.ID)] {
+	for id, model := range fetched {
+		for _, idx := range missingIndex[int64(id)] {
 			result[idx] = common.CloneCard(model)
 		}
 	}
-	p.cardMu.Unlock()
 
 	for idx, item := range result {
 		if item == nil {
 			return nil, fmt.Errorf("card not found for id %d", ids[idx])
 		}
+	}
+	return result, nil
+}
+
+// eventCardQueryChunk bounds the IN list of one card query.
+const eventCardQueryChunk = 500
+
+// fetchCards queries the cards by game ID and caches them when generation is
+// still current. Missing IDs are absent from the result; a query or convert
+// error returns no result and caches nothing from the failing chunk.
+func (p *dbEventProvider) fetchCards(ctx context.Context, ids []int64, generation uint64) (map[int]*masterdata.Card, error) {
+	result := make(map[int]*masterdata.Card, len(ids))
+	for chunk := range slices.Chunk(ids, eventCardQueryChunk) {
+		entities, err := p.client.Card.Query().
+			Where(card.ServerRegionEQ(p.region.String()), card.GameIDIn(chunk...)).
+			All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		models := make([]*masterdata.Card, 0, len(entities))
+		for _, entity := range entities {
+			model, err := common.ConvertCardEntity(entity)
+			if err != nil {
+				return nil, err
+			}
+			models = append(models, model)
+		}
+		p.cardMu.Lock()
+		for _, model := range models {
+			if p.cardGeneration == generation {
+				p.cardCache[model.ID] = model
+			}
+			result[model.ID] = model
+		}
+		p.cardMu.Unlock()
 	}
 	return result, nil
 }

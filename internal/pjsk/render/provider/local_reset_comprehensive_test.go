@@ -197,8 +197,9 @@ func TestDatabaseProviderResetMasterdataCacheClearsAllCachesAndFallbacks(t *test
 	events.init()
 	events.eventCache[1] = &masterdata.Event{ID: 1}
 	events.cardCache[1] = &masterdata.Card{ID: 1}
-	events.unitCache[1] = "idol"
 	events.supplyCache[1] = "limited"
+	events.banEvents.value, events.banEvents.loaded = map[int][]*masterdata.Event{1: {{ID: 1}}}, true
+	events.worldBlooms.value, events.worldBlooms.loaded = map[int][]*masterdata.WorldBloom{1: {{ID: 1}}}, true
 
 	educationStore := resetTestDirtyStore("education")
 	education := &dbEducationProvider{store: educationStore}
@@ -318,8 +319,10 @@ func TestDatabaseProviderResetMasterdataCacheClearsAllCachesAndFallbacks(t *test
 	resetTestRequireStoreReset(t, "event fallback", eventStore)
 	resetTestRequireEmptyMap(t, "events.eventCache", events.eventCache)
 	resetTestRequireEmptyMap(t, "events.cardCache", events.cardCache)
-	resetTestRequireEmptyMap(t, "events.unitCache", events.unitCache)
 	resetTestRequireEmptyMap(t, "events.supplyCache", events.supplyCache)
+	if events.banEvents.isLoaded() || events.worldBlooms.isLoaded() {
+		t.Error("event ban and world bloom indexes were not reset")
+	}
 	resetTestRequireLazyCachesReset(t, localChecks)
 
 	resetTestRequireStoreReset(t, "education fallback", educationStore)

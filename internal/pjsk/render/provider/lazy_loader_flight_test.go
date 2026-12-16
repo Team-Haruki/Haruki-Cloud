@@ -290,3 +290,74 @@ func TestLocalStoreConcurrentColdReadsShareOneRead(t *testing.T) {
 		testutil.Require(t, got == `[1]`, "reader %d = %q", i, got)
 	}
 }
+
+func TestDBStampIndexLoadSurvivesCancelledLeader(t *testing.T) {
+	ctx := context.Background()
+	provider := openProviderBehaviorDB(t, "stamp_flight")
+	client := provider.client
+	_, err := client.Stamp.Create().
+		SetGameID(40).
+		SetAssetbundleName("stamp0040").
+		SetCharacterId1(1).
+		SetCharacterId2(2).
+		SetServerRegion(renderregion.JP.String()).
+		Save(ctx)
+	testutil.Require(t, err == nil, "create stamp: %v", err)
+
+	var queries atomic.Int32
+	started := make(chan struct{})
+	release := make(chan struct{})
+	client.Stamp.Intercept(holdQueries(&queries, started, release))
+
+	leaderCtx, cancelLeader := context.WithCancel(ctx)
+	leaderDone := make(chan error, 1)
+	go func() {
+		_, err := provider.stamps.GetAll(leaderCtx)
+		leaderDone <- err
+	}()
+	<-started
+
+	const waiters = 4
+	results := make([][]int, waiters)
+	errs := make([]error, waiters)
+	var wg sync.WaitGroup
+	for i := range waiters {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			stamps, err := provider.stamps.GetAll(ctx)
+			errs[i] = err
+			for _, stamp := range stamps {
+				results[i] = append(results[i], stamp.ID)
+			}
+		}()
+	}
+
+	// The leader's request goes away while the query is still running. It
+	// returns at once with its own error; the load keeps going for waiters.
+	cancelLeader()
+	select {
+	case err := <-leaderDone:
+		testutil.Require(t, errors.Is(err, context.Canceled), "cancelled leader err = %v, want context.Canceled", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("cancelled leader stayed blocked on the shared stamp load")
+	}
+	close(release)
+	wg.Wait()
+
+	for i := range waiters {
+		testutil.Require(t, errs[i] == nil, "waiter %d err = %v", i, errs[i])
+		testutil.Require(t, len(results[i]) == 1 && results[i][0] == 40, "waiter %d stamps = %v, want [40]", i, results[i])
+	}
+	testutil.Require(t, queries.Load() == 1, "stamp index ran %d queries, want 1", queries.Load())
+
+	cached, err := provider.stamps.GetAll(ctx)
+	testutil.Require(t, err == nil && len(cached) == 1, "cached stamps = %+v, %v", cached, err)
+	testutil.Require(t, queries.Load() == 1, "cached lookup queried again: %d", queries.Load())
+
+	// A reset drops the index; the next read loads it again.
+	provider.stamps.resetMasterdataCache()
+	reloaded, err := provider.stamps.GetAll(ctx)
+	testutil.Require(t, err == nil && len(reloaded) == 1, "reloaded stamps = %+v, %v", reloaded, err)
+	testutil.Require(t, queries.Load() == 2, "stamp reload queries = %d, want 2", queries.Load())
+}

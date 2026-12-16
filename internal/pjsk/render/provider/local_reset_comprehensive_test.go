@@ -167,7 +167,8 @@ func TestDatabaseProviderResetMasterdataCacheClearsAllCachesAndFallbacks(t *test
 	gachas.cardCache[1] = &masterdata.Card{ID: 1}
 	gachas.ceilCache[1] = "ceil"
 
-	stamps := &dbStampProvider{loaded: true, stamps: []masterdata.Stamp{{ID: 1}}}
+	stamps := &dbStampProvider{}
+	stamps.stamps.value, stamps.stamps.loaded = []masterdata.Stamp{{ID: 1}}, true
 
 	frames := &dbPlayerFrameProvider{}
 	frames.init()
@@ -285,8 +286,8 @@ func TestDatabaseProviderResetMasterdataCacheClearsAllCachesAndFallbacks(t *test
 	if gachas.gachas != nil {
 		t.Errorf("gacha list was not reset: %#v", gachas.gachas)
 	}
-	if stamps.loaded || stamps.stamps != nil {
-		t.Errorf("stamp cache was not reset: loaded=%t stamps=%#v", stamps.loaded, stamps.stamps)
+	if stamps.stamps.isLoaded() || stamps.stamps.value != nil {
+		t.Errorf("stamp cache was not reset: loaded=%t stamps=%#v", stamps.stamps.isLoaded(), stamps.stamps.value)
 	}
 	resetTestRequireEmptyMap(t, "frames.frameCache", frames.frameCache)
 	resetTestRequireEmptyMap(t, "frames.groupCache", frames.groupCache)

@@ -128,10 +128,7 @@ func (p *dbStampProvider) resetMasterdataCache() {
 	if p == nil {
 		return
 	}
-	p.mu.Lock()
-	p.loaded = false
-	p.stamps = nil
-	p.mu.Unlock()
+	p.stamps.reset()
 }
 
 func (p *dbPlayerFrameProvider) resetMasterdataCache() {

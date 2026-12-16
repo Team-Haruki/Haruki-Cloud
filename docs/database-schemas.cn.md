@@ -184,13 +184,6 @@ IMS 出错或超时一律拒绝上传（不计违规次数），失败结果不�
 
 旧的按 URL 缓存的 `image_mod_cache` 表已不再读写；auto-migrate 不会删表，确认无用后可手动 `DROP TABLE image_mod_cache`。
 
-------|------|------|------|
-| `id` | int | PK, immutable | 主键 |
-| `url` | string(2048) | NOT NULL, UNIQUE | 被审核的图片 URL |
-| `haruki_user_id` | int | optional | 提交图片的 Haruki 用户 ID（index） |
-| `result` | string(20) | NOT NULL | 审核建议：`Pass` / `Review` / `Block` |
-| `created_at` | time | immutable | 记录时间 |
-
 ---
 
 ## 5. CHUNITHM 数据库（分两库）

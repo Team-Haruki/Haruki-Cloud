@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"haruki-cloud/internal/core/upstream"
 	"haruki-cloud/internal/core/urlhost"
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/render/assets"
@@ -41,11 +42,14 @@ type housingCompetitionBannerCache struct {
 // to the source).
 func newHousingCompetitionBannerCache(store storage.Store, reader *assets.AssetReader, hosts *urlhost.Set) *housingCompetitionBannerCache {
 	return &housingCompetitionBannerCache{
-		store:      store,
-		reader:     reader,
-		hosts:      hosts,
-		httpClient: &http.Client{Timeout: housingCompetitionBannerHTTPTimeout},
-		synced:     make(map[string]struct{}),
+		store:  store,
+		reader: reader,
+		hosts:  hosts,
+		httpClient: &http.Client{
+			Timeout:   housingCompetitionBannerHTTPTimeout,
+			Transport: upstream.NewTunedTransport(upstream.TunedTransportConfig{MaxIdleConnsPerHost: 4}),
+		},
+		synced: make(map[string]struct{}),
 	}
 }
 

@@ -105,6 +105,7 @@ func New(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Client, cfg Config) *Ap
 		HousingCompetitionCacheStore:      cfg.MySekaiHousingCompetitionCacheStore,
 		HousingCompetitionStatsCacheKey:   cfg.MySekaiHousingCompetitionCacheKey,
 		HousingCompetitionRefreshInterval: cfg.MySekaiHousingCompetitionRefreshInterval,
+		FixtureFriendcodes:                cfg.MySekaiFixtureFriendcodes,
 	})
 
 	aliasService := cfg.Aliases

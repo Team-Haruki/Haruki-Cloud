@@ -628,6 +628,16 @@ func ApplyEnvOverrides(cfg *Config) error {
 	envStr("HARUKI_PJSK_RENDER_SK_FORECAST_CACHE_PATH", &cfg.PJSKRender.SKForecast.CachePath)
 	envStr("HARUKI_PJSK_RENDER_MYSEKAI_HOUSING_COMPETITION_CACHE_PATH", &cfg.PJSKRender.MySekaiHousingCompetition.CachePath)
 	envDuration("HARUKI_PJSK_RENDER_MYSEKAI_HOUSING_COMPETITION_REFRESH_INTERVAL", &cfg.PJSKRender.MySekaiHousingCompetition.RefreshInterval)
+	envStr("HARUKI_PJSK_RENDER_SK_FORECAST_THIRTY_THREE_KIT_URL", &cfg.PJSKRender.SKForecast.ThirtyThreeKitURL)
+	envStr("HARUKI_PJSK_RENDER_SK_FORECAST_MOESEKAI_BASE_URL", &cfg.PJSKRender.SKForecast.MoesekaiBaseURL)
+	envStr("HARUKI_PJSK_RENDER_SK_FORECAST_SNOWY_LEGACY_BASE_URL", &cfg.PJSKRender.SKForecast.SnowyLegacyBaseURL)
+	envStr("HARUKI_PJSK_RENDER_SK_FORECAST_SEKARUN_BASE_URL", &cfg.PJSKRender.SKForecast.SekaRunBaseURL)
+	envBool("HARUKI_PJSK_RENDER_MYSEKAI_FIXTURE_FRIENDCODES_DISABLED", &cfg.PJSKRender.MySekaiFixtureFriendcodes.Disabled)
+	envStr("HARUKI_PJSK_RENDER_MYSEKAI_FIXTURE_FRIENDCODES_URL", &cfg.PJSKRender.MySekaiFixtureFriendcodes.URL)
+	envStr("HARUKI_PJSK_RENDER_MYSEKAI_FIXTURE_FRIENDCODES_LABEL", &cfg.PJSKRender.MySekaiFixtureFriendcodes.Label)
+	envDuration("HARUKI_PJSK_RENDER_MYSEKAI_FIXTURE_FRIENDCODES_TTL", &cfg.PJSKRender.MySekaiFixtureFriendcodes.TTL)
+	envDuration("HARUKI_PJSK_RENDER_MYSEKAI_FIXTURE_FRIENDCODES_FAILURE_TTL", &cfg.PJSKRender.MySekaiFixtureFriendcodes.FailureTTL)
+	envDuration("HARUKI_PJSK_RENDER_MYSEKAI_FIXTURE_FRIENDCODES_TIMEOUT", &cfg.PJSKRender.MySekaiFixtureFriendcodes.Timeout)
 	envStr("HARUKI_PJSK_RENDER_DECK_RECOMMEND_SERVICE_BASE_URL", &cfg.PJSKRender.DeckRecommend.ServiceBaseURL)
 	envStr("HARUKI_PJSK_RENDER_DECK_RECOMMEND_MASTERDATA_DIR", &cfg.PJSKRender.DeckRecommend.MasterdataDir)
 	envDuration("HARUKI_PJSK_RENDER_DECK_RECOMMEND_MASTERDATA_REFRESH_INTERVAL", &cfg.PJSKRender.DeckRecommend.MasterdataRefreshInterval)
@@ -1070,11 +1080,31 @@ type SKForecastConfig struct {
 	LocalBaseURL string `yaml:"local_base_url"`
 	ProxyURL     string `yaml:"proxy_url"` // HTTP proxy for the third-party forecast sources only
 	CachePath    string `yaml:"cache_path"`
+	// Third-party forecast source locations; empty selects the built-in
+	// defaults. ThirtyThreeKitURL is the full predict.json URL, the others
+	// are base URLs.
+	ThirtyThreeKitURL  string `yaml:"thirty_three_kit_url"`
+	MoesekaiBaseURL    string `yaml:"moesekai_base_url"`
+	SnowyLegacyBaseURL string `yaml:"snowy_legacy_base_url"`
+	SekaRunBaseURL     string `yaml:"sekarun_base_url"`
 }
 
 type MySekaiHousingCompetitionConfig struct {
 	CachePath       string        `yaml:"cache_path"`
 	RefreshInterval time.Duration `yaml:"refresh_interval"`
+}
+
+// MySekaiFixtureFriendcodesConfig configures the third-party fixture
+// friend-code source shown on MySekai fixture cards. Zero values select the
+// built-in defaults (pjsk-static.8823.eu.org, 3h TTL, 5m failure TTL, 10s
+// timeout).
+type MySekaiFixtureFriendcodesConfig struct {
+	Disabled   bool          `yaml:"disabled"`
+	URL        string        `yaml:"url"`
+	Label      string        `yaml:"label"`
+	TTL        time.Duration `yaml:"ttl"`
+	FailureTTL time.Duration `yaml:"failure_ttl"`
+	Timeout    time.Duration `yaml:"timeout"`
 }
 
 type Preview3DConfig struct {
@@ -1128,6 +1158,7 @@ type PJSKRenderConfig struct {
 	MusicMeta                 MusicMetaConfig                 `yaml:"music_meta"`
 	SKForecast                SKForecastConfig                `yaml:"sk_forecast"`
 	MySekaiHousingCompetition MySekaiHousingCompetitionConfig `yaml:"mysekai_housing_competition"`
+	MySekaiFixtureFriendcodes MySekaiFixtureFriendcodesConfig `yaml:"mysekai_fixture_friendcodes"`
 	Preview3D                 Preview3DConfig                 `yaml:"preview_3d"`
 	DeckRecommend             DeckRecommendConfig             `yaml:"deck_recommend"`
 	Storage                   StorageConfig                   `yaml:"storage"`

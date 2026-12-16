@@ -192,6 +192,7 @@ func NewController(drawingClient *drawing.HarukiDrawingClient, snapshot snapshot
 			reader,
 			mdOpts.AssetHosts,
 		),
+		friendcodes: newFixtureFriendcodeSource(mdOpts.FixtureFriendcodes),
 	}
 }
 

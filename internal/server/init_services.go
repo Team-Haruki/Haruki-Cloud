@@ -43,6 +43,8 @@ import (
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	renderassets "haruki-cloud/internal/pjsk/render/assets"
 	rendercostume "haruki-cloud/internal/pjsk/render/costume"
+	rendermysekai "haruki-cloud/internal/pjsk/render/mysekai"
+	rendersk "haruki-cloud/internal/pjsk/render/sk"
 )
 
 // renderRuntimeServices are the services built before the render runtime
@@ -251,8 +253,22 @@ func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logge
 		SKForecast: renderapp.SKForecastConfig{
 			LocalBaseURL: harukiConfig.Cfg.PJSKRender.SKForecast.LocalBaseURL,
 			ProxyURL:     harukiConfig.Cfg.PJSKRender.SKForecast.ProxyURL,
-			CacheStore:   cacheTargets.forecast,
-			CacheKey:     cacheTargets.forecastKey,
+			Sources: rendersk.ForecastSourceURLs{
+				ThirtyThreeKit: harukiConfig.Cfg.PJSKRender.SKForecast.ThirtyThreeKitURL,
+				Moesekai:       harukiConfig.Cfg.PJSKRender.SKForecast.MoesekaiBaseURL,
+				SnowyLegacy:    harukiConfig.Cfg.PJSKRender.SKForecast.SnowyLegacyBaseURL,
+				SekaRun:        harukiConfig.Cfg.PJSKRender.SKForecast.SekaRunBaseURL,
+			},
+			CacheStore: cacheTargets.forecast,
+			CacheKey:   cacheTargets.forecastKey,
+		},
+		MySekaiFixtureFriendcodes: rendermysekai.FixtureFriendcodeConfig{
+			Disabled:   harukiConfig.Cfg.PJSKRender.MySekaiFixtureFriendcodes.Disabled,
+			URL:        harukiConfig.Cfg.PJSKRender.MySekaiFixtureFriendcodes.URL,
+			Label:      harukiConfig.Cfg.PJSKRender.MySekaiFixtureFriendcodes.Label,
+			TTL:        harukiConfig.Cfg.PJSKRender.MySekaiFixtureFriendcodes.TTL,
+			FailureTTL: harukiConfig.Cfg.PJSKRender.MySekaiFixtureFriendcodes.FailureTTL,
+			Timeout:    harukiConfig.Cfg.PJSKRender.MySekaiFixtureFriendcodes.Timeout,
 		},
 		MySekaiHousingCompetitionCacheStore:      cacheTargets.housing,
 		MySekaiHousingCompetitionCacheKey:        cacheTargets.housingKey,

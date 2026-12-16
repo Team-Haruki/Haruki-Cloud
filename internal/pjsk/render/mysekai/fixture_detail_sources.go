@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"haruki-cloud/internal/core/upstream"
 	"haruki-cloud/internal/observability/commandtrace"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	renderassets "haruki-cloud/internal/pjsk/render/assets"
@@ -25,17 +26,17 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
+// Defaults of the third-party fixture friend-code source
+// (pjsk_render.mysekai_fixture_friendcodes).
+const (
+	DefaultFixtureFriendcodeURL        = "https://pjsk-static.8823.eu.org/api/fixtures/"
+	DefaultFixtureFriendcodeLabel      = "sekai.8823.eu.org"
+	DefaultFixtureFriendcodeTTL        = 3 * time.Hour
+	DefaultFixtureFriendcodeFailureTTL = 5 * time.Minute
+	DefaultFixtureFriendcodeTimeout    = 10 * time.Second
+)
+
 var (
-	sekai8823FixtureFriendcodeURL = "https://pjsk-static.8823.eu.org/api/fixtures/"
-	sekai8823FixtureFriendcodeTTL = 3 * time.Hour
-	sekai8823FixtureHTTPClient    = &http.Client{Timeout: 10 * time.Second}
-
-	fixtureFriendcodeCacheMu        sync.Mutex
-	fixtureFriendcodeCacheFetchedAt time.Time
-	fixtureFriendcodeCacheByID      map[int][]string
-	fixtureFriendcodeCacheFlight    singleflight.Group
-	mysekaiRunFixtureCodeCache      sync.Map
-
 	fixtureFriendcodeRowRE = regexp.MustCompile(`(?is)<tr[^>]*>.*?</tr>`)
 	fixtureFriendcodeTdRE  = regexp.MustCompile(`(?is)<td[^>]*>(.*?)</td>`)
 	fixtureFriendcodeTagRE = regexp.MustCompile(`(?is)<[^>]+>`)
@@ -47,6 +48,77 @@ var (
 	errFixtureFriendcodeResponseTooLarge = errors.New("fixture friendcodes: response exceeds size limit")
 	errFixtureFriendcodeInvalidResponse  = errors.New("fixture friendcodes: invalid JSON response")
 )
+
+// FixtureFriendcodeConfig configures the third-party fixture friend-code
+// source. Zero fields select the Default* values; Disabled skips the remote
+// source (the local my.sekai.run export still answers).
+type FixtureFriendcodeConfig struct {
+	Disabled bool
+	URL      string
+	// Label names the source on the rendered fixture card.
+	Label string
+	// TTL keeps a successful response; FailureTTL suppresses refetches after
+	// a failed one, so an outage costs one timeout per FailureTTL instead of
+	// one per request. Timeout bounds one fetch.
+	TTL        time.Duration
+	FailureTTL time.Duration
+	Timeout    time.Duration
+	// Transport is the HTTP transport; nil builds a tuned upstream transport.
+	Transport http.RoundTripper
+}
+
+// fixtureFriendcodeSource is the Controller-owned cache of the remote
+// friend-code index and the local my.sekai.run export index. Request-scoped
+// controller clones share one instance.
+type fixtureFriendcodeSource struct {
+	disabled   bool
+	url        string
+	label      string
+	ttl        time.Duration
+	failureTTL time.Duration
+	timeout    time.Duration
+	client     *http.Client
+
+	mu          sync.Mutex
+	fetchedAt   time.Time
+	byID        map[int][]string
+	failedUntil time.Time
+	flight      singleflight.Group
+
+	localIndex sync.Map
+}
+
+func newFixtureFriendcodeSource(cfg FixtureFriendcodeConfig) *fixtureFriendcodeSource {
+	source := &fixtureFriendcodeSource{
+		disabled:   cfg.Disabled,
+		url:        strings.TrimSpace(cfg.URL),
+		label:      strings.TrimSpace(cfg.Label),
+		ttl:        cfg.TTL,
+		failureTTL: cfg.FailureTTL,
+		timeout:    cfg.Timeout,
+	}
+	if source.url == "" {
+		source.url = DefaultFixtureFriendcodeURL
+	}
+	if source.label == "" {
+		source.label = DefaultFixtureFriendcodeLabel
+	}
+	if source.ttl <= 0 {
+		source.ttl = DefaultFixtureFriendcodeTTL
+	}
+	if source.failureTTL <= 0 {
+		source.failureTTL = DefaultFixtureFriendcodeFailureTTL
+	}
+	if source.timeout <= 0 {
+		source.timeout = DefaultFixtureFriendcodeTimeout
+	}
+	transport := cfg.Transport
+	if transport == nil {
+		transport = upstream.NewTunedTransport(upstream.TunedTransportConfig{MaxIdleConnsPerHost: 2})
+	}
+	source.client = &http.Client{Timeout: source.timeout, Transport: transport}
+	return source
+}
 
 type fixtureFriendcodePayload struct {
 	Fixtures []struct {
@@ -142,8 +214,8 @@ func (c *Controller) fixtureFriendcodes(region renderregion.Value, fixtureID int
 	if !sketchable || fixtureID <= 0 || !strings.EqualFold(renderregion.WithDefault(region).String(), renderregion.JP.String()) {
 		return nil, ""
 	}
-	if codes := loadSekai8823FixtureFriendcodes(c.requestCtx, fixtureID); len(codes) > 0 {
-		return codes, "sekai.8823.eu.org"
+	if codes := c.friendcodes.load(c.requestCtx, fixtureID); len(codes) > 0 {
+		return codes, c.friendcodes.label
 	}
 	if codes := c.loadMySekaiRunFixtureFriendcodes(region, fixtureName); len(codes) > 0 {
 		return codes, "my.sekai.run"
@@ -151,75 +223,43 @@ func (c *Controller) fixtureFriendcodes(region renderregion.Value, fixtureID int
 	return nil, ""
 }
 
-func loadSekai8823FixtureFriendcodes(ctx context.Context, fixtureID int) []string {
+// cachedLocked returns the fresh remote index. While a recent failure
+// suppresses refetches it returns the last good (stale) index, nil when
+// there is none. Callers hold s.mu.
+func (s *fixtureFriendcodeSource) cachedLocked(now time.Time) (map[int][]string, bool) {
+	if s.byID != nil && now.Before(s.fetchedAt.Add(s.ttl)) {
+		return s.byID, true
+	}
+	if now.Before(s.failedUntil) {
+		return s.byID, true
+	}
+	return nil, false
+}
+
+// load returns up to four friend codes of fixtureID from the remote source.
+// It is nil-receiver safe and returns nil when the source is disabled or
+// lists no codes. A failed fetch is negatively cached for failureTTL, during
+// which the last good index (if any) keeps answering.
+func (s *fixtureFriendcodeSource) load(ctx context.Context, fixtureID int) []string {
+	if s == nil || s.disabled {
+		return nil
+	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	finishLookup := commandtrace.MeasureOperation(ctx, "fixture_friendcodes.cache_lookup")
-	fixtureFriendcodeCacheMu.Lock()
-	now := time.Now()
-	if fixtureFriendcodeCacheByID != nil && now.Before(fixtureFriendcodeCacheFetchedAt.Add(sekai8823FixtureFriendcodeTTL)) {
-		codes := limitFixtureFriendcodes(fixtureFriendcodeCacheByID[fixtureID])
-		fixtureFriendcodeCacheMu.Unlock()
-		finishLookup()
-		return codes
-	}
-	fixtureFriendcodeCacheMu.Unlock()
+	s.mu.Lock()
+	cache, ok := s.cachedLocked(time.Now())
+	s.mu.Unlock()
 	finishLookup()
+	if ok {
+		return limitFixtureFriendcodes(cache[fixtureID])
+	}
 
 	finishWait := commandtrace.MeasureOperation(ctx, "fixture_friendcodes.wait")
 	callerToken := new(fixtureFriendcodeFlightToken)
-	resultCh := fixtureFriendcodeCacheFlight.DoChan("all", func() (any, error) {
-		timeout := sekai8823FixtureHTTPClient.Timeout
-		if timeout <= 0 {
-			timeout = 10 * time.Second
-		}
-		detached := context.Background()
-		detached = logger.WithContextAttrs(detached, slog.Bool("shared_work", true))
-		sharedBase, cancel := context.WithTimeout(detached, timeout)
-		defer cancel()
-		sharedCtx, trace := commandtrace.WithNewTrace(sharedBase)
-
-		fixtureFriendcodeCacheMu.Lock()
-		now := time.Now()
-		if fixtureFriendcodeCacheByID != nil && now.Before(fixtureFriendcodeCacheFetchedAt.Add(sekai8823FixtureFriendcodeTTL)) {
-			cache := fixtureFriendcodeCacheByID
-			fixtureFriendcodeCacheMu.Unlock()
-			return fixtureFriendcodeFlightResult{cache: cache, operations: trace.Snapshot().Operations, leader: callerToken}, nil
-		}
-		fixtureFriendcodeCacheMu.Unlock()
-
-		req, err := http.NewRequestWithContext(sharedCtx, http.MethodGet, sekai8823FixtureFriendcodeURL, nil)
-		if err != nil {
-			return fixtureFriendcodeFlightResult{operations: trace.Snapshot().Operations, leader: callerToken}, nil
-		}
-		finishHTTP := commandtrace.MeasureOperation(sharedCtx, "fixture_friendcodes.http")
-		resp, err := sekai8823FixtureHTTPClient.Do(req)
-		finishHTTP()
-		if err != nil {
-			return fixtureFriendcodeFlightResult{operations: trace.Snapshot().Operations, leader: callerToken}, nil
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			return fixtureFriendcodeFlightResult{operations: trace.Snapshot().Operations, leader: callerToken}, nil
-		}
-
-		finishDecode := commandtrace.MeasureOperation(sharedCtx, "fixture_friendcodes.decode")
-		payload, decodeErr := decodeFixtureFriendcodePayload(resp.Body)
-		finishDecode()
-		if decodeErr != nil {
-			return fixtureFriendcodeFlightResult{operations: trace.Snapshot().Operations, leader: callerToken}, nil
-		}
-
-		cache := make(map[int][]string, len(payload.Fixtures))
-		for _, item := range payload.Fixtures {
-			cache[item.ID] = normalizeFixtureFriendcodes(item.FriendCodes)
-		}
-		fixtureFriendcodeCacheMu.Lock()
-		fixtureFriendcodeCacheByID = cache
-		fixtureFriendcodeCacheFetchedAt = now
-		fixtureFriendcodeCacheMu.Unlock()
-		return fixtureFriendcodeFlightResult{cache: cache, operations: trace.Snapshot().Operations, leader: callerToken}, nil
+	resultCh := s.flight.DoChan("all", func() (any, error) {
+		return s.fetch(ctx, callerToken), nil
 	})
 	select {
 	case <-ctx.Done():
@@ -237,6 +277,69 @@ func loadSekai8823FixtureFriendcodes(ctx context.Context, fixtureID int) []strin
 		}
 		return limitFixtureFriendcodes(result.cache[fixtureID])
 	}
+}
+
+// fetch downloads the remote index detached from the caller, bounded by the
+// source timeout. A failure is remembered for failureTTL.
+func (s *fixtureFriendcodeSource) fetch(parent context.Context, callerToken *fixtureFriendcodeFlightToken) fixtureFriendcodeFlightResult {
+	detached := logger.WithContextAttrs(logger.DetachedContext(parent), slog.Bool("shared_work", true))
+	sharedBase, cancel := context.WithTimeout(detached, s.timeout)
+	defer cancel()
+	sharedCtx, trace := commandtrace.WithNewTrace(sharedBase)
+	complete := func(cache map[int][]string) fixtureFriendcodeFlightResult {
+		return fixtureFriendcodeFlightResult{cache: cache, operations: trace.Snapshot().Operations, leader: callerToken}
+	}
+
+	s.mu.Lock()
+	if cache, ok := s.cachedLocked(time.Now()); ok {
+		s.mu.Unlock()
+		return complete(cache)
+	}
+	s.mu.Unlock()
+
+	cache, err := s.download(sharedCtx)
+	now := time.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err != nil {
+		// Keep serving the last good index, if any, for the failure window.
+		s.failedUntil = now.Add(s.failureTTL)
+		commandtrace.RecordOperation(sharedCtx, "fixture_friendcodes.failed", 0)
+		logger.DebugContext(sharedCtx, "fixture friendcode source unavailable", "error_type", fmt.Sprintf("%T", err))
+		return complete(s.byID)
+	}
+	s.byID = cache
+	s.fetchedAt = now
+	s.failedUntil = time.Time{}
+	return complete(cache)
+}
+
+func (s *fixtureFriendcodeSource) download(ctx context.Context) (map[int][]string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.url, nil)
+	if err != nil {
+		return nil, err
+	}
+	finishHTTP := commandtrace.MeasureOperation(ctx, "fixture_friendcodes.http")
+	resp, err := s.client.Do(req)
+	finishHTTP()
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("fixture friendcodes: status %d", resp.StatusCode)
+	}
+	finishDecode := commandtrace.MeasureOperation(ctx, "fixture_friendcodes.decode")
+	payload, err := decodeFixtureFriendcodePayload(resp.Body)
+	finishDecode()
+	if err != nil {
+		return nil, err
+	}
+	cache := make(map[int][]string, len(payload.Fixtures))
+	for _, item := range payload.Fixtures {
+		cache[item.ID] = normalizeFixtureFriendcodes(item.FriendCodes)
+	}
+	return cache, nil
 }
 
 func decodeFixtureFriendcodePayload(reader io.Reader) (fixtureFriendcodePayload, error) {
@@ -274,7 +377,7 @@ func (c *Controller) loadMySekaiRunFixtureFriendcodes(region renderregion.Value,
 		signature := ""
 		if statErr == nil {
 			signature = info.ModTime().UTC().Format(time.RFC3339Nano) + "|" + fmt.Sprint(info.Size())
-			if cached, ok := mysekaiRunFixtureCodeCache.Load(fullPath); ok {
+			if cached, ok := c.friendcodes.localIndexFor(fullPath); ok {
 				entry, _ := cached.(mysekaiRunFixtureCodeCacheEntry)
 				if entry.signature == signature && entry.index != nil {
 					finishLookup()
@@ -292,8 +395,8 @@ func (c *Controller) loadMySekaiRunFixtureFriendcodes(region renderregion.Value,
 		finishParse := commandtrace.MeasureOperation(c.requestCtx, "fixture_friendcodes.local_parse")
 		index := indexFixtureFriendcodesFromHTML(string(data))
 		finishParse()
-		if signature != "" {
-			mysekaiRunFixtureCodeCache.Store(fullPath, mysekaiRunFixtureCodeCacheEntry{
+		if signature != "" && c.friendcodes != nil {
+			c.friendcodes.localIndex.Store(fullPath, mysekaiRunFixtureCodeCacheEntry{
 				signature: signature,
 				index:     index,
 			})
@@ -301,6 +404,13 @@ func (c *Controller) loadMySekaiRunFixtureFriendcodes(region renderregion.Value,
 		return limitFixtureFriendcodes(index[fixtureName])
 	}
 	return nil
+}
+
+func (s *fixtureFriendcodeSource) localIndexFor(path string) (any, bool) {
+	if s == nil {
+		return nil, false
+	}
+	return s.localIndex.Load(path)
 }
 
 func indexFixtureFriendcodesFromHTML(content string) map[string][]string {

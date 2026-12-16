@@ -430,9 +430,21 @@ pjsk_render:
     local_base_url: "http://100.109.13.111:18746"
     proxy_url: ""             # optional HTTP proxy for the third-party sources (33kit, moesekai, sekarun); the local service stays direct
     cache_path: "/data/haruki/cache/drawing/sk_forecast_cache.json"
+    # Third-party source locations; empty = the built-in defaults shown here.
+    thirty_three_kit_url: ""  # https://sekai-data.3-3.dev/predict.json (full URL)
+    moesekai_base_url: ""     # https://rk.exmeaning.com
+    snowy_legacy_base_url: "" # https://sekaibangdan.exmeaning.com
+    sekarun_base_url: ""      # https://jiiku831.github.io
   mysekai_housing_competition:
     cache_path: "/data/haruki/cache/drawing/mysekai_housing_competition_stats.json"
     refresh_interval: "10s"
+  mysekai_fixture_friendcodes:  # third-party friend-code source on fixture cards (JP)
+    disabled: false
+    url: ""                   # "" = https://pjsk-static.8823.eu.org/api/fixtures/
+    label: ""                 # source name shown on the card; "" = sekai.8823.eu.org
+    ttl: "0s"                 # 0 = 3h
+    failure_ttl: "0s"         # a failed fetch suppresses refetches for this long; 0 = 5m
+    timeout: "0s"             # 0 = 10s
   preview_3d:
     enabled: false
     engine_base_url: "http://haruki-3d-engine:8080"

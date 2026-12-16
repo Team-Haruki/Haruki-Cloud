@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"haruki-cloud/internal/core/upstream"
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/storage"
 	"haruki-cloud/utils/logger"
@@ -259,7 +260,8 @@ func NewPreview3DService(cfg Preview3DConfig) *Preview3DService {
 		cachedAt:   make(map[string]time.Time),
 		captures:   make(map[string]time.Time),
 		client: &http.Client{
-			Timeout: cfg.Timeout,
+			Timeout:   cfg.Timeout,
+			Transport: upstream.NewTunedTransport(upstream.TunedTransportConfig{}),
 		},
 	}
 	return service

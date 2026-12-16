@@ -109,9 +109,12 @@ type Config struct {
 	MySekaiHousingCompetitionCacheStore      storage.Store
 	MySekaiHousingCompetitionCacheKey        storage.Key
 	MySekaiHousingCompetitionRefreshInterval time.Duration
-	ReadOnly                                 bool
-	DeckRecommend                            DeckRecommendConfig
-	Preview3D                                costume.Preview3DConfig
+	// MySekaiFixtureFriendcodes configures the third-party fixture
+	// friend-code source of the MySekai controller.
+	MySekaiFixtureFriendcodes mysekai.FixtureFriendcodeConfig
+	ReadOnly                  bool
+	DeckRecommend             DeckRecommendConfig
+	Preview3D                 costume.Preview3DConfig
 	// Stores holds one storage.Store per slot, built by storage.BuildSet at
 	// the composition root. Zero fields are normalised to storage.Disabled().
 	Stores storage.Set

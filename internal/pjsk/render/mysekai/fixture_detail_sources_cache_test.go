@@ -19,18 +19,6 @@ func TestMysekaiRunFixtureCodeCacheReplacesPreviousSignatureForPath(t *testing.T
 		testutil.Require(t, !(err != nil), "mkdir fixture code dir: %v", err)
 	}
 
-	cleanup := func() {
-		mysekaiRunFixtureCodeCache.Range(func(key, _ any) bool {
-			path, _ := key.(string)
-			if path == fullPath || strings.HasPrefix(path, fullPath+"|") {
-				mysekaiRunFixtureCodeCache.Delete(key)
-			}
-			return true
-		})
-	}
-	cleanup()
-	t.Cleanup(cleanup)
-
 	writeFixtureCodes := func(code string, modTime time.Time) {
 		t.Helper()
 		content := "<table><tr><td>1</td><td>Fixture A</td><td>" + code + "</td></tr></table>"
@@ -60,7 +48,7 @@ func TestMysekaiRunFixtureCodeCacheReplacesPreviousSignatureForPath(t *testing.T
 		}
 	}
 
-	firstRaw, ok := mysekaiRunFixtureCodeCache.Load(fullPath)
+	firstRaw, ok := controller.friendcodes.localIndex.Load(fullPath)
 	testutil.RequireArgs(t, ok, "fixture code index was not cached by path")
 
 	first, ok := firstRaw.(mysekaiRunFixtureCodeCacheEntry)
@@ -80,7 +68,7 @@ func TestMysekaiRunFixtureCodeCacheReplacesPreviousSignatureForPath(t *testing.T
 		}
 	}
 
-	secondRaw, ok := mysekaiRunFixtureCodeCache.Load(fullPath)
+	secondRaw, ok := controller.friendcodes.localIndex.Load(fullPath)
 	testutil.RequireArgs(t, ok, "updated fixture code index was not cached")
 
 	second, ok := secondRaw.(mysekaiRunFixtureCodeCacheEntry)
@@ -90,7 +78,7 @@ func TestMysekaiRunFixtureCodeCacheReplacesPreviousSignatureForPath(t *testing.T
 	}
 
 	matchingKeys := 0
-	mysekaiRunFixtureCodeCache.Range(func(key, _ any) bool {
+	controller.friendcodes.localIndex.Range(func(key, _ any) bool {
 		path, _ := key.(string)
 		if path == fullPath || strings.HasPrefix(path, fullPath+"|") {
 			matchingKeys++

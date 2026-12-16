@@ -25,7 +25,7 @@ func (p *RemoteForecastProvider) fetch33KitByQuery(ctx context.Context, query Fo
 		} `json:"event"`
 		Data map[string]any `json:"data"`
 	}
-	if err := p.getJSON(ctx, forecast33KitURL, &resp); err != nil {
+	if err := p.getJSON(ctx, p.thirtyThreeKitURL(), &resp); err != nil {
 		return nil, err
 	}
 	if resp.Event.ID != eventID {
@@ -107,7 +107,7 @@ func (p *RemoteForecastProvider) fetchMoesekaiByQuery(ctx context.Context, query
 }
 
 func (p *RemoteForecastProvider) fetchMoe(ctx context.Context, region string, eventID int, rankFilter map[int]struct{}) (map[int]ForecastScore, error) {
-	url := fmt.Sprintf(forecastMoesekaiURL, eventID, region)
+	url := p.moesekaiURL(region, eventID)
 
 	var resp struct {
 		EventID   int    `json:"event_id"`
@@ -171,7 +171,7 @@ func (p *RemoteForecastProvider) fetchSnowyLegacy(ctx context.Context, region st
 	if region != "cn" {
 		regionPrefix = region + "/"
 	}
-	url := fmt.Sprintf(forecastSnowyLegacyURL, regionPrefix, eventID)
+	url := p.snowyLegacyURL(regionPrefix, eventID)
 
 	var resp struct {
 		Timestamp any `json:"timestamp"`
@@ -227,7 +227,7 @@ func (p *RemoteForecastProvider) fetchSekaRunByQuery(ctx context.Context, query 
 	if region != "jp" {
 		regionPrefix = region + "/"
 	}
-	url := fmt.Sprintf(forecastSekaURL, regionPrefix)
+	url := p.sekaRunURL(regionPrefix)
 
 	body, err := p.getText(ctx, url)
 	if err != nil {

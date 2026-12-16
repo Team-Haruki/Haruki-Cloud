@@ -27,6 +27,7 @@ type Controller struct {
 	assetReader               *assets.AssetReader
 	housingCompetitionStats   *housingCompetitionStatsCache
 	housingCompetitionBanners *housingCompetitionBannerCache
+	friendcodes               *fixtureFriendcodeSource
 	requestCtx                context.Context
 }
 
@@ -72,6 +73,9 @@ type MasterdataOptions struct {
 	HousingCompetitionStatsCacheKey   storage.Key
 	HousingCompetitionStatsCachePath  string
 	HousingCompetitionRefreshInterval time.Duration
+	// FixtureFriendcodes configures the third-party fixture friend-code
+	// source shown on fixture detail cards.
+	FixtureFriendcodes FixtureFriendcodeConfig
 }
 
 // DefaultHousingCompetitionStatsCacheKey is the stats object key on the cache slot.

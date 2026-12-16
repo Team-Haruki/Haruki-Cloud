@@ -113,7 +113,7 @@ Haruki-Cloud/
 | `chartstyle/`     | Chart rendering style helpers                                       |
 | `displaytime/`    | Time/region display helpers                                         |
 | `drawing/`        | Image rendering helpers (`ProfileBgSettings`, etc.)                 |
-| `eventutil/`      | Event window / window-aligned helpers                               |
+| `eventutil/`      | Event windows; `SelectCurrentOrNext` is the default-event pick (deck: ranking-open window, sk: until closedAt) |
 | `filteralias/`    | Attribute / filter keyword alias tables                             |
 | `handler/`        | Bot command parsing + execution dispatch (NOT the upstream client)  |
 | `meta/`           | Static meta tables                                                  |

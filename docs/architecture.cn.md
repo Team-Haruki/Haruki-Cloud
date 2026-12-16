@@ -109,7 +109,7 @@ Haruki-Cloud/
 │       ├── chartstyle/           #     谱面风格工具
 │       ├── displaytime/          #     时间展示工具
 │       ├── drawing/              #     Drawing API 客户端、C13 指令头、ArtifactRef、渲染缓存
-│       ├── eventutil/            #     活动工具
+│       ├── eventutil/            #     活动时间窗；SelectCurrentOrNext 是默认活动选择（deck 用排名开放窗口，sk 用到 closedAt 的窗口）
 │       ├── filteralias/          #     属性/筛选关键词别名表
 │       ├── handler/              #     PJSK 命令表（Commands()）、端点归属、执行桥接
 │       ├── meta/                 #     元数据工具

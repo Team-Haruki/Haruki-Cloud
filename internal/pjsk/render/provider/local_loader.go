@@ -190,6 +190,7 @@ type localEventJSON struct {
 	AssetBundleName          string          `json:"assetbundleName"`
 	StartAt                  int64           `json:"startAt"`
 	AggregateAt              int64           `json:"aggregateAt"`
+	RankingAnnounceAt        int64           `json:"rankingAnnounceAt"`
 	ClosedAt                 int64           `json:"closedAt"`
 	VirtualLiveID            int             `json:"virtualLiveId"`
 	EventRankingRewardRanges json.RawMessage `json:"eventRankingRewardRanges"`

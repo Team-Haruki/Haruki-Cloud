@@ -93,6 +93,14 @@ func (p *adapterTestEventProvider) GetWorldBloomChapterRankingRewardRanges(_ con
 	return nil, nil
 }
 
+func (p *adapterTestEventProvider) GetPublishedEventIDs(context.Context) (map[int]struct{}, error) {
+	return nil, nil
+}
+
+func (p *adapterTestEventProvider) GetRankingRecords(context.Context) ([]*masterdata.EventRankingRecord, error) {
+	return nil, nil
+}
+
 func (p *adapterTestEventProvider) GetRankingHonorRewards(_ context.Context, eventID int) ([]masterdata.EventRankingHonorReward, error) {
 	return nil, nil
 }

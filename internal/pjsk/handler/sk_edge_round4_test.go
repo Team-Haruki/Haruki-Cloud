@@ -317,7 +317,7 @@ func TestSKRound4WorldBloomSelectionBranches(t *testing.T) {
 		{chapterNo: 1, startAt: now - 500, aggregateAt: now + 50000, characterID: 21},
 		{chapterNo: 2, startAt: now - 400, aggregateAt: now + 60000},
 	})
-	app := &renderapp.App{Sekai: client}
+	app := &renderapp.App{Sekai: client, Providers: sekaiTestProviders(client)}
 
 	explicit := rendersk.TrackerRankQuery{Region: "jp", EventID: 404, WlCharacterID: drawing.IntPtr(21), WlCharacterQuery: "ignored"}
 	if err := resolveTrackerCharacterSelection(ctx, app, &explicit); err != nil {

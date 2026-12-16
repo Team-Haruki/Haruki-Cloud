@@ -544,8 +544,9 @@ func TestExecuteDeckUsesSelectedBindingRegionBeforeResolvingCurrentEvent(t *test
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
-		Sekai:    sekaiClient,
-		Bindings: service,
+		Sekai:     sekaiClient,
+		Providers: sekaiTestProviders(sekaiClient),
+		Bindings:  service,
 		Snapshots: &runtimeSnapshotProviderStub{
 			snapshot: &runtimeSnapshotStub{
 				raw:      raw,

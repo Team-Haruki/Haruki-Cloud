@@ -12,6 +12,7 @@ import (
 	sekaiDB "haruki-cloud/database/sekai"
 	sekaienttest "haruki-cloud/database/sekai/enttest"
 	renderregion "haruki-cloud/internal/pjsk/region"
+	"haruki-cloud/internal/pjsk/render/masterdata"
 	"haruki-cloud/internal/testutil"
 )
 
@@ -156,5 +157,66 @@ func TestEventIndexFailureFallsBack(t *testing.T) {
 	}
 	if _, err := provider.events.GetByCardID(canceled, 10); err == nil {
 		t.Fatal("GetByCardID on a failed load must fail")
+	}
+}
+
+func TestEventPublishedIDsAndRankingRecords(t *testing.T) {
+	ctx := t.Context()
+	provider, recorder := openRecordedEventProvider(t)
+
+	ids, err := provider.events.GetPublishedEventIDs(ctx)
+	if err != nil || len(ids) != 3 {
+		t.Fatalf("GetPublishedEventIDs() = %v, %v", ids, err)
+	}
+	for _, id := range []int{1, 2, 3} {
+		if _, ok := ids[id]; !ok {
+			t.Fatalf("published IDs miss event %d: %v", id, ids)
+		}
+	}
+	if _, ok := ids[9]; ok {
+		t.Fatal("published IDs include another region's event")
+	}
+	recorder.take()
+	if _, err := provider.events.GetPublishedEventIDs(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if logs := recorder.take(); countQueries(logs, "events") != 0 {
+		t.Fatalf("warm published IDs queried again: %v", logs)
+	}
+
+	records, err := provider.events.GetRankingRecords(ctx)
+	if err != nil || len(records) != 3 {
+		t.Fatalf("GetRankingRecords() = %+v, %v", records, err)
+	}
+	byID := make(map[int]*masterdata.EventRankingRecord, len(records))
+	for _, record := range records {
+		byID[record.ID] = record
+	}
+	if record := byID[2]; record == nil || record.Name != "event 2" || record.AggregateAt != 1100 || !strings.Contains(string(record.RankingRewardRanges), `"toRank":1`) {
+		t.Fatalf("ranking record = %+v", byID[2])
+	}
+}
+
+func TestLocalEventPublishedIDsAndRankingRecords(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, root, "events.json", `[
+		{"id":5,"eventType":"world_bloom","name":"wl","assetbundleName":"wl_5","startAt":1,"aggregateAt":2,"rankingAnnounceAt":3,"closedAt":4,"eventRankingRewardRanges":[{"fromRank":1,"toRank":10}]}
+	]`)
+	local := &localEventProvider{store: newLocalStore(root)}
+	ids, err := local.GetPublishedEventIDs(t.Context())
+	if err != nil || ids != nil {
+		t.Fatalf("local GetPublishedEventIDs() = %v, %v", ids, err)
+	}
+	records, err := local.GetRankingRecords(t.Context())
+	if err != nil || len(records) != 1 {
+		t.Fatalf("local GetRankingRecords() = %+v, %v", records, err)
+	}
+	record := records[0]
+	if record.ID != 5 || record.EventType != "world_bloom" || record.AssetBundleName != "wl_5" || record.RankingAnnounceAt != 3 || record.ClosedAt != 4 || !strings.Contains(string(record.RankingRewardRanges), `"toRank":10`) {
+		t.Fatalf("local ranking record = %+v", record)
+	}
+	missing := &localEventProvider{store: newLocalStore(t.TempDir())}
+	if _, err := missing.GetRankingRecords(t.Context()); err == nil {
+		t.Fatal("missing events.json unexpectedly loaded")
 	}
 }

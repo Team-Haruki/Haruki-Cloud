@@ -301,29 +301,9 @@ func isCharacterNotFoundError(err error) bool {
 }
 
 func resolveDeckCharacterUnit(charID int) string {
-	switch {
-	case charID >= 1 && charID <= 4:
-		return "light_sound"
-	case charID >= 5 && charID <= 8:
-		return "idol"
-	case charID >= 9 && charID <= 12:
-		return "street"
-	case charID >= 13 && charID <= 16:
-		return "theme_park"
-	case charID >= 17 && charID <= 20:
-		return "school_refusal"
-	case charID >= 21 && charID <= 26:
-		return "piapro"
-	default:
-		return ""
-	}
+	return deck.CharacterUnit(charID)
 }
 
 func normalizeDeckUnit(raw string) string {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "light_sound", "idol", "street", "theme_park", "school_refusal", "piapro":
-		return strings.ToLower(strings.TrimSpace(raw))
-	default:
-		return ""
-	}
+	return deck.NormalizeUnit(raw)
 }

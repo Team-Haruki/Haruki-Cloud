@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -38,127 +37,44 @@ func newDeckEventCoverageApp(t *testing.T) *renderapp.App {
 	}
 }
 
-func TestDeckEventLocalProviderResolution(t *testing.T) {
+func TestDeckWorldBloomEventTurnMetadataWithLocalProvider(t *testing.T) {
 	ctx := context.Background()
 	app := newDeckEventCoverageApp(t)
+	events := deckEventSelector(app, renderregion.JP)
 
-	events, err := queryDeckEvents(ctx, app, renderregion.JP)
-	{
-		testutil.Require(t, !(err != nil), "queryDeckEvents = %#v, %v", events, err)
-		testutil.Require(t, !(len(events) != 4), "queryDeckEvents = %#v, %v", events, err)
-		testutil.Require(t, !(events[0].GameID != 90), "queryDeckEvents = %#v, %v", events, err)
-	}
-
-	worldBlooms, err := queryDeckWorldBloomEvents(ctx, app, renderregion.JP)
-	{
-		testutil.Require(t, !(err != nil), "queryDeckWorldBloomEvents = %#v, %v", worldBlooms, err)
-		testutil.Require(t, !(len(worldBlooms) != 2), "queryDeckWorldBloomEvents = %#v, %v", worldBlooms, err)
-	}
-
-	event, err := queryDeckEventByID(ctx, app, renderregion.JP, 100)
-	{
-		testutil.Require(t, !(err != nil), "queryDeckEventByID = %#v, %v", event, err)
-		testutil.Require(t, !(event.GameID != 100), "queryDeckEventByID = %#v, %v", event, err)
-	}
-	{
-
-		_, err := queryDeckEventByID(ctx, app, renderregion.JP, 999)
-		testutil.RequireArgs(t, !(err == nil), "missing local event unexpectedly resolved")
-	}
-
-	chapters, err := queryDeckWorldBloomChapters(ctx, app, renderregion.JP, 100)
-	{
-		testutil.Require(t, !(err != nil), "queryDeckWorldBloomChapters = %#v, %v", chapters, err)
-		testutil.Require(t, !(len(chapters) != 2), "queryDeckWorldBloomChapters = %#v, %v", chapters, err)
-		testutil.Require(t, !(chapters[0].GameCharacterID != 21), "queryDeckWorldBloomChapters = %#v, %v", chapters, err)
-	}
-
-	turn, err := resolveDeckWorldBloomCharacterTurnForEvent(ctx, app, renderregion.JP, 100, 21)
-	{
-		testutil.Require(t, !(err != nil), "character turn = %d, %v", turn, err)
-		testutil.Require(t, !(turn != 1), "character turn = %d, %v", turn, err)
-	}
-
-	turn, err = resolveDeckWorldBloomUnitTurnForEvent(ctx, app, renderregion.JP, 100, "piapro")
-	{
-		testutil.Require(t, !(err != nil), "unit turn = %d, %v", turn, err)
-		testutil.Require(t, !(turn != 1), "unit turn = %d, %v", turn, err)
-	}
-
-	turn, err = resolveDeckWorldBloomUnitTurnForEvent(ctx, app, renderregion.JP, 101, "piapro")
-	{
-		testutil.Require(t, !(err != nil), "second unit turn = %d, %v", turn, err)
-		testutil.Require(t, !(turn != 2), "second unit turn = %d, %v", turn, err)
-	}
+	event, err := events.EventByID(ctx, 100)
+	testutil.Require(t, err == nil, "EventByID = %#v, %v", event, err)
+	chapters, err := events.WorldBloomChapters(ctx, 100)
+	testutil.Require(t, err == nil, "WorldBloomChapters = %#v, %v", chapters, err)
 
 	query := &renderdeck.AutoQuery{WorldBloomCharacterID: drawing.IntPtr(21)}
-	{
-		got := resolveDeckWorldBloomEventTurn(ctx, app, renderregion.JP, event, chapters, query)
-		testutil.Require(t, !(got != 1), "resolved event turn = %d", got)
-	}
+	ensureDeckWorldBloomEventTurnMetadata(ctx, events, event, chapters, query)
+	testutil.Require(t, query.MetadataWorldBloomEventTurn != nil && *query.MetadataWorldBloomEventTurn == 1, "event turn metadata = %+v", query)
 
-	ensureDeckWorldBloomEventTurnMetadata(ctx, app, renderregion.JP, event, chapters, query)
-	{
-		testutil.Require(t, !(query.MetadataWorldBloomEventTurn == nil), "event turn metadata = %+v", query)
-		testutil.Require(t, !(*query.MetadataWorldBloomEventTurn != 1), "event turn metadata = %+v", query)
-	}
+	query = &renderdeck.AutoQuery{EventUnit: "piapro"}
+	ensureDeckWorldBloomEventTurnMetadata(ctx, events, event, nil, query)
+	testutil.Require(t, query.MetadataWorldBloomEventTurn != nil && *query.MetadataWorldBloomEventTurn == 1, "unit turn metadata = %+v", query)
 
-	selected, err := resolveDeckWorldBloomEventByCharacterTurn(ctx, app, renderregion.JP, 1, 21)
-	{
-		testutil.Require(t, !(err != nil), "character WL selection = %#v, %v", selected, err)
-		testutil.Require(t, !(selected.GameID != 100), "character WL selection = %#v, %v", selected, err)
-	}
-
-	if _, err := resolveDeckWorldBloomEventByCharacterTurn(ctx, app, renderregion.JP, 3, 21); err == nil {
-		t.Fatal("future character WL selection unexpectedly succeeded")
-	} else {
-		var future *deckFutureWorldBloomTurnError
-		{
-			testutil.Require(t, errors.As(err, &future), "future character error = %v", err)
-			testutil.Require(t, !(future.Available != 2), "future character error = %v", err)
-		}
-
-	}
-	selected, err = resolveDeckWorldBloomEventByUnitTurn(ctx, app, renderregion.JP, 2, "piapro")
-	{
-		testutil.Require(t, !(err != nil), "unit WL selection = %#v, %v", selected, err)
-		testutil.Require(t, !(selected.GameID != 101), "unit WL selection = %#v, %v", selected, err)
-	}
-	{
-
-		_, err := resolveDeckWorldBloomEventByUnitTurn(ctx, app, renderregion.JP, 3, "piapro")
-		testutil.RequireArgs(t, !(err == nil), "future unit WL selection unexpectedly succeeded")
-	}
-
-	finale, err := resolveDeckWorldBloomFinaleEventByTurn(ctx, app, renderregion.JP, 3)
-	{
-		testutil.Require(t, !(err != nil), "future finale selection = %#v, %v", finale, err)
-		testutil.Require(t, !(finale.GameID != 101), "future finale selection = %#v, %v", finale, err)
-	}
-	{
-
-		_, err := resolveDeckWorldBloomFinaleEventByTurn(ctx, app, renderregion.JP, 4)
-		testutil.RequireArgs(t, !(err == nil), "unavailable finale unexpectedly succeeded")
-	}
-
+	testutil.Require(t, deckEventSelector(nil, renderregion.JP).Source == nil, "nil app returned a source")
+	testutil.Require(t, deckEventSelector(&renderapp.App{}, renderregion.JP).Source == nil, "app without providers returned a source")
 }
 
 func TestDeckEventSelectionWithLocalProvider(t *testing.T) {
 	ctx := context.Background()
 	app := newDeckEventCoverageApp(t)
 
-	current, err := pickDeckAutoEvent(ctx, app, renderregion.JP, "event")
+	current, err := deckEventSelector(app, renderregion.JP).PickAutoEvent(ctx, "event")
 	{
 		testutil.Require(t, !(err != nil), "current auto event = %#v, %v", current, err)
 		testutil.Require(t, !(current == nil), "current auto event = %#v, %v", current, err)
-		testutil.Require(t, !(current.GameID != 100), "current auto event = %#v, %v", current, err)
+		testutil.Require(t, !(current.ID != 100), "current auto event = %#v, %v", current, err)
 	}
 
-	current, err = pickCurrentOrNextDeckEvent(ctx, app, renderregion.JP)
+	current, err = deckEventSelector(app, renderregion.JP).PickAutoEvent(ctx, "")
 	{
 		testutil.Require(t, !(err != nil), "current-or-next event = %#v, %v", current, err)
 		testutil.Require(t, !(current == nil), "current-or-next event = %#v, %v", current, err)
-		testutil.Require(t, !(current.GameID != 100), "current-or-next event = %#v, %v", current, err)
+		testutil.Require(t, !(current.ID != 100), "current-or-next event = %#v, %v", current, err)
 	}
 
 	query := &renderdeck.AutoQuery{EventID: drawing.IntPtr(100), RecommendType: "event", WorldBloomCharacterID: drawing.IntPtr(21)}

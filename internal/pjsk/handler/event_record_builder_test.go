@@ -85,9 +85,10 @@ func TestBuildEventRecordFromSnapshotSeparatesWorldBloomTotalAndSingleRank(t *te
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
-		Sekai:  sekaiClient,
-		Events: renderevent.NewController(nil, nil, nil),
-		Assets: assets.NewAssetHelper("", nil),
+		Sekai:     sekaiClient,
+		Providers: sekaiTestProviders(sekaiClient),
+		Events:    renderevent.NewController(nil, nil, nil),
+		Assets:    assets.NewAssetHelper("", nil),
 		Snapshots: rendersnapshot.NewStaticSnapshotProvider(&eventRecordSnapshotStub{
 			detail: &drawing.DetailedProfileCardRequest{
 				ID:              "12345678901234",
@@ -177,9 +178,10 @@ func TestBuildEventRecordFromSnapshotLeavesRegularEventRankEmptyWithoutSuiteRank
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
-		Sekai:  sekaiClient,
-		Events: renderevent.NewController(nil, nil, nil),
-		Assets: assets.NewAssetHelper("", nil),
+		Sekai:     sekaiClient,
+		Providers: sekaiTestProviders(sekaiClient),
+		Events:    renderevent.NewController(nil, nil, nil),
+		Assets:    assets.NewAssetHelper("", nil),
 		Snapshots: rendersnapshot.NewStaticSnapshotProvider(&eventRecordSnapshotStub{
 			detail: &drawing.DetailedProfileCardRequest{
 				ID:              "123456789",
@@ -266,9 +268,10 @@ func TestBuildEventRecordFromSnapshotBackfillsClosedEventRankDisplayFromHonor(t 
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
-		Sekai:  sekaiClient,
-		Events: renderevent.NewController(nil, nil, nil),
-		Assets: assets.NewAssetHelper("", nil),
+		Sekai:     sekaiClient,
+		Providers: sekaiTestProviders(sekaiClient),
+		Events:    renderevent.NewController(nil, nil, nil),
+		Assets:    assets.NewAssetHelper("", nil),
 		Snapshots: rendersnapshot.NewStaticSnapshotProvider(&eventRecordSnapshotStub{
 			detail: &drawing.DetailedProfileCardRequest{
 				ID:              "123456789",
@@ -352,9 +355,10 @@ func TestBuildEventRecordFromSnapshotOverlaysSuiteRankAfterHonorScan(t *testing.
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
-		Sekai:  sekaiClient,
-		Events: renderevent.NewController(nil, nil, nil),
-		Assets: assets.NewAssetHelper("", nil),
+		Sekai:     sekaiClient,
+		Providers: sekaiTestProviders(sekaiClient),
+		Events:    renderevent.NewController(nil, nil, nil),
+		Assets:    assets.NewAssetHelper("", nil),
 		Snapshots: rendersnapshot.NewStaticSnapshotProvider(&eventRecordSnapshotStub{
 			detail: &drawing.DetailedProfileCardRequest{
 				ID:              "123456789",
@@ -448,9 +452,10 @@ func TestBuildEventRecordFromSnapshotBackfillsClosedEventRankDisplayFromResource
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
-		Sekai:  sekaiClient,
-		Events: renderevent.NewController(nil, nil, nil),
-		Assets: assets.NewAssetHelper("", nil),
+		Sekai:     sekaiClient,
+		Providers: sekaiTestProviders(sekaiClient),
+		Events:    renderevent.NewController(nil, nil, nil),
+		Assets:    assets.NewAssetHelper("", nil),
 		Snapshots: rendersnapshot.NewStaticSnapshotProvider(&eventRecordSnapshotStub{
 			detail: &drawing.DetailedProfileCardRequest{
 				ID:              "123456789",
@@ -524,9 +529,10 @@ func TestBuildEventRecordFromSnapshotAddsBadgeOnlyEventRankDisplayFromHonor(t *t
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
-		Sekai:  sekaiClient,
-		Events: renderevent.NewController(nil, nil, nil),
-		Assets: assets.NewAssetHelper("", nil),
+		Sekai:     sekaiClient,
+		Providers: sekaiTestProviders(sekaiClient),
+		Events:    renderevent.NewController(nil, nil, nil),
+		Assets:    assets.NewAssetHelper("", nil),
 		Snapshots: rendersnapshot.NewStaticSnapshotProvider(&eventRecordSnapshotStub{
 			detail: &drawing.DetailedProfileCardRequest{
 				ID:              "123456789",
@@ -970,9 +976,10 @@ func TestBuildEventRecordFromSnapshotDoesNotBackfillHonorRankBeforeRankingAnnoun
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
-		Sekai:  sekaiClient,
-		Events: renderevent.NewController(nil, nil, nil),
-		Assets: assets.NewAssetHelper("", nil),
+		Sekai:     sekaiClient,
+		Providers: sekaiTestProviders(sekaiClient),
+		Events:    renderevent.NewController(nil, nil, nil),
+		Assets:    assets.NewAssetHelper("", nil),
 		Snapshots: rendersnapshot.NewStaticSnapshotProvider(&eventRecordSnapshotStub{
 			detail: &drawing.DetailedProfileCardRequest{
 				ID:              "123456789",
@@ -1041,9 +1048,10 @@ func TestBuildEventRecordFromSnapshotBackfillsHonorRankAfterRankingAnnounceBefor
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
-		Sekai:  sekaiClient,
-		Events: renderevent.NewController(nil, nil, nil),
-		Assets: assets.NewAssetHelper("", nil),
+		Sekai:     sekaiClient,
+		Providers: sekaiTestProviders(sekaiClient),
+		Events:    renderevent.NewController(nil, nil, nil),
+		Assets:    assets.NewAssetHelper("", nil),
 		Snapshots: rendersnapshot.NewStaticSnapshotProvider(&eventRecordSnapshotStub{
 			detail: &drawing.DetailedProfileCardRequest{
 				ID:              "123456789",
@@ -1115,9 +1123,10 @@ func TestBuildEventRecordFromSnapshotBackfillsHonorRankAfterAggregateWhenRanking
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
-		Sekai:  sekaiClient,
-		Events: renderevent.NewController(nil, nil, nil),
-		Assets: assets.NewAssetHelper("", nil),
+		Sekai:     sekaiClient,
+		Providers: sekaiTestProviders(sekaiClient),
+		Events:    renderevent.NewController(nil, nil, nil),
+		Assets:    assets.NewAssetHelper("", nil),
 		Snapshots: rendersnapshot.NewStaticSnapshotProvider(&eventRecordSnapshotStub{
 			detail: &drawing.DetailedProfileCardRequest{
 				ID:              "123456789",
@@ -1187,9 +1196,10 @@ func TestBuildEventRecordFromSnapshotDropsNonJPRankingBoundaryRank(t *testing.T)
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
-		Sekai:  sekaiClient,
-		Events: renderevent.NewController(nil, nil, nil),
-		Assets: assets.NewAssetHelper("", nil),
+		Sekai:     sekaiClient,
+		Providers: sekaiTestProviders(sekaiClient),
+		Events:    renderevent.NewController(nil, nil, nil),
+		Assets:    assets.NewAssetHelper("", nil),
 		Snapshots: rendersnapshot.NewStaticSnapshotProvider(&eventRecordSnapshotStub{
 			detail: &drawing.DetailedProfileCardRequest{
 				ID:              "123456789",
@@ -1245,9 +1255,10 @@ func TestBuildEventRecordFromSnapshotUsesEmbeddedRegularEventRank(t *testing.T) 
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
-		Sekai:  sekaiClient,
-		Events: renderevent.NewController(nil, nil, nil),
-		Assets: assets.NewAssetHelper("", nil),
+		Sekai:     sekaiClient,
+		Providers: sekaiTestProviders(sekaiClient),
+		Events:    renderevent.NewController(nil, nil, nil),
+		Assets:    assets.NewAssetHelper("", nil),
 		Snapshots: rendersnapshot.NewStaticSnapshotProvider(&eventRecordSnapshotStub{
 			detail: &drawing.DetailedProfileCardRequest{
 				ID:              "123456789",
@@ -1308,9 +1319,10 @@ func TestBuildEventRecordFromSnapshotUsesUserEventResultRank(t *testing.T) {
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
-		Sekai:  sekaiClient,
-		Events: renderevent.NewController(nil, nil, nil),
-		Assets: assets.NewAssetHelper("", nil),
+		Sekai:     sekaiClient,
+		Providers: sekaiTestProviders(sekaiClient),
+		Events:    renderevent.NewController(nil, nil, nil),
+		Assets:    assets.NewAssetHelper("", nil),
 		Snapshots: rendersnapshot.NewStaticSnapshotProvider(&eventRecordSnapshotStub{
 			detail: &drawing.DetailedProfileCardRequest{
 				ID:              "123456789",
@@ -1384,9 +1396,10 @@ func TestBuildEventRecordFromSnapshotLeavesWorldBloomAndRegularRanksEmptyWithout
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
-		Sekai:  sekaiClient,
-		Events: renderevent.NewController(nil, nil, nil),
-		Assets: assets.NewAssetHelper("", nil),
+		Sekai:     sekaiClient,
+		Providers: sekaiTestProviders(sekaiClient),
+		Events:    renderevent.NewController(nil, nil, nil),
+		Assets:    assets.NewAssetHelper("", nil),
 		Snapshots: rendersnapshot.NewStaticSnapshotProvider(&eventRecordSnapshotStub{
 			detail: &drawing.DetailedProfileCardRequest{
 				ID:              "123456789",
@@ -1416,22 +1429,12 @@ func TestBuildEventRecordFromSnapshotLeavesWorldBloomAndRegularRanksEmptyWithout
 
 }
 
-func TestSortEventHistoryUsesRankDisplayTier(t *testing.T) {
-	items := []drawing.EventHistory{
-		{ID: 1, RankDisplay: stringPtr("T5000"), EventPoint: intPtr(10)},
-		{ID: 2, Rank: intPtr(8000), EventPoint: intPtr(999999)},
-		{ID: 3, EventPoint: intPtr(1000000)},
-		{ID: 4, Rank: intPtr(3000), EventPoint: intPtr(1)},
+// eventHistoryPoint reads a history row's event point, 0 when unset.
+func eventHistoryPoint(item drawing.EventHistory) int {
+	if item.EventPoint == nil {
+		return 0
 	}
-
-	sortEventHistory(items)
-
-	got := []int{items[0].ID.(int), items[1].ID.(int), items[2].ID.(int), items[3].ID.(int)}
-	want := []int{4, 1, 2, 3}
-	for i := range want {
-		testutil.Require(t, !(got[i] != want[i]), "expected T5000 to sort as 5000, got order %v", got)
-
-	}
+	return *item.EventPoint
 }
 
 func writeJSONFile(t *testing.T, path string, value any) {

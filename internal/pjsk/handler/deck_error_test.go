@@ -31,7 +31,7 @@ func TestNormalizeDeckUserFacingError(t *testing.T) {
 		{"deck service needs suite data", deck.ErrUserDataRequired, usererror.CodeSetup, "binding.data.not_found"},
 		{"binding missing", accountdata.ErrNoBinding, usererror.CodeSetup, "binding.required"},
 		{"upstream timeout", upstreamerr.Transport(upstreamerr.ServiceToolbox, "toolbox: request failed after retries", context.DeadlineExceeded), usererror.CodeTimeout, "common.timeout"},
-		{"future event locked", &deckEventLockedError{EventID: 170}, usererror.CodeForbidden, "deck.event.locked"},
+		{"future event locked", &deck.EventLockedError{EventID: 170}, usererror.CodeForbidden, "deck.event.locked"},
 		{"deck masterdata event missing", deckRemoteError(404, "Event not found for eventId: 167"), usererror.CodeUnavailable, "upstream.deck.data_not_synced"},
 		{"unclassified deck failure", deckRemoteError(500, "boom"), usererror.CodeUnavailable, "upstream.failed"},
 	}

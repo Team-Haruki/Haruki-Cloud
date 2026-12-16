@@ -46,19 +46,19 @@ func eventRecordMasterTestRequest(ctx context.Context, app *renderapp.App) *Requ
 	}, app)
 }
 
-func TestBuildEventRecordWithoutSekaiClientReturnsMisconfigured(t *testing.T) {
+func TestBuildEventRecordWithoutProviderReturnsMisconfigured(t *testing.T) {
 	app := eventRecordMasterTestApp()
 	rc := eventRecordMasterTestRequest(context.Background(), app)
 
 	_, err := buildEventRecordFromSnapshot(rc, renderregion.JP)
 	if err == nil {
-		t.Fatal("expected an error without a sekai client")
+		t.Fatal("expected an error without a master data provider")
 	}
 	if code := usererror.CodeOf(err); code != usererror.CodeMisconfigured {
 		t.Fatalf("expected misconfigured error, got code %q (%v)", code, err)
 	}
-	if !strings.Contains(usererror.LogText(err), "sekai client not configured") {
-		t.Fatalf("expected the sekai client guard to fire, got %q", usererror.LogText(err))
+	if !strings.Contains(usererror.LogText(err), "master data provider not configured") {
+		t.Fatalf("expected the provider guard to fire, got %q", usererror.LogText(err))
 	}
 }
 
@@ -66,6 +66,7 @@ func TestBuildEventRecordSurfacesMasterDataQueryFailure(t *testing.T) {
 	sekaiClient := sekaienttest.Open(t, "sqlite3", fmt.Sprintf("file:handler_event_record_dberr_%d?mode=memory&cache=shared&_fk=1", time.Now().UnixNano()))
 	app := eventRecordMasterTestApp()
 	app.Sekai = sekaiClient
+	app.Providers = sekaiTestProviders(sekaiClient)
 	// A closed client makes the master data query fail instead of returning
 	// an empty result.
 	_ = sekaiClient.Close()

@@ -319,6 +319,58 @@ func (p *dbEventProvider) GetBanEvents(ctx context.Context, charID int) []*maste
 	return result
 }
 
+// GetPublishedEventIDs lists the IDs of the region's database events from
+// the cached event index; leaked local events are not included.
+func (p *dbEventProvider) GetPublishedEventIDs(ctx context.Context) (map[int]struct{}, error) {
+	p.init()
+	events, err := p.allEvents.get(ctx, "events.all_index", p.loadAllEvents)
+	if err != nil {
+		return nil, err
+	}
+	ids := make(map[int]struct{}, len(events))
+	for _, model := range events {
+		if model != nil && model.ID > 0 {
+			ids[model.ID] = struct{}{}
+		}
+	}
+	return ids, nil
+}
+
+// GetRankingRecords reads the region's events with their ranking columns
+// from the database on each call; the reward range JSON is large (about
+// 1.6 MB for JP), so it is not kept in memory between calls.
+func (p *dbEventProvider) GetRankingRecords(ctx context.Context) ([]*masterdata.EventRankingRecord, error) {
+	entities, err := p.client.Event.Query().
+		Where(event.ServerRegionEQ(p.region.String())).
+		Select(
+			event.FieldGameID, event.FieldEventType, event.FieldName, event.FieldAssetbundleName,
+			event.FieldStartAt, event.FieldAggregateAt, event.FieldRankingAnnounceAt, event.FieldClosedAt,
+			event.FieldEventRankingRewardRanges,
+		).
+		All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	records := make([]*masterdata.EventRankingRecord, 0, len(entities))
+	for _, entity := range entities {
+		if entity == nil {
+			continue
+		}
+		records = append(records, &masterdata.EventRankingRecord{
+			ID:                  int(entity.GameID),
+			EventType:           entity.EventType,
+			Name:                entity.Name,
+			AssetBundleName:     entity.AssetbundleName,
+			StartAt:             entity.StartAt,
+			AggregateAt:         entity.AggregateAt,
+			RankingAnnounceAt:   entity.RankingAnnounceAt,
+			ClosedAt:            entity.ClosedAt,
+			RankingRewardRanges: entity.EventRankingRewardRanges,
+		})
+	}
+	return records, nil
+}
+
 // GetWorldBloomChapters serves an event's chapters in chapter start order
 // from the region's world bloom index, else from the local files when the
 // database has none for the event or the index cannot be loaded.

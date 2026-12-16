@@ -89,6 +89,21 @@ type Event struct {
 	VirtualLiveID   int
 }
 
+// EventRankingRecord is an event with the ranking columns Event leaves
+// out: when rankings are announced and the raw eventRankingRewardRanges
+// JSON (camelCase or snake_case keys, as stored).
+type EventRankingRecord struct {
+	ID                  int
+	EventType           string
+	Name                string
+	AssetBundleName     string
+	StartAt             int64
+	AggregateAt         int64
+	RankingAnnounceAt   int64
+	ClosedAt            int64
+	RankingRewardRanges []byte
+}
+
 type EventDeckBonus struct {
 	ID                  int
 	EventID             int

@@ -686,7 +686,7 @@ Toolbox 在内容变化时推进 `upload_time`，Cloud 沿用该值标识版本�
 
 数据库卡牌 provider 按区服持有一份内存卡牌索引（全集，按 release_at、game_id 排序，只保留每种参数类型的最大值），所有卡牌查询都由它回答：`Filter` 的事件卡、角色、稀有度、属性、发布年份条件在内存中按原 SQL 谓词的语义过滤，团体、技能、供给类型条件照旧在内存判断；`GetByID` 在索引已加载时直接给出肯定或否定答案；`GetByCharacterAndSeq` 在索引中按角色取第 seq 张。事件卡、卡牌供给、角色、技能等筛选所依赖的小表也各自整表加载一次。索引冷加载通过 singleflight 合并，同时填充单卡缓存。`Filter` 和 `GetByCharacterAndSeq` 对外返回独立的卡牌头副本，`CardParameters` 与索引共享且只读（`common.ShareCardParameters`，容量已截断，调用方 append 会重新分配）；`common` 包的静态测试扫描全部非测试代码，禁止原地修改卡牌参数元素。需要可写副本时用 `common.CloneCard`。
 
-事件 provider 同样整表加载活动、事件卡关联、活动加成和 World Link 章节；`GetBanEvents`（第 N 箱活）由按区服构建的横幅角色索引回答：一次批量读取相关活动卡、卡牌供给和加成角色团体，算出每个箱活的横幅角色（最小 ID 的非 festival 卡），冷加载约 6 次查询，之后零查询。任一查询失败则整个索引不缓存，下次调用重新加载。卡牌的 3D 服装按卡一次关联查询加一次批量服装查询，查询出错时不写缓存。
+事件 provider 同样整表加载活动、事件卡关联、活动加成和 World Link 章节（`GetPublishedEventIDs` 直接取自同一活动索引，只含 DB 中的活动，不含本地泄露文件里的活动；本地 provider 返回 nil，表示所有列出的活动都算已发布）；活动记录用的 `GetRankingRecords`（带 `ranking_announce_at` 与排名奖励 JSON，JP 约 1.6 MB）每次调用读一次 DB、不常驻内存。`GetBanEvents`（第 N 箱活）由按区服构建的横幅角色索引回答：一次批量读取相关活动卡、卡牌供给和加成角色团体，算出每个箱活的横幅角色（最小 ID 的非 festival 卡），冷加载约 6 次查询，之后零查询。任一查询失败则整个索引不缓存，下次调用重新加载。卡牌的 3D 服装按卡一次关联查询加一次批量服装查询，查询出错时不写缓存。
 
 数据库 provider 的所有整表索引（卡牌、技能、卡牌剧情、供给、事件卡、活动横幅、World Link 章节、曲目难度、曲目分类、限时曲目、虚拟演唱会、称号对应活动、生日称号角色表，以及教育系统的挑战奖励、区域道具、角色等级与阶级、羁绊、角色样式、大门等级、商店道具等）没有时间 TTL：加载后一直服务，只在主数据变化时失效（ResetMasterdataCache，由 registry 轮询、ingest 版本和 `sekai.remote_sync` 同步成功驱动）；generation 检查阻止重置前的旧加载覆盖新缓存。冷加载是一次与请求解耦的共享加载（`dbMasterIndex` / `cachefill.Group`，30 秒超时）：查询期间不持有缓存锁，请求取消不会中断共享加载，加载失败不写缓存。经 `dbMasterIndex` 加载的索引（含表情贴纸全表）在等待时监听请求 ctx，取消的请求立即返回。资源宝箱、领队任务、World Link 章节排名奖励仍经 `cachefill.Group`（带失败退避和本地文件回退）：加载同样与请求解耦，但等待中的调用方即使已取消也要等共享加载结束或超时才返回；跨越重置的加载结果被丢弃并重新加载。本地主数据文件（legacy/dev）按文件名和 generation 合并读取，读文件时同样不持锁。
 
@@ -786,6 +786,13 @@ internal/pjsk/handler/            # PJSK 功能命令（已扁平化，无子包
 ```
 
 **设计说明：** 原有的 `bridge_*.go` 分发层和 `sekai/` 子包已在 2026-04-18 的 handler 重构中合并。每个命令文件（如 `card.go`、`music.go`）现在同时包含解析逻辑和执行逻辑，不再需要中间桥梁层。`execute_prelude.go` 提供统一的执行前置处理（封禁检查、区服默认值、时区设置），各命令执行器直接返回 `onebot11.Message`。
+
+**活动主数据路径：** handler 中与活动相关的代码（组卡活动选择 `deck_resolve_event.go`、冲榜 World Link 选择 `resolver_worldbloom.go`/`sk.go`、活动记录 `event_record_builder.go`）不再直接查询 ent，也不 import `database/sekai`；全部经 `App.ProviderForRegion(region)` 的 `MasterDataProvider`（`Events()`、`Education()`）读取，类型统一为 `render/masterdata`。区服没有 provider 时，组卡活动选择的数据查询全部失败，冲榜 World Link 选择与活动记录返回 Misconfigured。逻辑分工：
+- `render/deck/event_selection.go`：`EventSelector` 负责组卡活动选择的数据部分，即自动选当前/下一期活动、未发布活动的锁定判断（JP 看活动卡是否已发布，其他区服看 `GetPublishedEventIDs`）、World Link 第 N 期（按角色、按团体、终章）与期数计算，以及 `EventLockedError`、`FutureWorldBloomTurnError`、`FutureWorldBloomFinaleTurnError`。handler 只保留角色/曲名查询解析和 `AutoQuery` 的规范化。
+- `render/event/worldbloom.go`：World Link 章节通用规则（默认章节、最近已开始章节、按章节号/角色查找、终章判断、`wl<N>` 解析）和活动标签 `Label`，组卡和冲榜共用。
+- `render/event/record.go`：`BuildRecordHistories` 根据快照和 `GetRankingRecords`/资源宝箱构建活动记录的普通活动行与 World Link 章节行（排名边界过滤、称号回填档位、排序、区服排名说明）；handler 只负责解析快照、选 provider 和生成名片头部。
+
+仍直接查询 ent 的 handler/requestbuilder 代码只剩角色与生日相关的读取（`resolver_character.go`、`arrest.go`、`requestbuilder/birthday_helpers.go`、`requestbuilder/misc_birthday.go`），不属于活动路径。
 
 ### 8.3 render — 渲染子系统
 

@@ -109,11 +109,11 @@ func TestReplayGuardNonceIsSingleUse(t *testing.T) {
 	if guard.allow(context.Background(), "", request) {
 		t.Fatal("second use of the same nonce must be rejected as a replay")
 	}
-	// The stored nonce lives for twice the window, so by the time it expires
-	// the timestamp check rejects the request instead, even for a request
-	// stamped up to one window in the future.
-	if ttl := server.TTL("haruki:bot:nonce:" + noncesKeyHashForTest(request.Nonce)); ttl <= 0 || ttl > 2*defaultReplayWindow {
-		t.Fatalf("nonce TTL = %v, want (0, %v]", ttl, 2*defaultReplayWindow)
+	// The stored nonce lives for twice the window plus a small margin, so by
+	// the time it expires the timestamp check rejects the request instead,
+	// even for a request stamped up to one window in the future.
+	if ttl, want := server.TTL("haruki:bot:nonce:"+noncesKeyHashForTest(request.Nonce)), 2*defaultReplayWindow+nonceTTLMargin; ttl != want {
+		t.Fatalf("nonce TTL = %v, want %v", ttl, want)
 	}
 }
 
@@ -175,5 +175,32 @@ func TestReplayGuardRemembersFutureDatedNonceForWholeFreshness(t *testing.T) {
 	current = start.Add(elapsed)
 	if guard.allow(ctx, "bot", request) {
 		t.Fatal("future-dated request replayed after the nonce would have expired")
+	}
+}
+
+// Freshness is judged on whole seconds and the bound itself is accepted: a
+// request stamped exactly now+window is still fresh at now+2×window. The nonce
+// must survive past that point, so a replay there is still rejected.
+func TestReplayGuardRejectsReplayAtExactWindowBoundary(t *testing.T) {
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+
+	start := time.Unix(1_700_000_000, 0)
+	current := start
+	guard := newReplayGuard(client, defaultReplayWindow, true, nil)
+	guard.now = func() time.Time { return current }
+	ctx := context.Background()
+
+	request := replayTestRequest("boundary-nonce-0123456789", start.Add(defaultReplayWindow).Unix())
+	if !guard.allow(ctx, "bot", request) {
+		t.Fatal("request on the upper freshness bound rejected")
+	}
+
+	elapsed := 2 * defaultReplayWindow
+	server.FastForward(elapsed)
+	current = start.Add(elapsed)
+	if guard.allow(ctx, "bot", request) {
+		t.Fatal("request replayed at the lower freshness bound after its nonce expired")
 	}
 }

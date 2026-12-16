@@ -90,11 +90,19 @@ func (g *replayGuard) allowIfPresent(ctx context.Context, botID string, timestam
 	return g.check(ctx, botID, timestamp, nonce, false)
 }
 
+// nonceTTLMargin pads the nonce lifetime beyond 2×window. Freshness is judged
+// on whole Unix seconds and the bound itself is accepted, so a request first
+// used at T stays fresh until floor(T)+2×window+1s, slightly past T+2×window;
+// the margin also absorbs the store round trip and small clock skew between
+// Cloud nodes.
+const nonceTTLMargin = 5 * time.Second
+
 // nonceTTL is how long a consumed nonce is remembered. A timestamp is fresh
 // within now±window, so a future-dated request is still fresh up to 2×window
-// after its first use; forgetting the nonce sooner would let it be replayed.
+// (plus the sub-second truncation slack) after its first use; forgetting the
+// nonce sooner would let it be replayed.
 func (g *replayGuard) nonceTTL() time.Duration {
-	return 2 * g.window
+	return 2*g.window + nonceTTLMargin
 }
 
 func (g *replayGuard) check(ctx context.Context, botID string, timestamp int64, nonce string, requireNonce bool) bool {

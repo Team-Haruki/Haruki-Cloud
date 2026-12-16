@@ -186,9 +186,9 @@ backend:                   # 服务基础配置
   access_log_probes: false           # true 时成功的 /readyz 探测也写访问日志；失败的探测总会记录
   alias_api_cache_ttl: "12h"         # 公开别名查询缓存（高于约 6h 的爬取间隔）；审核通过/删除别名时立即清除对应 key
   alias_api_not_found_cache_ttl: "1h" # 公开别名查询 404 的缓存时间；负值不缓存
-  read_timeout: 0                    # 主监听读完整个请求的上限；0 = 默认 30s，负值不限
-  write_timeout: 0                   # 写响应的上限（handler 返回后才开始计时，长渲染不受影响）；0 = 默认 120s；events.embedded=true 时不设（SSE 长连接）
-  idle_timeout: 0                    # keep-alive 空闲上限；0 = 默认 180s（高于 Caddy 上游 2m 空闲超时）
+  read_timeout: "30s"                # 主监听读完整个请求的上限；不写或 "0s" = 默认 30s，负值不限（时长须写成带单位的字符串，裸整数无法解析）
+  write_timeout: "120s"              # 写响应的上限（handler 返回后才开始计时，长渲染不受影响）；不写或 "0s" = 默认 120s；events.embedded=true 时不设（SSE 长连接）
+  idle_timeout: "180s"               # keep-alive 空闲上限；不写或 "0s" = 默认 180s（高于 Caddy 上游 2m 空闲超时）
 
 redis:                     # Redis 连接
   addr: "localhost:6379"
@@ -338,7 +338,7 @@ AuthV3 契约（请求体 Noise NK Message 1，响应体 Message 2，payload 均
 | 方向 | 字段 | 说明 |
 |------|------|------|
 | 请求 | `bot_id`, `credential`, `timestamp` | 与 V2 相同；timestamp 窗口 ±300s |
-| 请求 | `nonce` | 16 字节随机数的 hex（32 字符），按 bot_id + nonce 一次性消费；已消费的 nonce 保留 600s（2 倍窗口），时间戳偏向未来的请求在整个有效期内都无法重放 |
+| 请求 | `nonce` | 16 字节随机数的 hex（32 字符），按 bot_id + nonce 一次性消费；已消费的 nonce 保留 605s（2 倍窗口加 5s 余量：新鲜度按整秒判断且边界值也接受），时间戳偏向未来的请求在整个有效期内都无法重放 |
 | 请求 | `method`, `path` | 必须等于实际 HTTP 方法与路径，防止密文搬到其他接口 |
 | 请求 | `client_version`, `build_id` | 按构建许可策略判定，未放行或已撤销的构建会被拒绝登录（log-only 模式只记录）；已签发会话在中间件中复查撤销，见 [build-policy.cn.md](build-policy.cn.md) |
 | 请求 | `noise_key_id` | 握手所用服务端公钥 ID；为空不校验，非空必须与实际匹配 |
@@ -415,7 +415,7 @@ domain ∈ { "haruki-cloud/keyset/v1", "haruki-cloud/manifest/v1", "haruki-cloud
      重复投递（同时间 → 拒绝）与用户重发（更新时间 → 新选举）；未带该字段的请求
      沿用旧的 3s 宽限
    - `timestamp` / `nonce`：Noise 通道的按次投递重放保护（窗口校验 + SET NX
-     单次 nonce，nonce 保留 2 倍窗口）；默认强制，仅 `haruki_bot.allow_requests_without_nonce=true` 时放宽
+     单次 nonce，nonce 保留 2 倍窗口加 5s 余量）；默认强制，仅 `haruki_bot.allow_requests_without_nonce=true` 时放宽
 6. 生日监听的三个路由（`mysekai/birthday-monitor` 订阅/取消、`/render`、`/ack`）不走
    指令注册表，由各自的 handler 补齐与注册表指令相同的守卫：
    - 重放保护：订阅/取消与普通指令一致（`replayGuard.allow`，受

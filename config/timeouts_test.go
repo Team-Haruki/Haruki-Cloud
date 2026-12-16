@@ -3,6 +3,8 @@ package config
 import (
 	"testing"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 func TestBackendHTTPServerTimeouts(t *testing.T) {
@@ -33,5 +35,23 @@ func TestBackendHTTPServerTimeoutEnvOverrides(t *testing.T) {
 	read, write, idle := cfg.Backend.HTTPServerTimeouts()
 	if read != 15*time.Second || write != 0 || idle != 4*time.Minute {
 		t.Fatalf("env timeouts = %v/%v/%v", read, write, idle)
+	}
+}
+
+// The listener timeouts are time.Duration: YAML must spell them as duration
+// strings (as the example config and docs do); a bare integer does not decode.
+func TestBackendHTTPServerTimeoutsDecodeFromYAML(t *testing.T) {
+	var cfg Config
+	doc := "backend:\n  read_timeout: \"30s\"\n  write_timeout: \"0s\"\n  idle_timeout: \"180s\"\n"
+	if err := yaml.Unmarshal([]byte(doc), &cfg); err != nil {
+		t.Fatalf("decode quoted timeouts: %v", err)
+	}
+	read, write, idle := cfg.Backend.HTTPServerTimeouts()
+	if read != 30*time.Second || write != HTTPServerWriteTimeout || idle != 180*time.Second {
+		t.Fatalf("decoded timeouts = %v/%v/%v", read, write, idle)
+	}
+	var bare Config
+	if err := yaml.Unmarshal([]byte("backend:\n  read_timeout: 0\n"), &bare); err == nil {
+		t.Fatal("bare integer timeout decoded; docs may then use unquoted values")
 	}
 }

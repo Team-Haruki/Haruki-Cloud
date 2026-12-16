@@ -15,7 +15,9 @@ import (
 	"haruki-cloud/internal/core/secevent"
 	json "haruki-cloud/internal/jsonutil"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/gofiber/fiber/v3"
+	"github.com/redis/go-redis/v9"
 	noiseMP "github.com/shamaton/msgpack/v3"
 )
 
@@ -176,8 +178,30 @@ func TestConsumeNonceV3OutlivesTimestampWindow(t *testing.T) {
 		t.Fatalf("consumeNonceV3 = %v, %v", fresh, err)
 	}
 	key := fmt.Sprintf(RedisKeyNonceV3, "30042042", "00112233445566778899aabbccddeeff")
-	if got, want := store.ttl[key], 2*MaxAuthTimestampAge*time.Second; got < want {
-		t.Fatalf("nonce TTL = %v, want at least %v", got, want)
+	// Freshness is judged on whole seconds with the bound accepted, so the
+	// nonce must outlive 2×window by more than the one-second truncation slack.
+	if got, want := store.ttl[key], 2*MaxAuthTimestampAge*time.Second+time.Second; got <= want {
+		t.Fatalf("nonce TTL = %v, want more than %v", got, want)
+	}
+}
+
+// S11 boundary: a login stamped exactly now+window is accepted, and at
+// now+2×window (whole seconds) its timestamp sits exactly on the lower bound
+// and is still fresh. Its nonce must still be remembered then.
+func TestConsumeNonceV3RejectsReplayAtWindowBoundary(t *testing.T) {
+	mini := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: mini.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+	svc := NewUserServiceWithDependencies(nil, newRedisKVStore(client))
+	ctx := context.Background()
+	const nonce = "00112233445566778899aabbccddeeff"
+
+	if fresh, err := svc.consumeNonceV3(ctx, "30042042", nonce); err != nil || !fresh {
+		t.Fatalf("first consumeNonceV3 = %v, %v", fresh, err)
+	}
+	mini.FastForward(2 * MaxAuthTimestampAge * time.Second)
+	if fresh, err := svc.consumeNonceV3(ctx, "30042042", nonce); err != nil || fresh {
+		t.Fatalf("replay at the window boundary: consumeNonceV3 = %v, %v, want replay", fresh, err)
 	}
 }
 

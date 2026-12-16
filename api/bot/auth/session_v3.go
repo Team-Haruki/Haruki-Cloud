@@ -264,8 +264,13 @@ func (h *UserHandler) decodeAuthPayloadV3(ctx context.Context, c fiber.Ctx, botI
 
 // authV3NonceTTL 是已消费 nonce 的保留时长。时间戳可在 now±MaxAuthTimestampAge
 // 内被接受，一条时间戳偏向未来的请求最晚在首次消费后 2×MaxAuthTimestampAge 时仍然
-// 新鲜，因此 nonce 至少要保留这么久，否则过期后可以原样重放。
-const authV3NonceTTL = 2 * MaxAuthTimestampAge * time.Second
+// 新鲜，因此 nonce 至少要保留这么久，否则过期后可以原样重放。新鲜度按整秒判断且
+// 边界本身也接受，首次消费于 T 的请求会一直新鲜到 floor(T)+2×窗口+1s，略晚于
+// T+2×窗口；额外的余量同时覆盖 Redis 往返与 Cloud 节点间的小幅时钟偏差。
+const authV3NonceTTL = 2*MaxAuthTimestampAge*time.Second + authV3NonceTTLMargin
+
+// authV3NonceTTLMargin 是 authV3NonceTTL 在 2×窗口之外的余量。
+const authV3NonceTTLMargin = 5 * time.Second
 
 // consumeNonceV3 以 bot_id + nonce 为键做一次性消费。使用 INCR 判定首次出现，
 // 判定与写入是同一条原子操作，并发重放不会同时通过。

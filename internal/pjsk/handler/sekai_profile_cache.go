@@ -217,6 +217,8 @@ func loadCachedSekaiUserProfile(key string, now time.Time) (*sekaiapi.GetAnother
 	return resp, true, nil
 }
 
+// loadCachedSekaiUserProfileRaw returns the cached encoding of a profile. The
+// bytes are shared with the cache and must be treated as read-only.
 func loadCachedSekaiUserProfileRaw(key string, now time.Time) ([]byte, bool) {
 	sekaiProfileCacheMu.RLock()
 	entry, ok := sekaiProfileCache[key]
@@ -233,7 +235,10 @@ func loadCachedSekaiUserProfileRaw(key string, now time.Time) ([]byte, bool) {
 		sekaiProfileCacheMu.Unlock()
 		return nil, false
 	}
-	return append([]byte(nil), entry.raw...), true
+	// Entries are never modified after storeCachedSekaiUserProfile copies them
+	// in, and callers only decode them, so the stored bytes are lent without a
+	// copy. Each decode yields an independent response for its caller.
+	return entry.raw, true
 }
 
 func decodeSekaiUserProfile(raw []byte) (*sekaiapi.GetAnotherProfileResponse, error) {

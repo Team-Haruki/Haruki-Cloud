@@ -296,6 +296,39 @@ func handlerTraceOperationCount(trace *commandtrace.Trace, name string) int {
 	return 0
 }
 
+func TestSekaiProfileCacheHitLendsStoredBytesAndDecodesIndependently(t *testing.T) {
+	resetSekaiProfileCacheForTest()
+	t.Cleanup(resetSekaiProfileCacheForTest)
+
+	now := time.Now()
+	stored := []byte(`{"user":{"name":"cached"},"userCards":[{"cardId":1,"level":50}]}`)
+	storeCachedSekaiUserProfile("profile", stored, now.Add(time.Hour), now, time.Hour)
+	stored[2] = 'X' // the cache owns its own copy of the stored bytes
+
+	first, ok := loadCachedSekaiUserProfileRaw("profile", now)
+	second, _ := loadCachedSekaiUserProfileRaw("profile", now)
+	if !ok || len(first) == 0 || &first[0] != &second[0] {
+		t.Fatal("cache hit copied the stored bytes instead of lending them")
+	}
+	before := string(first)
+
+	resp, ok, err := loadCachedSekaiUserProfile("profile", now)
+	if err != nil || !ok || resp.User.Name != "cached" || len(resp.UserCards) != 1 {
+		t.Fatalf("cached profile = %#v, %v, %v", resp, ok, err)
+	}
+	resp.User.Name = "mutated"
+	resp.UserCards[0].Level = 1
+	resp.UserCards = append(resp.UserCards, sekaiapi.AnotherUserCard{CardID: 2})
+
+	again, ok, err := loadCachedSekaiUserProfile("profile", now)
+	if err != nil || !ok || again.User.Name != "cached" || len(again.UserCards) != 1 || again.UserCards[0].Level != 50 {
+		t.Fatalf("mutation leaked into the cache: %#v, %v, %v", again, ok, err)
+	}
+	if after, _ := loadCachedSekaiUserProfileRaw("profile", now); string(after) != before {
+		t.Fatalf("cached bytes changed: %s", after)
+	}
+}
+
 func TestSekaiProfileCacheEvictsOldestEntryAtCapacity(t *testing.T) {
 	resetSekaiProfileCacheForTest()
 	t.Cleanup(resetSekaiProfileCacheForTest)

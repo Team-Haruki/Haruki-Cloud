@@ -258,15 +258,6 @@ func (c *Controller) doorUpgradeProfile(region renderregion.Value, merged map[st
 	return profile
 }
 
-// RenderDoorUpgrade renders the MySekai door upgrade view.
-func (c *Controller) RenderDoorUpgrade(query DoorUpgradeQuery) ([]byte, error) {
-	image, err := c.RenderDoorUpgradeImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderDoorUpgradeImage(query DoorUpgradeQuery) (drawing.ImageResult, error) {
 	if c == nil || c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured

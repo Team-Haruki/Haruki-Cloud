@@ -236,14 +236,6 @@ func (c *Controller) nextHousingCompetitionStatsRefresh(ctx context.Context, api
 	return target.activeRefreshWait(now, interval)
 }
 
-func (c *Controller) RenderHousingCompetitionLine(result *HousingCompetitionLineResult) ([]byte, error) {
-	image, err := c.RenderHousingCompetitionLineImage(result)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderHousingCompetitionLineImage(result *HousingCompetitionLineResult) (drawing.ImageResult, error) {
 	if c == nil || c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured

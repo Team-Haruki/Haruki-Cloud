@@ -396,14 +396,6 @@ func (c *Controller) inventoryBoostItems(region renderregion.Value, raw *snapsho
 	return items
 }
 
-func (c *Controller) RenderList(query Query) ([]byte, error) {
-	image, err := c.RenderListImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderListImage(query Query) (drawing.ImageResult, error) {
 	if c == nil || c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured

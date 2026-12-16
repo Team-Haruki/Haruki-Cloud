@@ -320,31 +320,6 @@ func (s *Preview3DService) EnsureQueryPreviewCapture(ctx context.Context, region
 	return preview3DFailure(i18n.M("costume.preview3d.capture_failed"), s.ensureStaticCaptureObject(ctx, endpoint, selection.ImageID))
 }
 
-func (s *Preview3DService) CaptureTemporaryCombo(ctx context.Context, region string, query ComboQuery) ([]byte, error) {
-	if s == nil {
-		return nil, errPreview3DDisabled
-	}
-	endpoint, err := s.endpointForRegion(region)
-	if err != nil {
-		return nil, err
-	}
-	registry, err := s.registry(ctx, endpoint)
-	if err != nil {
-		return nil, preview3DFailure(i18n.M("costume.preview3d.registry_failed"), err)
-	}
-	finishPrepare := commandtrace.MeasureOperation(ctx, previewPrepareStage)
-	selection, err := registry.resolveCombo(region, query, s.captureCacheSignature())
-	finishPrepare()
-	if err != nil {
-		return nil, err
-	}
-	if err := s.ensureCapture(ctx, endpoint, selection, "temporary"); err != nil {
-		return nil, preview3DFailure(i18n.M("costume.preview3d.capture_failed"), err)
-	}
-	data, err := s.getCapture(ctx, endpoint, selection.ImageID)
-	return data, preview3DFailure(i18n.M("costume.preview3d.fetch_failed"), err)
-}
-
 func (s *Preview3DService) HairIDsForRole(ctx context.Context, region string, character3DID int) (map[int]int, error) {
 	if s == nil {
 		return nil, errPreview3DDisabled

@@ -12,6 +12,7 @@ import (
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/assets"
+	"haruki-cloud/internal/testutil"
 )
 
 func TestOptionAndNormalizationHelpersAdditional(t *testing.T) {
@@ -382,10 +383,7 @@ func assertNilControllerEntryHelpers(t *testing.T) {
 	if nilController.WithSnapshot(nil) != nil || nilController.contextOrBackground() == nil {
 		t.Fatal("nil controller helper mismatch")
 	}
-	if _, err := nilController.RenderRecommend(drawing.DeckRequest{Region: "jp", DeckData: []drawing.DeckData{{}}}); err == nil {
-		t.Fatal("expected missing drawing error")
-	}
-	if _, err := nilController.RenderAutoRecommend(AutoQuery{}); err == nil {
+	if _, err := testutil.ImageBytes(nilController.RenderAutoRecommendImage(AutoQuery{})); err == nil {
 		t.Fatal("expected missing drawing error")
 	}
 }

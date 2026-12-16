@@ -50,27 +50,11 @@ func (c *Controller) BuildCharacterMissionAllRequestFromSnapshot(query Character
 	return request, nil
 }
 
-func (c *Controller) RenderCharacterMissionOverview(req drawing.CharacterMissionOverviewRequest) ([]byte, error) {
-	image, err := c.RenderCharacterMissionOverviewImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderCharacterMissionOverviewImage(req drawing.CharacterMissionOverviewRequest) (drawing.ImageResult, error) {
 	if c == nil || c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
 	return c.drawing.GenerateCharacterMissionOverviewImage(&req)
-}
-
-func (c *Controller) RenderCharacterMissionAll(req drawing.CharacterMissionAllRequest) ([]byte, error) {
-	image, err := c.RenderCharacterMissionAllImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
 }
 
 func (c *Controller) RenderCharacterMissionAllImage(req drawing.CharacterMissionAllRequest) (drawing.ImageResult, error) {

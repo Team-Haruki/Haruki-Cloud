@@ -234,14 +234,6 @@ func (c *Controller) BuildListRequest(query ListQuery) (*drawing.VLiveListReques
 	return req, nil
 }
 
-func (c *Controller) RenderList(query ListQuery) ([]byte, error) {
-	image, err := c.RenderListImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderListImage(query ListQuery) (drawing.ImageResult, error) {
 	if c == nil || c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured

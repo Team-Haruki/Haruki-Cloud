@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"haruki-cloud/internal/i18n"
-	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/utils/usererror"
@@ -251,28 +250,6 @@ func (c *Controller) buildShopItem(shop map[string]any, costs []map[string]any, 
 	return item
 }
 
-// RenderShop renders the MySekai shop view.
-func (c *Controller) RenderShop(query ShopQuery) ([]byte, error) {
-	image, err := c.RenderShopImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
-func (c *Controller) RenderShopImage(query ShopQuery) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
-		return drawing.ImageResult{}, drawing.ErrNotConfigured
-	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, "payload.build")
-	request, err := c.BuildShopRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.RenderShopRequestImage(request)
-}
-
 // mysekaiResourceResolver names and pictures the resources the JP 7.0.0
 // MySekai views list (shop goods and costs).
 type mysekaiResourceResolver struct {
@@ -331,15 +308,6 @@ func (r mysekaiResourceResolver) tool(toolID int) (string, string) {
 		return name, r.c.regionPath(r.region, fmt.Sprintf("mysekai/thumbnail/tool/%s.png", bundle))
 	}
 	return name, ""
-}
-
-// RenderShopRequest renders an already built, request-scoped shop payload.
-func (c *Controller) RenderShopRequest(request *drawing.MysekaiShopRequest) ([]byte, error) {
-	image, err := c.RenderShopRequestImage(request)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
 }
 
 func (c *Controller) RenderShopRequestImage(request *drawing.MysekaiShopRequest) (drawing.ImageResult, error) {

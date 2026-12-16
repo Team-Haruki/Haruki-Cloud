@@ -17,7 +17,6 @@ import (
 	renderassets "haruki-cloud/internal/pjsk/render/assets"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	"haruki-cloud/internal/testutil"
-	"haruki-cloud/utils/usererror"
 )
 
 type controllerCoverageContextKey struct{}
@@ -217,63 +216,40 @@ func TestControllerCoverageLifecycleAndContext(t *testing.T) {
 
 }
 
-func TestControllerCoverageRenderCostumeList(t *testing.T) {
+func TestControllerCoverageBuildCostumeList(t *testing.T) {
 	item := controllerCoverageCostume(33_001, "body")
 	source := &controllerCoverageSource{
 		costumes:    map[int]*masterdata.Costume3d{item.ID: item},
 		characters:  map[int]*masterdata.Character{20: {ID: 20, GivenName: "Kanade", Unit: "school_refusal", Gender: "female"}},
 		sourceCards: map[int][]int{item.ID: {10}},
 	}
+	controller := NewController(source, nil, nil)
 
-	var receivedPath string
-	drawingServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		receivedPath = r.URL.Path
-		_, _ = w.Write([]byte("list-png"))
-	}))
-	defer drawingServer.Close()
-	controller := NewController(source, drawing.NewHarukiDrawingClient(drawingServer.URL), nil)
-
-	data, err := controller.RenderCostumeList(ListQuery{PartType: "body"})
-	if err != nil || string(data) != "list-png" || receivedPath != "/api/pjsk/costume/list" {
-		t.Fatalf("RenderCostumeList data=%q path=%q err=%v", data, receivedPath, err)
-	}
-	data, payload, err := controller.RenderCostumeListWithRequest(ListQuery{PartType: "body"})
-	if err != nil || string(data) != "list-png" || payload == nil || payload.Total != 1 {
-		t.Fatalf("RenderCostumeListWithRequest data=%q payload=%+v err=%v", data, payload, err)
+	payload, err := controller.BuildCostumeListRequest(ListQuery{PartType: "body"})
+	if err != nil || payload == nil || payload.Total != 1 {
+		t.Fatalf("BuildCostumeListRequest payload=%+v err=%v", payload, err)
 	}
 
 	var nilController *Controller
-	if _, _, err := nilController.RenderCostumeListWithRequest(ListQuery{}); err == nil {
-		t.Fatal("nil controller must reject list rendering")
+	if _, err := nilController.BuildCostumeListRequest(ListQuery{}); err == nil {
+		t.Fatal("nil controller must reject list building")
 	}
-	if _, err := NewController(source, nil, nil).RenderCostumeList(ListQuery{}); err == nil {
-		t.Fatal("controller without drawing client must reject list rendering")
+	if _, err := NewController(nil, nil, nil).BuildCostumeListRequest(ListQuery{}); err == nil {
+		t.Fatal("controller without a data source must reject list building")
 	}
-	if _, _, err := NewController(nil, drawing.NewHarukiDrawingClient(drawingServer.URL), nil).RenderCostumeListWithRequest(ListQuery{}); err == nil {
-		t.Fatal("controller without a data source must reject list rendering")
-	}
-	if _, _, err := controller.RenderCostumeListWithRequest(ListQuery{Query: "角色"}); err == nil {
-		t.Fatal("invalid list query must be returned before drawing")
+	if _, err := controller.BuildCostumeListRequest(ListQuery{Query: "角色"}); err == nil {
+		t.Fatal("invalid list query must be rejected")
 	}
 
 	failingSource := *source
 	failingSource.filterErr = errors.New("filter failed")
-	if _, _, err := NewController(&failingSource, drawing.NewHarukiDrawingClient(drawingServer.URL), nil).RenderCostumeListWithRequest(ListQuery{}); !errors.Is(err, failingSource.filterErr) {
+	if _, err := NewController(&failingSource, nil, nil).BuildCostumeListRequest(ListQuery{}); !errors.Is(err, failingSource.filterErr) {
 		t.Fatalf("filter error = %v, want %v", err, failingSource.filterErr)
 	}
 	failingCards := *source
 	failingCards.cardsErr = errors.New("cards failed")
-	if _, _, err := NewController(&failingCards, drawing.NewHarukiDrawingClient(drawingServer.URL), nil).RenderCostumeListWithRequest(ListQuery{}); !errors.Is(err, failingCards.cardsErr) {
+	if _, err := NewController(&failingCards, nil, nil).BuildCostumeListRequest(ListQuery{}); !errors.Is(err, failingCards.cardsErr) {
 		t.Fatalf("source-card error = %v, want %v", err, failingCards.cardsErr)
-	}
-
-	errorServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, "drawing failed", http.StatusInternalServerError)
-	}))
-	defer errorServer.Close()
-	data, payload, err = NewController(source, drawing.NewHarukiDrawingClient(errorServer.URL), nil).RenderCostumeListWithRequest(ListQuery{})
-	if err == nil || data != nil || payload == nil {
-		t.Fatalf("drawing error should retain payload: data=%q payload=%+v err=%v", data, payload, err)
 	}
 }
 
@@ -357,23 +333,23 @@ func TestControllerCoverageRenderCostumeDetailErrors(t *testing.T) {
 	defer drawingServer.Close()
 
 	var nilController *Controller
-	if _, err := nilController.RenderCostumeDetail(Query{}); err == nil {
+	if _, err := testutil.ImageBytes(nilController.RenderCostumeDetailImage(Query{})); err == nil {
 		t.Fatal("nil controller must reject detail rendering")
 	}
-	if _, err := NewController(source, nil, nil).RenderCostumeDetail(Query{ID: item.ID}); err == nil {
+	if _, err := testutil.ImageBytes(NewController(source, nil, nil).RenderCostumeDetailImage(Query{ID: item.ID})); err == nil {
 		t.Fatal("controller without drawing client must reject detail rendering")
 	}
-	if _, err := NewController(nil, drawing.NewHarukiDrawingClient(drawingServer.URL), nil).RenderCostumeDetail(Query{ID: item.ID}); err == nil {
+	if _, err := testutil.ImageBytes(NewController(nil, drawing.NewHarukiDrawingClient(drawingServer.URL), nil).RenderCostumeDetailImage(Query{ID: item.ID})); err == nil {
 		t.Fatal("controller without source must reject detail rendering")
 	}
 
 	getFailure := *source
 	getFailure.getErr = errors.New("get failed")
-	if _, err := NewController(&getFailure, drawing.NewHarukiDrawingClient(drawingServer.URL), nil).RenderCostumeDetail(Query{ID: item.ID}); !errors.Is(err, getFailure.getErr) {
+	if _, err := testutil.ImageBytes(NewController(&getFailure, drawing.NewHarukiDrawingClient(drawingServer.URL), nil).RenderCostumeDetailImage(Query{ID: item.ID})); !errors.Is(err, getFailure.getErr) {
 		t.Fatalf("get error = %v, want %v", err, getFailure.getErr)
 	}
 	controller := NewController(source, drawing.NewHarukiDrawingClient(drawingServer.URL), nil)
-	if _, err := controller.RenderCostumeDetail(Query{ID: item.ID, ExpectedPartType: "hair"}); err == nil {
+	if _, err := testutil.ImageBytes(controller.RenderCostumeDetailImage(Query{ID: item.ID, ExpectedPartType: "hair"})); err == nil {
 		t.Fatal("wrong expected part must be rejected")
 	}
 
@@ -393,7 +369,7 @@ func TestControllerCoverageRenderCostumeDetailErrors(t *testing.T) {
 		http.Error(w, "drawing failed", http.StatusBadGateway)
 	}))
 	defer errorServer.Close()
-	if _, err := NewController(source, drawing.NewHarukiDrawingClient(errorServer.URL), nil).RenderCostumeDetail(Query{ID: item.ID}); err == nil {
+	if _, err := testutil.ImageBytes(NewController(source, drawing.NewHarukiDrawingClient(errorServer.URL), nil).RenderCostumeDetailImage(Query{ID: item.ID})); err == nil {
 		t.Fatal("drawing detail failure must be returned")
 	}
 }
@@ -690,65 +666,6 @@ func testControllerCoverageGenderAndPageAliases(t *testing.T) {
 	}
 }
 
-func TestControllerCoverageComboValidation(t *testing.T) {
-	var nilController *Controller
-	if _, err := nilController.RenderCostumeCombo(ComboQuery{}); err == nil {
-		t.Fatal("nil combo controller must be rejected")
-	}
-	if _, err := NewController(&controllerCoverageSource{}, nil, nil).RenderCostumeCombo(ComboQuery{}); err == nil {
-		t.Fatal("combo rendering without preview service must be rejected")
-	}
-	controller := NewController(&controllerCoverageSource{}, nil, nil)
-	controller.Set3DPreviewConfig(Preview3DConfig{Enabled: true})
-	if _, err := controller.RenderCostumeCombo(ComboQuery{Query: "角色"}); err == nil {
-		t.Fatal("invalid combo query must be returned before capture")
-	}
-	controller.ctx = nil
-	if _, err := controller.RenderCostumeCombo(ComboQuery{Character3DID: 1}); err == nil {
-		t.Fatal("missing preview endpoint must be returned")
-	}
-
-	invalidQueries := []string{
-		"角色1 角色2",
-		"角色1 服装1 服装2",
-		"角色1 发型1 发型2",
-		"角色1 饰品1 饰品2",
-		"角色1 服装1 颜色5",
-		"角色1 颜色1",
-		"角色1 服装",
-		"角色1 unknown",
-		"99",
-	}
-	for _, raw := range invalidQueries {
-		if _, err := parseComboQuery(ComboQuery{Query: raw}); err == nil {
-			t.Fatalf("parseComboQuery(%q) unexpectedly succeeded", raw)
-		}
-	}
-
-	query := ComboQuery{}
-	last := ""
-	if err := assignComboValue(&query, "unknown", "x", 1, &last); err == nil {
-		t.Fatal("unknown combo label was accepted")
-	}
-	if err := assignComboValue(&query, "outfit", "服装0", 0, &last); err == nil {
-		t.Fatal("non-positive combo ID was accepted")
-	}
-	if err := assignComboColor(&query, "unknown", 1); err == nil {
-		t.Fatal("unknown color target was accepted")
-	}
-	query.OutfitColorID = 1
-	if err := assignComboColor(&query, "outfit", 2); err == nil {
-		t.Fatal("duplicate outfit color was accepted")
-	}
-	query.AccessoryColorID = 1
-	if err := assignComboColor(&query, "accessory", 2); err == nil {
-		t.Fatal("duplicate accessory color was accepted")
-	}
-	for _, label := range []string{"role", "outfit_color", "accessory_color", "color", "outfit", "hair", "accessory", "head_optional", "unknown"} {
-		_, _ = normalizeComboLabel(label)
-	}
-}
-
 func TestControllerCoverageListNormalizationAndPrompt(t *testing.T) {
 	testControllerCoverageListNormalization(t)
 	testControllerCoverageListPrompt(t)
@@ -840,23 +757,6 @@ func testControllerCoverageListPrompt(t *testing.T) {
 	} {
 		if label := buildFilterLabel(query); label == "" {
 			t.Fatalf("empty filter label for %+v", query)
-		}
-	}
-}
-
-// A label without an ID is echoed as the user typed it, never as the
-// internal part key.
-func TestParseComboQueryEchoesTypedLabel(t *testing.T) {
-	for query, want := range map[string]string{
-		"角色21 饰品颜色":    "饰品颜色",
-		"角色21 服装":      "服装",
-		"角色21 发型":      "发型",
-		"角色21 Costume": "Costume",
-	} {
-		_, err := parseComboQuery(ComboQuery{Query: query})
-		typed := testutil.RequireUserError(t, err, usererror.CodeBadParam, "common.bad_param")
-		if got := typed.Message.Data["UserParam"]; got != i18n.UserText(want) {
-			t.Errorf("parseComboQuery(%q) Param = %v, want %q", query, got, want)
 		}
 	}
 }

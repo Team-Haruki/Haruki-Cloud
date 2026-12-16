@@ -63,14 +63,6 @@ func (c *Controller) BuildSpeedRequestFromTracker(req TrackerRankQuery) (*drawin
 	return c.BuildSpeedRequest(payload)
 }
 
-func (c *Controller) RenderSpeed(req drawing.SpeedRequest) ([]byte, error) {
-	image, err := c.RenderSpeedImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.contextOrBackground())
-}
-
 func (c *Controller) RenderSpeedImage(req drawing.SpeedRequest) (drawing.ImageResult, error) {
 	if c == nil || c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured

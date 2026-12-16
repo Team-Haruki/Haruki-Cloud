@@ -37,14 +37,6 @@ func (c *Controller) BuildQueryRequest(req drawing.SKRequest) (*drawing.SKReques
 	return &req, nil
 }
 
-func (c *Controller) RenderQuery(req drawing.SKRequest) ([]byte, error) {
-	image, err := c.RenderQueryImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.contextOrBackground())
-}
-
 func (c *Controller) RenderQueryImage(req drawing.SKRequest) (drawing.ImageResult, error) {
 	if c == nil || c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
@@ -339,14 +331,6 @@ func (c *Controller) populateCheckRoomAdjacentRanks(payload *drawing.CFRequest, 
 	}
 }
 
-func (c *Controller) RenderCheckRoom(req drawing.CFRequest) ([]byte, error) {
-	image, err := c.RenderCheckRoomImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.contextOrBackground())
-}
-
 func (c *Controller) RenderCheckRoomImage(req drawing.CFRequest) (drawing.ImageResult, error) {
 	if c == nil || c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
@@ -449,14 +433,6 @@ func (c *Controller) resolveCSBRankTrace(query TrackerRankQuery) ([]drawing.Rank
 		}
 	}
 	return c.buildUserTraceFromTracker(query.Region, query.EventID, userID, query.WlCharacterID)
-}
-
-func (c *Controller) RenderCSB(req drawing.CSBRequest) ([]byte, error) {
-	image, err := c.RenderCSBImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.contextOrBackground())
 }
 
 func (c *Controller) RenderCSBImage(req drawing.CSBRequest) (drawing.ImageResult, error) {

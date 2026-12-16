@@ -184,27 +184,6 @@ func (c *Controller) BuildRecommendRequest(req drawing.DeckRequest) (*drawing.De
 	return &req, nil
 }
 
-func (c *Controller) RenderRecommend(req drawing.DeckRequest) ([]byte, error) {
-	image, err := c.RenderRecommendImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.contextOrBackground())
-}
-
-func (c *Controller) RenderRecommendImage(req drawing.DeckRequest) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
-		return drawing.ImageResult{}, drawing.ErrNotConfigured
-	}
-	finishBuild := commandtrace.MeasureOperation(c.contextOrBackground(), "payload.build")
-	payload, err := c.BuildRecommendRequest(req)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateDeckRecommendationImage(payload)
-}
-
 // RenderEventPlannerImage renders an event planner request the handler
 // built from this controller's deck recommendations.
 func (c *Controller) RenderEventPlannerImage(req *drawing.EventPlannerRequest) (drawing.ImageResult, error) {
@@ -243,14 +222,6 @@ func (c *Controller) BuildAutoRecommendRequest(query AutoQuery) (*drawing.DeckRe
 		active = c.WithSnapshot(snapshot)
 	}
 	return active.buildAutoRecommendWithEngine(ctx, query)
-}
-
-func (c *Controller) RenderAutoRecommend(query AutoQuery) ([]byte, error) {
-	image, err := c.RenderAutoRecommendImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.contextOrBackground())
 }
 
 func (c *Controller) RenderAutoRecommendImage(query AutoQuery) (drawing.ImageResult, error) {

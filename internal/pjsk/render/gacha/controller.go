@@ -63,14 +63,6 @@ func (c *Controller) BuildGachaListRequest(query ListQuery) (*drawing.GachaListR
 	return NewBuilder(src, c.assets).BuildGachaListRequest(query)
 }
 
-func (c *Controller) RenderGachaList(query ListQuery) ([]byte, error) {
-	image, err := c.RenderGachaListImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderGachaListImage(query ListQuery) (drawing.ImageResult, error) {
 	if c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
@@ -90,14 +82,6 @@ func (c *Controller) BuildGachaDetailRequest(query DetailQuery) (*drawing.GachaD
 		return nil, err
 	}
 	return NewBuilder(src, c.assets).BuildGachaDetailRequest(query)
-}
-
-func (c *Controller) RenderGachaDetail(query DetailQuery) ([]byte, error) {
-	image, err := c.RenderGachaDetailImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
 }
 
 func (c *Controller) RenderGachaDetailImage(query DetailQuery) (drawing.ImageResult, error) {

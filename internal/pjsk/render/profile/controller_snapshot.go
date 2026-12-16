@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"sync"
 
-	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/assets"
@@ -111,27 +110,6 @@ func (c *Controller) moderateProfileText(region, profileID string, userID int64,
 	}
 	wg.Wait()
 	return nickname, word
-}
-
-func (c *Controller) RenderProfile(query Query) ([]byte, error) {
-	image, err := c.RenderProfileImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.contextOrBackground())
-}
-
-func (c *Controller) RenderProfileImage(query Query) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
-		return drawing.ImageResult{}, drawing.ErrNotConfigured
-	}
-	finishBuild := commandtrace.MeasureOperation(c.contextOrBackground(), "payload.build")
-	payload, err := c.BuildProfileRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateProfileImage(payload)
 }
 
 func (c *Controller) SnapshotDetailedProfile(region renderregion.Value) *drawing.DetailedProfileCardRequest {

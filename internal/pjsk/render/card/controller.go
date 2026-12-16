@@ -128,14 +128,6 @@ func (c *Controller) BuildCardDetailRequest(query Query) (*drawing.CardDetailReq
 	return builder.BuildCardDetailRequest(card, region)
 }
 
-func (c *Controller) RenderCardDetail(query Query) ([]byte, error) {
-	image, err := c.RenderCardDetailImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.ctx)
-}
-
 func (c *Controller) RenderCardDetailImage(query Query) (drawing.ImageResult, error) {
 	if c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
@@ -186,14 +178,6 @@ func buildResolvedCardListRequest(query ListRequest, region renderregion.Value, 
 		req.UserInfo = query.DetailedProfile
 	}
 	return req, nil
-}
-
-func (c *Controller) RenderCardList(query ListRequest) ([]byte, error) {
-	image, err := c.RenderCardListImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.ctx)
 }
 
 func (c *Controller) RenderCardListImage(query ListRequest) (drawing.ImageResult, error) {
@@ -299,14 +283,6 @@ func (c *Controller) resolveCardBoxCards(source DataSource, region renderregion.
 		return nil, fmt.Errorf("failed to search card box: %w", err)
 	}
 	return cards, nil
-}
-
-func (c *Controller) RenderCardBox(queries []Query) ([]byte, error) {
-	image, err := c.RenderCardBoxImage(queries)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.ctx)
 }
 
 func (c *Controller) RenderCardBoxImage(queries []Query) (drawing.ImageResult, error) {

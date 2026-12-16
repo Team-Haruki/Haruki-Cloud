@@ -184,7 +184,7 @@ func TestEducationControllerBuildAndRenderChallengeLive(t *testing.T) {
 		t.Fatalf("challenge payload paths/max = %+v", payload)
 	}
 
-	body, err := controller.RenderChallengeLiveDetails(ChallengeLiveQuery{Profile: profile, Snapshot: snap})
+	body, err := testutil.ImageBytes(controller.RenderChallengeLiveDetailsImage(ChallengeLiveQuery{Profile: profile, Snapshot: snap}))
 	if err != nil {
 		t.Fatalf("RenderChallengeLiveDetails() error = %v", err)
 	}
@@ -192,10 +192,10 @@ func TestEducationControllerBuildAndRenderChallengeLive(t *testing.T) {
 		t.Fatalf("RenderChallengeLiveDetails() = %q, want %q", got, want)
 	}
 
-	if _, err := (*Controller)(nil).RenderChallengeLiveDetails(ChallengeLiveQuery{}); err == nil {
+	if _, err := testutil.ImageBytes((*Controller)(nil).RenderChallengeLiveDetailsImage(ChallengeLiveQuery{})); err == nil {
 		t.Fatal("nil RenderChallengeLiveDetails() error = nil")
 	}
-	if _, err := NewController(client, nil, nil, renderregion.JP).RenderChallengeLiveDetails(ChallengeLiveQuery{}); err == nil {
+	if _, err := testutil.ImageBytes(NewController(client, nil, nil, renderregion.JP).RenderChallengeLiveDetailsImage(ChallengeLiveQuery{})); err == nil {
 		t.Fatal("invalid RenderChallengeLiveDetails() error = nil")
 	}
 }
@@ -214,56 +214,56 @@ func TestEducationControllerSimpleRenderEntrypoints(t *testing.T) {
 		{
 			name: "power bonus", path: "/api/pjsk/education/power-bonus",
 			render: func(c *Controller) ([]byte, error) {
-				return c.RenderPowerBonusDetail(drawing.PowerBonusDetailRequest{CharaBonuses: []drawing.CharacterBonus{{CharaID: 1}}})
+				return testutil.ImageBytes(c.RenderPowerBonusDetailImage(drawing.PowerBonusDetailRequest{CharaBonuses: []drawing.CharacterBonus{{CharaID: 1}}}))
 			},
 			invalid: func(c *Controller) error {
-				_, err := c.RenderPowerBonusDetail(drawing.PowerBonusDetailRequest{})
+				_, err := testutil.ImageBytes(c.RenderPowerBonusDetailImage(drawing.PowerBonusDetailRequest{}))
 				return err
 			},
 			nilDrawing: func(c *Controller) error {
-				_, err := c.RenderPowerBonusDetail(drawing.PowerBonusDetailRequest{UnitBonuses: []drawing.UnitBonus{{Unit: "idol"}}})
+				_, err := testutil.ImageBytes(c.RenderPowerBonusDetailImage(drawing.PowerBonusDetailRequest{UnitBonuses: []drawing.UnitBonus{{Unit: "idol"}}}))
 				return err
 			},
 		},
 		{
 			name: "area item", path: "/api/pjsk/education/area-item",
 			render: func(c *Controller) ([]byte, error) {
-				return c.RenderAreaItemUpgradeMaterials(drawing.AreaItemUpgradeMaterialsRequest{AreaItems: []drawing.AreaItemInfo{{ItemID: 1}}})
+				return testutil.ImageBytes(c.RenderAreaItemUpgradeMaterialsImage(drawing.AreaItemUpgradeMaterialsRequest{AreaItems: []drawing.AreaItemInfo{{ItemID: 1}}}))
 			},
 			invalid: func(c *Controller) error {
-				_, err := c.RenderAreaItemUpgradeMaterials(drawing.AreaItemUpgradeMaterialsRequest{})
+				_, err := testutil.ImageBytes(c.RenderAreaItemUpgradeMaterialsImage(drawing.AreaItemUpgradeMaterialsRequest{}))
 				return err
 			},
 			nilDrawing: func(c *Controller) error {
-				_, err := c.RenderAreaItemUpgradeMaterials(drawing.AreaItemUpgradeMaterialsRequest{AreaItems: []drawing.AreaItemInfo{{ItemID: 1}}})
+				_, err := testutil.ImageBytes(c.RenderAreaItemUpgradeMaterialsImage(drawing.AreaItemUpgradeMaterialsRequest{AreaItems: []drawing.AreaItemInfo{{ItemID: 1}}}))
 				return err
 			},
 		},
 		{
 			name: "bonds", path: "/api/pjsk/education/bonds",
 			render: func(c *Controller) ([]byte, error) {
-				return c.RenderBonds(drawing.BondsRequest{Bonds: []drawing.BondInfo{{CharaID1: 1, CharaID2: 2}}})
+				return testutil.ImageBytes(c.RenderBondsImage(drawing.BondsRequest{Bonds: []drawing.BondInfo{{CharaID1: 1, CharaID2: 2}}}))
 			},
 			invalid: func(c *Controller) error {
-				_, err := c.RenderBonds(drawing.BondsRequest{})
+				_, err := testutil.ImageBytes(c.RenderBondsImage(drawing.BondsRequest{}))
 				return err
 			},
 			nilDrawing: func(c *Controller) error {
-				_, err := c.RenderBonds(drawing.BondsRequest{Bonds: []drawing.BondInfo{{CharaID1: 1}}})
+				_, err := testutil.ImageBytes(c.RenderBondsImage(drawing.BondsRequest{Bonds: []drawing.BondInfo{{CharaID1: 1}}}))
 				return err
 			},
 		},
 		{
 			name: "leader count", path: "/api/pjsk/education/leader-count",
 			render: func(c *Controller) ([]byte, error) {
-				return c.RenderLeaderCount(drawing.LeaderCountRequest{LeaderCounts: []drawing.LeaderCountInfo{{CharaID: 1}}})
+				return testutil.ImageBytes(c.RenderLeaderCountImage(drawing.LeaderCountRequest{LeaderCounts: []drawing.LeaderCountInfo{{CharaID: 1}}}))
 			},
 			invalid: func(c *Controller) error {
-				_, err := c.RenderLeaderCount(drawing.LeaderCountRequest{})
+				_, err := testutil.ImageBytes(c.RenderLeaderCountImage(drawing.LeaderCountRequest{}))
 				return err
 			},
 			nilDrawing: func(c *Controller) error {
-				_, err := c.RenderLeaderCount(drawing.LeaderCountRequest{LeaderCounts: []drawing.LeaderCountInfo{{CharaID: 1}}})
+				_, err := testutil.ImageBytes(c.RenderLeaderCountImage(drawing.LeaderCountRequest{LeaderCounts: []drawing.LeaderCountInfo{{CharaID: 1}}}))
 				return err
 			},
 		},
@@ -300,13 +300,13 @@ func TestEducationControllerCharacterMissionRenderEntrypoints(t *testing.T) {
 		{
 			name: "overview", path: "/api/pjsk/education/character-mission-overview",
 			render: func(c *Controller) ([]byte, error) {
-				return c.RenderCharacterMissionOverview(drawing.CharacterMissionOverviewRequest{CharacterID: 1})
+				return testutil.ImageBytes(c.RenderCharacterMissionOverviewImage(drawing.CharacterMissionOverviewRequest{CharacterID: 1}))
 			},
 		},
 		{
 			name: "all", path: "/api/pjsk/education/character-mission-all",
 			render: func(c *Controller) ([]byte, error) {
-				return c.RenderCharacterMissionAll(drawing.CharacterMissionAllRequest{CharacterID: 1, Title: "队长次数"})
+				return testutil.ImageBytes(c.RenderCharacterMissionAllImage(drawing.CharacterMissionAllRequest{CharacterID: 1, Title: "队长次数"}))
 			},
 		},
 	}

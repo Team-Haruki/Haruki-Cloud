@@ -209,15 +209,6 @@ func (c *Controller) blueprintTermCostText(groupID int) string {
 	return strings.Join(parts, "、")
 }
 
-// RenderBlueprintTerm renders the limited-time blueprint view.
-func (c *Controller) RenderBlueprintTerm(query BlueprintTermQuery) ([]byte, error) {
-	image, err := c.RenderBlueprintTermImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderBlueprintTermImage(query BlueprintTermQuery) (drawing.ImageResult, error) {
 	if c == nil || c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured

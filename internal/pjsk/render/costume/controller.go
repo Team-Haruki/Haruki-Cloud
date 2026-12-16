@@ -633,45 +633,6 @@ func appendCostumePartRound[T any](current []T, groups map[string][]T, ordered [
 	return current
 }
 
-func (c *Controller) RenderCostumeList(query ListQuery) ([]byte, error) {
-	image, err := c.RenderCostumeListImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.ctx)
-}
-
-func (c *Controller) RenderCostumeListImage(query ListQuery) (drawing.ImageResult, error) {
-	image, _, err := c.RenderCostumeListWithRequestImage(query)
-	return image, err
-}
-
-func (c *Controller) RenderCostumeListWithRequest(query ListQuery) ([]byte, *drawing.CostumeListRequest, error) {
-	image, payload, err := c.RenderCostumeListWithRequestImage(query)
-	if err != nil {
-		return nil, payload, err
-	}
-	data, err := image.Bytes(c.ctx)
-	return data, payload, err
-}
-
-func (c *Controller) RenderCostumeListWithRequestImage(query ListQuery) (drawing.ImageResult, *drawing.CostumeListRequest, error) {
-	if c == nil || c.drawing == nil {
-		return drawing.ImageResult{}, nil, drawing.ErrNotConfigured
-	}
-	finishBuild := commandtrace.MeasureOperation(c.ctx, payloadBuildStage)
-	payload, err := c.BuildCostumeListRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, nil, err
-	}
-	image, err := c.drawing.GenerateCostumeListImage(payload)
-	if err != nil {
-		return drawing.ImageResult{}, payload, err
-	}
-	return image, payload, nil
-}
-
 func (c *Controller) BuildCostumeDetailRequest(query Query) (*drawing.CostumeDetailRequest, error) {
 	region, source, err := c.resolveSource(query.Region)
 	if err != nil {
@@ -830,14 +791,6 @@ func (c *Controller) ensure3DPreviewCapture(ctx context.Context, region renderre
 	return c.preview3D.EnsureQueryPreviewCapture(ctx, region.String(), costumeInfo.ID, query)
 }
 
-func (c *Controller) RenderCostumeDetail(query Query) ([]byte, error) {
-	image, err := c.RenderCostumeDetailImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.ctx)
-}
-
 func (c *Controller) RenderCostumeDetailImage(query Query) (drawing.ImageResult, error) {
 	if c == nil || c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
@@ -880,35 +833,6 @@ func (c *Controller) RenderCostumeDetailImage(query Query) (drawing.ImageResult,
 		setCostumeDetailPreviewPath(prepared, previewPath)
 		return c.ensure3DPreviewCapture(renderCtx, region, costumeInfo, query)
 	})
-}
-
-func (c *Controller) RenderCostumeCombo(query ComboQuery) ([]byte, error) {
-	image, err := c.RenderCostumeComboImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.ctx)
-}
-
-func (c *Controller) RenderCostumeComboImage(query ComboQuery) (drawing.ImageResult, error) {
-	if c == nil || c.preview3D == nil {
-		return drawing.ImageResult{}, errPreview3DDisabled
-	}
-	finishBuild := commandtrace.MeasureOperation(c.ctx, payloadBuildStage)
-	parsed, err := parseComboQuery(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	ctx := c.ctx
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	data, err := c.preview3D.CaptureTemporaryCombo(ctx, parsed.Region, parsed)
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return drawing.ImageBytes(data), nil
 }
 
 func (c *Controller) resolveSource(regionText string) (renderregion.Value, DataSource, error) {
@@ -1938,121 +1862,6 @@ func parseCharacter3DAliasToken(token string) (int, bool) {
 	return 0, false
 }
 
-func parseComboQuery(query ComboQuery) (ComboQuery, error) {
-	state := comboQueryParseState{parsed: query}
-	for _, token := range strings.Fields(query.Query) {
-		if err := state.apply(token); err != nil {
-			return ComboQuery{}, err
-		}
-	}
-	return state.finish()
-}
-
-type comboQueryParseState struct {
-	parsed  ComboQuery
-	pending string
-	// pendingRaw is the label token as the user typed it, for replies.
-	pendingRaw      string
-	lastColorTarget string
-	roleAlias       character3DAliasSelection
-}
-
-func (s *comboQueryParseState) apply(token string) error {
-	lower := strings.ToLower(strings.TrimSpace(token))
-	if lower == "" {
-		return nil
-	}
-	if s.pending == "role" {
-		if characterID, ok := parseCharacter3DAliasToken(lower); ok {
-			if err := s.roleAlias.setCharacter(characterID); err != nil {
-				return err
-			}
-			s.pending = ""
-			s.lastColorTarget = ""
-			return nil
-		}
-	}
-	if s.pending == "" {
-		if handled, err := s.applyRoleAlias(lower); handled {
-			return err
-		}
-	}
-	if label, id, ok := parseComboLabeledID(lower); ok {
-		if err := assignComboValue(&s.parsed, label, token, id, &s.lastColorTarget); err != nil {
-			return err
-		}
-		s.pending = ""
-		return nil
-	}
-	if label, ok := normalizeComboLabel(lower); ok {
-		s.pending = label
-		s.pendingRaw = strings.TrimSpace(token)
-		return nil
-	}
-	if id, ok := ParseExplicitCostumeID(lower); ok {
-		return s.applyExplicitID(token, id)
-	}
-	return usererror.BadParam(token, i18n.M("costume.combo.unknown_param"))
-}
-
-func (s *comboQueryParseState) applyRoleAlias(token string) (bool, error) {
-	if characterID, ok := parseCharacter3DAliasToken(token); ok {
-		s.lastColorTarget = ""
-		return true, s.roleAlias.setCharacter(characterID)
-	}
-	unit, ok := parseCostumeUnitAlias(token)
-	if !ok {
-		return false, nil
-	}
-	_, numeric := ParseExplicitCostumeID(token)
-	if numeric && s.lastColorTarget != "" {
-		return false, nil
-	}
-	s.roleAlias.setUnit(unit)
-	s.lastColorTarget = ""
-	return true, nil
-}
-
-func (s *comboQueryParseState) applyExplicitID(original string, id int) error {
-	if s.pending != "" {
-		if err := assignComboValue(&s.parsed, s.pending, s.pendingRaw, id, &s.lastColorTarget); err != nil {
-			return err
-		}
-		s.pending = ""
-		return nil
-	}
-	if s.lastColorTarget != "" {
-		if err := assignComboColor(&s.parsed, s.lastColorTarget, id); err != nil {
-			return err
-		}
-		s.lastColorTarget = ""
-		return nil
-	}
-	return usererror.BadParam(original, i18n.M("costume.combo.label_missing"))
-}
-
-func (s *comboQueryParseState) finish() (ComboQuery, error) {
-	if s.pending != "" {
-		if s.pending == "role" {
-			return ComboQuery{}, usererror.Misuse(i18n.M("costume.combo.character_missing"))
-		}
-		return ComboQuery{}, usererror.BadParam(s.pendingRaw, i18n.M("costume.combo.id_missing"))
-	}
-	if err := s.roleAlias.apply(&s.parsed.Character3DID); err != nil {
-		return ComboQuery{}, err
-	}
-	if s.parsed.Character3DID < 1 || s.parsed.Character3DID > 31 {
-		return ComboQuery{}, usererror.Misuse(i18n.M("costume.query.character_required"))
-	}
-	if s.parsed.OutfitColorID == 0 {
-		s.parsed.OutfitColorID = 1
-	}
-	if s.parsed.AccessoryColorID == 0 {
-		s.parsed.AccessoryColorID = 1
-	}
-	return s.parsed, nil
-}
-
 func parseComboLabeledID(token string) (string, int, bool) {
 	labels := []string{
 		"outfit_color", "costume_color", "服装颜色", "衣装颜色", //copylint:ignore 解析关键字
@@ -2099,103 +1908,6 @@ func normalizeComboLabel(token string) (string, bool) {
 	default:
 		return "", false
 	}
-}
-
-// assignComboValue sets the part named by label (a normalizeComboLabel
-// result) to id; raw is the label as the user typed it.
-func assignComboValue(query *ComboQuery, label, raw string, id int, lastColorTarget *string) error {
-	if id <= 0 {
-		return usererror.Invalid(i18n.M("costume.combo.part_id_invalid"))
-	}
-	switch label {
-	case "outfit":
-		return assignComboOutfit(query, id, lastColorTarget)
-	case "role":
-		return assignComboRole(query, id, lastColorTarget)
-	case "color":
-		return assignPendingComboColor(query, id, lastColorTarget)
-	case "outfit_color":
-		return assignComboColor(query, "outfit", id)
-	case "accessory_color":
-		return assignComboColor(query, "accessory", id)
-	case "hair":
-		return assignComboHair(query, id, lastColorTarget)
-	case "accessory":
-		return assignComboAccessory(query, id, lastColorTarget)
-	default:
-		return usererror.BadParam(raw, i18n.M("costume.combo.part_type_unknown"))
-	}
-}
-
-func assignComboOutfit(query *ComboQuery, id int, lastColorTarget *string) error {
-	if query.OutfitID != 0 {
-		return comboDuplicateError(i18n.M("costume.part.outfit"))
-	}
-	query.OutfitID = id
-	*lastColorTarget = "outfit"
-	return nil
-}
-
-func assignComboRole(query *ComboQuery, id int, lastColorTarget *string) error {
-	if id > 31 {
-		return characterIDRangeError()
-	}
-	if query.Character3DID != 0 {
-		return comboDuplicateError(i18n.M("costume.part.character"))
-	}
-	query.Character3DID = id
-	*lastColorTarget = ""
-	return nil
-}
-
-func assignPendingComboColor(query *ComboQuery, id int, lastColorTarget *string) error {
-	if *lastColorTarget == "" {
-		return usererror.Invalid(i18n.M("costume.combo.color_position"))
-	}
-	if err := assignComboColor(query, *lastColorTarget, id); err != nil {
-		return err
-	}
-	*lastColorTarget = ""
-	return nil
-}
-
-func assignComboHair(query *ComboQuery, id int, lastColorTarget *string) error {
-	if query.HairID != 0 || query.HairCostume3DID != 0 {
-		return comboDuplicateError(i18n.M("costume.part.hair"))
-	}
-	query.HairID = id
-	*lastColorTarget = ""
-	return nil
-}
-
-func assignComboAccessory(query *ComboQuery, id int, lastColorTarget *string) error {
-	if query.AccessoryID != 0 {
-		return comboDuplicateError(i18n.M("costume.part.accessory"))
-	}
-	query.AccessoryID = id
-	*lastColorTarget = "accessory"
-	return nil
-}
-
-func assignComboColor(query *ComboQuery, target string, id int) error {
-	if id < 1 || id > 4 {
-		return usererror.Invalid(i18n.M("costume.query.color_id_range"))
-	}
-	switch target {
-	case "outfit":
-		if query.OutfitColorID != 0 {
-			return comboDuplicateError(i18n.M("costume.part.outfit_color"))
-		}
-		query.OutfitColorID = id
-	case "accessory":
-		if query.AccessoryColorID != 0 {
-			return comboDuplicateError(i18n.M("costume.part.accessory_color"))
-		}
-		query.AccessoryColorID = id
-	default:
-		return usererror.Invalid(i18n.M("costume.combo.color_position"))
-	}
-	return nil
 }
 
 func normalizeListQuery(query ListQuery) (ListQuery, error) {
@@ -2555,10 +2267,6 @@ func partTypeLabel(partType string) i18n.Message {
 
 func characterIDRangeError() error {
 	return usererror.OutOfRange(i18n.M("costume.param_name.character_id"), 1, 31)
-}
-
-func comboDuplicateError(part i18n.Message) error {
-	return usererror.Invalid(i18n.M("costume.combo.duplicate", i18n.Data{"Part": part}))
 }
 
 // partTypeName is the display name of a costume part type (body, head,

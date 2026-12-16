@@ -39,14 +39,6 @@ func (c *Controller) BuildScoreControlRequest(req drawing.ScoreControlRequest) (
 	return &req, nil
 }
 
-func (c *Controller) RenderScoreControl(req drawing.ScoreControlRequest) ([]byte, error) {
-	image, err := c.RenderScoreControlImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderScoreControlImage(req drawing.ScoreControlRequest) (drawing.ImageResult, error) {
 	if c == nil || c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
@@ -75,14 +67,6 @@ func (c *Controller) BuildCustomRoomScoreRequest(req drawing.CustomRoomScoreRequ
 	return &req, nil
 }
 
-func (c *Controller) RenderCustomRoomScore(req drawing.CustomRoomScoreRequest) ([]byte, error) {
-	image, err := c.RenderCustomRoomScoreImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderCustomRoomScoreImage(req drawing.CustomRoomScoreRequest) (drawing.ImageResult, error) {
 	if c == nil || c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
@@ -106,14 +90,6 @@ func (c *Controller) BuildMusicMetaRequest(req []drawing.MusicMetaRequest) ([]dr
 	return req, nil
 }
 
-func (c *Controller) RenderMusicMeta(req []drawing.MusicMetaRequest) ([]byte, error) {
-	image, err := c.RenderMusicMetaImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderMusicMetaImage(req []drawing.MusicMetaRequest) (drawing.ImageResult, error) {
 	if c == nil || c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
@@ -135,14 +111,6 @@ func (c *Controller) BuildMusicBoardRequest(req drawing.MusicBoardRequest) (*dra
 		req.Items[idx].MusicCoverPath = normalizeScoreCoverPath(req.Items[idx].MusicCoverPath)
 	}
 	return &req, nil
-}
-
-func (c *Controller) RenderMusicBoard(req drawing.MusicBoardRequest) ([]byte, error) {
-	image, err := c.RenderMusicBoardImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
 }
 
 func (c *Controller) RenderMusicBoardImage(req drawing.MusicBoardRequest) (drawing.ImageResult, error) {

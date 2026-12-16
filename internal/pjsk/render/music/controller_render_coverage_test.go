@@ -12,7 +12,6 @@ import (
 	"haruki-cloud/internal/pjsk/drawing"
 	"haruki-cloud/internal/pjsk/render/assets"
 	"haruki-cloud/internal/pjsk/render/masterdata"
-	"haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/internal/testutil"
 )
 
@@ -61,45 +60,25 @@ func TestMusicControllerRenderEntrypointsSuccess(t *testing.T) {
 		}
 	}
 
-	got, err := controller.RenderMusicDetail(Query{Query: "music1", Region: "jp", Difficulty: "master"})
+	got, err := testutil.ImageBytes(controller.RenderMusicDetailImage(Query{Query: "music1", Region: "jp", Difficulty: "master"}))
 	assertRender("detail", got, err)
-	got, err = controller.RenderMusicBriefList(BriefListQuery{MusicIDs: []int{1}, Difficulty: "master", Region: "jp"})
+	got, err = testutil.ImageBytes(controller.RenderMusicBriefListImage(BriefListQuery{MusicIDs: []int{1}, Difficulty: "master", Region: "jp"}))
 	assertRender("brief-list", got, err)
-	got, err = controller.RenderMusicList(ListQuery{Difficulty: "master", Region: "jp", ShowID: true})
+	got, err = testutil.ImageBytes(controller.RenderMusicListImage(ListQuery{Difficulty: "master", Region: "jp", ShowID: true}))
 	assertRender("list", got, err)
-	got, err = controller.RenderMusicRewardsDetail(RewardsDetailQuery{Region: "jp"})
-	assertRender("rewards-detail", got, err)
-	got, err = controller.RenderMusicRewardsDetailFromAchievements(RewardsDetailQuery{Region: "jp"}, []byte(`[]`))
-	assertRender("rewards-detail-achievements", got, err)
-	got, err = controller.RenderMusicRewardsDetailFromSnapshot(
-		RewardsDetailQuery{Region: "jp"},
-		&musicSnapshotStub{rawValues: map[string][]byte{"userMusicAchievements": []byte(`[]`)}},
-	)
-	assertRender("rewards-detail-snapshot", got, err)
-	got, err = controller.RenderMusicRewardsBasic(RewardsBasicQuery{Region: "jp"})
-	assertRender("rewards-basic", got, err)
-	got, err = controller.RenderMusicRewardsBasicEstimate(
-		RewardsBasicQuery{Region: "jp"},
-		[]sekai.AnotherUserMusicDifficultyClearCount{{MusicDifficultyType: sekai.MusicDifficultyMaster}},
-		"",
-	)
-	assertRender("rewards-basic-estimate", got, err)
-	got, err = controller.RenderMusicChart(ChartQuery{Query: "music1", Region: "jp", Difficulty: "master"})
-	assertRender("chart", got, err)
-	got, err = controller.RenderMusicChartRequest(&drawing.GenerateMusicChartRequest{MusicID: 1})
+	got, err = testutil.ImageBytes(controller.RenderMusicRewardsDetailRequestImage(&drawing.DetailMusicRewardsRequest{}))
+	assertRender("rewards-detail-request", got, err)
+	got, err = testutil.ImageBytes(controller.RenderMusicChartRequestImage(&drawing.GenerateMusicChartRequest{MusicID: 1}))
 	assertRender("chart-request", got, err)
-	got, err = controller.RenderMusicProgress(ProgressQuery{Region: "jp", Difficulty: "master"})
-	assertRender("progress", got, err)
-	got, err = controller.RenderMusicProgressFromSnapshot(ProgressQuery{Region: "jp", Difficulty: "master"}, &musicSnapshotStub{}, nil)
+	got, err = testutil.ImageBytes(controller.RenderMusicProgressFromSnapshotImage(ProgressQuery{Region: "jp", Difficulty: "master"}, &musicSnapshotStub{}, nil))
 	assertRender("progress-snapshot", got, err)
 
 	wantPaths := map[string]int{
 		"/api/pjsk/music/detail":         1,
 		"/api/pjsk/music/brief-list":     1,
 		"/api/pjsk/music/list":           1,
-		"/api/pjsk/music/rewards/detail": 2,
-		"/api/pjsk/music/rewards/basic":  2,
-		"/api/pjsk/chart":                2,
+		"/api/pjsk/music/rewards/detail": 1,
+		"/api/pjsk/chart":                1,
 		"/api/pjsk/music/progress":       1,
 	}
 	if !reflect.DeepEqual(paths, wantPaths) {
@@ -115,29 +94,17 @@ func TestMusicControllerRenderEntrypointsRejectMissingClientsAndPayloads(t *test
 			t.Fatalf("%s error = %v", name, err)
 		}
 	}
-	got, err := controller.RenderMusicDetail(Query{})
+	got, err := testutil.ImageBytes(controller.RenderMusicDetailImage(Query{}))
 	assertMissingDrawing("detail", got, err)
-	got, err = controller.RenderMusicBriefList(BriefListQuery{})
+	got, err = testutil.ImageBytes(controller.RenderMusicBriefListImage(BriefListQuery{}))
 	assertMissingDrawing("brief-list", got, err)
-	got, err = controller.RenderMusicList(ListQuery{})
+	got, err = testutil.ImageBytes(controller.RenderMusicListImage(ListQuery{}))
 	assertMissingDrawing("list", got, err)
-	got, err = controller.RenderMusicRewardsDetail(RewardsDetailQuery{})
-	assertMissingDrawing("rewards-detail", got, err)
-	got, err = controller.RenderMusicRewardsDetailFromAchievements(RewardsDetailQuery{}, nil)
-	assertMissingDrawing("rewards-achievements", got, err)
-	got, err = controller.RenderMusicRewardsDetailFromSnapshot(RewardsDetailQuery{}, nil)
-	assertMissingDrawing("rewards-snapshot", got, err)
-	got, err = controller.RenderMusicRewardsBasic(RewardsBasicQuery{})
-	assertMissingDrawing("rewards-basic", got, err)
-	got, err = controller.RenderMusicRewardsBasicEstimate(RewardsBasicQuery{}, nil, "")
-	assertMissingDrawing("rewards-estimate", got, err)
-	got, err = controller.RenderMusicChart(ChartQuery{})
-	assertMissingDrawing("chart", got, err)
-	got, err = controller.RenderMusicChartRequest(nil)
+	got, err = testutil.ImageBytes(controller.RenderMusicRewardsDetailRequestImage(&drawing.DetailMusicRewardsRequest{}))
+	assertMissingDrawing("rewards-detail-request", got, err)
+	got, err = testutil.ImageBytes(controller.RenderMusicChartRequestImage(nil))
 	assertMissingDrawing("chart-request", got, err)
-	got, err = controller.RenderMusicProgress(ProgressQuery{})
-	assertMissingDrawing("progress", got, err)
-	got, err = controller.RenderMusicProgressFromSnapshot(ProgressQuery{}, nil, nil)
+	got, err = testutil.ImageBytes(controller.RenderMusicProgressFromSnapshotImage(ProgressQuery{}, nil, nil))
 	assertMissingDrawing("progress-snapshot", got, err)
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -145,10 +112,10 @@ func TestMusicControllerRenderEntrypointsRejectMissingClientsAndPayloads(t *test
 	}))
 	defer server.Close()
 	drawingController := newRenderCoverageController(t, drawing.NewHarukiDrawingClient(server.URL))
-	if _, err := drawingController.RenderMusicRewardsBasic(RewardsBasicQuery{Region: "jp"}); err == nil {
+	if _, err := testutil.ImageBytes(drawingController.RenderMusicRewardsDetailRequestImage(&drawing.DetailMusicRewardsRequest{})); err == nil {
 		t.Fatal("drawing HTTP error was not returned")
 	}
-	if _, err := drawingController.RenderMusicChartRequest(nil); err == nil || !strings.Contains(testutil.ErrorDetail(err), "payload") {
+	if _, err := testutil.ImageBytes(drawingController.RenderMusicChartRequestImage(nil)); err == nil || !strings.Contains(testutil.ErrorDetail(err), "payload") {
 		t.Fatalf("nil chart payload error = %v", err)
 	}
 }
@@ -233,24 +200,27 @@ func TestMusicControllerRenderPropagatesBuildErrors(t *testing.T) {
 		err  error
 	}{
 		{"detail", func() error {
-			_, err := controller.RenderMusicDetail(Query{Query: "missing", Region: "jp"})
+			_, err := testutil.ImageBytes(controller.RenderMusicDetailImage(Query{Query: "missing", Region: "jp"}))
 			return err
 		}()},
-		{"brief", func() error { _, err := controller.RenderMusicBriefList(BriefListQuery{Region: "jp"}); return err }()},
+		{"brief", func() error {
+			_, err := testutil.ImageBytes(controller.RenderMusicBriefListImage(BriefListQuery{Region: "jp"}))
+			return err
+		}()},
 		{"list", func() error {
-			_, err := controller.RenderMusicList(ListQuery{Region: "jp", Difficulty: "easy"})
+			_, err := testutil.ImageBytes(controller.RenderMusicListImage(ListQuery{Region: "jp", Difficulty: "easy"}))
 			return err
 		}()},
 		{"achievements", func() error {
-			_, err := controller.RenderMusicRewardsDetailFromAchievements(RewardsDetailQuery{Region: "jp"}, []byte(`{`))
+			_, err := controller.BuildMusicRewardsDetailRequestFromAchievements(RewardsDetailQuery{Region: "jp"}, []byte(`{`))
 			return err
 		}()},
 		{"snapshot", func() error {
-			_, err := controller.RenderMusicRewardsDetailFromSnapshot(RewardsDetailQuery{Region: "jp"}, nil)
+			_, err := controller.BuildMusicRewardsDetailRequestFromSnapshot(RewardsDetailQuery{Region: "jp"}, nil)
 			return err
 		}()},
 		{"chart", func() error {
-			_, err := controller.RenderMusicChart(ChartQuery{Query: "missing", Region: "jp"})
+			_, err := controller.BuildMusicChartRequest(ChartQuery{Query: "missing", Region: "jp"})
 			return err
 		}()},
 	}

@@ -42,7 +42,7 @@ func TestControllerGuardAndErrorBranches(t *testing.T) {
 	}
 	{
 
-		_, err := nilController.RenderList(ListQuery{})
+		_, err := testutil.ImageBytes(nilController.RenderListImage(ListQuery{}))
 		testutil.RequireArgs(t, !(err == nil), "nil controller should reject rendering")
 	}
 	{
@@ -62,7 +62,7 @@ func TestControllerGuardAndErrorBranches(t *testing.T) {
 	}
 	{
 
-		_, err := controller.RenderList(ListQuery{})
+		_, err := testutil.ImageBytes(controller.RenderListImage(ListQuery{}))
 		testutil.RequireArgs(t, !(err == nil), "controller without drawing client should fail")
 	}
 

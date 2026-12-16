@@ -9,13 +9,14 @@ import (
 
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
+	"haruki-cloud/internal/testutil"
 )
 
 func TestRenderRecordsPayloadBuildOnValidationError(t *testing.T) {
 	ctx, trace := commandtrace.WithTrace(context.Background())
 	controller := NewController(drawing.NewHarukiDrawingClient("http://unused.invalid")).WithContext(ctx)
 
-	if _, err := controller.RenderCharaBirthday(drawing.CharaBirthdayRequest{}); err == nil {
+	if _, err := testutil.ImageBytes(controller.RenderCharaBirthdayImage(drawing.CharaBirthdayRequest{})); err == nil {
 		t.Fatal("RenderCharaBirthday() error = nil, want validation error")
 	}
 
@@ -42,12 +43,12 @@ func TestPayloadBuildTimerStopsBeforeDrawingHTTP(t *testing.T) {
 	controller := NewController(drawing.NewHarukiDrawingClient(server.URL)).WithContext(ctx)
 	renderResult := make(chan error, 1)
 	go func() {
-		_, err := controller.RenderCharaBirthday(drawing.CharaBirthdayRequest{
+		_, err := testutil.ImageBytes(controller.RenderCharaBirthdayImage(drawing.CharaBirthdayRequest{
 			Cid:   1,
 			Month: 1,
 			Day:   1,
 			Cards: []drawing.CharaBirthdayCard{{}},
-		})
+		}))
 		renderResult <- err
 	}()
 

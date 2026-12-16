@@ -12,6 +12,7 @@ import (
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	"haruki-cloud/internal/storage/storagetest"
+	"haruki-cloud/internal/testutil"
 	"haruki-cloud/utils/imagecache"
 )
 
@@ -85,7 +86,7 @@ func TestImageRenderersPreserveArtifactUntilBytesRequested(t *testing.T) {
 			}
 		})
 	}
-	data, err := controller.RenderQuery(drawing.SKRequest{Region: "jp", Ranks: ranks})
+	data, err := testutil.ImageBytes(controller.RenderQueryImage(drawing.SKRequest{Region: "jp", Ranks: ranks}))
 	if err != nil || string(data) != "cached-image" || len(objects.Calls()) != 1 {
 		t.Fatalf("legacy renderer bytes = %q, calls = %+v, err = %v", data, objects.Calls(), err)
 	}

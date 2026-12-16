@@ -440,15 +440,6 @@ func sortSingleTalkFixtures(items []drawing.MysekaiTalkFixtures) {
 	})
 }
 
-// RenderTalkList renders the MySekai talk list view.
-func (c *Controller) RenderTalkList(query TalkListQuery) ([]byte, error) {
-	image, err := c.RenderTalkListImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderTalkListImage(query TalkListQuery) (drawing.ImageResult, error) {
 	if c == nil || c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured

@@ -87,15 +87,6 @@ func gateSkinMasterdataFilename(skinType string) string {
 	}
 }
 
-// RenderResource renders the MySekai resource view.
-func (c *Controller) RenderResource(query ResourceQuery) ([]byte, error) {
-	image, err := c.RenderResourceImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderResourceImage(query ResourceQuery) (drawing.ImageResult, error) {
 	if c == nil || c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured

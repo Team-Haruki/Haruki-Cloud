@@ -90,9 +90,8 @@ func TestProfileRenderEntrypoints(t *testing.T) {
 	controller := minimalProfileController(drawing.NewHarukiDrawingClient(server.URL))
 	resp := minimalProfileResponse()
 	for name, render := range map[string]func() ([]byte, error){
-		"profile": func() ([]byte, error) { return controller.RenderProfileFromAPI(Query{Region: "jp"}, resp, nil) },
 		"profile snapshot": func() ([]byte, error) {
-			return controller.RenderProfileFromAPIWithSnapshot(Query{Region: "jp"}, resp, nil)
+			return testutil.ImageBytes(controller.RenderProfileFromAPIWithSnapshotImage(Query{Region: "jp"}, resp, nil))
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -107,9 +106,9 @@ func TestProfileRenderEntrypoints(t *testing.T) {
 
 	withoutDrawing := minimalProfileController(nil)
 	for name, render := range map[string]func() ([]byte, error){
-		"profile":          func() ([]byte, error) { return withoutDrawing.RenderProfileFromAPI(Query{}, resp, nil) },
-		"profile snapshot": func() ([]byte, error) { return withoutDrawing.RenderProfileFromAPIWithSnapshot(Query{}, resp, nil) },
-		"local":            func() ([]byte, error) { return withoutDrawing.RenderProfile(Query{}) },
+		"profile snapshot": func() ([]byte, error) {
+			return testutil.ImageBytes(withoutDrawing.RenderProfileFromAPIWithSnapshotImage(Query{}, resp, nil))
+		},
 	} {
 		t.Run("missing drawing "+name, func(t *testing.T) {
 			{
@@ -120,7 +119,7 @@ func TestProfileRenderEntrypoints(t *testing.T) {
 		})
 	}
 	{
-		_, err := controller.RenderProfileFromAPI(Query{}, nil, nil)
+		_, err := testutil.ImageBytes(controller.RenderProfileFromAPIWithSnapshotImage(Query{}, nil, nil))
 		testutil.RequireArgs(t, !(err == nil), "render with invalid payload unexpectedly succeeded")
 	}
 

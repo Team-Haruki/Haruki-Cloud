@@ -13,6 +13,7 @@ import (
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/masterdata"
+	"haruki-cloud/internal/testutil"
 )
 
 type controllerCoverageContextKey struct{}
@@ -126,13 +127,13 @@ func TestControllerRenderEntryPointsSuccessAndErrors(t *testing.T) {
 		unitByCard: map[int]string{1: "idol"},
 	}
 	withoutDrawing := NewController(source, nil, nil, nil)
-	if _, err := withoutDrawing.RenderCardDetail(Query{Query: "1"}); err == nil {
+	if _, err := testutil.ImageBytes(withoutDrawing.RenderCardDetailImage(Query{Query: "1"})); err == nil {
 		t.Fatal("detail render without drawing client succeeded")
 	}
-	if _, err := withoutDrawing.RenderCardList(ListRequest{CardIDs: []int{1}}); err == nil {
+	if _, err := testutil.ImageBytes(withoutDrawing.RenderCardListImage(ListRequest{CardIDs: []int{1}})); err == nil {
 		t.Fatal("list render without drawing client succeeded")
 	}
-	if _, err := withoutDrawing.RenderCardBox([]Query{{Query: "1"}}); err == nil {
+	if _, err := testutil.ImageBytes(withoutDrawing.RenderCardBoxImage([]Query{{Query: "1"}})); err == nil {
 		t.Fatal("box render without drawing client succeeded")
 	}
 
@@ -155,13 +156,13 @@ func TestControllerRenderEntryPointsSuccessAndErrors(t *testing.T) {
 		run  func() ([]byte, error)
 	}{
 		{name: "detail", path: "/api/pjsk/card/detail", run: func() ([]byte, error) {
-			return controller.RenderCardDetail(Query{Query: "1", Region: "jp"})
+			return testutil.ImageBytes(controller.RenderCardDetailImage(Query{Query: "1", Region: "jp"}))
 		}},
 		{name: "list", path: "/api/pjsk/card/list", run: func() ([]byte, error) {
-			return controller.RenderCardList(ListRequest{CardIDs: []int{1}, Region: "jp"})
+			return testutil.ImageBytes(controller.RenderCardListImage(ListRequest{CardIDs: []int{1}, Region: "jp"}))
 		}},
 		{name: "box", path: "/api/pjsk/card/box", run: func() ([]byte, error) {
-			return controller.RenderCardBox([]Query{{Query: "1", Region: "jp"}})
+			return testutil.ImageBytes(controller.RenderCardBoxImage([]Query{{Query: "1", Region: "jp"}}))
 		}},
 	}
 	for _, tt := range tests {
@@ -186,13 +187,13 @@ func TestControllerRenderEntryPointsSuccessAndErrors(t *testing.T) {
 		t.Fatalf("drawing endpoints = %+v, want %+v", gotSeen, want)
 	}
 
-	if _, err := controller.RenderCardDetail(Query{Query: "not a card"}); err == nil {
+	if _, err := testutil.ImageBytes(controller.RenderCardDetailImage(Query{Query: "not a card"})); err == nil {
 		t.Fatal("invalid detail query rendered")
 	}
-	if _, err := controller.RenderCardList(ListRequest{}); err == nil {
+	if _, err := testutil.ImageBytes(controller.RenderCardListImage(ListRequest{})); err == nil {
 		t.Fatal("empty list query rendered")
 	}
-	if _, err := controller.RenderCardBox(nil); err == nil {
+	if _, err := testutil.ImageBytes(controller.RenderCardBoxImage(nil)); err == nil {
 		t.Fatal("empty box query rendered")
 	}
 }

@@ -161,14 +161,6 @@ func (c *Controller) applyChallengeRewardIcons(request *drawing.ChallengeLiveDet
 	}
 }
 
-func (c *Controller) RenderChallengeLiveDetails(query ChallengeLiveQuery) ([]byte, error) {
-	image, err := c.RenderChallengeLiveDetailsImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderChallengeLiveDetailsImage(query ChallengeLiveQuery) (drawing.ImageResult, error) {
 	if c == nil || c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
@@ -187,14 +179,6 @@ func (c *Controller) BuildPowerBonusDetailRequest(req drawing.PowerBonusDetailRe
 		return nil, fmt.Errorf("power bonus request has no bonuses")
 	}
 	return &req, nil
-}
-
-func (c *Controller) RenderPowerBonusDetail(req drawing.PowerBonusDetailRequest) ([]byte, error) {
-	image, err := c.RenderPowerBonusDetailImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
 }
 
 func (c *Controller) RenderPowerBonusDetailImage(req drawing.PowerBonusDetailRequest) (drawing.ImageResult, error) {
@@ -217,14 +201,6 @@ func (c *Controller) BuildAreaItemUpgradeMaterialsRequest(req drawing.AreaItemUp
 	return &req, nil
 }
 
-func (c *Controller) RenderAreaItemUpgradeMaterials(req drawing.AreaItemUpgradeMaterialsRequest) ([]byte, error) {
-	image, err := c.RenderAreaItemUpgradeMaterialsImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderAreaItemUpgradeMaterialsImage(req drawing.AreaItemUpgradeMaterialsRequest) (drawing.ImageResult, error) {
 	if c == nil || c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
@@ -245,14 +221,6 @@ func (c *Controller) BuildBondsRequest(req drawing.BondsRequest) (*drawing.Bonds
 	return &req, nil
 }
 
-func (c *Controller) RenderBonds(req drawing.BondsRequest) ([]byte, error) {
-	image, err := c.RenderBondsImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderBondsImage(req drawing.BondsRequest) (drawing.ImageResult, error) {
 	if c == nil || c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
@@ -271,14 +239,6 @@ func (c *Controller) BuildLeaderCountRequest(req drawing.LeaderCountRequest) (*d
 		return nil, fmt.Errorf("leader-count request has no items")
 	}
 	return &req, nil
-}
-
-func (c *Controller) RenderLeaderCount(req drawing.LeaderCountRequest) ([]byte, error) {
-	image, err := c.RenderLeaderCountImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
 }
 
 func (c *Controller) RenderLeaderCountImage(req drawing.LeaderCountRequest) (drawing.ImageResult, error) {

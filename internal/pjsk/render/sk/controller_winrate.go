@@ -15,14 +15,6 @@ func (c *Controller) BuildWinRateRequest(req drawing.WinRateRequest) (*drawing.W
 	return &req, nil
 }
 
-func (c *Controller) RenderWinRate(req drawing.WinRateRequest) ([]byte, error) {
-	image, err := c.RenderWinRateImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.contextOrBackground())
-}
-
 func (c *Controller) RenderWinRateImage(req drawing.WinRateRequest) (drawing.ImageResult, error) {
 	if c == nil || c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured

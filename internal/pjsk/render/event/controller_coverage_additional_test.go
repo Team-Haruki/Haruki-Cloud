@@ -78,12 +78,12 @@ func TestEventRenderEntrypointsAndRecordValidation(t *testing.T) {
 	}
 	for name, render := range map[string]func() ([]byte, error){
 		"detail": func() ([]byte, error) {
-			return controller.RenderEventDetail(DetailQuery{Region: renderregion.JP, EventID: 1})
+			return testutil.ImageBytes(controller.RenderEventDetailImage(DetailQuery{Region: renderregion.JP, EventID: 1}))
 		},
 		"list": func() ([]byte, error) {
-			return controller.RenderEventList(ListQuery{Region: renderregion.JP, IncludePast: true, IncludeFuture: true})
+			return testutil.ImageBytes(controller.RenderEventListImage(ListQuery{Region: renderregion.JP, IncludePast: true, IncludeFuture: true}))
 		},
-		"record": func() ([]byte, error) { return controller.RenderEventRecord(validRecord) },
+		"record": func() ([]byte, error) { return testutil.ImageBytes(controller.RenderEventRecordImage(validRecord)) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := render()
@@ -97,17 +97,17 @@ func TestEventRenderEntrypointsAndRecordValidation(t *testing.T) {
 
 	withoutDrawing := NewController(source, nil, nil)
 	{
-		_, err := withoutDrawing.RenderEventDetail(DetailQuery{})
+		_, err := testutil.ImageBytes(withoutDrawing.RenderEventDetailImage(DetailQuery{}))
 		testutil.RequireArgs(t, !(err == nil), "detail without drawing client succeeded")
 	}
 	{
 
-		_, err := withoutDrawing.RenderEventList(ListQuery{})
+		_, err := testutil.ImageBytes(withoutDrawing.RenderEventListImage(ListQuery{}))
 		testutil.RequireArgs(t, !(err == nil), "list without drawing client succeeded")
 	}
 	{
 
-		_, err := withoutDrawing.RenderEventRecord(validRecord)
+		_, err := testutil.ImageBytes(withoutDrawing.RenderEventRecordImage(validRecord))
 		testutil.RequireArgs(t, !(err == nil), "record without drawing client succeeded")
 	}
 
@@ -140,17 +140,17 @@ func TestEventRenderEntrypointsAndRecordValidation(t *testing.T) {
 	}
 	{
 
-		_, err := controller.RenderEventDetail(DetailQuery{Region: renderregion.JP, EventID: 99})
+		_, err := testutil.ImageBytes(controller.RenderEventDetailImage(DetailQuery{Region: renderregion.JP, EventID: 99}))
 		testutil.RequireArgs(t, !(err == nil), "invalid detail render unexpectedly succeeded")
 	}
 	{
 
-		_, err := controller.RenderEventList(ListQuery{Region: renderregion.JP, EventType: "missing"})
+		_, err := testutil.ImageBytes(controller.RenderEventListImage(ListQuery{Region: renderregion.JP, EventType: "missing"}))
 		testutil.RequireArgs(t, !(err == nil), "empty list render unexpectedly succeeded")
 	}
 	{
 
-		_, err := controller.RenderEventRecord(drawing.EventRecordRequest{})
+		_, err := testutil.ImageBytes(controller.RenderEventRecordImage(drawing.EventRecordRequest{}))
 		testutil.RequireArgs(t, !(err == nil), "invalid record render unexpectedly succeeded")
 	}
 	testutil.RequireArgs(t, !((*Controller)(nil).WithContext(context.Background()) != nil), "nil controller WithContext returned a controller")

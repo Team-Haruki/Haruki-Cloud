@@ -194,15 +194,6 @@ func (c *Controller) musicRecordTagIcons() map[string]string {
 	}
 }
 
-// RenderMusicRecord renders the MySekai music record view.
-func (c *Controller) RenderMusicRecord(query MusicRecordQuery) ([]byte, error) {
-	image, err := c.RenderMusicRecordImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderMusicRecordImage(query MusicRecordQuery) (drawing.ImageResult, error) {
 	if c == nil || c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured

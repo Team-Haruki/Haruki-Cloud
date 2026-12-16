@@ -432,15 +432,6 @@ func (c *Controller) fixtureListObtainedIDs(source string, merged map[string]any
 	return userMysekaiHeldFixtureIDs(merged)
 }
 
-// RenderFixtureList renders the MySekai fixture list view.
-func (c *Controller) RenderFixtureList(query FixtureListQuery) ([]byte, error) {
-	image, err := c.RenderFixtureListImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderFixtureListImage(query FixtureListQuery) (drawing.ImageResult, error) {
 	if c == nil || c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
@@ -554,15 +545,6 @@ func (c *Controller) fixtureDetailFirstCraft(query FixtureDetailQuery, now int64
 		return nil, 0
 	}
 	return tally, c.firstCraftBonusExp()
-}
-
-// RenderFixtureDetail renders the MySekai fixture detail view.
-func (c *Controller) RenderFixtureDetail(query FixtureDetailQuery) ([]byte, error) {
-	image, err := c.RenderFixtureDetailImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
 }
 
 func (c *Controller) RenderFixtureDetailImage(query FixtureDetailQuery) (drawing.ImageResult, error) {

@@ -137,17 +137,3 @@ func TestLookupLabeledIDEdges(t *testing.T) {
 		t.Fatalf("unknown label error = %v", err)
 	}
 }
-
-func TestComboExplicitIDStateEdges(t *testing.T) {
-	state := comboQueryParseState{pending: "outfit"}
-	if err := state.applyExplicitID("1", 1); err != nil || state.parsed.OutfitID != 1 || state.pending != "" {
-		t.Fatalf("pending outfit assignment = %+v, %v", state, err)
-	}
-	state.lastColorTarget = "outfit"
-	if err := state.applyExplicitID("2", 2); err != nil || state.parsed.OutfitColorID != 2 || state.lastColorTarget != "" {
-		t.Fatalf("outfit color assignment = %+v, %v", state, err)
-	}
-	if err := state.applyExplicitID("3", 3); err == nil {
-		t.Fatal("unlabeled explicit ID unexpectedly accepted")
-	}
-}

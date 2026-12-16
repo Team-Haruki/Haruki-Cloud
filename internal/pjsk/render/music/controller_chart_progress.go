@@ -40,33 +40,6 @@ func (c *Controller) BuildMusicChartRequest(query ChartQuery) (*drawing.Generate
 	return req, nil
 }
 
-func (c *Controller) RenderMusicChart(query ChartQuery) ([]byte, error) {
-	image, err := c.RenderMusicChartImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.contextOrBackground())
-}
-
-func (c *Controller) RenderMusicChartImage(query ChartQuery) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
-		return drawing.ImageResult{}, drawing.ErrNotConfigured
-	}
-	payload, err := c.BuildMusicChartRequest(query)
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.RenderMusicChartRequestImage(payload)
-}
-
-func (c *Controller) RenderMusicChartRequest(payload *drawing.GenerateMusicChartRequest) ([]byte, error) {
-	image, err := c.RenderMusicChartRequestImage(payload)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.contextOrBackground())
-}
-
 // RenderMusicChartRequestImage renders a chart through the normal render cache
 // path, so an artifact-mode chart comes back as a ref instead of bytes.
 func (c *Controller) RenderMusicChartRequestImage(payload *drawing.GenerateMusicChartRequest) (drawing.ImageResult, error) {
@@ -104,27 +77,6 @@ func (c *Controller) BuildMusicProgressRequest(query ProgressQuery) (*drawing.Pl
 	}, nil
 }
 
-func (c *Controller) RenderMusicProgress(query ProgressQuery) ([]byte, error) {
-	image, err := c.RenderMusicProgressImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.contextOrBackground())
-}
-
-func (c *Controller) RenderMusicProgressImage(query ProgressQuery) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
-		return drawing.ImageResult{}, drawing.ErrNotConfigured
-	}
-	finishBuild := commandtrace.MeasureOperation(c.contextOrBackground(), payloadBuildStage)
-	payload, err := c.BuildMusicProgressRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GeneratePlayProgressImage(payload)
-}
-
 func (c *Controller) BuildMusicProgressRequestFromSnapshot(query ProgressQuery, snapshot snapshot.Snapshot, fallbackProfile *drawing.ProfileCardRequest) (*drawing.PlayProgressRequest, error) {
 	if c == nil {
 		return nil, usererror.Misconfigured(errors.New("music controller is not configured"))
@@ -143,14 +95,6 @@ func (c *Controller) BuildMusicProgressRequestFromSnapshot(query ProgressQuery, 
 		query.Profile = fallbackProfile
 	}
 	return controller.BuildMusicProgressRequest(query)
-}
-
-func (c *Controller) RenderMusicProgressFromSnapshot(query ProgressQuery, snapshot snapshot.Snapshot, fallbackProfile *drawing.ProfileCardRequest) ([]byte, error) {
-	image, err := c.RenderMusicProgressFromSnapshotImage(query, snapshot, fallbackProfile)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.contextOrBackground())
 }
 
 func (c *Controller) RenderMusicProgressFromSnapshotImage(query ProgressQuery, snapshot snapshot.Snapshot, fallbackProfile *drawing.ProfileCardRequest) (drawing.ImageResult, error) {

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"haruki-cloud/internal/pjsk/drawing"
+	"haruki-cloud/internal/testutil"
 )
 
 func TestBuildAliasListRequestValidation(t *testing.T) {
@@ -42,10 +43,10 @@ func TestRenderAliasListValidationAndSuccess(t *testing.T) {
 	if err != nil || validated.EntityID != req.EntityID {
 		t.Fatalf("BuildAliasListRequest() = (%+v, %v)", validated, err)
 	}
-	if _, err := (*Controller)(nil).RenderAliasList(req); err == nil {
+	if _, err := testutil.ImageBytes((*Controller)(nil).RenderAliasListImage(req)); err == nil {
 		t.Fatal("nil controller RenderAliasList() error = nil")
 	}
-	if _, err := NewController(nil).RenderAliasList(req); err == nil {
+	if _, err := testutil.ImageBytes(NewController(nil).RenderAliasListImage(req)); err == nil {
 		t.Fatal("controller without drawing client RenderAliasList() error = nil")
 	}
 
@@ -54,10 +55,10 @@ func TestRenderAliasListValidationAndSuccess(t *testing.T) {
 	}))
 	defer server.Close()
 	controller := NewController(drawing.NewHarukiDrawingClient(server.URL)).WithContext(context.Background())
-	if _, err := controller.RenderAliasList(drawing.AliasListRequest{}); err == nil {
+	if _, err := testutil.ImageBytes(controller.RenderAliasListImage(drawing.AliasListRequest{})); err == nil {
 		t.Fatal("invalid RenderAliasList() error = nil")
 	}
-	data, err := controller.RenderAliasList(req)
+	data, err := testutil.ImageBytes(controller.RenderAliasListImage(req))
 	if err != nil || string(data) != "alias-image" {
 		t.Fatalf("RenderAliasList() = (%q, %v)", data, err)
 	}

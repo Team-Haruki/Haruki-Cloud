@@ -92,14 +92,6 @@ func (c *Controller) BuildMusicDetailRequest(query Query) (*drawing.MusicDetailR
 	return req, nil
 }
 
-func (c *Controller) RenderMusicDetail(query Query) ([]byte, error) {
-	image, err := c.RenderMusicDetailImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.contextOrBackground())
-}
-
 func (c *Controller) RenderMusicDetailImage(query Query) (drawing.ImageResult, error) {
 	if c == nil || c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
@@ -134,14 +126,6 @@ func (c *Controller) BuildMusicBriefListRequest(query BriefListQuery) (*drawing.
 	payload.TitleStyle = query.TitleStyle
 	payload.TitleShadow = query.TitleShadow
 	return payload, nil
-}
-
-func (c *Controller) RenderMusicBriefList(query BriefListQuery) ([]byte, error) {
-	image, err := c.RenderMusicBriefListImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.contextOrBackground())
 }
 
 func (c *Controller) RenderMusicBriefListImage(query BriefListQuery) (drawing.ImageResult, error) {
@@ -422,14 +406,6 @@ func listItemDifficulty(defaultDifficulty string, itemDifficulty string) string 
 		return defaultDifficulty
 	}
 	return normalizeDifficulty(itemDifficulty)
-}
-
-func (c *Controller) RenderMusicList(query ListQuery) ([]byte, error) {
-	image, err := c.RenderMusicListImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.contextOrBackground())
 }
 
 func (c *Controller) RenderMusicListImage(query ListQuery) (drawing.ImageResult, error) {

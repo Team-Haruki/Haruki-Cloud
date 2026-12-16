@@ -253,37 +253,6 @@ func (c *Controller) BuildProfileCardFromAPIWithSnapshot(query Query, resp *seka
 	}, nil
 }
 
-// RenderProfileFromAPI is a convenience wrapper that calls BuildProfileRequestFromAPI and
-// then sends the result to the drawing service.
-func (c *Controller) RenderProfileFromAPI(query Query, resp *sekai.GetAnotherProfileResponse, framesJSON []byte) ([]byte, error) {
-	image, err := c.RenderProfileFromAPIImage(query, resp, framesJSON)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.contextOrBackground())
-}
-
-func (c *Controller) RenderProfileFromAPIImage(query Query, resp *sekai.GetAnotherProfileResponse, framesJSON []byte) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
-		return drawing.ImageResult{}, drawing.ErrNotConfigured
-	}
-	finishBuild := commandtrace.MeasureOperation(c.contextOrBackground(), "payload.build")
-	payload, err := c.BuildProfileRequestFromAPI(query, resp, framesJSON)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateProfileImage(payload)
-}
-
-func (c *Controller) RenderProfileFromAPIWithSnapshot(query Query, resp *sekai.GetAnotherProfileResponse, snapshot snapshot.Snapshot) ([]byte, error) {
-	image, err := c.RenderProfileFromAPIWithSnapshotImage(query, resp, snapshot)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.contextOrBackground())
-}
-
 func (c *Controller) RenderProfileFromAPIWithSnapshotImage(query Query, resp *sekai.GetAnotherProfileResponse, snapshot snapshot.Snapshot) (drawing.ImageResult, error) {
 	if c == nil || c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured

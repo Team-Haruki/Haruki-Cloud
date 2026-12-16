@@ -380,15 +380,6 @@ func (c *Controller) buildOverrideCost(source DataSource, live *Live) *drawing.V
 	return out
 }
 
-// RenderDetail renders the solo virtual live detail view.
-func (c *Controller) RenderDetail(query DetailQuery) ([]byte, error) {
-	image, err := c.RenderDetailImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderDetailImage(query DetailQuery) (drawing.ImageResult, error) {
 	if c == nil || c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured

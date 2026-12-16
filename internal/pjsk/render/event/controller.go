@@ -63,14 +63,6 @@ func (c *Controller) BuildEventDetailRequest(query DetailQuery) (*drawing.EventD
 	return NewBuilder(src, c.assets).BuildEventDetailRequest(query)
 }
 
-func (c *Controller) RenderEventDetail(query DetailQuery) ([]byte, error) {
-	image, err := c.RenderEventDetailImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderEventDetailImage(query DetailQuery) (drawing.ImageResult, error) {
 	if c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
@@ -91,14 +83,6 @@ func (c *Controller) BuildEventListRequest(query ListQuery) (*drawing.EventListR
 		return nil, usererror.Misconfigured(fmt.Errorf("no event data source for region %s", query.Region))
 	}
 	return NewBuilder(src, c.assets).BuildEventListRequest(query)
-}
-
-func (c *Controller) RenderEventList(query ListQuery) ([]byte, error) {
-	image, err := c.RenderEventListImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
 }
 
 func (c *Controller) RenderEventListImage(query ListQuery) (drawing.ImageResult, error) {
@@ -128,14 +112,6 @@ func (c *Controller) BuildEventRecordRequest(req drawing.EventRecordRequest) (*d
 		return nil, fmt.Errorf("user_info.leader_image_path is required")
 	}
 	return &req, nil
-}
-
-func (c *Controller) RenderEventRecord(req drawing.EventRecordRequest) ([]byte, error) {
-	image, err := c.RenderEventRecordImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
 }
 
 func (c *Controller) RenderEventRecordImage(req drawing.EventRecordRequest) (drawing.ImageResult, error) {

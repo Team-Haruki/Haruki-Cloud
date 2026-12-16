@@ -195,13 +195,30 @@ func (s *ProfileBGStore) configured() bool {
 	return s != nil && s.store != nil && s.store != storage.Disabled()
 }
 
-func (s *ProfileBGStore) SaveProfileBackground(ctx context.Context, server string, userID string, imageURL string) (*drawing.ProfileBgSettings, error) {
-	return s.SaveProfileBackgroundTracked(ctx, server, userID, imageURL, nil)
+// PreparedProfileBG is a background image downloaded once (SSRF-safe, with
+// size and pixel limits), decoded and re-encoded as JPEG. Data are exactly the
+// bytes that are moderated and then stored, so the audited content and the
+// served content cannot diverge.
+type PreparedProfileBG struct {
+	Data     []byte
+	Vertical bool
 }
 
-// SaveProfileBackgroundTracked reserves the immutable key before any object PUT.
-// A failed reservation must not create an untracked object.
-func (s *ProfileBGStore) SaveProfileBackgroundTracked(ctx context.Context, server, userID, imageURL string, beforePut func(*drawing.ProfileBgSettings) error) (*drawing.ProfileBgSettings, error) {
+// SaveProfileBackground downloads, re-encodes and stores imageURL without any
+// moderation step. The binding service moderates between
+// PrepareProfileBackground and StoreProfileBackgroundTracked instead.
+func (s *ProfileBGStore) SaveProfileBackground(ctx context.Context, server string, userID string, imageURL string) (*drawing.ProfileBgSettings, error) {
+	prepared, err := s.PrepareProfileBackground(ctx, imageURL)
+	if err != nil {
+		return nil, err
+	}
+	return s.StoreProfileBackgroundTracked(ctx, server, userID, prepared, nil)
+}
+
+// PrepareProfileBackground downloads imageURL exactly once through the
+// SSRF-safe client, rejects oversized downloads and pixel bombs, and re-encodes
+// the image as JPEG. Nothing is stored.
+func (s *ProfileBGStore) PrepareProfileBackground(ctx context.Context, imageURL string) (*PreparedProfileBG, error) {
 	if !s.configured() {
 		return nil, errProfileBGNotConfigured(storage.ErrNotConfigured)
 	}
@@ -260,6 +277,23 @@ func (s *ProfileBGStore) SaveProfileBackgroundTracked(ctx context.Context, serve
 	if err != nil {
 		return nil, usererror.Wrap(usererror.CodeInput, i18n.M("profile.bg.image_invalid"), fmt.Errorf("encode background image: %w", err))
 	}
+	return &PreparedProfileBG{Data: data, Vertical: img.Bounds().Dy() > img.Bounds().Dx()}, nil
+}
+
+// StoreProfileBackgroundTracked stores exactly bg.Data under a fresh immutable
+// key. beforePut reserves that key before any object PUT, so a failed
+// reservation never creates an untracked object.
+func (s *ProfileBGStore) StoreProfileBackgroundTracked(ctx context.Context, server, userID string, bg *PreparedProfileBG, beforePut func(*drawing.ProfileBgSettings) error) (*drawing.ProfileBgSettings, error) {
+	if !s.configured() {
+		return nil, errProfileBGNotConfigured(storage.ErrNotConfigured)
+	}
+	ctx = profileBGContext(ctx)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if bg == nil || len(bg.Data) == 0 {
+		return nil, usererror.Invalid(i18n.M("profile.bg.image_invalid"))
+	}
 
 	server = strings.TrimSpace(strings.ToLower(server))
 	userID = strings.TrimSpace(userID)
@@ -271,7 +305,7 @@ func (s *ProfileBGStore) SaveProfileBackgroundTracked(ctx context.Context, serve
 	relativePath := path.Join(s.relativeDir, server, filename)
 	settings := &drawing.ProfileBgSettings{
 		ImgPath: &relativePath, Blur: defaultProfileBGBlur, Alpha: defaultProfileBGAlpha,
-		Vertical: img.Bounds().Dy() > img.Bounds().Dx(),
+		Vertical: bg.Vertical,
 	}
 	if beforePut != nil {
 		if err := beforePut(cloneProfileBGSettings(settings)); err != nil {
@@ -279,7 +313,7 @@ func (s *ProfileBGStore) SaveProfileBackgroundTracked(ctx context.Context, serve
 		}
 	}
 	finishStore := commandtrace.MeasureOperation(ctx, "profile_bg.store")
-	err = s.put(ctx, relativePath, data)
+	err = s.put(ctx, relativePath, bg.Data)
 	finishStore()
 	if err != nil {
 		return nil, err

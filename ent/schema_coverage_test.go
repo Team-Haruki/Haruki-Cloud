@@ -20,7 +20,7 @@ func TestHandwrittenEntSchemasBuildTheirDescriptors(t *testing.T) {
 		botschema.HourlyRequests{},
 		botschema.RequestsRanking{},
 		botschema.User{},
-		censorschema.ImageModCache{},
+		censorschema.ImageModVerdict{},
 		censorschema.NameLog{},
 		censorschema.Result{},
 		censorschema.ShortBio{},

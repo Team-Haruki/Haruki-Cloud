@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -35,6 +36,7 @@ var (
 	errTencentIMSResponseTooLarge = errors.New("tencent IMS response is too large")
 	errTencentIMSInvalidResponse  = errors.New("tencent IMS returned an invalid response")
 	errTencentIMSAPIRejected      = errors.New("tencent IMS API rejected the request")
+	errTencentIMSEmptyContent     = errors.New("tencent IMS image content is empty")
 )
 
 // IMSSuggestion is the content moderation verdict returned by Tencent IMS.
@@ -71,25 +73,24 @@ func NewTencentIMSClient(secretID, secretKey, region, bizType string) *TencentIM
 	}
 }
 
-// ImageModerationURL submits an image URL for content moderation.
-// Returns Pass, Review, or Block.
-func (t *TencentIMSClient) ImageModerationURL(ctx context.Context, fileURL string) (IMSSuggestion, error) {
-	return t.imageModeration(ctx, fileURL, "")
+// ImageModerationContent submits the given image bytes (base64 FileContent)
+// for content moderation and returns Pass, Review, or Block. There is
+// deliberately no FileUrl variant: IMS fetching a URL on its own could see
+// different bytes than the ones Cloud stores.
+func (t *TencentIMSClient) ImageModerationContent(ctx context.Context, content []byte) (IMSSuggestion, error) {
+	if len(content) == 0 {
+		return "", errTencentIMSEmptyContent
+	}
+	return t.imageModeration(ctx, base64.StdEncoding.EncodeToString(content))
 }
 
-// ImageModerationBase64 submits a base64-encoded image for content moderation.
-func (t *TencentIMSClient) ImageModerationBase64(ctx context.Context, b64 string) (IMSSuggestion, error) {
-	return t.imageModeration(ctx, "", b64)
-}
-
-func (t *TencentIMSClient) imageModeration(ctx context.Context, fileURL, fileContent string) (IMSSuggestion, error) {
+func (t *TencentIMSClient) imageModeration(ctx context.Context, fileContent string) (IMSSuggestion, error) {
 	ctx = censorContext(ctx)
 	type reqBody struct {
 		BizType     string `json:"BizType,omitempty"`
-		FileURL     string `json:"FileUrl,omitempty"`
-		FileContent string `json:"FileContent,omitempty"`
+		FileContent string `json:"FileContent"`
 	}
-	body := reqBody{BizType: t.bizType, FileURL: fileURL, FileContent: fileContent}
+	body := reqBody{BizType: t.bizType, FileContent: fileContent}
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return "", err

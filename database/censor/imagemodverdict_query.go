@@ -5,7 +5,7 @@ package censor
 import (
 	"context"
 	"fmt"
-	"haruki-cloud/database/censor/imagemodcache"
+	"haruki-cloud/database/censor/imagemodverdict"
 	"haruki-cloud/database/censor/predicate"
 	"math"
 
@@ -15,64 +15,64 @@ import (
 	"entgo.io/ent/schema/field"
 )
 
-// ImageModCacheQuery is the builder for querying ImageModCache entities.
-type ImageModCacheQuery struct {
+// ImageModVerdictQuery is the builder for querying ImageModVerdict entities.
+type ImageModVerdictQuery struct {
 	config
 	ctx        *QueryContext
-	order      []imagemodcache.OrderOption
+	order      []imagemodverdict.OrderOption
 	inters     []Interceptor
-	predicates []predicate.ImageModCache
+	predicates []predicate.ImageModVerdict
 	// intermediate query (i.e. traversal path).
 	sql  *sql.Selector
 	path func(context.Context) (*sql.Selector, error)
 }
 
-// Where adds a new predicate for the ImageModCacheQuery builder.
-func (_q *ImageModCacheQuery) Where(ps ...predicate.ImageModCache) *ImageModCacheQuery {
+// Where adds a new predicate for the ImageModVerdictQuery builder.
+func (_q *ImageModVerdictQuery) Where(ps ...predicate.ImageModVerdict) *ImageModVerdictQuery {
 	_q.predicates = append(_q.predicates, ps...)
 	return _q
 }
 
 // Limit the number of records to be returned by this query.
-func (_q *ImageModCacheQuery) Limit(limit int) *ImageModCacheQuery {
+func (_q *ImageModVerdictQuery) Limit(limit int) *ImageModVerdictQuery {
 	_q.ctx.Limit = &limit
 	return _q
 }
 
 // Offset to start from.
-func (_q *ImageModCacheQuery) Offset(offset int) *ImageModCacheQuery {
+func (_q *ImageModVerdictQuery) Offset(offset int) *ImageModVerdictQuery {
 	_q.ctx.Offset = &offset
 	return _q
 }
 
 // Unique configures the query builder to filter duplicate records on query.
 // By default, unique is set to true, and can be disabled using this method.
-func (_q *ImageModCacheQuery) Unique(unique bool) *ImageModCacheQuery {
+func (_q *ImageModVerdictQuery) Unique(unique bool) *ImageModVerdictQuery {
 	_q.ctx.Unique = &unique
 	return _q
 }
 
 // Order specifies how the records should be ordered.
-func (_q *ImageModCacheQuery) Order(o ...imagemodcache.OrderOption) *ImageModCacheQuery {
+func (_q *ImageModVerdictQuery) Order(o ...imagemodverdict.OrderOption) *ImageModVerdictQuery {
 	_q.order = append(_q.order, o...)
 	return _q
 }
 
-// First returns the first ImageModCache entity from the query.
-// Returns a *NotFoundError when no ImageModCache was found.
-func (_q *ImageModCacheQuery) First(ctx context.Context) (*ImageModCache, error) {
+// First returns the first ImageModVerdict entity from the query.
+// Returns a *NotFoundError when no ImageModVerdict was found.
+func (_q *ImageModVerdictQuery) First(ctx context.Context) (*ImageModVerdict, error) {
 	nodes, err := _q.Limit(1).All(setContextOp(ctx, _q.ctx, ent.OpQueryFirst))
 	if err != nil {
 		return nil, err
 	}
 	if len(nodes) == 0 {
-		return nil, &NotFoundError{imagemodcache.Label}
+		return nil, &NotFoundError{imagemodverdict.Label}
 	}
 	return nodes[0], nil
 }
 
 // FirstX is like First, but panics if an error occurs.
-func (_q *ImageModCacheQuery) FirstX(ctx context.Context) *ImageModCache {
+func (_q *ImageModVerdictQuery) FirstX(ctx context.Context) *ImageModVerdict {
 	node, err := _q.First(ctx)
 	if err != nil && !IsNotFound(err) {
 		panic(err)
@@ -80,22 +80,22 @@ func (_q *ImageModCacheQuery) FirstX(ctx context.Context) *ImageModCache {
 	return node
 }
 
-// FirstID returns the first ImageModCache ID from the query.
-// Returns a *NotFoundError when no ImageModCache ID was found.
-func (_q *ImageModCacheQuery) FirstID(ctx context.Context) (id int, err error) {
+// FirstID returns the first ImageModVerdict ID from the query.
+// Returns a *NotFoundError when no ImageModVerdict ID was found.
+func (_q *ImageModVerdictQuery) FirstID(ctx context.Context) (id int, err error) {
 	var ids []int
 	if ids, err = _q.Limit(1).IDs(setContextOp(ctx, _q.ctx, ent.OpQueryFirstID)); err != nil {
 		return
 	}
 	if len(ids) == 0 {
-		err = &NotFoundError{imagemodcache.Label}
+		err = &NotFoundError{imagemodverdict.Label}
 		return
 	}
 	return ids[0], nil
 }
 
 // FirstIDX is like FirstID, but panics if an error occurs.
-func (_q *ImageModCacheQuery) FirstIDX(ctx context.Context) int {
+func (_q *ImageModVerdictQuery) FirstIDX(ctx context.Context) int {
 	id, err := _q.FirstID(ctx)
 	if err != nil && !IsNotFound(err) {
 		panic(err)
@@ -103,10 +103,10 @@ func (_q *ImageModCacheQuery) FirstIDX(ctx context.Context) int {
 	return id
 }
 
-// Only returns a single ImageModCache entity found by the query, ensuring it only returns one.
-// Returns a *NotSingularError when more than one ImageModCache entity is found.
-// Returns a *NotFoundError when no ImageModCache entities are found.
-func (_q *ImageModCacheQuery) Only(ctx context.Context) (*ImageModCache, error) {
+// Only returns a single ImageModVerdict entity found by the query, ensuring it only returns one.
+// Returns a *NotSingularError when more than one ImageModVerdict entity is found.
+// Returns a *NotFoundError when no ImageModVerdict entities are found.
+func (_q *ImageModVerdictQuery) Only(ctx context.Context) (*ImageModVerdict, error) {
 	nodes, err := _q.Limit(2).All(setContextOp(ctx, _q.ctx, ent.OpQueryOnly))
 	if err != nil {
 		return nil, err
@@ -115,14 +115,14 @@ func (_q *ImageModCacheQuery) Only(ctx context.Context) (*ImageModCache, error) 
 	case 1:
 		return nodes[0], nil
 	case 0:
-		return nil, &NotFoundError{imagemodcache.Label}
+		return nil, &NotFoundError{imagemodverdict.Label}
 	default:
-		return nil, &NotSingularError{imagemodcache.Label}
+		return nil, &NotSingularError{imagemodverdict.Label}
 	}
 }
 
 // OnlyX is like Only, but panics if an error occurs.
-func (_q *ImageModCacheQuery) OnlyX(ctx context.Context) *ImageModCache {
+func (_q *ImageModVerdictQuery) OnlyX(ctx context.Context) *ImageModVerdict {
 	node, err := _q.Only(ctx)
 	if err != nil {
 		panic(err)
@@ -130,10 +130,10 @@ func (_q *ImageModCacheQuery) OnlyX(ctx context.Context) *ImageModCache {
 	return node
 }
 
-// OnlyID is like Only, but returns the only ImageModCache ID in the query.
-// Returns a *NotSingularError when more than one ImageModCache ID is found.
+// OnlyID is like Only, but returns the only ImageModVerdict ID in the query.
+// Returns a *NotSingularError when more than one ImageModVerdict ID is found.
 // Returns a *NotFoundError when no entities are found.
-func (_q *ImageModCacheQuery) OnlyID(ctx context.Context) (id int, err error) {
+func (_q *ImageModVerdictQuery) OnlyID(ctx context.Context) (id int, err error) {
 	var ids []int
 	if ids, err = _q.Limit(2).IDs(setContextOp(ctx, _q.ctx, ent.OpQueryOnlyID)); err != nil {
 		return
@@ -142,15 +142,15 @@ func (_q *ImageModCacheQuery) OnlyID(ctx context.Context) (id int, err error) {
 	case 1:
 		id = ids[0]
 	case 0:
-		err = &NotFoundError{imagemodcache.Label}
+		err = &NotFoundError{imagemodverdict.Label}
 	default:
-		err = &NotSingularError{imagemodcache.Label}
+		err = &NotSingularError{imagemodverdict.Label}
 	}
 	return
 }
 
 // OnlyIDX is like OnlyID, but panics if an error occurs.
-func (_q *ImageModCacheQuery) OnlyIDX(ctx context.Context) int {
+func (_q *ImageModVerdictQuery) OnlyIDX(ctx context.Context) int {
 	id, err := _q.OnlyID(ctx)
 	if err != nil {
 		panic(err)
@@ -158,18 +158,18 @@ func (_q *ImageModCacheQuery) OnlyIDX(ctx context.Context) int {
 	return id
 }
 
-// All executes the query and returns a list of ImageModCaches.
-func (_q *ImageModCacheQuery) All(ctx context.Context) ([]*ImageModCache, error) {
+// All executes the query and returns a list of ImageModVerdicts.
+func (_q *ImageModVerdictQuery) All(ctx context.Context) ([]*ImageModVerdict, error) {
 	ctx = setContextOp(ctx, _q.ctx, ent.OpQueryAll)
 	if err := _q.prepareQuery(ctx); err != nil {
 		return nil, err
 	}
-	qr := querierAll[[]*ImageModCache, *ImageModCacheQuery]()
-	return withInterceptors[[]*ImageModCache](ctx, _q, qr, _q.inters)
+	qr := querierAll[[]*ImageModVerdict, *ImageModVerdictQuery]()
+	return withInterceptors[[]*ImageModVerdict](ctx, _q, qr, _q.inters)
 }
 
 // AllX is like All, but panics if an error occurs.
-func (_q *ImageModCacheQuery) AllX(ctx context.Context) []*ImageModCache {
+func (_q *ImageModVerdictQuery) AllX(ctx context.Context) []*ImageModVerdict {
 	nodes, err := _q.All(ctx)
 	if err != nil {
 		panic(err)
@@ -177,20 +177,20 @@ func (_q *ImageModCacheQuery) AllX(ctx context.Context) []*ImageModCache {
 	return nodes
 }
 
-// IDs executes the query and returns a list of ImageModCache IDs.
-func (_q *ImageModCacheQuery) IDs(ctx context.Context) (ids []int, err error) {
+// IDs executes the query and returns a list of ImageModVerdict IDs.
+func (_q *ImageModVerdictQuery) IDs(ctx context.Context) (ids []int, err error) {
 	if _q.ctx.Unique == nil && _q.path != nil {
 		_q.Unique(true)
 	}
 	ctx = setContextOp(ctx, _q.ctx, ent.OpQueryIDs)
-	if err = _q.Select(imagemodcache.FieldID).Scan(ctx, &ids); err != nil {
+	if err = _q.Select(imagemodverdict.FieldID).Scan(ctx, &ids); err != nil {
 		return nil, err
 	}
 	return ids, nil
 }
 
 // IDsX is like IDs, but panics if an error occurs.
-func (_q *ImageModCacheQuery) IDsX(ctx context.Context) []int {
+func (_q *ImageModVerdictQuery) IDsX(ctx context.Context) []int {
 	ids, err := _q.IDs(ctx)
 	if err != nil {
 		panic(err)
@@ -199,16 +199,16 @@ func (_q *ImageModCacheQuery) IDsX(ctx context.Context) []int {
 }
 
 // Count returns the count of the given query.
-func (_q *ImageModCacheQuery) Count(ctx context.Context) (int, error) {
+func (_q *ImageModVerdictQuery) Count(ctx context.Context) (int, error) {
 	ctx = setContextOp(ctx, _q.ctx, ent.OpQueryCount)
 	if err := _q.prepareQuery(ctx); err != nil {
 		return 0, err
 	}
-	return withInterceptors[int](ctx, _q, querierCount[*ImageModCacheQuery](), _q.inters)
+	return withInterceptors[int](ctx, _q, querierCount[*ImageModVerdictQuery](), _q.inters)
 }
 
 // CountX is like Count, but panics if an error occurs.
-func (_q *ImageModCacheQuery) CountX(ctx context.Context) int {
+func (_q *ImageModVerdictQuery) CountX(ctx context.Context) int {
 	count, err := _q.Count(ctx)
 	if err != nil {
 		panic(err)
@@ -217,7 +217,7 @@ func (_q *ImageModCacheQuery) CountX(ctx context.Context) int {
 }
 
 // Exist returns true if the query has elements in the graph.
-func (_q *ImageModCacheQuery) Exist(ctx context.Context) (bool, error) {
+func (_q *ImageModVerdictQuery) Exist(ctx context.Context) (bool, error) {
 	ctx = setContextOp(ctx, _q.ctx, ent.OpQueryExist)
 	switch _, err := _q.FirstID(ctx); {
 	case IsNotFound(err):
@@ -230,7 +230,7 @@ func (_q *ImageModCacheQuery) Exist(ctx context.Context) (bool, error) {
 }
 
 // ExistX is like Exist, but panics if an error occurs.
-func (_q *ImageModCacheQuery) ExistX(ctx context.Context) bool {
+func (_q *ImageModVerdictQuery) ExistX(ctx context.Context) bool {
 	exist, err := _q.Exist(ctx)
 	if err != nil {
 		panic(err)
@@ -238,18 +238,18 @@ func (_q *ImageModCacheQuery) ExistX(ctx context.Context) bool {
 	return exist
 }
 
-// Clone returns a duplicate of the ImageModCacheQuery builder, including all associated steps. It can be
+// Clone returns a duplicate of the ImageModVerdictQuery builder, including all associated steps. It can be
 // used to prepare common query builders and use them differently after the clone is made.
-func (_q *ImageModCacheQuery) Clone() *ImageModCacheQuery {
+func (_q *ImageModVerdictQuery) Clone() *ImageModVerdictQuery {
 	if _q == nil {
 		return nil
 	}
-	return &ImageModCacheQuery{
+	return &ImageModVerdictQuery{
 		config:     _q.config,
 		ctx:        _q.ctx.Clone(),
-		order:      append([]imagemodcache.OrderOption{}, _q.order...),
+		order:      append([]imagemodverdict.OrderOption{}, _q.order...),
 		inters:     append([]Interceptor{}, _q.inters...),
-		predicates: append([]predicate.ImageModCache{}, _q.predicates...),
+		predicates: append([]predicate.ImageModVerdict{}, _q.predicates...),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
 		path: _q.path,
@@ -262,19 +262,19 @@ func (_q *ImageModCacheQuery) Clone() *ImageModCacheQuery {
 // Example:
 //
 //	var v []struct {
-//		URL string `json:"url,omitempty"`
+//		ContentSha256 string `json:"content_sha256,omitempty"`
 //		Count int `json:"count,omitempty"`
 //	}
 //
-//	client.ImageModCache.Query().
-//		GroupBy(imagemodcache.FieldURL).
+//	client.ImageModVerdict.Query().
+//		GroupBy(imagemodverdict.FieldContentSha256).
 //		Aggregate(censor.Count()).
 //		Scan(ctx, &v)
-func (_q *ImageModCacheQuery) GroupBy(field string, fields ...string) *ImageModCacheGroupBy {
+func (_q *ImageModVerdictQuery) GroupBy(field string, fields ...string) *ImageModVerdictGroupBy {
 	_q.ctx.Fields = append([]string{field}, fields...)
-	grbuild := &ImageModCacheGroupBy{build: _q}
+	grbuild := &ImageModVerdictGroupBy{build: _q}
 	grbuild.flds = &_q.ctx.Fields
-	grbuild.label = imagemodcache.Label
+	grbuild.label = imagemodverdict.Label
 	grbuild.scan = grbuild.Scan
 	return grbuild
 }
@@ -285,26 +285,26 @@ func (_q *ImageModCacheQuery) GroupBy(field string, fields ...string) *ImageModC
 // Example:
 //
 //	var v []struct {
-//		URL string `json:"url,omitempty"`
+//		ContentSha256 string `json:"content_sha256,omitempty"`
 //	}
 //
-//	client.ImageModCache.Query().
-//		Select(imagemodcache.FieldURL).
+//	client.ImageModVerdict.Query().
+//		Select(imagemodverdict.FieldContentSha256).
 //		Scan(ctx, &v)
-func (_q *ImageModCacheQuery) Select(fields ...string) *ImageModCacheSelect {
+func (_q *ImageModVerdictQuery) Select(fields ...string) *ImageModVerdictSelect {
 	_q.ctx.Fields = append(_q.ctx.Fields, fields...)
-	sbuild := &ImageModCacheSelect{ImageModCacheQuery: _q}
-	sbuild.label = imagemodcache.Label
+	sbuild := &ImageModVerdictSelect{ImageModVerdictQuery: _q}
+	sbuild.label = imagemodverdict.Label
 	sbuild.flds, sbuild.scan = &_q.ctx.Fields, sbuild.Scan
 	return sbuild
 }
 
-// Aggregate returns a ImageModCacheSelect configured with the given aggregations.
-func (_q *ImageModCacheQuery) Aggregate(fns ...AggregateFunc) *ImageModCacheSelect {
+// Aggregate returns a ImageModVerdictSelect configured with the given aggregations.
+func (_q *ImageModVerdictQuery) Aggregate(fns ...AggregateFunc) *ImageModVerdictSelect {
 	return _q.Select().Aggregate(fns...)
 }
 
-func (_q *ImageModCacheQuery) prepareQuery(ctx context.Context) error {
+func (_q *ImageModVerdictQuery) prepareQuery(ctx context.Context) error {
 	for _, inter := range _q.inters {
 		if inter == nil {
 			return fmt.Errorf("censor: uninitialized interceptor (forgotten import censor/runtime?)")
@@ -316,7 +316,7 @@ func (_q *ImageModCacheQuery) prepareQuery(ctx context.Context) error {
 		}
 	}
 	for _, f := range _q.ctx.Fields {
-		if !imagemodcache.ValidColumn(f) {
+		if !imagemodverdict.ValidColumn(f) {
 			return &ValidationError{Name: f, err: fmt.Errorf("censor: invalid field %q for query", f)}
 		}
 	}
@@ -330,16 +330,16 @@ func (_q *ImageModCacheQuery) prepareQuery(ctx context.Context) error {
 	return nil
 }
 
-func (_q *ImageModCacheQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*ImageModCache, error) {
+func (_q *ImageModVerdictQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*ImageModVerdict, error) {
 	var (
-		nodes = []*ImageModCache{}
+		nodes = []*ImageModVerdict{}
 		_spec = _q.querySpec()
 	)
 	_spec.ScanValues = func(columns []string) ([]any, error) {
-		return (*ImageModCache).scanValues(nil, columns)
+		return (*ImageModVerdict).scanValues(nil, columns)
 	}
 	_spec.Assign = func(columns []string, values []any) error {
-		node := &ImageModCache{config: _q.config}
+		node := &ImageModVerdict{config: _q.config}
 		nodes = append(nodes, node)
 		return node.assignValues(columns, values)
 	}
@@ -355,7 +355,7 @@ func (_q *ImageModCacheQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([
 	return nodes, nil
 }
 
-func (_q *ImageModCacheQuery) sqlCount(ctx context.Context) (int, error) {
+func (_q *ImageModVerdictQuery) sqlCount(ctx context.Context) (int, error) {
 	_spec := _q.querySpec()
 	_spec.Node.Columns = _q.ctx.Fields
 	if len(_q.ctx.Fields) > 0 {
@@ -364,8 +364,8 @@ func (_q *ImageModCacheQuery) sqlCount(ctx context.Context) (int, error) {
 	return sqlgraph.CountNodes(ctx, _q.driver, _spec)
 }
 
-func (_q *ImageModCacheQuery) querySpec() *sqlgraph.QuerySpec {
-	_spec := sqlgraph.NewQuerySpec(imagemodcache.Table, imagemodcache.Columns, sqlgraph.NewFieldSpec(imagemodcache.FieldID, field.TypeInt))
+func (_q *ImageModVerdictQuery) querySpec() *sqlgraph.QuerySpec {
+	_spec := sqlgraph.NewQuerySpec(imagemodverdict.Table, imagemodverdict.Columns, sqlgraph.NewFieldSpec(imagemodverdict.FieldID, field.TypeInt))
 	_spec.From = _q.sql
 	if unique := _q.ctx.Unique; unique != nil {
 		_spec.Unique = *unique
@@ -374,9 +374,9 @@ func (_q *ImageModCacheQuery) querySpec() *sqlgraph.QuerySpec {
 	}
 	if fields := _q.ctx.Fields; len(fields) > 0 {
 		_spec.Node.Columns = make([]string, 0, len(fields))
-		_spec.Node.Columns = append(_spec.Node.Columns, imagemodcache.FieldID)
+		_spec.Node.Columns = append(_spec.Node.Columns, imagemodverdict.FieldID)
 		for i := range fields {
-			if fields[i] != imagemodcache.FieldID {
+			if fields[i] != imagemodverdict.FieldID {
 				_spec.Node.Columns = append(_spec.Node.Columns, fields[i])
 			}
 		}
@@ -404,12 +404,12 @@ func (_q *ImageModCacheQuery) querySpec() *sqlgraph.QuerySpec {
 	return _spec
 }
 
-func (_q *ImageModCacheQuery) sqlQuery(ctx context.Context) *sql.Selector {
+func (_q *ImageModVerdictQuery) sqlQuery(ctx context.Context) *sql.Selector {
 	builder := sql.Dialect(_q.driver.Dialect())
-	t1 := builder.Table(imagemodcache.Table)
+	t1 := builder.Table(imagemodverdict.Table)
 	columns := _q.ctx.Fields
 	if len(columns) == 0 {
-		columns = imagemodcache.Columns
+		columns = imagemodverdict.Columns
 	}
 	selector := builder.Select(t1.Columns(columns...)...).From(t1)
 	if _q.sql != nil {
@@ -436,28 +436,28 @@ func (_q *ImageModCacheQuery) sqlQuery(ctx context.Context) *sql.Selector {
 	return selector
 }
 
-// ImageModCacheGroupBy is the group-by builder for ImageModCache entities.
-type ImageModCacheGroupBy struct {
+// ImageModVerdictGroupBy is the group-by builder for ImageModVerdict entities.
+type ImageModVerdictGroupBy struct {
 	selector
-	build *ImageModCacheQuery
+	build *ImageModVerdictQuery
 }
 
 // Aggregate adds the given aggregation functions to the group-by query.
-func (_g *ImageModCacheGroupBy) Aggregate(fns ...AggregateFunc) *ImageModCacheGroupBy {
+func (_g *ImageModVerdictGroupBy) Aggregate(fns ...AggregateFunc) *ImageModVerdictGroupBy {
 	_g.fns = append(_g.fns, fns...)
 	return _g
 }
 
 // Scan applies the selector query and scans the result into the given value.
-func (_g *ImageModCacheGroupBy) Scan(ctx context.Context, v any) error {
+func (_g *ImageModVerdictGroupBy) Scan(ctx context.Context, v any) error {
 	ctx = setContextOp(ctx, _g.build.ctx, ent.OpQueryGroupBy)
 	if err := _g.build.prepareQuery(ctx); err != nil {
 		return err
 	}
-	return scanWithInterceptors[*ImageModCacheQuery, *ImageModCacheGroupBy](ctx, _g.build, _g, _g.build.inters, v)
+	return scanWithInterceptors[*ImageModVerdictQuery, *ImageModVerdictGroupBy](ctx, _g.build, _g, _g.build.inters, v)
 }
 
-func (_g *ImageModCacheGroupBy) sqlScan(ctx context.Context, root *ImageModCacheQuery, v any) error {
+func (_g *ImageModVerdictGroupBy) sqlScan(ctx context.Context, root *ImageModVerdictQuery, v any) error {
 	selector := root.sqlQuery(ctx).Select()
 	aggregation := make([]string, 0, len(_g.fns))
 	for _, fn := range _g.fns {
@@ -484,28 +484,28 @@ func (_g *ImageModCacheGroupBy) sqlScan(ctx context.Context, root *ImageModCache
 	return sql.ScanSlice(rows, v)
 }
 
-// ImageModCacheSelect is the builder for selecting fields of ImageModCache entities.
-type ImageModCacheSelect struct {
-	*ImageModCacheQuery
+// ImageModVerdictSelect is the builder for selecting fields of ImageModVerdict entities.
+type ImageModVerdictSelect struct {
+	*ImageModVerdictQuery
 	selector
 }
 
 // Aggregate adds the given aggregation functions to the selector query.
-func (_s *ImageModCacheSelect) Aggregate(fns ...AggregateFunc) *ImageModCacheSelect {
+func (_s *ImageModVerdictSelect) Aggregate(fns ...AggregateFunc) *ImageModVerdictSelect {
 	_s.fns = append(_s.fns, fns...)
 	return _s
 }
 
 // Scan applies the selector query and scans the result into the given value.
-func (_s *ImageModCacheSelect) Scan(ctx context.Context, v any) error {
+func (_s *ImageModVerdictSelect) Scan(ctx context.Context, v any) error {
 	ctx = setContextOp(ctx, _s.ctx, ent.OpQuerySelect)
 	if err := _s.prepareQuery(ctx); err != nil {
 		return err
 	}
-	return scanWithInterceptors[*ImageModCacheQuery, *ImageModCacheSelect](ctx, _s.ImageModCacheQuery, _s, _s.inters, v)
+	return scanWithInterceptors[*ImageModVerdictQuery, *ImageModVerdictSelect](ctx, _s.ImageModVerdictQuery, _s, _s.inters, v)
 }
 
-func (_s *ImageModCacheSelect) sqlScan(ctx context.Context, root *ImageModCacheQuery, v any) error {
+func (_s *ImageModVerdictSelect) sqlScan(ctx context.Context, root *ImageModVerdictQuery, v any) error {
 	selector := root.sqlQuery(ctx)
 	aggregation := make([]string, 0, len(_s.fns))
 	for _, fn := range _s.fns {

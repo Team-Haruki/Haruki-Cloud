@@ -46,8 +46,12 @@ func (s *fakeProfileBGStore) SaveProfileBackground(ctx context.Context, server s
 	}, nil
 }
 
-func (s *fakeProfileBGStore) SaveProfileBackgroundTracked(ctx context.Context, server, userID, imageURL string, beforePut func(*drawing.ProfileBgSettings) error) (*drawing.ProfileBgSettings, error) {
-	settings, err := s.SaveProfileBackground(ctx, server, userID, imageURL)
+func (s *fakeProfileBGStore) PrepareProfileBackground(_ context.Context, imageURL string) (*accountdata.PreparedProfileBG, error) {
+	return &accountdata.PreparedProfileBG{Data: []byte(imageURL)}, nil
+}
+
+func (s *fakeProfileBGStore) StoreProfileBackgroundTracked(ctx context.Context, server, userID string, bg *accountdata.PreparedProfileBG, beforePut func(*drawing.ProfileBgSettings) error) (*drawing.ProfileBgSettings, error) {
+	settings, err := s.SaveProfileBackground(ctx, server, userID, string(bg.Data))
 	if err == nil && beforePut != nil {
 		err = beforePut(settings)
 	}

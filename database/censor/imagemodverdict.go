@@ -4,7 +4,7 @@ package censor
 
 import (
 	"fmt"
-	"haruki-cloud/database/censor/imagemodcache"
+	"haruki-cloud/database/censor/imagemodverdict"
 	"strings"
 	"time"
 
@@ -12,32 +12,32 @@ import (
 	"entgo.io/ent/dialect/sql"
 )
 
-// ImageModCache is the model entity for the ImageModCache schema.
-type ImageModCache struct {
+// ImageModVerdict is the model entity for the ImageModVerdict schema.
+type ImageModVerdict struct {
 	config `json:"-"`
 	// ID of the ent.
 	ID int `json:"id,omitempty"`
-	// Image URL that was moderated
-	URL string `json:"url,omitempty"`
-	// Haruki user who submitted the image
+	// Lowercase hex SHA-256 of the moderated image bytes
+	ContentSha256 string `json:"content_sha256,omitempty"`
+	// Haruki user who last submitted the image
 	HarukiUserID *int `json:"haruki_user_id,omitempty"`
 	// IMS suggestion: Pass/Review/Block
 	Result string `json:"result,omitempty"`
-	// CreatedAt holds the value of the "created_at" field.
-	CreatedAt    time.Time `json:"created_at,omitempty"`
+	// When IMS returned this verdict; entries older than the service TTL are re-moderated
+	CheckedAt    time.Time `json:"checked_at,omitempty"`
 	selectValues sql.SelectValues
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
-func (*ImageModCache) scanValues(columns []string) ([]any, error) {
+func (*ImageModVerdict) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case imagemodcache.FieldID, imagemodcache.FieldHarukiUserID:
+		case imagemodverdict.FieldID, imagemodverdict.FieldHarukiUserID:
 			values[i] = new(sql.NullInt64)
-		case imagemodcache.FieldURL, imagemodcache.FieldResult:
+		case imagemodverdict.FieldContentSha256, imagemodverdict.FieldResult:
 			values[i] = new(sql.NullString)
-		case imagemodcache.FieldCreatedAt:
+		case imagemodverdict.FieldCheckedAt:
 			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -47,43 +47,43 @@ func (*ImageModCache) scanValues(columns []string) ([]any, error) {
 }
 
 // assignValues assigns the values that were returned from sql.Rows (after scanning)
-// to the ImageModCache fields.
-func (_m *ImageModCache) assignValues(columns []string, values []any) error {
+// to the ImageModVerdict fields.
+func (_m *ImageModVerdict) assignValues(columns []string, values []any) error {
 	if m, n := len(values), len(columns); m < n {
 		return fmt.Errorf("mismatch number of scan values: %d != %d", m, n)
 	}
 	for i := range columns {
 		switch columns[i] {
-		case imagemodcache.FieldID:
+		case imagemodverdict.FieldID:
 			value, ok := values[i].(*sql.NullInt64)
 			if !ok {
 				return fmt.Errorf("unexpected type %T for field id", value)
 			}
 			_m.ID = int(value.Int64)
-		case imagemodcache.FieldURL:
+		case imagemodverdict.FieldContentSha256:
 			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field url", values[i])
+				return fmt.Errorf("unexpected type %T for field content_sha256", values[i])
 			} else if value.Valid {
-				_m.URL = value.String
+				_m.ContentSha256 = value.String
 			}
-		case imagemodcache.FieldHarukiUserID:
+		case imagemodverdict.FieldHarukiUserID:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field haruki_user_id", values[i])
 			} else if value.Valid {
 				_m.HarukiUserID = new(int)
 				*_m.HarukiUserID = int(value.Int64)
 			}
-		case imagemodcache.FieldResult:
+		case imagemodverdict.FieldResult:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field result", values[i])
 			} else if value.Valid {
 				_m.Result = value.String
 			}
-		case imagemodcache.FieldCreatedAt:
+		case imagemodverdict.FieldCheckedAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
-				return fmt.Errorf("unexpected type %T for field created_at", values[i])
+				return fmt.Errorf("unexpected type %T for field checked_at", values[i])
 			} else if value.Valid {
-				_m.CreatedAt = value.Time
+				_m.CheckedAt = value.Time
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -92,37 +92,37 @@ func (_m *ImageModCache) assignValues(columns []string, values []any) error {
 	return nil
 }
 
-// Value returns the ent.Value that was dynamically selected and assigned to the ImageModCache.
+// Value returns the ent.Value that was dynamically selected and assigned to the ImageModVerdict.
 // This includes values selected through modifiers, order, etc.
-func (_m *ImageModCache) Value(name string) (ent.Value, error) {
+func (_m *ImageModVerdict) Value(name string) (ent.Value, error) {
 	return _m.selectValues.Get(name)
 }
 
-// Update returns a builder for updating this ImageModCache.
-// Note that you need to call ImageModCache.Unwrap() before calling this method if this ImageModCache
+// Update returns a builder for updating this ImageModVerdict.
+// Note that you need to call ImageModVerdict.Unwrap() before calling this method if this ImageModVerdict
 // was returned from a transaction, and the transaction was committed or rolled back.
-func (_m *ImageModCache) Update() *ImageModCacheUpdateOne {
-	return NewImageModCacheClient(_m.config).UpdateOne(_m)
+func (_m *ImageModVerdict) Update() *ImageModVerdictUpdateOne {
+	return NewImageModVerdictClient(_m.config).UpdateOne(_m)
 }
 
-// Unwrap unwraps the ImageModCache entity that was returned from a transaction after it was closed,
+// Unwrap unwraps the ImageModVerdict entity that was returned from a transaction after it was closed,
 // so that all future queries will be executed through the driver which created the transaction.
-func (_m *ImageModCache) Unwrap() *ImageModCache {
+func (_m *ImageModVerdict) Unwrap() *ImageModVerdict {
 	_tx, ok := _m.config.driver.(*txDriver)
 	if !ok {
-		panic("censor: ImageModCache is not a transactional entity")
+		panic("censor: ImageModVerdict is not a transactional entity")
 	}
 	_m.config.driver = _tx.drv
 	return _m
 }
 
 // String implements the fmt.Stringer.
-func (_m *ImageModCache) String() string {
+func (_m *ImageModVerdict) String() string {
 	var builder strings.Builder
-	builder.WriteString("ImageModCache(")
+	builder.WriteString("ImageModVerdict(")
 	builder.WriteString(fmt.Sprintf("id=%v, ", _m.ID))
-	builder.WriteString("url=")
-	builder.WriteString(_m.URL)
+	builder.WriteString("content_sha256=")
+	builder.WriteString(_m.ContentSha256)
 	builder.WriteString(", ")
 	if v := _m.HarukiUserID; v != nil {
 		builder.WriteString("haruki_user_id=")
@@ -132,11 +132,11 @@ func (_m *ImageModCache) String() string {
 	builder.WriteString("result=")
 	builder.WriteString(_m.Result)
 	builder.WriteString(", ")
-	builder.WriteString("created_at=")
-	builder.WriteString(_m.CreatedAt.Format(time.ANSIC))
+	builder.WriteString("checked_at=")
+	builder.WriteString(_m.CheckedAt.Format(time.ANSIC))
 	builder.WriteByte(')')
 	return builder.String()
 }
 
-// ImageModCaches is a parsable slice of ImageModCache.
-type ImageModCaches []*ImageModCache
+// ImageModVerdicts is a parsable slice of ImageModVerdict.
+type ImageModVerdicts []*ImageModVerdict

@@ -9,29 +9,29 @@ import (
 )
 
 var (
-	// ImageModCacheColumns holds the columns for the "image_mod_cache" table.
-	ImageModCacheColumns = []*schema.Column{
+	// ImageModVerdictColumns holds the columns for the "image_mod_verdict" table.
+	ImageModVerdictColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
-		{Name: "url", Type: field.TypeString, Size: 2048},
+		{Name: "content_sha256", Type: field.TypeString, Size: 64},
 		{Name: "haruki_user_id", Type: field.TypeInt, Nullable: true},
 		{Name: "result", Type: field.TypeString, Size: 20},
-		{Name: "created_at", Type: field.TypeTime},
+		{Name: "checked_at", Type: field.TypeTime},
 	}
-	// ImageModCacheTable holds the schema information for the "image_mod_cache" table.
-	ImageModCacheTable = &schema.Table{
-		Name:       "image_mod_cache",
-		Columns:    ImageModCacheColumns,
-		PrimaryKey: []*schema.Column{ImageModCacheColumns[0]},
+	// ImageModVerdictTable holds the schema information for the "image_mod_verdict" table.
+	ImageModVerdictTable = &schema.Table{
+		Name:       "image_mod_verdict",
+		Columns:    ImageModVerdictColumns,
+		PrimaryKey: []*schema.Column{ImageModVerdictColumns[0]},
 		Indexes: []*schema.Index{
 			{
-				Name:    "imagemodcache_url",
+				Name:    "imagemodverdict_content_sha256",
 				Unique:  true,
-				Columns: []*schema.Column{ImageModCacheColumns[1]},
+				Columns: []*schema.Column{ImageModVerdictColumns[1]},
 			},
 			{
-				Name:    "imagemodcache_haruki_user_id",
+				Name:    "imagemodverdict_haruki_user_id",
 				Unique:  false,
-				Columns: []*schema.Column{ImageModCacheColumns[2]},
+				Columns: []*schema.Column{ImageModVerdictColumns[2]},
 			},
 		},
 	}
@@ -93,7 +93,7 @@ var (
 	}
 	// Tables holds all the tables in the schema.
 	Tables = []*schema.Table{
-		ImageModCacheTable,
+		ImageModVerdictTable,
 		NameLogTable,
 		CensorResultTable,
 		ShortBioTable,
@@ -101,8 +101,8 @@ var (
 )
 
 func init() {
-	ImageModCacheTable.Annotation = &entsql.Annotation{
-		Table: "image_mod_cache",
+	ImageModVerdictTable.Annotation = &entsql.Annotation{
+		Table: "image_mod_verdict",
 	}
 	NameLogTable.Annotation = &entsql.Annotation{
 		Table: "name_log",

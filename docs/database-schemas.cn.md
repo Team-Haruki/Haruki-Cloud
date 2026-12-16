@@ -166,12 +166,25 @@ Bot 命令调用记录，由 `api/bot/auth/telemetry.go` 的 `RecordCommandLog` 
 
 索引：`haruki_user_id`
 
-### 4.4 `image_mod_cache` 表
+### 4.4 `image_mod_verdict` 表
 
-图片审核结果缓存，由 `utils/censor` 读写（同一 URL 不重复送审）。
+个人信息背景的图片审核结果缓存，由 `utils/censor`（`CensorImageContent`）读写。
+Cloud 只下载一次背景图，把重新编码后的 JPEG 字节以 `FileContent`（base64）送腾讯
+IMS，存储的也是这同一份字节；缓存键是这份字节的 SHA-256，不再按 URL。缓存有效期
+默认 7 天（`censor.DefaultImageVerdictTTL`），过期后同一份字节会重新送审并覆盖这一行。
+IMS 出错或超时一律拒绝上传（不计违规次数），失败结果不写缓存。
 
 | 字段 | 类型 | 约束 | 说明 |
 |------|------|------|------|
+| `id` | int | PK, immutable | 主键 |
+| `content_sha256` | string(64) | NOT NULL, UNIQUE | 送审字节的 SHA-256（小写十六进制） |
+| `haruki_user_id` | int | optional | 最近一次提交该图片的 Haruki 用户 ID（index） |
+| `result` | string(20) | NOT NULL | 审核建议：`Pass` / `Review` / `Block` |
+| `checked_at` | time | default now | IMS 给出结论的时间，用于判断是否过期 |
+
+旧的按 URL 缓存的 `image_mod_cache` 表已不再读写；auto-migrate 不会删表，确认无用后可手动 `DROP TABLE image_mod_cache`。
+
+------|------|------|------|
 | `id` | int | PK, immutable | 主键 |
 | `url` | string(2048) | NOT NULL, UNIQUE | 被审核的图片 URL |
 | `haruki_user_id` | int | optional | 提交图片的 Haruki 用户 ID（index） |

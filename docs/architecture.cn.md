@@ -730,7 +730,7 @@ Deck 的每个远端目标状态持有独立 userdata 缓存，以最终上传�
 | **PJSK** | `database/pjsk/` | alias, card, event, gacha 等 | 别名系统 + 查询索引 |
 | **Bot** | `database/bot/` | user, daily/hourly_requests, requests_ranking | Bot 账号 + 统计 |
 | **Users** | `database/users/` | user | 通用用户管理（API 层未使用，DB 保留） |
-| **Censor** | `database/censor/` | namelog, result, shortbio | 内容审核（API 层已删除，DB 保留） |
+| **Censor** | `database/censor/` | namelog, result, shortbio, image_mod_verdict | 内容审核（API 层已删除；昵称/简介/背景图审核仍读写这些表） |
 | **Chunithm** | `database/chunithm/` | maindb, music | CHUNITHM 曲目数据 |
 
 Schema 定义在 `ent/<module>/schema/` 下，通过 `go generate` 自动生成 `database/<module>/` 的 CRUD 代码。

@@ -47,9 +47,13 @@ type contextFastVerificationProvider interface {
 	GetToolboxUserFastVerificationGameAccountBindingsContext(ctx context.Context, platform, platformUserID string) ([]sekaiapi.UserGameBinding, error)
 }
 
-// ProfileBGStorage handles storage of custom profile background images.
+// ProfileBGStorage handles storage of custom profile background images. The
+// upload is split in two so the binding service can moderate the prepared
+// bytes before they are stored: PrepareProfileBackground downloads exactly once
+// and StoreProfileBackgroundTracked stores exactly the prepared bytes.
 type ProfileBGStorage interface {
-	SaveProfileBackgroundTracked(ctx context.Context, server, userID, imageURL string, beforePut func(*drawing.ProfileBgSettings) error) (*drawing.ProfileBgSettings, error)
+	PrepareProfileBackground(ctx context.Context, imageURL string) (*PreparedProfileBG, error)
+	StoreProfileBackgroundTracked(ctx context.Context, server, userID string, bg *PreparedProfileBG, beforePut func(*drawing.ProfileBgSettings) error) (*drawing.ProfileBgSettings, error)
 	DeleteProfileBackground(ctx context.Context, settings *drawing.ProfileBgSettings) error
 }
 

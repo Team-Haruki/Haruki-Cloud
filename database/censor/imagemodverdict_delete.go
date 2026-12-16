@@ -4,7 +4,7 @@ package censor
 
 import (
 	"context"
-	"haruki-cloud/database/censor/imagemodcache"
+	"haruki-cloud/database/censor/imagemodverdict"
 	"haruki-cloud/database/censor/predicate"
 
 	"entgo.io/ent/dialect/sql"
@@ -12,26 +12,26 @@ import (
 	"entgo.io/ent/schema/field"
 )
 
-// ImageModCacheDelete is the builder for deleting a ImageModCache entity.
-type ImageModCacheDelete struct {
+// ImageModVerdictDelete is the builder for deleting a ImageModVerdict entity.
+type ImageModVerdictDelete struct {
 	config
 	hooks    []Hook
-	mutation *ImageModCacheMutation
+	mutation *ImageModVerdictMutation
 }
 
-// Where appends a list predicates to the ImageModCacheDelete builder.
-func (_d *ImageModCacheDelete) Where(ps ...predicate.ImageModCache) *ImageModCacheDelete {
+// Where appends a list predicates to the ImageModVerdictDelete builder.
+func (_d *ImageModVerdictDelete) Where(ps ...predicate.ImageModVerdict) *ImageModVerdictDelete {
 	_d.mutation.Where(ps...)
 	return _d
 }
 
 // Exec executes the deletion query and returns how many vertices were deleted.
-func (_d *ImageModCacheDelete) Exec(ctx context.Context) (int, error) {
+func (_d *ImageModVerdictDelete) Exec(ctx context.Context) (int, error) {
 	return withHooks(ctx, _d.sqlExec, _d.mutation, _d.hooks)
 }
 
 // ExecX is like Exec, but panics if an error occurs.
-func (_d *ImageModCacheDelete) ExecX(ctx context.Context) int {
+func (_d *ImageModVerdictDelete) ExecX(ctx context.Context) int {
 	n, err := _d.Exec(ctx)
 	if err != nil {
 		panic(err)
@@ -39,8 +39,8 @@ func (_d *ImageModCacheDelete) ExecX(ctx context.Context) int {
 	return n
 }
 
-func (_d *ImageModCacheDelete) sqlExec(ctx context.Context) (int, error) {
-	_spec := sqlgraph.NewDeleteSpec(imagemodcache.Table, sqlgraph.NewFieldSpec(imagemodcache.FieldID, field.TypeInt))
+func (_d *ImageModVerdictDelete) sqlExec(ctx context.Context) (int, error) {
+	_spec := sqlgraph.NewDeleteSpec(imagemodverdict.Table, sqlgraph.NewFieldSpec(imagemodverdict.FieldID, field.TypeInt))
 	if ps := _d.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
 			for i := range ps {
@@ -56,32 +56,32 @@ func (_d *ImageModCacheDelete) sqlExec(ctx context.Context) (int, error) {
 	return affected, err
 }
 
-// ImageModCacheDeleteOne is the builder for deleting a single ImageModCache entity.
-type ImageModCacheDeleteOne struct {
-	_d *ImageModCacheDelete
+// ImageModVerdictDeleteOne is the builder for deleting a single ImageModVerdict entity.
+type ImageModVerdictDeleteOne struct {
+	_d *ImageModVerdictDelete
 }
 
-// Where appends a list predicates to the ImageModCacheDelete builder.
-func (_d *ImageModCacheDeleteOne) Where(ps ...predicate.ImageModCache) *ImageModCacheDeleteOne {
+// Where appends a list predicates to the ImageModVerdictDelete builder.
+func (_d *ImageModVerdictDeleteOne) Where(ps ...predicate.ImageModVerdict) *ImageModVerdictDeleteOne {
 	_d._d.mutation.Where(ps...)
 	return _d
 }
 
 // Exec executes the deletion query.
-func (_d *ImageModCacheDeleteOne) Exec(ctx context.Context) error {
+func (_d *ImageModVerdictDeleteOne) Exec(ctx context.Context) error {
 	n, err := _d._d.Exec(ctx)
 	switch {
 	case err != nil:
 		return err
 	case n == 0:
-		return &NotFoundError{imagemodcache.Label}
+		return &NotFoundError{imagemodverdict.Label}
 	default:
 		return nil
 	}
 }
 
 // ExecX is like Exec, but panics if an error occurs.
-func (_d *ImageModCacheDeleteOne) ExecX(ctx context.Context) {
+func (_d *ImageModVerdictDeleteOne) ExecX(ctx context.Context) {
 	if err := _d.Exec(ctx); err != nil {
 		panic(err)
 	}

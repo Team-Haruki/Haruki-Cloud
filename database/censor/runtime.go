@@ -3,7 +3,7 @@
 package censor
 
 import (
-	"haruki-cloud/database/censor/imagemodcache"
+	"haruki-cloud/database/censor/imagemodverdict"
 	"haruki-cloud/database/censor/namelog"
 	"haruki-cloud/database/censor/result"
 	"haruki-cloud/database/censor/shortbio"
@@ -15,31 +15,31 @@ import (
 // (default values, validators, hooks and policies) and stitches it
 // to their package variables.
 func init() {
-	imagemodcacheFields := schema.ImageModCache{}.Fields()
-	_ = imagemodcacheFields
-	// imagemodcacheDescURL is the schema descriptor for url field.
-	imagemodcacheDescURL := imagemodcacheFields[1].Descriptor()
-	// imagemodcache.URLValidator is a validator for the "url" field. It is called by the builders before save.
-	imagemodcache.URLValidator = func() func(string) error {
-		validators := imagemodcacheDescURL.Validators
+	imagemodverdictFields := schema.ImageModVerdict{}.Fields()
+	_ = imagemodverdictFields
+	// imagemodverdictDescContentSha256 is the schema descriptor for content_sha256 field.
+	imagemodverdictDescContentSha256 := imagemodverdictFields[1].Descriptor()
+	// imagemodverdict.ContentSha256Validator is a validator for the "content_sha256" field. It is called by the builders before save.
+	imagemodverdict.ContentSha256Validator = func() func(string) error {
+		validators := imagemodverdictDescContentSha256.Validators
 		fns := [...]func(string) error{
 			validators[0].(func(string) error),
 			validators[1].(func(string) error),
 		}
-		return func(url string) error {
+		return func(content_sha256 string) error {
 			for _, fn := range fns {
-				if err := fn(url); err != nil {
+				if err := fn(content_sha256); err != nil {
 					return err
 				}
 			}
 			return nil
 		}
 	}()
-	// imagemodcacheDescResult is the schema descriptor for result field.
-	imagemodcacheDescResult := imagemodcacheFields[3].Descriptor()
-	// imagemodcache.ResultValidator is a validator for the "result" field. It is called by the builders before save.
-	imagemodcache.ResultValidator = func() func(string) error {
-		validators := imagemodcacheDescResult.Validators
+	// imagemodverdictDescResult is the schema descriptor for result field.
+	imagemodverdictDescResult := imagemodverdictFields[3].Descriptor()
+	// imagemodverdict.ResultValidator is a validator for the "result" field. It is called by the builders before save.
+	imagemodverdict.ResultValidator = func() func(string) error {
+		validators := imagemodverdictDescResult.Validators
 		fns := [...]func(string) error{
 			validators[0].(func(string) error),
 			validators[1].(func(string) error),
@@ -53,10 +53,10 @@ func init() {
 			return nil
 		}
 	}()
-	// imagemodcacheDescCreatedAt is the schema descriptor for created_at field.
-	imagemodcacheDescCreatedAt := imagemodcacheFields[4].Descriptor()
-	// imagemodcache.DefaultCreatedAt holds the default value on creation for the created_at field.
-	imagemodcache.DefaultCreatedAt = imagemodcacheDescCreatedAt.Default.(func() time.Time)
+	// imagemodverdictDescCheckedAt is the schema descriptor for checked_at field.
+	imagemodverdictDescCheckedAt := imagemodverdictFields[4].Descriptor()
+	// imagemodverdict.DefaultCheckedAt holds the default value on creation for the checked_at field.
+	imagemodverdict.DefaultCheckedAt = imagemodverdictDescCheckedAt.Default.(func() time.Time)
 	namelogFields := schema.NameLog{}.Fields()
 	_ = namelogFields
 	// namelogDescUserID is the schema descriptor for user_id field.

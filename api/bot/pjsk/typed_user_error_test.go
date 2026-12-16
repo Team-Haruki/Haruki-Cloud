@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
+	"haruki-cloud/internal/core/upstreamerr"
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/onebot11"
+	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/utils/usererror"
 )
 
@@ -59,5 +62,54 @@ func TestCommandErrorTextFallsBackOnSensitiveURL(t *testing.T) {
 	}
 	if got := commandErrorText(context.Background(), usererror.Invalid(i18n.Verbatim(" ")), "", ""); got != i18n.RequestFailed().String() {
 		t.Fatalf("empty typed text = %q", got)
+	}
+}
+
+// Audit C9/S10: an untyped error wrapped in a Chinese prefix used to pass the
+// English-only redaction and reach chat with upstream status codes, service
+// names and response bodies. The envelope now shows typed user text only.
+func TestCommandErrorEnvelopeHidesChinesePrefixedRawErrors(t *testing.T) {
+	_, parseErr := strconv.ParseInt(`{"message":"toolbox internal: pg timeout"}`, 10, 64)
+	apiErr := &sekaiapi.APIError{StatusCode: 500, Message: "haruki-sekai-api: upstream game-api 418"}
+	cases := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{
+			name: "strconv error carrying an upstream body",
+			err:  fmt.Errorf("解析更新时间失败：%w", parseErr),
+			want: i18n.RequestFailed().String(),
+		},
+		{
+			name: "render error under a Chinese prefix",
+			err:  fmt.Errorf("个人信息预览渲染失败: %w", errors.New(`drawing api returned 502: Post "http://haruki-drawing:8000/api/profile"`)),
+			want: i18n.RequestFailed().String(),
+		},
+		{
+			name: "classified upstream error under a Chinese prefix",
+			err:  fmt.Errorf("获取玩家信息失败：%w", apiErr),
+			want: upstreamerr.UserError(apiErr).Message.String(),
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, echo := range []bool{false, true} {
+				envelope := commandErrorEnvelope(i18n.WithParamEcho(context.Background(), echo), tc.err, "profile/data-status", "/数据状态")
+				segments, ok := envelope.Data.([]onebot11.Segment)
+				if !ok || len(segments) != 1 {
+					t.Fatalf("envelope data = %#v", envelope.Data)
+				}
+				text := segments[0].Data.(onebot11.TextData).Text
+				if text != tc.want {
+					t.Fatalf("echo=%v reply = %q, want %q", echo, text, tc.want)
+				}
+				for _, leak := range []string{"失败：", "失败:", "500", "502", "418", "toolbox internal", "sekai", "drawing", "game-api", "message"} {
+					if strings.Contains(text, leak) {
+						t.Fatalf("echo=%v reply %q leaks %q", echo, text, leak)
+					}
+				}
+			}
+		})
 	}
 }

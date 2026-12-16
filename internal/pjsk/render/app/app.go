@@ -38,6 +38,7 @@ import (
 	"haruki-cloud/internal/pjsk/render/snapshot"
 	"haruki-cloud/internal/pjsk/render/stamp"
 	"haruki-cloud/internal/pjsk/render/vlive"
+	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/internal/storage"
 	"haruki-cloud/utils/imagecache"
 	"haruki-cloud/utils/logger"
@@ -175,6 +176,7 @@ func New(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Client, cfg Config) *Ap
 		ImageIndex:         imgStore,
 		Censor:             cfg.CensorService,
 		SekaiAPI:           cfg.SekaiAPI,
+		SekaiProfiles:      sekaiapi.NewProfileCache(cfg.SekaiProfileCacheTTL),
 		Toolbox:            cfg.Toolbox,
 		Tracker:            cfg.Tracker,
 		Stores:             cfg.Stores,
@@ -437,6 +439,7 @@ func newAppDrawingClient(initCtx context.Context, cfg Config, resources drawing.
 		MaxOpen: cfg.ImageCachePGMaxOpen, RenderIndexDDL: cfg.ImageCacheRenderIndexDDL,
 	})
 	cacheConfig := cfg.DrawingCache
+	cacheConfig.FlightTimeout = cfg.DrawingTimeout
 	configureRenderIndex(initCtx, &cacheConfig, imageStore, cfg)
 	options := appDrawingOptions(initCtx, cfg, imageStore)
 	options = append(options, drawing.WithCacheVersions(initCtx, cfg.DrawingCacheVersions, resources, upstream.ResolveTargets(cfg.DrawingBaseURL, cfg.DrawingTargets, "drawing")))

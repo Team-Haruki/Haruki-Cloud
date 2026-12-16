@@ -180,6 +180,7 @@ func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logge
 		SekaiAPI:                sekaiAPIClient,
 		Toolbox:                 toolboxClient,
 		Tracker:                 trackerClient,
+		SekaiProfileCacheTTL:    harukiConfig.Cfg.Backend.APICacheTTL,
 		DrawingBaseURL:          harukiConfig.Cfg.PJSKRender.DrawingBaseURL,
 		DrawingTargets:          harukiConfig.Cfg.PJSKRender.DrawingTargets,
 		DrawingTimeout:          harukiConfig.Cfg.PJSKRender.DrawingTimeout,
@@ -196,6 +197,7 @@ func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logge
 			StoreRefBucket:  imageCacheBucket(harukiConfig.Cfg.PJSKRender.Storage.ImageCache),
 			CacheRefPaths:   harukiConfig.Cfg.PJSKRender.DrawingArtifact.EffectiveCacheRefPaths(),
 		},
+		DrawingForceCooldown: harukiConfig.Cfg.PJSKRender.DrawingCache.ForceCooldown,
 		DrawingCache: drawing.RenderCacheConfig{
 			TTL:            harukiConfig.Cfg.PJSKRender.DrawingCache.TTL,
 			PlaceholderTTL: harukiConfig.Cfg.PJSKRender.DrawingCache.PlaceholderTTL,

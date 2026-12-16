@@ -25,7 +25,7 @@ func TestRunSharedRenderFlightDetachesCancellationAndKeepsScopedValues(t *testin
 	cancel()
 
 	var logs bytes.Buffer
-	result := runSharedRenderFlight(parent, func(ctx context.Context) ([]byte, error) {
+	result := runSharedRenderFlight(parent, 0, func(ctx context.Context) ([]byte, error) {
 		if err := ctx.Err(); err != nil {
 			t.Fatalf("shared context inherited parent cancellation: %v", err)
 		}

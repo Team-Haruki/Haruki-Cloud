@@ -27,7 +27,10 @@ type localRenderCache struct {
 	// placeholderTTL is the fixed lifetime of a render Drawing flagged with
 	// missing-asset placeholders; 0 (the default) keeps such renders out.
 	placeholderTTL time.Duration
-	flight         singleflight.Group
+	// flightTimeout bounds one shared render flight (pjsk_render.drawing_timeout);
+	// <= 0 selects the default HTTP client timeout.
+	flightTimeout time.Duration
+	flight        singleflight.Group
 }
 
 type localRenderEntry struct {
@@ -57,6 +60,9 @@ type RenderCacheConfig struct {
 	// default) never caches a render flagged with missing-asset placeholders;
 	// a positive value keeps it in-process for that fixed, non-sliding time.
 	PlaceholderTTL time.Duration
+	// FlightTimeout is pjsk_render.drawing_timeout: the budget of one shared
+	// render flight. <= 0 selects the default HTTP client timeout.
+	FlightTimeout time.Duration
 }
 
 type RenderCacheClient struct {
@@ -74,6 +80,7 @@ type RenderCacheClient struct {
 	// reach render_cache_index, whose hits slide the TTL. nil when disabled.
 	placeholder    *localRenderCache
 	placeholderTTL time.Duration
+	flightTimeout  time.Duration
 }
 
 type renderCacheEndpoint struct {

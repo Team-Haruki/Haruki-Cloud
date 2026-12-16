@@ -50,7 +50,7 @@ func PrepareExecutionRuntime(ctx context.Context, resolved *CommandRequest, app 
 	resolved.Region = resolveRegionFromDefaultBinding(ctx, resolved, app)
 	finishRegion()
 	ctx = rendersnapshot.WithRequestCache(ctx)
-	ctx = applyForceRender(ctx, resolved, commandForceLimiter, forceRenderCooldown())
+	ctx = applyForceRender(ctx, resolved, commandForceLimiter, app.Config.DrawingForceCooldown)
 
 	return &ExecutionRuntime{
 		Context:  ctx,

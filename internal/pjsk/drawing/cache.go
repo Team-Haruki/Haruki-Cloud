@@ -37,14 +37,22 @@ type renderFlightResult struct {
 
 type renderFlightToken byte
 
-func runSharedRenderFlight(parent context.Context, work func(context.Context) ([]byte, error)) renderFlightResult {
+// effectiveFlightTimeout is the budget of one shared render flight: the
+// configured pjsk_render.drawing_timeout, or the default HTTP client timeout.
+func effectiveFlightTimeout(timeout time.Duration) time.Duration {
+	if timeout <= 0 {
+		return config.HTTPClientTimeout
+	}
+	return timeout
+}
+
+// runSharedRenderFlight runs work detached from the caller, bounded by
+// timeout (<= 0 selects the default HTTP client timeout).
+func runSharedRenderFlight(parent context.Context, timeout time.Duration, work func(context.Context) ([]byte, error)) renderFlightResult {
 	if parent == nil {
 		parent = context.Background()
 	}
-	timeout := config.Cfg.PJSKRender.DrawingTimeout
-	if timeout <= 0 {
-		timeout = config.HTTPClientTimeout
-	}
+	timeout = effectiveFlightTimeout(timeout)
 	detached := displaytime.WithRequestTimeZone(
 		logger.DetachedContext(parent),
 		displaytime.RequestTimeZoneFromContext(parent),
@@ -301,7 +309,7 @@ func (lc *localRenderCache) RenderSharedContext(ctx context.Context, endpoint st
 	finishWait := commandtrace.MeasureOperation(ctx, "drawing.cache_wait")
 	callerToken := new(renderFlightToken)
 	result := lc.flight.DoChan(forceRenderFlightKey(ctx, key), func() (any, error) {
-		flightResult := runSharedRenderFlight(ctx, func(sharedCtx context.Context) ([]byte, error) {
+		flightResult := runSharedRenderFlight(ctx, lc.flightTimeout, func(sharedCtx context.Context) ([]byte, error) {
 			if !forced {
 				if cached, ok := lc.get(key); ok {
 					commandtrace.RecordOperation(sharedCtx, drawingCacheHitTraceField, 0)
@@ -347,6 +355,7 @@ func NewRenderCacheClient(cfg RenderCacheConfig) *RenderCacheClient {
 		fetcher:        newArtifactFetcher(cfg.Artifacts, cfg.Hosts, cfg.FetchTimeout),
 		pending:        newLocalRenderCacheWithLimits(pendingRenderCacheTTLIndex, 128, pendingRenderCacheMaxBytes),
 		placeholderTTL: effectivePlaceholderTTL(cfg.PlaceholderTTL),
+		flightTimeout:  cfg.FlightTimeout,
 	}
 	if client.placeholderTTL > 0 {
 		client.placeholder = newLocalRenderCacheWithLimits(client.placeholderTTL, placeholderRenderCacheMaxEntries, placeholderRenderCacheMaxBytes)
@@ -439,7 +448,7 @@ func (c *RenderCacheClient) renderRemoteImageFlight(ctx context.Context, endpoin
 	callerToken := new(renderFlightToken)
 	result := c.flight.DoChan(forceRenderFlightKey(ctx, key), func() (any, error) {
 		var image ImageResult
-		flightResult := runSharedRenderFlight(ctx, func(sharedCtx context.Context) ([]byte, error) {
+		flightResult := runSharedRenderFlight(ctx, c.flightTimeout, func(sharedCtx context.Context) ([]byte, error) {
 			var err error
 			image, err = c.renderRemoteImageWork(sharedCtx, endpoint, key, policy, render)
 			return image.data, err

@@ -34,9 +34,13 @@ func TestNewBuildsNilDatabaseRuntime(t *testing.T) {
 		DrawingSKAcquireTimeout: time.Millisecond,
 		DrawingMaxConcurrency:   2,
 		ReadOnly:                true,
+		SekaiProfileCacheTTL:    time.Minute,
 	})
 	if runtime == nil {
 		t.Fatal("New returned nil")
+	}
+	if runtime.SekaiProfiles.TTL() != time.Minute {
+		t.Fatalf("sekai profile cache TTL = %v, want the configured 1m", runtime.SekaiProfiles.TTL())
 	}
 	if runtime.Config.DefaultRegion != renderregion.JP {
 		t.Fatalf("default region = %s", runtime.Config.DefaultRegion)

@@ -224,14 +224,11 @@ func TestWithArtifactModeMarksOnlyCachedAllowListedRequests(t *testing.T) {
 }
 
 func TestRunSharedRenderFlightExtendsBudgetInArtifactMode(t *testing.T) {
-	previous := config.Cfg.PJSKRender.DrawingTimeout
-	config.Cfg.PJSKRender.DrawingTimeout = 2 * time.Second
-	t.Cleanup(func() { config.Cfg.PJSKRender.DrawingTimeout = previous })
 	settings := &artifactSettings{artifactTimeout: 5 * time.Second}
 	parent := context.WithValue(context.Background(), artifactModeCtxKey{}, settings)
 	var remaining time.Duration
 	var propagated *artifactSettings
-	runSharedRenderFlight(parent, func(ctx context.Context) ([]byte, error) {
+	runSharedRenderFlight(parent, 2*time.Second, func(ctx context.Context) ([]byte, error) {
 		deadline, _ := ctx.Deadline()
 		remaining = time.Until(deadline)
 		propagated = artifactModeFrom(ctx)
@@ -240,7 +237,7 @@ func TestRunSharedRenderFlightExtendsBudgetInArtifactMode(t *testing.T) {
 	if remaining <= 5*time.Second || remaining > 7*time.Second || propagated != settings {
 		t.Fatalf("artifact budget = %v, mode = %v", remaining, propagated)
 	}
-	runSharedRenderFlight(context.Background(), func(ctx context.Context) ([]byte, error) {
+	runSharedRenderFlight(context.Background(), 2*time.Second, func(ctx context.Context) ([]byte, error) {
 		deadline, _ := ctx.Deadline()
 		remaining = time.Until(deadline)
 		propagated = artifactModeFrom(ctx)
@@ -248,5 +245,33 @@ func TestRunSharedRenderFlightExtendsBudgetInArtifactMode(t *testing.T) {
 	})
 	if remaining > 2*time.Second || propagated != nil {
 		t.Fatalf("byte budget = %v, mode = %v", remaining, propagated)
+	}
+}
+
+func TestDrawingTimeoutBoundsSharedRenderFlights(t *testing.T) {
+	client := NewHarukiDrawingClient("http://drawing.invalid", WithTimeout(3*time.Second))
+	if client.localCache.flightTimeout != 3*time.Second {
+		t.Fatalf("local cache flight timeout = %v, want 3s", client.localCache.flightTimeout)
+	}
+	remote := NewRenderCacheClient(RenderCacheConfig{TTL: time.Hour, Index: &fakeRenderIndex{}, FlightTimeout: 4 * time.Second})
+	if remote.flightTimeout != 4*time.Second {
+		t.Fatalf("remote cache flight timeout = %v, want 4s", remote.flightTimeout)
+	}
+	var remaining time.Duration
+	runSharedRenderFlight(context.Background(), client.localCache.flightTimeout, func(ctx context.Context) ([]byte, error) {
+		deadline, _ := ctx.Deadline()
+		remaining = time.Until(deadline)
+		return nil, nil
+	})
+	if remaining <= 2*time.Second || remaining > 3*time.Second {
+		t.Fatalf("flight budget = %v, want about 3s", remaining)
+	}
+	runSharedRenderFlight(context.Background(), 0, func(ctx context.Context) ([]byte, error) {
+		deadline, _ := ctx.Deadline()
+		remaining = time.Until(deadline)
+		return nil, nil
+	})
+	if remaining > config.HTTPClientTimeout || remaining <= config.HTTPClientTimeout-time.Second {
+		t.Fatalf("default flight budget = %v, want about %v", remaining, config.HTTPClientTimeout)
 	}
 }

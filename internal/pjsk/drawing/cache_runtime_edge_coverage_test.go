@@ -13,7 +13,7 @@ import (
 )
 
 func TestRunSharedRenderFlightAcceptsNilParent(t *testing.T) {
-	result := runSharedRenderFlight(nil, func(ctx context.Context) ([]byte, error) {
+	result := runSharedRenderFlight(nil, 0, func(ctx context.Context) ([]byte, error) {
 		if ctx == nil {
 			t.Fatal("shared context is nil")
 		}

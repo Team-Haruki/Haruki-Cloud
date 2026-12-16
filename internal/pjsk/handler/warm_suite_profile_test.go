@@ -118,15 +118,6 @@ func newWarmProfileServer(t *testing.T, uid string, probe *warmOverlapProbe, fai
 	return s
 }
 
-// disableSekaiProfileCache makes every profile lookup reach the test server,
-// so call counts are not hidden by entries left by other tests.
-func disableSekaiProfileCache(t *testing.T) {
-	t.Helper()
-	old := config.Cfg.Backend.APICacheTTL
-	config.Cfg.Backend.APICacheTTL = 0
-	t.Cleanup(func() { config.Cfg.Backend.APICacheTTL = old })
-}
-
 func useWarmSnapshotProvider(t *testing.T, provider rendersnapshot.HarukiSnapshotProvider) {
 	t.Helper()
 	original := snapshotProviderFactory
@@ -160,7 +151,6 @@ func newWarmTestRequestContext(t *testing.T, uid string, suiteVisible bool) *Req
 }
 
 func TestWarmSuiteAndPublicProfileOverlapsBothFetches(t *testing.T) {
-	disableSekaiProfileCache(t)
 	const uid = "20000000000001"
 	probe := newWarmOverlapProbe()
 	server := newWarmProfileServer(t, uid, probe, false)
@@ -187,7 +177,6 @@ func TestWarmSuiteAndPublicProfileOverlapsBothFetches(t *testing.T) {
 }
 
 func TestWarmSuiteAndPublicProfileKeepsSnapshotErrorAndProfile(t *testing.T) {
-	disableSekaiProfileCache(t)
 	const uid = "20000000000002"
 	server := newWarmProfileServer(t, uid, nil, false)
 	provider := &warmSnapshotProviderStub{err: sekaiapi.ErrGameDataNotFound}
@@ -214,7 +203,6 @@ func TestWarmSuiteAndPublicProfileKeepsSnapshotErrorAndProfile(t *testing.T) {
 }
 
 func TestWarmSuiteAndPublicProfileKeepsSnapshotWhenProfileFails(t *testing.T) {
-	disableSekaiProfileCache(t)
 	const uid = "20000000000003"
 	newWarmProfileServer(t, uid, nil, true)
 	provider := &warmSnapshotProviderStub{snapshot: &runtimeSnapshotStub{}}
@@ -232,7 +220,6 @@ func TestWarmSuiteAndPublicProfileKeepsSnapshotWhenProfileFails(t *testing.T) {
 }
 
 func TestWarmSuiteAndPublicProfileSkipsWhenNothingWouldBeFetched(t *testing.T) {
-	disableSekaiProfileCache(t)
 	const uid = "20000000000004"
 	server := newWarmProfileServer(t, uid, nil, false)
 	provider := &warmSnapshotProviderStub{snapshot: &runtimeSnapshotStub{}}
@@ -262,7 +249,6 @@ func TestWarmSuiteAndPublicProfileSkipsWhenNothingWouldBeFetched(t *testing.T) {
 }
 
 func TestFetchProfileAndTargetSnapshotOverlapsAndKeepsProfileErrorFatal(t *testing.T) {
-	disableSekaiProfileCache(t)
 	const uid = "20000000000005"
 	target := ResolvedGameTarget{
 		PJSKUserID: uid,
@@ -332,7 +318,6 @@ func (p warmMySekaiPayloadProvider) Resolve(context.Context, rendersnapshot.Sele
 }
 
 func TestResolveMySekaiRenderContextPrefetchesProfile(t *testing.T) {
-	disableSekaiProfileCache(t)
 	const uid = "20000000000006"
 	params := userQueryParams{Mode: "self", Platform: "qq", PlatformUserID: "warm-" + uid}
 	opts := mySekaiRenderContextOptions{NeedProfile: true, PreferMySekaiPayload: true, MySekaiPayloadOnly: true}

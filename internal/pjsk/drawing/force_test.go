@@ -31,7 +31,7 @@ func TestForceRenderContextHelpers(t *testing.T) {
 }
 
 func TestRunSharedRenderFlightKeepsForce(t *testing.T) {
-	result := runSharedRenderFlight(WithForceRender(t.Context()), func(ctx context.Context) ([]byte, error) {
+	result := runSharedRenderFlight(WithForceRender(t.Context()), 0, func(ctx context.Context) ([]byte, error) {
 		if !ForceRenderFrom(ctx) {
 			t.Error("shared flight dropped the force flag")
 		}

@@ -46,14 +46,18 @@ import (
 // ── Config types ────────────────────────────────────────────────────────────
 
 type Config struct {
-	PlayerFrameOverrides    []config.PlayerFrameOverride
-	InitContext             context.Context
-	DefaultRegion           renderregion.Value
-	DrawingBaseURL          string
-	DrawingTargets          []upstream.TargetConfig
-	DrawingTimeout          time.Duration
-	DrawingRetryCount       int
-	DrawingCache            drawing.RenderCacheConfig
+	PlayerFrameOverrides []config.PlayerFrameOverride
+	InitContext          context.Context
+	DefaultRegion        renderregion.Value
+	DrawingBaseURL       string
+	DrawingTargets       []upstream.TargetConfig
+	DrawingTimeout       time.Duration
+	DrawingRetryCount    int
+	DrawingCache         drawing.RenderCacheConfig
+	// DrawingForceCooldown is pjsk_render.drawing_cache.force_cooldown: how
+	// often one user may force a fresh render of one command; 0 selects the
+	// default (60s), a negative value disables --force.
+	DrawingForceCooldown    time.Duration
 	DrawingCacheVersions    drawing.CacheVersionConfig
 	DrawingSKMaxConcurrency int
 	DrawingSKAcquireTimeout time.Duration
@@ -122,6 +126,9 @@ type Config struct {
 	SekaiAPI *sekaiapi.HarukiSekaiAPIClient
 	Toolbox  *sekaiapi.HarukiToolboxClient
 	Tracker  *sekaiapi.TrackerClient
+	// SekaiProfileCacheTTL is backend.api_cache_ttl: how long the App-owned
+	// SekaiAPI profile cache keeps a response; <= 0 disables it.
+	SekaiProfileCacheTTL time.Duration
 
 	// Process-wide services the composition root builds before New, so New
 	// wires one instance into every consumer instead of the caller assigning
@@ -230,7 +237,10 @@ type App struct {
 	ImageIndex *imagecache.PGStore
 	Censor     *censor.Service
 	SekaiAPI   *sekaiapi.HarukiSekaiAPIClient
-	Toolbox    *sekaiapi.HarukiToolboxClient
+	// SekaiProfiles caches SekaiAPI profile responses for
+	// Config.SekaiProfileCacheTTL; nil fetches every profile directly.
+	SekaiProfiles *sekaiapi.ProfileCache
+	Toolbox       *sekaiapi.HarukiToolboxClient
 	// EventStreams closes the realtime streams of a replaced or cancelled
 	// birthday subscription; nil when no events role is configured.
 	EventStreams    realtime.Closer

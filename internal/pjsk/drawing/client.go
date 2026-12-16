@@ -70,9 +70,16 @@ func (e *StatusError) UpstreamStatus() int                  { return e.StatusCod
 func (e *StatusError) UpstreamMessage() string              { return e.Detail }
 func (e *StatusError) UpstreamCode() string                 { return e.Code }
 
+// WithTimeout sets pjsk_render.drawing_timeout: the per-request HTTP timeout
+// and the budget of one shared render flight in the in-process render cache.
 func WithTimeout(timeout time.Duration) ClientOption {
-	return func(client *resty.Client, _ *HarukiDrawingClient) {
-		client.SetTimeout(timeout)
+	return func(client *resty.Client, drawingClient *HarukiDrawingClient) {
+		if client != nil {
+			client.SetTimeout(timeout)
+		}
+		if drawingClient != nil && drawingClient.localCache != nil {
+			drawingClient.localCache.flightTimeout = timeout
+		}
 	}
 }
 

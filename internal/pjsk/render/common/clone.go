@@ -17,6 +17,24 @@ func CloneCard(item *masterdata.Card) *masterdata.Card {
 	return &c
 }
 
+// ShareCardParameters returns a copy of the Card header that shares the
+// CardParameters slice with item instead of copying it. Card parameters are
+// read-only everywhere outside masterdata decoding, so bulk reads of a
+// cached card index (every card of a region per call) hand out the cached
+// slice; its capacity is clipped so an append by the caller reallocates
+// instead of writing into the shared backing array. Callers must not modify
+// the parameter elements; use CloneCard for an independent copy.
+func ShareCardParameters(item *masterdata.Card) *masterdata.Card {
+	if item == nil {
+		return nil
+	}
+	c := *item
+	if item.CardParameters != nil {
+		c.CardParameters = slices.Clip(item.CardParameters)
+	}
+	return &c
+}
+
 // CloneEvent returns a shallow copy of an Event.
 func CloneEvent(item *masterdata.Event) *masterdata.Event {
 	if item == nil {

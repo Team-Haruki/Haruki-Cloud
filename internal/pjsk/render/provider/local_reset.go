@@ -10,6 +10,7 @@ func (s *localStore) ResetCache() {
 	}
 	s.mu.Lock()
 	s.cache = make(map[string][]byte)
+	s.generation++
 	s.mu.Unlock()
 }
 
@@ -324,6 +325,7 @@ func (p *dbEventProvider) resetLocalMasterdataCache() {
 	p.wbRangeMu.Lock()
 	p.wbRangesByChapter = make(map[worldBloomChapterRankingRewardKey][]masterdata.WorldBloomChapterRankingRewardRange)
 	p.wbRangesLoaded = false
+	p.wbRangeGeneration++
 	p.wbRangeMu.Unlock()
 }
 
@@ -338,44 +340,21 @@ func (p *dbEducationProvider) resetLocalMasterdataCache() {
 	p.fallback.reset()
 	p.fallbackMu.Unlock()
 
-	p.rewardMu.Lock()
-	p.rewardsByChar = make(map[int][]*ChallengeReward)
-	p.rewardsLoaded = false
-	p.rewardMu.Unlock()
+	p.rewards.reset()
+	p.areas.reset()
+	p.levels.reset()
+	p.ranks.reset()
+	p.bondMaster.reset()
+	p.styles.reset()
+	p.gates.reset()
+	p.shops.reset()
 
 	p.boxMu.Lock()
 	p.boxByID = make(map[int]*ResourceBox)
 	p.boxByPurpose = make(map[string]map[int]*ResourceBox)
 	p.boxesLoaded = false
+	p.boxGeneration++
 	p.boxMu.Unlock()
-
-	p.areaMu.Lock()
-	p.areaByID = make(map[int]*AreaItem)
-	p.areaLevelsByItem = make(map[int][]*AreaItemLevel)
-	p.areaLevelByItem = make(map[int]map[int][]*AreaItemLevel)
-	p.areaMasterLoaded = false
-	p.areaMu.Unlock()
-
-	p.levelMu.Lock()
-	p.characterLevels = nil
-	p.characterLevelsLoaded = false
-	p.levelMu.Unlock()
-
-	p.rankMu.Lock()
-	p.rankByChar = make(map[int]map[int]*CharacterRank)
-	p.ranksLoaded = false
-	p.rankMu.Unlock()
-
-	p.bondMu.Lock()
-	p.bonds = nil
-	p.bondLevels = nil
-	p.bondsLoaded = false
-	p.bondMu.Unlock()
-
-	p.styleMu.Lock()
-	p.stylesByGameID = make(map[int]*GameCharacterStyle)
-	p.stylesLoaded = false
-	p.styleMu.Unlock()
 
 	p.missionMu.Lock()
 	p.characterMissionsByCharacter = make(map[int][]*CharacterMission)
@@ -383,18 +362,8 @@ func (p *dbEducationProvider) resetLocalMasterdataCache() {
 	p.leaderRequirements = nil
 	p.leaderMaxPlayLimit = 0
 	p.leaderMissionsLoaded = false
+	p.missionGeneration++
 	p.missionMu.Unlock()
-
-	p.gateMu.Lock()
-	p.gateByID = make(map[int]map[int]*MysekaiGateLevel)
-	p.gatesLoaded = false
-	p.gateMu.Unlock()
-
-	p.shopMu.Lock()
-	p.shopByBoxID = make(map[int]*ShopItem)
-	p.shopItems = nil
-	p.shopsLoaded = false
-	p.shopMu.Unlock()
 }
 
 func (p *dbHonorProvider) resetLocalMasterdataCache() {
@@ -431,16 +400,13 @@ func (p *dbHonorProvider) resetLocalMasterdataCache() {
 	p.gcuCache = make(map[int]*masterdata.GameCharacterUnit)
 	p.gcuMu.Unlock()
 
+	p.birthdayChars.reset()
 	p.birthdayMu.Lock()
 	p.birthdayByGroup = make(map[int]honorBirthdayAssets)
-	p.birthdayChars = nil
-	p.birthdayLoaded = false
+	p.birthdayGeneration++
 	p.birthdayMu.Unlock()
 
-	p.eventHonorMu.Lock()
-	p.eventByHonorID = make(map[int]int)
-	p.eventByHonorLoaded = false
-	p.eventHonorMu.Unlock()
+	p.eventHonors.reset()
 }
 
 func (p *dbMySekaiProvider) resetLocalMasterdataCache() {

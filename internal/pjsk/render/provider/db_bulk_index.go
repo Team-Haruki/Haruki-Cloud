@@ -74,3 +74,13 @@ func waitDBBulkIndexFlight(
 		return completed.err
 	}
 }
+
+// cacheFillRetryErr guards loops that run a cache fill again after a reset
+// made its result stale. The first fill runs whatever the caller's context
+// (fills are detached from it); a retry stops once the caller is gone.
+func cacheFillRetryErr(ctx context.Context, attempt int) error {
+	if attempt == 0 || ctx == nil {
+		return nil
+	}
+	return ctx.Err()
+}

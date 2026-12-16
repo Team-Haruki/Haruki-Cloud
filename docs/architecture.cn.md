@@ -684,11 +684,11 @@ Toolbox 在内容变化时推进 `upload_time`，Cloud 沿用该值标识版本�
 
 ### 6.5 卡牌全集与 Deck 上传缓存
 
-数据库卡牌 provider 按区服持有一份内存卡牌索引（全集，按 release_at、game_id 排序，只保留每种参数类型的最大值），所有卡牌查询都由它回答：`Filter` 的事件卡、角色、稀有度、属性、发布年份条件在内存中按原 SQL 谓词的语义过滤，团体、技能、供给类型条件照旧在内存判断；`GetByID` 在索引已加载时直接给出肯定或否定答案；`GetByCharacterAndSeq` 在索引中按角色取第 seq 张。事件卡、卡牌供给、角色、技能等筛选所依赖的小表也各自整表加载一次。索引冷加载通过 singleflight 合并，同时填充单卡缓存，对外返回模型副本。
+数据库卡牌 provider 按区服持有一份内存卡牌索引（全集，按 release_at、game_id 排序，只保留每种参数类型的最大值），所有卡牌查询都由它回答：`Filter` 的事件卡、角色、稀有度、属性、发布年份条件在内存中按原 SQL 谓词的语义过滤，团体、技能、供给类型条件照旧在内存判断；`GetByID` 在索引已加载时直接给出肯定或否定答案；`GetByCharacterAndSeq` 在索引中按角色取第 seq 张。事件卡、卡牌供给、角色、技能等筛选所依赖的小表也各自整表加载一次。索引冷加载通过 singleflight 合并，同时填充单卡缓存。`Filter` 和 `GetByCharacterAndSeq` 对外返回独立的卡牌头副本，`CardParameters` 与索引共享且只读（`common.ShareCardParameters`，容量已截断，调用方 append 会重新分配）；`common` 包的静态测试扫描全部非测试代码，禁止原地修改卡牌参数元素。需要可写副本时用 `common.CloneCard`。
 
 事件 provider 同样整表加载活动、事件卡关联、活动加成和 World Link 章节；`GetBanEvents`（第 N 箱活）由按区服构建的横幅角色索引回答：一次批量读取相关活动卡、卡牌供给和加成角色团体，算出每个箱活的横幅角色（最小 ID 的非 festival 卡），冷加载约 6 次查询，之后零查询。任一查询失败则整个索引不缓存，下次调用重新加载。卡牌的 3D 服装按卡一次关联查询加一次批量服装查询，查询出错时不写缓存。
 
-数据库 provider 的所有整表索引（卡牌、技能、卡牌剧情、供给、事件卡、活动横幅、World Link 章节、曲目难度、曲目分类、限时曲目、虚拟演唱会等）没有时间 TTL：加载后一直服务，只在主数据变化时失效（ResetMasterdataCache，由 registry 轮询、ingest 版本和 `sekai.remote_sync` 同步成功驱动）；generation 检查阻止重置前的旧加载覆盖新缓存。
+数据库 provider 的所有整表索引（卡牌、技能、卡牌剧情、供给、事件卡、活动横幅、World Link 章节、曲目难度、曲目分类、限时曲目、虚拟演唱会、称号对应活动、生日称号角色表，以及教育系统的挑战奖励、区域道具、角色等级与阶级、羁绊、角色样式、大门等级、商店道具等）没有时间 TTL：加载后一直服务，只在主数据变化时失效（ResetMasterdataCache，由 registry 轮询、ingest 版本和 `sekai.remote_sync` 同步成功驱动）；generation 检查阻止重置前的旧加载覆盖新缓存。冷加载是一次与请求解耦的共享加载（`dbMasterIndex` / `cachefill.Group`，30 秒超时）：查询期间不持有缓存锁，取消的请求立即返回而不影响其他等待者，加载失败不写缓存。资源宝箱、领队任务、World Link 章节排名奖励仍经 `cachefill.Group`（带失败退避和本地文件回退），跨越重置的加载结果被丢弃并重新加载。本地主数据文件（legacy/dev）按文件名和 generation 合并读取，读文件时同样不持锁。
 
 registry 轮询循环每轮先读 sekai 库的 `master_ingest_version`（ingest 服务写入，状态为 ok 的 contentHash）：第一次观察到的 hash 记为缓存当前所持版本（第一次观察时 hash 未知，例如 Cloud 在 ingest 进行中启动，则记为未知，之后第一次读到 hash 即重置）；此后 hash 变化即重置该区服（`ingest_changed`）。registry 指针变化触发的立即重置和 settle 跟进重置在执行前都比较该 hash，与缓存所持版本相同则跳过（日志 `masterdata cache reset skipped`）；hash 未知（无原始连接池、表不存在、ingest 非 ok 状态）时按原逻辑重置。每次重置后会在后台异步重新加载该区服的索引。
 

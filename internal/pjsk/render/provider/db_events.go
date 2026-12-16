@@ -53,6 +53,9 @@ type dbEventProvider struct {
 	wbRangeMu         sync.RWMutex
 	wbRangesByChapter map[worldBloomChapterRankingRewardKey][]masterdata.WorldBloomChapterRankingRewardRange
 	wbRangesLoaded    bool
+	// wbRangeGeneration counts resets; a fill publishes only into the
+	// generation it started in.
+	wbRangeGeneration uint64
 }
 
 func (p *dbEventProvider) init() {
@@ -147,24 +150,32 @@ func (p *dbEventProvider) GetAll(ctx context.Context) []*masterdata.Event {
 		return nil
 	}
 
-	result := make([]*masterdata.Event, 0, len(events))
-	p.eventMu.Lock()
-	defer p.eventMu.Unlock()
+	// The local fallback reads files, so it runs before the cache lock is
+	// taken; the lock only covers the map writes.
+	var localItems []*masterdata.Event
+	if p.local != nil {
+		localItems = p.local.GetAll(ctx)
+	}
+	result := make([]*masterdata.Event, 0, len(events)+len(localItems))
 	for _, model := range events {
-		p.eventCache[model.ID] = model
 		result = append(result, common.CloneEvent(model))
 	}
-	if p.local != nil {
-		for _, item := range p.local.GetAll(ctx) {
-			if item == nil {
-				continue
-			}
-			if _, ok := p.eventCache[item.ID]; ok {
-				continue
-			}
-			p.eventCache[item.ID] = common.CloneEvent(item)
-			result = append(result, common.CloneEvent(item))
+	p.eventMu.Lock()
+	for _, model := range events {
+		p.eventCache[model.ID] = model
+	}
+	for _, item := range localItems {
+		if item == nil {
+			continue
 		}
+		if _, ok := p.eventCache[item.ID]; ok {
+			continue
+		}
+		p.eventCache[item.ID] = common.CloneEvent(item)
+		result = append(result, common.CloneEvent(item))
+	}
+	p.eventMu.Unlock()
+	if p.local != nil {
 		sort.Slice(result, func(i, j int) bool {
 			return result[i].StartAt < result[j].StartAt
 		})
@@ -386,19 +397,31 @@ func (p *dbEventProvider) worldBloomChapterRankingRewardRangesFromDB(ctx context
 
 func (p *dbEventProvider) ensureWorldBloomChapterRankingRewardRangesLoaded(ctx context.Context) error {
 	p.init()
-	p.wbRangeMu.RLock()
-	loaded := p.wbRangesLoaded
-	p.wbRangeMu.RUnlock()
-	if loaded {
-		return nil
+	for attempt := 0; ; attempt++ {
+		p.wbRangeMu.RLock()
+		loaded := p.wbRangesLoaded
+		p.wbRangeMu.RUnlock()
+		if loaded {
+			return nil
+		}
+		if err := cacheFillRetryErr(ctx, attempt); err != nil {
+			return err
+		}
+		if err := p.fill.Do(ctx, "worldBloomChapterRankingRewardRanges", p.loadWorldBloomChapterRankingRewardRanges); err != nil {
+			return err
+		}
 	}
-	return p.fill.Do(ctx, "worldBloomChapterRankingRewardRanges", p.loadWorldBloomChapterRankingRewardRanges)
 }
 
+// loadWorldBloomChapterRankingRewardRanges is one fill of the chapter
+// ranking reward index. The query runs without the mutex; the index is
+// published only when no reset happened meanwhile, and otherwise the fill
+// stores nothing.
 func (p *dbEventProvider) loadWorldBloomChapterRankingRewardRanges(ctx context.Context) error {
-	p.wbRangeMu.Lock()
-	defer p.wbRangeMu.Unlock()
-	if p.wbRangesLoaded {
+	p.wbRangeMu.RLock()
+	loaded, generation := p.wbRangesLoaded, p.wbRangeGeneration
+	p.wbRangeMu.RUnlock()
+	if loaded {
 		return nil
 	}
 	items, err := p.client.Worldbloomchapterrankingrewardrange.Query().
@@ -430,6 +453,11 @@ func (p *dbEventProvider) loadWorldBloomChapterRankingRewardRanges(ctx context.C
 			}
 			return ranges[i].FromRank < ranges[j].FromRank
 		})
+	}
+	p.wbRangeMu.Lock()
+	defer p.wbRangeMu.Unlock()
+	if generation != p.wbRangeGeneration || p.wbRangesLoaded {
+		return nil
 	}
 	p.wbRangesByChapter = byChapter
 	p.wbRangesLoaded = true

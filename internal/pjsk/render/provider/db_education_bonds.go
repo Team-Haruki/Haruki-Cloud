@@ -14,33 +14,31 @@ import (
 )
 
 func (p *dbEducationProvider) GetBonds(ctx context.Context) []*Bond {
-	if !p.ensureBondMasterLoaded(ctx) {
+	master, ok := p.bondMasterIndex(ctx)
+	if !ok {
 		return nil
 	}
-
-	p.bondMu.RLock()
-	defer p.bondMu.RUnlock()
-	return cloneEdBonds(p.bonds)
+	return cloneEdBonds(master.bonds)
 }
 
 func (p *dbEducationProvider) GetBondLevels(ctx context.Context) []*BondLevel {
-	if !p.ensureBondMasterLoaded(ctx) {
+	master, ok := p.bondMasterIndex(ctx)
+	if !ok {
 		return nil
 	}
-
-	p.bondMu.RLock()
-	defer p.bondMu.RUnlock()
-	return cloneEdBondLevels(p.bondLevels)
+	return cloneEdBondLevels(master.levels)
 }
 
 func (p *dbEducationProvider) GetGameCharacterStyle(ctx context.Context, gameID int) *GameCharacterStyle {
-	if gameID <= 0 || !p.ensureGameCharacterStylesLoaded(ctx) {
+	if gameID <= 0 {
 		return nil
 	}
-
-	p.styleMu.RLock()
-	defer p.styleMu.RUnlock()
-	return cloneEdGameCharacterStyle(p.stylesByGameID[gameID])
+	p.init()
+	byGameID, err := p.styles.get(ctx, "education.character_style_index", p.loadGameCharacterStyles)
+	if err != nil {
+		return nil
+	}
+	return cloneEdGameCharacterStyle(byGameID[gameID])
 }
 
 // The mission getters serve the database cache; when the fill failed (not
@@ -94,31 +92,22 @@ func (p *dbEducationProvider) GetLeaderMissionRequirements(ctx context.Context) 
 	return cloneEdLeaderMissionRequirements(p.leaderRequirements), p.leaderMaxPlayLimit, nil
 }
 
-func (p *dbEducationProvider) ensureBondMasterLoaded(ctx context.Context) bool {
+func (p *dbEducationProvider) bondMasterIndex(ctx context.Context) (edBondMaster, bool) {
 	p.init()
-	p.bondMu.RLock()
-	if p.bondsLoaded {
-		p.bondMu.RUnlock()
-		return true
-	}
-	p.bondMu.RUnlock()
+	master, err := p.bondMaster.get(ctx, "education.bond_index", p.loadBondMaster)
+	return master, err == nil
+}
 
-	p.bondMu.Lock()
-	defer p.bondMu.Unlock()
-
-	if p.bondsLoaded {
-		return true
-	}
-
+func (p *dbEducationProvider) loadBondMaster(ctx context.Context) (edBondMaster, error) {
 	items, err := p.client.Bond.Query().
 		Where(bond.ServerRegionEQ(p.region.String())).
 		All(ctx)
 	if err != nil {
-		return false
+		return edBondMaster{}, err
 	}
-	p.bonds = make([]*Bond, 0, len(items))
+	master := edBondMaster{bonds: make([]*Bond, 0, len(items))}
 	for _, item := range items {
-		p.bonds = append(p.bonds, &Bond{
+		master.bonds = append(master.bonds, &Bond{
 			GroupID:      int(item.GroupID),
 			CharacterID1: int(item.CharacterId1),
 			CharacterID2: int(item.CharacterId2),
@@ -129,72 +118,66 @@ func (p *dbEducationProvider) ensureBondMasterLoaded(ctx context.Context) bool {
 		Where(level.ServerRegionEQ(p.region.String()), level.LevelTypeEQ("bonds")).
 		All(ctx)
 	if err != nil {
-		return false
+		return edBondMaster{}, err
 	}
-	p.bondLevels = make([]*BondLevel, 0, len(levels))
+	master.levels = make([]*BondLevel, 0, len(levels))
 	for _, item := range levels {
-		p.bondLevels = append(p.bondLevels, &BondLevel{
+		master.levels = append(master.levels, &BondLevel{
 			Level:    int(item.Level),
 			TotalExp: int(item.TotalExp),
 		})
 	}
-
-	p.bondsLoaded = true
-	return true
+	return master, nil
 }
 
-func (p *dbEducationProvider) ensureGameCharacterStylesLoaded(ctx context.Context) bool {
-	p.init()
-	p.styleMu.RLock()
-	if p.stylesLoaded {
-		p.styleMu.RUnlock()
-		return true
-	}
-	p.styleMu.RUnlock()
-
-	p.styleMu.Lock()
-	defer p.styleMu.Unlock()
-
-	if p.stylesLoaded {
-		return true
-	}
-
+func (p *dbEducationProvider) loadGameCharacterStyles(ctx context.Context) (map[int]*GameCharacterStyle, error) {
 	items, err := p.client.Gamecharacterunit.Query().
 		Where(gamecharacterunit.ServerRegionEQ(p.region.String())).
 		All(ctx)
 	if err != nil {
-		return false
+		return nil, err
 	}
+	byGameID := make(map[int]*GameCharacterStyle, len(items))
 	for _, item := range items {
-		p.stylesByGameID[int(item.GameID)] = &GameCharacterStyle{
+		byGameID[int(item.GameID)] = &GameCharacterStyle{
 			GameID:      int(item.GameID),
 			CharacterID: int(item.GameCharacterID),
 			ColorCode:   strings.TrimSpace(item.ColorCode),
 		}
 	}
-
-	p.stylesLoaded = true
-	return true
+	return byGameID, nil
 }
 
 // ensureLeaderMissionsLoaded fills the mission caches once, sharing the
 // fill between concurrent callers; a failed fill is reported to the caller,
-// leaves nothing loaded and is not retried until the backoff elapses.
+// leaves nothing loaded and is not retried until the backoff elapses. A fill
+// whose rows a reset made stale is discarded and run again.
 func (p *dbEducationProvider) ensureLeaderMissionsLoaded(ctx context.Context) error {
 	p.init()
-	p.missionMu.RLock()
-	loaded := p.leaderMissionsLoaded
-	p.missionMu.RUnlock()
-	if loaded {
-		return nil
+	for attempt := 0; ; attempt++ {
+		p.missionMu.RLock()
+		loaded := p.leaderMissionsLoaded
+		p.missionMu.RUnlock()
+		if loaded {
+			return nil
+		}
+		if err := cacheFillRetryErr(ctx, attempt); err != nil {
+			return err
+		}
+		if err := p.fill.Do(ctx, "leaderMissions", p.loadLeaderMissions); err != nil {
+			return err
+		}
 	}
-	return p.fill.Do(ctx, "leaderMissions", p.loadLeaderMissions)
 }
 
+// loadLeaderMissions is one fill of the mission caches. The queries run
+// without the mutex; the result is published only when no reset happened
+// meanwhile, and otherwise the fill stores nothing.
 func (p *dbEducationProvider) loadLeaderMissions(ctx context.Context) error {
-	p.missionMu.Lock()
-	defer p.missionMu.Unlock()
-	if p.leaderMissionsLoaded {
+	p.missionMu.RLock()
+	loaded, generation := p.leaderMissionsLoaded, p.missionGeneration
+	p.missionMu.RUnlock()
+	if loaded {
 		return nil
 	}
 
@@ -252,6 +235,11 @@ func (p *dbEducationProvider) loadLeaderMissions(ctx context.Context) error {
 		}
 	}
 
+	p.missionMu.Lock()
+	defer p.missionMu.Unlock()
+	if generation != p.missionGeneration || p.leaderMissionsLoaded {
+		return nil
+	}
 	p.characterMissionsByCharacter = missionsByCharacter
 	p.characterMissionGroupsByID = groupsByID
 	p.leaderRequirements = requirements

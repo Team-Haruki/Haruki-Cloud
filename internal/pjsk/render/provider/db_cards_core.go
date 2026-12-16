@@ -83,10 +83,11 @@ func (p *dbCardProvider) GetByCharacterAndSeq(ctx context.Context, characterID, 
 	if seq == 0 || index < 0 || index >= len(owned) {
 		return nil, notfound.Card("")
 	}
-	return common.CloneCard(owned[index]), nil
+	return common.ShareCardParameters(owned[index]), nil
 }
 
-// Filter answers every card query from the region's in-memory index. The
+// Filter answers every card query from the region's in-memory index; the
+// returned cards share their read-only CardParameters with it. The
 // column conditions (event cards, character, rarity, attribute and release
 // year) keep the semantics of the SQL predicates they replaced; the unit,
 // skill and supply conditions were always applied in memory.
@@ -128,7 +129,7 @@ func (p *dbCardProvider) Filter(ctx context.Context, filter *CardFilter) ([]*mas
 		if !p.cardMatchesFilter(ctx, filter, matchingSkillIDs, model) {
 			continue
 		}
-		results = append(results, common.CloneCard(model))
+		results = append(results, common.ShareCardParameters(model))
 		if filter.Limit > 0 && len(results) >= filter.Limit {
 			break
 		}

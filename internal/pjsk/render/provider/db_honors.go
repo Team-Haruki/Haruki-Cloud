@@ -48,14 +48,17 @@ type dbHonorProvider struct {
 	gcuMu    sync.RWMutex
 	gcuCache map[int]*masterdata.GameCharacterUnit
 
-	birthdayMu      sync.RWMutex
-	birthdayByGroup map[int]honorBirthdayAssets
-	birthdayChars   []*sekaiDB.Gamecharacter
-	birthdayLoaded  bool
+	// birthdayChars is the region's character list the birthday honor
+	// assets are derived from; birthdayByGroup memoizes the derivation for
+	// the generation it was made in.
+	birthdayChars      dbMasterIndex[[]*sekaiDB.Gamecharacter]
+	birthdayMu         sync.RWMutex
+	birthdayByGroup    map[int]honorBirthdayAssets
+	birthdayGeneration uint64
 
-	eventHonorMu       sync.RWMutex
-	eventByHonorID     map[int]int
-	eventByHonorLoaded bool
+	// eventHonors maps an honor id to the event whose ranking rewards
+	// grant it.
+	eventHonors dbMasterIndex[map[int]int]
 }
 
 type honorBirthdayAssets struct {
@@ -73,7 +76,6 @@ func (p *dbHonorProvider) init() {
 		p.bondsWordCache = make(map[int]*masterdata.BondsHonorWord)
 		p.gcuCache = make(map[int]*masterdata.GameCharacterUnit)
 		p.birthdayByGroup = make(map[int]honorBirthdayAssets)
-		p.eventByHonorID = make(map[int]int)
 	})
 }
 

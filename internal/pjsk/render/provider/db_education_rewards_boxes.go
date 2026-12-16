@@ -15,38 +15,31 @@ func (p *dbEducationProvider) GetChallengeRewardsByCharacter(ctx context.Context
 		return nil
 	}
 	p.init()
-
-	p.rewardMu.RLock()
-	if p.rewardsLoaded {
-		out := cloneEdChallengeRewards(p.rewardsByChar[charID])
-		p.rewardMu.RUnlock()
-		return out
+	byChar, err := p.rewards.get(ctx, "education.challenge_reward_index", p.loadChallengeRewards)
+	if err != nil {
+		return nil
 	}
-	p.rewardMu.RUnlock()
+	return cloneEdChallengeRewards(byChar[charID])
+}
 
-	p.rewardMu.Lock()
-	defer p.rewardMu.Unlock()
-
-	if !p.rewardsLoaded {
-		items, err := p.client.Challengelivehighscorereward.Query().
-			Where(challengelivehighscorereward.ServerRegionEQ(p.region.String())).
-			All(ctx)
-		if err != nil {
-			return nil
-		}
-		for _, item := range items {
-			reward := &ChallengeReward{
-				ID:            int(item.GameID),
-				CharacterID:   int(item.CharacterID),
-				HighScore:     int(item.HighScore),
-				ResourceBoxID: int(item.ResourceBoxID),
-			}
-			p.rewardsByChar[reward.CharacterID] = append(p.rewardsByChar[reward.CharacterID], reward)
-		}
-		p.rewardsLoaded = true
+func (p *dbEducationProvider) loadChallengeRewards(ctx context.Context) (map[int][]*ChallengeReward, error) {
+	items, err := p.client.Challengelivehighscorereward.Query().
+		Where(challengelivehighscorereward.ServerRegionEQ(p.region.String())).
+		All(ctx)
+	if err != nil {
+		return nil, err
 	}
-
-	return cloneEdChallengeRewards(p.rewardsByChar[charID])
+	byChar := make(map[int][]*ChallengeReward)
+	for _, item := range items {
+		reward := &ChallengeReward{
+			ID:            int(item.GameID),
+			CharacterID:   int(item.CharacterID),
+			HighScore:     int(item.HighScore),
+			ResourceBoxID: int(item.ResourceBoxID),
+		}
+		byChar[reward.CharacterID] = append(byChar[reward.CharacterID], reward)
+	}
+	return byChar, nil
 }
 
 func (p *dbEducationProvider) GetResourceBoxByPurpose(ctx context.Context, purpose string, id int) *ResourceBox {
@@ -96,21 +89,35 @@ func (p *dbEducationProvider) GetResourceBoxesByPurpose(ctx context.Context, pur
 	return items
 }
 
+// ensureResourceBoxesLoaded reports whether the resource box index is
+// loaded, filling it when it is not. A fill whose rows a reset made stale
+// is discarded and run again.
 func (p *dbEducationProvider) ensureResourceBoxesLoaded(ctx context.Context) bool {
 	p.init()
-	p.boxMu.RLock()
-	loaded := p.boxesLoaded
-	p.boxMu.RUnlock()
-	if loaded {
-		return true
+	for attempt := 0; ; attempt++ {
+		p.boxMu.RLock()
+		loaded := p.boxesLoaded
+		p.boxMu.RUnlock()
+		if loaded {
+			return true
+		}
+		if cacheFillRetryErr(ctx, attempt) != nil {
+			return false
+		}
+		if err := p.fill.Do(ctx, "resourceBoxes", p.loadResourceBoxes); err != nil {
+			return false
+		}
 	}
-	return p.fill.Do(ctx, "resourceBoxes", p.loadResourceBoxes) == nil
 }
 
+// loadResourceBoxes is one fill of the resource box index. The queries and
+// the local merge run without the mutex; the index is published only when
+// no reset happened meanwhile, and otherwise the fill stores nothing.
 func (p *dbEducationProvider) loadResourceBoxes(ctx context.Context) error {
-	p.boxMu.Lock()
-	defer p.boxMu.Unlock()
-	if p.boxesLoaded {
+	p.boxMu.RLock()
+	loaded, generation := p.boxesLoaded, p.boxGeneration
+	p.boxMu.RUnlock()
+	if loaded {
 		return nil
 	}
 
@@ -146,14 +153,22 @@ func (p *dbEducationProvider) loadResourceBoxes(ctx context.Context) error {
 		return err
 	}
 	supplementResourceBoxDetailsFromStore(p.store, byPurpose)
+	p.mergeLocalResourceBoxes(ctx, byID, byPurpose)
+
+	p.boxMu.Lock()
+	defer p.boxMu.Unlock()
+	if generation != p.boxGeneration || p.boxesLoaded {
+		return nil
+	}
 	p.boxByID = byID
 	p.boxByPurpose = byPurpose
-	p.mergeLocalResourceBoxes(ctx)
 	p.boxesLoaded = true
 	return nil
 }
 
-func (p *dbEducationProvider) mergeLocalResourceBoxes(ctx context.Context) {
+// mergeLocalResourceBoxes adds the local store's boxes that the database
+// does not have to byID and byPurpose.
+func (p *dbEducationProvider) mergeLocalResourceBoxes(ctx context.Context, byID map[int]*ResourceBox, byPurpose map[string]map[int]*ResourceBox) {
 	if p.store == nil || !p.store.Configured() {
 		return
 	}
@@ -162,15 +177,15 @@ func (p *dbEducationProvider) mergeLocalResourceBoxes(ctx context.Context) {
 		if item == nil || item.ID <= 0 {
 			continue
 		}
-		if _, ok := p.boxByID[item.ID]; ok {
+		if _, ok := byID[item.ID]; ok {
 			continue
 		}
 		box := cloneEdResourceBox(item)
-		p.boxByID[box.ID] = box
-		if _, ok := p.boxByPurpose[box.ResourceBoxPurpose]; !ok {
-			p.boxByPurpose[box.ResourceBoxPurpose] = make(map[int]*ResourceBox)
+		byID[box.ID] = box
+		if _, ok := byPurpose[box.ResourceBoxPurpose]; !ok {
+			byPurpose[box.ResourceBoxPurpose] = make(map[int]*ResourceBox)
 		}
-		p.boxByPurpose[box.ResourceBoxPurpose][box.ID] = box
+		byPurpose[box.ResourceBoxPurpose][box.ID] = box
 	}
 }
 

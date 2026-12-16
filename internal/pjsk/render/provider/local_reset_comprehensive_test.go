@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	sekaiDB "haruki-cloud/database/sekai"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 )
@@ -204,34 +205,22 @@ func TestDatabaseProviderResetMasterdataCacheClearsAllCachesAndFallbacks(t *test
 	educationStore := resetTestDirtyStore("education")
 	education := &dbEducationProvider{store: educationStore}
 	education.init()
-	education.rewardsByChar[1] = []*ChallengeReward{{}}
-	education.rewardsLoaded = true
+	education.rewards.value, education.rewards.loaded = map[int][]*ChallengeReward{1: {{}}}, true
 	education.boxByID[1] = &ResourceBox{}
 	education.boxByPurpose["purpose"] = map[int]*ResourceBox{1: {}}
 	education.boxesLoaded = true
-	education.areaByID[1] = &AreaItem{}
-	education.areaLevelsByItem[1] = []*AreaItemLevel{{}}
-	education.areaLevelByItem[1] = map[int][]*AreaItemLevel{1: {{}}}
-	education.areaMasterLoaded = true
-	education.characterLevels = []*CharacterLevel{{}}
-	education.characterLevelsLoaded = true
-	education.rankByChar[1] = map[int]*CharacterRank{1: {}}
-	education.ranksLoaded = true
-	education.bonds = []*Bond{{}}
-	education.bondLevels = []*BondLevel{{}}
-	education.bondsLoaded = true
-	education.stylesByGameID[1] = &GameCharacterStyle{}
-	education.stylesLoaded = true
+	education.areas.value, education.areas.loaded = edAreaMaster{byID: map[int]*AreaItem{1: {}}}, true
+	education.levels.value, education.levels.loaded = []*CharacterLevel{{}}, true
+	education.ranks.value, education.ranks.loaded = map[int]map[int]*CharacterRank{1: {1: {}}}, true
+	education.bondMaster.value, education.bondMaster.loaded = edBondMaster{bonds: []*Bond{{}}, levels: []*BondLevel{{}}}, true
+	education.styles.value, education.styles.loaded = map[int]*GameCharacterStyle{1: {}}, true
 	education.characterMissionsByCharacter[1] = []*CharacterMission{{}}
 	education.characterMissionGroupsByID[1] = []*CharacterMissionParameterGroup{{}}
 	education.leaderRequirements = []LeaderMissionRequirement{{}}
 	education.leaderMaxPlayLimit = 10
 	education.leaderMissionsLoaded = true
-	education.gateByID[1] = map[int]*MysekaiGateLevel{1: {}}
-	education.gatesLoaded = true
-	education.shopByBoxID[1] = &ShopItem{}
-	education.shopItems = []*ShopItem{{}}
-	education.shopsLoaded = true
+	education.gates.value, education.gates.loaded = map[int]map[int]*MysekaiGateLevel{1: {1: {}}}, true
+	education.shops.value, education.shops.loaded = edShopMaster{byBoxID: map[int]*ShopItem{1: {}}, items: []*ShopItem{{}}}, true
 
 	honorStore := resetTestDirtyStore("honor")
 	honors := &dbHonorProvider{store: honorStore}
@@ -245,10 +234,8 @@ func TestDatabaseProviderResetMasterdataCacheClearsAllCachesAndFallbacks(t *test
 	honors.bondsWordLoaded = true
 	honors.gcuCache[1] = &masterdata.GameCharacterUnit{ID: 1}
 	honors.birthdayByGroup[1] = honorBirthdayAssets{background: "background"}
-	honors.birthdayChars = append(honors.birthdayChars, nil)
-	honors.birthdayLoaded = true
-	honors.eventByHonorID[1] = 1
-	honors.eventByHonorLoaded = true
+	honors.birthdayChars.value, honors.birthdayChars.loaded = []*sekaiDB.Gamecharacter{nil}, true
+	honors.eventHonors.value, honors.eventHonors.loaded = map[int]int{1: 1}, true
 
 	mysekaiStore := resetTestDirtyStore("mysekai")
 	mysekai := &dbMySekaiProvider{
@@ -326,26 +313,25 @@ func TestDatabaseProviderResetMasterdataCacheClearsAllCachesAndFallbacks(t *test
 	resetTestRequireLazyCachesReset(t, localChecks)
 
 	resetTestRequireStoreReset(t, "education fallback", educationStore)
-	resetTestRequireEmptyMap(t, "education.rewardsByChar", education.rewardsByChar)
 	resetTestRequireEmptyMap(t, "education.boxByID", education.boxByID)
 	resetTestRequireEmptyMap(t, "education.boxByPurpose", education.boxByPurpose)
-	resetTestRequireEmptyMap(t, "education.areaByID", education.areaByID)
-	resetTestRequireEmptyMap(t, "education.areaLevelsByItem", education.areaLevelsByItem)
-	resetTestRequireEmptyMap(t, "education.areaLevelByItem", education.areaLevelByItem)
-	resetTestRequireEmptyMap(t, "education.rankByChar", education.rankByChar)
-	resetTestRequireEmptyMap(t, "education.stylesByGameID", education.stylesByGameID)
 	resetTestRequireEmptyMap(t, "education.characterMissionsByCharacter", education.characterMissionsByCharacter)
 	resetTestRequireEmptyMap(t, "education.characterMissionGroupsByID", education.characterMissionGroupsByID)
-	resetTestRequireEmptyMap(t, "education.gateByID", education.gateByID)
-	resetTestRequireEmptyMap(t, "education.shopByBoxID", education.shopByBoxID)
-	if education.rewardsLoaded || education.boxesLoaded || education.areaMasterLoaded ||
-		education.characterLevelsLoaded || education.ranksLoaded || education.bondsLoaded ||
-		education.stylesLoaded || education.leaderMissionsLoaded || education.gatesLoaded || education.shopsLoaded {
+	if education.rewards.isLoaded() || education.boxesLoaded || education.areas.isLoaded() ||
+		education.levels.isLoaded() || education.ranks.isLoaded() || education.bondMaster.isLoaded() ||
+		education.styles.isLoaded() || education.leaderMissionsLoaded || education.gates.isLoaded() || education.shops.isLoaded() {
 		t.Errorf("education loaded flags were not reset")
 	}
-	if education.characterLevels != nil || education.bonds != nil || education.bondLevels != nil ||
-		education.leaderRequirements != nil || education.shopItems != nil || education.leaderMaxPlayLimit != 0 {
+	if education.rewards.value != nil || education.areas.value.byID != nil || education.levels.value != nil ||
+		education.ranks.value != nil || education.bondMaster.value.bonds != nil || education.styles.value != nil ||
+		education.gates.value != nil || education.shops.value.items != nil {
+		t.Errorf("education indexes were not dropped")
+	}
+	if education.leaderRequirements != nil || education.leaderMaxPlayLimit != 0 {
 		t.Errorf("education slice/scalar caches were not reset")
+	}
+	if education.boxGeneration == 0 || education.missionGeneration == 0 {
+		t.Errorf("education fill generations were not advanced")
 	}
 
 	resetTestRequireStoreReset(t, "honor fallback", honorStore)
@@ -357,8 +343,8 @@ func TestDatabaseProviderResetMasterdataCacheClearsAllCachesAndFallbacks(t *test
 	resetTestRequireEmptyMap(t, "honors.bondsWordCache", honors.bondsWordCache)
 	resetTestRequireEmptyMap(t, "honors.gcuCache", honors.gcuCache)
 	resetTestRequireEmptyMap(t, "honors.birthdayByGroup", honors.birthdayByGroup)
-	resetTestRequireEmptyMap(t, "honors.eventByHonorID", honors.eventByHonorID)
-	if honors.bondsWordLoaded || honors.birthdayLoaded || honors.eventByHonorLoaded || honors.birthdayChars != nil {
+	if honors.bondsWordLoaded || honors.birthdayChars.isLoaded() || honors.eventHonors.isLoaded() ||
+		honors.birthdayChars.value != nil || honors.eventHonors.value != nil || honors.birthdayGeneration == 0 {
 		t.Errorf("honor loaded/slice state was not reset")
 	}
 

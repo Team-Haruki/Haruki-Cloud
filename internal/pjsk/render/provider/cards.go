@@ -10,6 +10,8 @@ import (
 type CardProvider interface {
 	GetByID(ctx context.Context, id int) (*masterdata.Card, error)
 	GetByCharacterAndSeq(ctx context.Context, characterID, seq int) (*masterdata.Card, error)
+	// Filter returns cards the caller owns; their CardParameters may be
+	// shared with the provider cache and must be treated as read-only.
 	Filter(ctx context.Context, filter *CardFilter) ([]*masterdata.Card, error)
 	GetSupplyType(ctx context.Context, card *masterdata.Card) string
 	GetGachaByCardID(ctx context.Context, cardID int) (*masterdata.Gacha, error)

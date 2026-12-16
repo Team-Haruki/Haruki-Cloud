@@ -19,7 +19,6 @@ import (
 	pjskDB "haruki-cloud/database/pjsk"
 	sekaiDB "haruki-cloud/database/sekai"
 	usersDB "haruki-cloud/database/users"
-	"haruki-cloud/internal/cluster"
 	"haruki-cloud/internal/core/dbpool"
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/accountdata"
@@ -223,7 +222,7 @@ func migratePJSKSchema(ctx context.Context, logger *harukiLogger.Logger, client 
 // migratePJSKData runs the idempotent data steps that follow an auto-migrate
 // of the PJSK database. A read-only node leaves them to the writable one.
 func migratePJSKData(ctx context.Context, logger *harukiLogger.Logger, drv *entsql.Driver) error {
-	if cluster.IsReadOnly() || drv == nil {
+	if nodeReadOnly() || drv == nil {
 		return nil
 	}
 	backfilled, dropped, err := accountdata.DropLegacyVisibleColumn(ctx, drv.DB(), drv.Dialect())

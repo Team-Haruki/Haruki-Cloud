@@ -43,7 +43,7 @@ func Run(ctx context.Context) {
 	timer.phase("redis")
 	usersClient := initUsers(ctx, mainLogger)
 	banChecker := accountdata.NewBanService(usersClient)
-	banChecker.SetReadOnly(harukiConfig.Cfg.Node.ReadOnly)
+	banChecker.SetReadOnly(nodeReadOnly())
 	banChecker.SetAdminQQIDs(harukiConfig.Cfg.Moderation.AdminQQIDs)
 	timer.phase("users_db")
 	chunithmMainClient, chunithmMusicClient := initChunithmIfEnabled(ctx, mainLogger, app, redisClient)
@@ -68,7 +68,7 @@ func Run(ctx context.Context) {
 	startMasterdataWarmup(ctx, app, renderRuntime)
 	remoteSync.start(ctx, renderMasterdataResetHook(renderRuntime))
 	startStorageDiagnostics(ctx, renderRuntime, mainLogger)
-	if renderRuntime != nil && renderRuntime.Bindings != nil && !harukiConfig.Cfg.Node.ReadOnly {
+	if renderRuntime != nil && renderRuntime.Bindings != nil && !nodeReadOnly() {
 		go renderRuntime.Bindings.RunProfileBGCleanup(ctx)
 	}
 	startImageCacheGC(ctx, harukiConfig.Cfg.PJSKRender.ImageCache, renderRuntime, mainLogger)
@@ -88,6 +88,7 @@ func Run(ctx context.Context) {
 		BuildPolicy: buildPolicy,
 		Security:    securityMonitor,
 		IPBan:       authIPBan,
+		ReadOnly:    nodeReadOnly(),
 	})
 	timer.phase("bot_db")
 	botRouteDispatchers := botPJSK.RegisterPJSKBotRoutesWithOptions(ctx, app, renderRuntime, redisClient, botDBClient, botPJSK.BotRouteOptions{

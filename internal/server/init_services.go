@@ -72,7 +72,7 @@ func newSekaiRuntimeServices(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Cli
 	if pjskClient == nil {
 		return services
 	}
-	readOnly := harukiConfig.Cfg.Node.ReadOnly
+	readOnly := nodeReadOnly()
 	// A nil interface, not a typed-nil *identity.Resolver: the alias service
 	// tests the identity resolver against nil.
 	var aliasIdentity pjskalias.IdentityResolver
@@ -273,7 +273,7 @@ func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logge
 		MySekaiHousingCompetitionCacheStore:      cacheTargets.housing,
 		MySekaiHousingCompetitionCacheKey:        cacheTargets.housingKey,
 		MySekaiHousingCompetitionRefreshInterval: harukiConfig.Cfg.PJSKRender.MySekaiHousingCompetition.RefreshInterval,
-		ReadOnly:                                 harukiConfig.Cfg.Node.ReadOnly,
+		ReadOnly:                                 nodeReadOnly(),
 		Preview3D: rendercostume.Preview3DConfig{
 			Enabled:               harukiConfig.Cfg.PJSKRender.Preview3D.Enabled,
 			EngineBaseURL:         harukiConfig.Cfg.PJSKRender.Preview3D.EngineBaseURL,

@@ -28,6 +28,9 @@ type BotAuthOptions struct {
 	BuildPolicy *buildpolicy.Store
 	Security    secevent.Reporter
 	IPBan       *authban.Guard
+	// ReadOnly is node.read_only: login bookkeeping and statistics writes
+	// are skipped.
+	ReadOnly bool
 }
 
 // RegisterBotRoutesWithBanChecker registers every bot auth route. The public
@@ -42,5 +45,5 @@ func RegisterBotRoutesWithOptions(app *fiber.App, dbClient *ent.Client, redisCli
 	registerUserRoutes(app, dbClient, redisClient, opts)
 	registerInternalRoutes(app, dbClient, redisClient, opts)
 	registerIPBanAdminRoutes(app, opts.IPBan)
-	registerStatisticsRoutes(app, dbClient)
+	registerStatisticsRoutes(app, dbClient, opts.ReadOnly)
 }

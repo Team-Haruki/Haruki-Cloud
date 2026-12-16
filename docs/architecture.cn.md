@@ -88,7 +88,7 @@ Haruki-Cloud/
 │       └── pjsk/                 #     Bot 指令端点（由 handler registry 动态注册）→ /api/v2/bot/:botId/pjsk/*
 │
 ├── internal/                     # ── 内部业务逻辑（不对外暴露） ──
-│   ├── cluster/                  #   集群节点角色 / 只读模式（config.Cfg.Node）
+│   ├── cluster/                  #   只读写保护（EnsureWritable）；node.read_only 只在 internal/server 读取后注入
 │   ├── core/crypto/              #   Noise NK 协议加密工具（含多 key 密钥环）
 │   ├── core/urlhost/             #   按节点选择公开主机（image_cache.hosts / assets_base_urls）
 │   ├── core/trustsign/           #   Ed25519 分离载荷签名契约（keyset / manifest / release）
@@ -175,7 +175,7 @@ profile: "dev"             # 部署环境: production / beta / temp / dev
 node:                      # 集群节点身份
   name: ""
   role: ""
-  read_only: false         # true 时拒绝修改用户数据（internal/cluster）
+  read_only: false         # true 时拒绝修改用户数据；只由 internal/server 读取后注入各服务（cluster.EnsureWritable 判定）
 
 backend:                   # 服务基础配置
   host: "0.0.0.0"

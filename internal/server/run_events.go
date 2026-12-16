@@ -12,7 +12,6 @@ import (
 	"haruki-cloud/api"
 	harukiConfig "haruki-cloud/config"
 	pjskDB "haruki-cloud/database/pjsk"
-	"haruki-cloud/internal/cluster"
 	"haruki-cloud/internal/realtime"
 	harukiLogger "haruki-cloud/utils/logger"
 
@@ -92,7 +91,7 @@ func openEventsPJSKClient(mainLogger *harukiLogger.Logger) *pjskDB.Client {
 func newEventsService(pjskClient *pjskDB.Client, logger *harukiLogger.Logger) *realtime.Service {
 	return realtime.NewService(pjskClient, harukiConfig.Cfg.Events, realtime.Options{
 		Logger:   logger,
-		ReadOnly: cluster.IsReadOnly,
+		ReadOnly: nodeReadOnly,
 	})
 }
 

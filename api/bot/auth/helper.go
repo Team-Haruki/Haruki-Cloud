@@ -109,6 +109,14 @@ func (s *UserService) WithSecurityReporter(reporter secevent.Reporter) *UserServ
 	return s
 }
 
+// WithReadOnly makes login skip its bookkeeping writes (node.read_only).
+func (s *UserService) WithReadOnly(readOnly bool) *UserService {
+	if s != nil {
+		s.readOnly = readOnly
+	}
+	return s
+}
+
 func (s *InternalService) WithGlobalBanChecker(checker GlobalBanChecker) *InternalService {
 	if s != nil {
 		s.globalBanChecker = checker
@@ -136,6 +144,14 @@ func ownerIsGloballyBanned(ctx context.Context, checker GlobalBanChecker, ownerU
 
 func NewStatisticsService(client *ent.Client) *StatisticsService {
 	return &StatisticsService{client: client}
+}
+
+// WithReadOnly turns the statistics writes into no-ops (node.read_only).
+func (s *StatisticsService) WithReadOnly(readOnly bool) *StatisticsService {
+	if s != nil {
+		s.readOnly = readOnly
+	}
+	return s
 }
 
 // ================= Handler Constructors =================

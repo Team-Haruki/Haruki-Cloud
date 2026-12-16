@@ -133,6 +133,8 @@ type UserService struct {
 	globalBanChecker GlobalBanChecker
 	buildPolicy      *buildpolicy.Store
 	security         secevent.Reporter
+	// readOnly skips the login bookkeeping writes on a read-only node.
+	readOnly bool
 }
 
 type InternalService struct {
@@ -147,6 +149,8 @@ type InternalService struct {
 
 type StatisticsService struct {
 	client *ent.Client
+	// readOnly turns the statistics writes into no-ops on a read-only node.
+	readOnly bool
 }
 
 // ================= Handler Structs =================

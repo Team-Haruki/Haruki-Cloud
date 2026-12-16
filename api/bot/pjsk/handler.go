@@ -19,7 +19,6 @@ import (
 	botDB "haruki-cloud/database/bot"
 	"haruki-cloud/database/bot/commandmanifest"
 	botuser "haruki-cloud/database/bot/user"
-	"haruki-cloud/internal/cluster"
 	"haruki-cloud/internal/core/crypto"
 	"haruki-cloud/internal/core/secevent"
 	"haruki-cloud/internal/core/trustsign"
@@ -132,7 +131,8 @@ func RegisterPJSKBotRoutesWithOptions(initCtx context.Context, app *fiber.App, r
 	}
 
 	commandhandler.EnsureCommandHandlersRegistered()
-	seedBotCommandManifests(initCtx, botDBClient)
+	readOnly := renderApp.Config.ReadOnly
+	seedBotCommandManifests(initCtx, botDBClient, readOnly)
 	bot := app.Group(botRouteBase+"/:botId", commandTraceMiddleware)
 	ownerGuard := botOwnerGuardMiddleware(renderApp, botDBClient)
 
@@ -148,7 +148,11 @@ func RegisterPJSKBotRoutesWithOptions(initCtx context.Context, app *fiber.App, r
 		opts.Security,
 	)
 	election, commandElection := newBotCommandElection(initCtx, redisClient, guard)
-	telemetry := botauth.NewCommandTelemetryDispatcher(botDBClient)
+	// A read-only node writes no command telemetry: a nil dispatcher drops it.
+	var telemetry *botauth.CommandTelemetryDispatcher
+	if !readOnly {
+		telemetry = botauth.NewCommandTelemetryDispatcher(botDBClient)
+	}
 
 	pjsk := bot.Group("/pjsk")
 	if opts.NoiseKeys != nil {
@@ -169,8 +173,8 @@ func RegisterPJSKBotRoutesWithOptions(initCtx context.Context, app *fiber.App, r
 	return &BotRouteDispatchers{guard: guard, election: election, telemetry: telemetry}
 }
 
-func seedBotCommandManifests(ctx context.Context, client *botDB.Client) {
-	if client == nil || cluster.IsReadOnly() {
+func seedBotCommandManifests(ctx context.Context, client *botDB.Client, readOnly bool) {
+	if client == nil || readOnly {
 		return
 	}
 	startedAt := time.Now()

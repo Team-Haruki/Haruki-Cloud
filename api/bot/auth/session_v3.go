@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"haruki-cloud/config"
-	"haruki-cloud/internal/cluster"
 	"haruki-cloud/internal/middleware/secure"
 
 	"github.com/gofiber/fiber/v3"
@@ -105,7 +104,7 @@ func (h *UserHandler) AuthV3(c fiber.Ctx) error {
 
 	authban.MarkSuccess(c)
 	h.reportLoginAnomalies(ctx, botIDStr, c.IP(), authenticated, payload)
-	if !cluster.IsReadOnly() {
+	if !h.svc.readOnly {
 		h.recordLoginV3(ctx, authenticated.userID, c.IP(), payload)
 	}
 	slog.InfoContext(ctx, "bot auth v3 succeeded",

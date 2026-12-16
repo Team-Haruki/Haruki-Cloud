@@ -208,6 +208,6 @@ func TestSeedCommandManifestsSurfacesStoreFailures(t *testing.T) {
 	if err := SeedCommandManifests(ctx, closed); err == nil {
 		t.Fatal("seed on a closed client succeeded")
 	}
-	seedBotCommandManifests(ctx, closed)
-	seedBotCommandManifests(ctx, nil)
+	seedBotCommandManifests(ctx, closed, false)
+	seedBotCommandManifests(ctx, nil, false)
 }

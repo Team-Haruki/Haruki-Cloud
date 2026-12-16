@@ -11,7 +11,6 @@ import (
 	"haruki-cloud/database/bot/dailyrequests"
 	"haruki-cloud/database/bot/hourlyrequests"
 	"haruki-cloud/database/bot/requestsranking"
-	"haruki-cloud/internal/cluster"
 )
 
 type CommandLogEntry struct {
@@ -28,10 +27,9 @@ var (
 	telemetryLocationErr  error
 )
 
+// RecordRequestStatistics bumps the per-bot request counters. Callers skip it
+// on a read-only node.
 func RecordRequestStatistics(ctx context.Context, client *bot.Client, botID int, now time.Time) error {
-	if cluster.IsReadOnly() {
-		return nil
-	}
 	if client == nil || botID <= 0 {
 		return nil
 	}
@@ -108,10 +106,9 @@ func RecordRequestStatistics(ctx context.Context, client *bot.Client, botID int,
 	return nil
 }
 
+// RecordCommandLog writes one command log row. Callers skip it on a
+// read-only node.
 func RecordCommandLog(ctx context.Context, client *bot.Client, entry CommandLogEntry, now time.Time) error {
-	if cluster.IsReadOnly() {
-		return nil
-	}
 	if client == nil {
 		return nil
 	}
@@ -141,9 +138,6 @@ func RecordCommandTelemetry(ctx context.Context, client *bot.Client, botID int, 
 		return nil
 	}
 	now := telemetryNow()
-	if cluster.IsReadOnly() {
-		return nil
-	}
 	if ctx == nil {
 		ctx = context.Background()
 	}

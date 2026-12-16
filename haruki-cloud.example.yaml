@@ -285,13 +285,19 @@ sekai_api:
   # `wait` growing to `max_wait`; a cancelled caller is never retried. A positive `budget` stops
   # starting retries that late after the first attempt (off by default). max_retries < 0
   # disables retries. The defaults below are the behaviour Cloud ran with through 3.7.18.
-  # Env: HARUKI_SEKAI_API_RETRY_MAX_RETRIES / _RETRY_WAIT / _RETRY_MAX_WAIT / _RETRY_BUDGET
-  # (HARUKI_TOOLBOX_RETRY_*, HARUKI_TRACKER_RETRY_*).
+  # A retry whose (jittered) backoff would outlast the caller's deadline is not started.
+  # mode: "transient" (default) as above; "connect" retries only failures to reach the
+  # upstream at all (dial error, refused, unknown host, reset/EOF before any response) and a
+  # 502/504 answer to the first attempt, once; 503 (maintenance), other 5xx and timeouts after
+  # the connection was made are not retried. An unknown mode fails startup.
+  # Env: HARUKI_SEKAI_API_RETRY_MAX_RETRIES / _RETRY_WAIT / _RETRY_MAX_WAIT / _RETRY_BUDGET /
+  # _RETRY_MODE (HARUKI_TOOLBOX_RETRY_*, HARUKI_TRACKER_RETRY_*).
   retry:
     max_retries: 4
     wait: "1s"
     max_wait: "2s"
     budget: "0s"
+    mode: "transient"
 
 toolbox:
   base_url: "https://toolbox.haruki.example.com"
@@ -306,6 +312,7 @@ toolbox:
   # 完整文档减去 Cloud 不读取的字段（userCostume3dStatuses、userCostume3dShopItems）。
   # 写空串读取完整 Suite（回滚开关）。字段投影和 MySekai 读取不带 profile。
   # suite_profile: ""
+  timeout: "5s"                   # per attempt, response body included (env HARUKI_TOOLBOX_TIMEOUT); 0 = 5s
   retry: {}                       # see sekai_api.retry
 
 tracker:
@@ -613,8 +620,12 @@ pjsk_render:
     masterdata_refresh_interval: "5m" # re-check mounted masterdata files (or the registry manifest) and ask deck-service to reload
     registry_url: ""          # Haruki master registry base URL; when set, deck-service pulls master data from it (POST /update/masterdata/registry) and Cloud only tracks the published contentHash
     timeout: "10s"
-    max_retries: 3            # HTTP-level retry count for transient failures
-    retry_wait_time: "1s"     # wait between retries
+    # Same-target retries of a request the target never received (dial error, refused,
+    # connection broken while writing); 502/504 is retried once; timeouts, 503 and other 5xx
+    # are not retried. With several targets such a failure moves the command to another
+    # target instead. 0 = 3, negative disables.
+    max_retries: 3
+    retry_wait_time: "1s"     # first backoff; doubles per retry up to 8x, jittered
     default_algs: ["dfs", "ga"]
 
 security:

@@ -61,12 +61,39 @@ func (r *RemoteDeckRecommender) RecommendBatchContext(ctx context.Context, req R
 		key := remoteUserdataDigest(ctx, req.UserData)
 		userdataKey = &key
 	}
-	exec, err := r.acquireExecutionFor(ctx, userdataKey)
-	if err != nil {
-		return nil, err
+	var tried []string
+	var lastErr error
+	for {
+		exec, err := r.acquireExecutionFor(ctx, userdataKey, tried)
+		if err != nil {
+			if lastErr != nil && ctx.Err() == nil {
+				return nil, lastErr
+			}
+			return nil, err
+		}
+		exec.failover = len(tried)+1 < len(r.targetStates)
+		target := exec.state.target
+		results, err := r.recommendOnExecution(ctx, exec, req)
+		if err == nil || !exec.failover || !isDeckTargetUnreachable(err) || ctx.Err() != nil {
+			return results, err
+		}
+		// The target never got the request: try the command on another one.
+		tried = append(tried, remoteTargetKey(target))
+		lastErr = err
+		commandtrace.RecordOperation(ctx, "deck.failover", 0)
+		if r.logger != nil {
+			r.logger.WarnContext(ctx, "deck target unreachable; trying another target",
+				"upstream", deckServiceName, "target", target.Name,
+				"error_type", fmt.Sprintf("%T", err))
+		}
 	}
-	defer exec.Release()
+}
 
+// recommendOnExecution runs one command on exec's target: circuit check,
+// readiness, then the recommendation with its rewarm retry. It releases
+// exec's lease.
+func (r *RemoteDeckRecommender) recommendOnExecution(ctx context.Context, exec *remoteExecution, req RecommendRequest) ([]remoteBatchRecommendResult, error) {
+	defer exec.Release()
 	if err := r.ensureCircuitClosed(ctx, exec.state); err != nil {
 		return nil, err
 	}
@@ -74,7 +101,7 @@ func (r *RemoteDeckRecommender) RecommendBatchContext(ctx context.Context, req R
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
 		}
-		r.recordFailure(exec.state)
+		r.recordCommandFailure(exec.state, err)
 		return nil, err
 	}
 	return r.recommendWithRewarm(ctx, exec, req)
@@ -128,7 +155,7 @@ func (r *RemoteDeckRecommender) recommendWithRewarm(ctx context.Context, exec *r
 
 func (r *RemoteDeckRecommender) recordRecommendError(ctx context.Context, state *remoteTargetState, err error, elapsed time.Duration) {
 	if shouldCountCircuitBreakerFailure(err) {
-		r.recordFailure(state)
+		r.recordCommandFailure(state, err)
 		r.logger.WarnContext(ctx, "deck recommendation failed",
 			"duration_ms", commandtrace.Milliseconds(elapsed),
 			"error_type", fmt.Sprintf("%T", err),
@@ -149,7 +176,7 @@ func (r *RemoteDeckRecommender) rewarmAndRetry(ctx context.Context, exec *remote
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
 		}
-		r.recordFailure(exec.state)
+		r.recordCommandFailure(exec.state, warmErr)
 		return nil, warmErr
 	}
 	if err := ctx.Err(); err != nil {
@@ -163,7 +190,7 @@ func (r *RemoteDeckRecommender) rewarmAndRetry(ctx context.Context, exec *remote
 		err = firstRemoteBatchError(results)
 	}
 	if err != nil {
-		r.recordFailure(exec.state)
+		r.recordCommandFailure(exec.state, err)
 		r.logger.WarnContext(ctx, "deck recommendation failed after rewarm", "error_type", fmt.Sprintf("%T", err))
 		return nil, err
 	}
@@ -220,6 +247,16 @@ func (r *RemoteDeckRecommender) recordFailure(state *remoteTargetState) {
 	state.consecutiveFailures.Add(1)
 	state.lastFailureAtNanos.Store(now)
 	state.lastHealthProbeAtNanos.Store(now)
+}
+
+// recordCommandFailure counts a failed command against the target unless
+// its failing HTTP attempt was already counted when it happened
+// (postEncoded counts every such attempt).
+func (r *RemoteDeckRecommender) recordCommandFailure(state *remoteTargetState, err error) {
+	if attemptErr, ok := errors.AsType[*deckAttemptError](err); ok && attemptErr.counted {
+		return
+	}
+	r.recordFailure(state)
 }
 
 func (r *RemoteDeckRecommender) resetCircuitBreaker(state *remoteTargetState) {
@@ -312,7 +349,7 @@ func (r *RemoteDeckRecommender) doRecommendBatch(ctx context.Context, exec *remo
 		key = remoteUserdataDigest(ctx, userData)
 	}
 	for attempt := 0; ; attempt++ {
-		entry, err := r.cachedUserdata(ctx, exec.state, key, userData)
+		entry, err := r.cachedUserdata(ctx, exec, key, userData)
 		if err != nil {
 			return nil, err
 		}
@@ -460,7 +497,7 @@ func (r *RemoteDeckRecommender) ensureReady(ctx context.Context, exec *remoteExe
 		}
 		callerToken := new(remoteReadyFlightToken)
 		result := state.readyGroup.DoChan("ready", func() (any, error) {
-			return r.runReadyFlight(state, region, hash, musicMeta, musicMetaPath, callerToken), nil
+			return r.runReadyFlight(exec.shared(), region, hash, musicMeta, musicMetaPath, callerToken), nil
 		})
 		retry, err := waitForReadyFlight(ctx, result, callerToken)
 		if err != nil {
@@ -501,12 +538,12 @@ func remoteStateReady(state *remoteTargetState, hash string) bool {
 	return state.masterdataReady && (hash == "" || musicReady)
 }
 
-func (r *RemoteDeckRecommender) runReadyFlight(state *remoteTargetState, region, hash string, musicMeta []byte, musicMetaPath string, leader *remoteReadyFlightToken) remoteReadyFlightResult {
+func (r *RemoteDeckRecommender) runReadyFlight(exec *remoteExecution, region, hash string, musicMeta []byte, musicMetaPath string, leader *remoteReadyFlightToken) remoteReadyFlightResult {
 	detached := logger.WithContextAttrs(context.Background(), slog.Bool("shared_work", true))
 	sharedBase, cancel := context.WithTimeout(detached, r.readySharedTimeout())
 	defer cancel()
 	sharedCtx, trace := commandtrace.WithNewTrace(sharedBase)
-	workErr := r.updateRemoteReadyState(sharedCtx, &remoteExecution{state: state}, region, hash, musicMeta, musicMetaPath)
+	workErr := r.updateRemoteReadyState(sharedCtx, exec, region, hash, musicMeta, musicMetaPath)
 	return remoteReadyFlightResult{
 		err:        workErr,
 		operations: trace.Snapshot().Operations,
@@ -639,14 +676,16 @@ func (r *RemoteDeckRecommender) readySharedTimeout() time.Duration {
 	if r != nil && r.maxRetries > 0 {
 		retries = min(r.maxRetries, 10)
 	}
-	retryWait := time.Duration(0)
+	var retryWaits time.Duration
 	if r != nil && r.retryWaitTime > 0 {
-		retryWait = r.retryWaitTime
+		for n := 1; n <= retries; n++ {
+			retryWaits += deckRetryCeiling(r.retryWaitTime, n)
+		}
 	}
 	// A cold target may need both masterdata and music-meta updates. Each may
 	// consume every retry attempt, so budget both without inheriting a caller's
 	// shorter cancellation deadline.
-	timeout := 2 * (requestTimeout*time.Duration(retries+1) + retryWait*time.Duration(retries))
+	timeout := 2 * (requestTimeout*time.Duration(retries+1) + retryWaits)
 	if timeout < 30*time.Second {
 		return 30 * time.Second
 	}

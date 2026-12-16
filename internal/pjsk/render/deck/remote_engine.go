@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -67,9 +68,13 @@ func (p *remoteEngineProvider) Get(region string) (PjskDeckRecommender, error) {
 		algs = []string{"ga", "dfs_ga", "rl"}
 	}
 
+	// max_retries: unset (0) is the default, negative disables retries.
 	maxRetries := p.cfg.MaxRetries
-	if maxRetries <= 0 {
+	switch {
+	case maxRetries == 0:
 		maxRetries = defaultMaxRetries
+	case maxRetries < 0:
+		maxRetries = 0
 	}
 	retryWait := p.cfg.RetryWaitTime
 	if retryWait <= 0 {
@@ -167,14 +172,15 @@ func (r *RemoteDeckRecommender) defaultAlgorithmsForOption(option map[string]any
 }
 
 func (r *RemoteDeckRecommender) acquireExecution(ctx context.Context) (*remoteExecution, error) {
-	return r.acquireExecutionFor(ctx, nil)
+	return r.acquireExecutionFor(ctx, nil, nil)
 }
 
-// acquireExecutionFor leases a deck target. With a userdata digest it
-// prefers the target rendezvous hashing assigns to that digest, where the
-// per-target userdata cache most likely already holds the upload; a full or
-// circuit-open target falls back to least-pending.
-func (r *RemoteDeckRecommender) acquireExecutionFor(ctx context.Context, userdataKey *[32]byte) (*remoteExecution, error) {
+// acquireExecutionFor leases a deck target whose remoteTargetKey is not in
+// exclude. With a userdata digest it prefers the target rendezvous hashing
+// assigns to that digest, where the per-target userdata cache most likely
+// already holds the upload; a full or circuit-open target falls back to
+// least-pending.
+func (r *RemoteDeckRecommender) acquireExecutionFor(ctx context.Context, userdataKey *[32]byte, exclude []string) (*remoteExecution, error) {
 	if r == nil || r.client == nil || r.pool == nil || !r.pool.Enabled() {
 		return nil, errDeckNotConfigured
 	}
@@ -184,7 +190,7 @@ func (r *RemoteDeckRecommender) acquireExecutionFor(ctx context.Context, userdat
 	}
 
 	accept := func(target upstream.TargetConfig) bool {
-		return r.targetAcceptsAssignment(ctx, target)
+		return !slices.Contains(exclude, remoteTargetKey(target)) && r.targetAcceptsAssignment(ctx, target)
 	}
 	finishQueue := commandtrace.MeasureOperation(ctx, "deck.queue")
 	var lease *upstream.Lease

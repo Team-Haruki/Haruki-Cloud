@@ -502,6 +502,7 @@ func ApplyEnvOverrides(cfg *Config) error {
 	envStr("HARUKI_TOOLBOX_API_TOKEN", &cfg.Toolbox.APIToken)
 	envStr("HARUKI_TOOLBOX_USER_AGENT", &cfg.Toolbox.UserAgent)
 	envBool("HARUKI_TOOLBOX_CONDITIONAL_FETCH", &cfg.Toolbox.ConditionalFetch)
+	envDuration("HARUKI_TOOLBOX_TIMEOUT", &cfg.Toolbox.Timeout)
 	envStrPtr("HARUKI_TOOLBOX_SUITE_PROFILE", &cfg.Toolbox.SuiteProfile)
 	envRetry("HARUKI_TOOLBOX", &cfg.Toolbox.Retry)
 
@@ -1402,6 +1403,9 @@ type ToolboxConfig struct {
 	// deployment with conditional read support; when false the same semantics
 	// are emulated with the legacy upload_time probe.
 	ConditionalFetch bool `yaml:"conditional_fetch"`
+	// Timeout bounds one HTTP attempt, response body included; zero or
+	// negative means DefaultToolboxTimeout.
+	Timeout time.Duration `yaml:"timeout"`
 	// SuiteProfile is the Toolbox profile requested on whole-Suite reads
 	// (?profile=). Toolbox renders it as the full document minus keys Cloud
 	// never reads. nil (unset) means DefaultToolboxSuiteProfile; an explicit
@@ -1410,6 +1414,10 @@ type ToolboxConfig struct {
 	SuiteProfile *string             `yaml:"suite_profile"`
 	Retry        UpstreamRetryConfig `yaml:"retry"`
 }
+
+// DefaultToolboxTimeout is the per-attempt Toolbox timeout used when
+// toolbox.timeout is unset.
+const DefaultToolboxTimeout = 5 * time.Second
 
 // DefaultToolboxSuiteProfile is the Suite profile used when
 // toolbox.suite_profile is unset.
@@ -1556,6 +1564,9 @@ func ReadConfig(path string) (Config, error) {
 		return Config{}, fmt.Errorf("invalid environment override: %w", err)
 	}
 	if err := cfg.Toolbox.ValidateSuiteProfile(); err != nil {
+		return Config{}, err
+	}
+	if err := validateUpstreamRetryModes(&cfg); err != nil {
 		return Config{}, err
 	}
 	if cfg.PJSKRender.Enabled {

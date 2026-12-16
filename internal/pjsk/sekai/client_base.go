@@ -70,7 +70,7 @@ func newRestyClientWithTransport(retry config.UpstreamRetryConfig, transport ups
 	if retry.MaxRetries <= 0 {
 		return client
 	}
-	policy := retryPolicy{budget: retry.Budget, wait: retry.Wait}
+	policy := retryPolicy{budget: retry.Budget, wait: retry.Wait, connectOnly: retry.ConnectOnly()}
 	return client.
 		SetRetryCount(retry.MaxRetries).
 		SetRetryWaitTime(retry.Wait).
@@ -81,13 +81,20 @@ func newRestyClientWithTransport(retry config.UpstreamRetryConfig, transport ups
 }
 
 // retryPolicy decides whether a failed attempt is retried: any 5xx answer
-// or transport failure, client timeouts included, as through 3.7.18. A
-// cancelled or expired caller context is never retried (resty also stops
-// on it). With a positive budget no retry starts once the next attempt would
-// begin more than budget after the first one.
+// or transport failure, client timeouts included, as through 3.7.18. In
+// connectOnly mode (retry.mode "connect") only a failure to reach the
+// upstream at all (isNoRouteFailure) and a 502/504 answer to the first
+// attempt are retried; 503 (maintenance), other 5xx and timeouts after the
+// connection was made are not. A cancelled or expired caller context is
+// never retried (resty also stops on it), nor is one whose deadline would
+// pass before the shortest backoff ends: resty would only sleep into the
+// deadline and replace the upstream's answer with a context error. With a
+// positive budget no retry starts once the next attempt would begin more
+// than budget after the first one.
 type retryPolicy struct {
-	budget time.Duration
-	wait   time.Duration
+	budget      time.Duration
+	wait        time.Duration
+	connectOnly bool
 }
 
 type firstAttemptKey struct{}
@@ -105,7 +112,11 @@ func (p retryPolicy) shouldRetry(r *resty.Response, err error) bool {
 	if r == nil || r.Request == nil {
 		return false
 	}
-	if ctxErr := r.Request.Context().Err(); ctxErr != nil {
+	ctx := r.Request.Context()
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return false
+	}
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= p.wait {
 		return false
 	}
 	if p.budget > 0 {
@@ -121,7 +132,14 @@ func (p retryPolicy) shouldRetry(r *resty.Response, err error) bool {
 		if skip, _ := r.Request.Context().Value(skipTransportRetryKey{}).(bool); skip && isNoRouteFailure(r, err) {
 			return false
 		}
+		if p.connectOnly {
+			return isNoRouteFailure(r, err)
+		}
 		return isRetryableTransportError(err)
+	}
+	if p.connectOnly {
+		status := r.StatusCode()
+		return (status == http.StatusBadGateway || status == http.StatusGatewayTimeout) && r.Request.Attempt <= 1
 	}
 	return r.StatusCode() >= http.StatusInternalServerError
 }

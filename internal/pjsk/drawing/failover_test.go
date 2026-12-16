@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -265,40 +264,5 @@ func TestStoreRefFailoverAdoptsTheObjectOnce(t *testing.T) {
 	}
 	if ops := traceOps(trace); ops["drawing.failover"] != 1 || ops["drawing.store_ref"] != 1 {
 		t.Fatalf("trace ops = %v", ops)
-	}
-}
-
-func TestFailoverSafeClassification(t *testing.T) {
-	trace := func(gotConn, writeFailed, gotBytes bool) *connTrace {
-		tr := &connTrace{}
-		tr.gotConn.Store(gotConn)
-		tr.writeFailed.Store(writeFailed)
-		tr.gotFirstBytes.Store(gotBytes)
-		return tr
-	}
-	reset := &net.OpError{Op: "write", Net: "tcp", Err: os.NewSyscallError("write", syscall.ECONNRESET)}
-	refused := &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}
-	timeout := &net.OpError{Op: "write", Net: "tcp", Err: os.ErrDeadlineExceeded}
-	cases := []struct {
-		name  string
-		err   error
-		trace *connTrace
-		want  bool
-	}{
-		{"refused before a connection", refused, trace(false, false, false), true},
-		{"TLS handshake failure", errors.New("tls: handshake failure"), trace(false, false, false), true},
-		{"reset while writing", reset, trace(true, true, false), true},
-		{"timeout while writing", timeout, trace(true, true, false), false},
-		{"reset after the request was written", reset, trace(true, false, false), false},
-		{"error after response bytes", reset, trace(true, false, true), false},
-		{"request deadline", fmt.Errorf("post: %w", context.DeadlineExceeded), trace(false, false, false), false},
-		{"request cancelled", fmt.Errorf("post: %w", context.Canceled), trace(false, false, false), false},
-		{"no error", nil, trace(false, false, false), false},
-		{"no trace", refused, nil, false},
-	}
-	for _, tc := range cases {
-		if got := failoverSafe(tc.err, tc.trace); got != tc.want {
-			t.Errorf("%s: failoverSafe = %v, want %v", tc.name, got, tc.want)
-		}
 	}
 }

@@ -113,7 +113,7 @@ func TestRemoteRecommendContextCancelsRetryWaitAndRecordsOperations(t *testing.T
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		http.Error(w, "retry", http.StatusServiceUnavailable)
+		http.Error(w, "retry", http.StatusBadGateway)
 	}))
 	defer server.Close()
 
@@ -126,12 +126,15 @@ func TestRemoteRecommendContextCancelsRetryWaitAndRecordsOperations(t *testing.T
 	state.musicMetaHash = hashPayload(request.MusicMeta)
 
 	traceCtx, trace := commandtrace.WithTrace(context.Background())
-	ctx, cancel := context.WithTimeout(traceCtx, 100*time.Millisecond)
+	// Cancellation, not a deadline: a backoff that would outlast a deadline
+	// is not started at all.
+	ctx, cancel := context.WithCancel(traceCtx)
 	defer cancel()
+	time.AfterFunc(100*time.Millisecond, cancel)
 	startedAt := time.Now()
 	_, err := recommender.RecommendContext(ctx, request)
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("RecommendContext() error = %v, want context.DeadlineExceeded", err)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("RecommendContext() error = %v, want context.Canceled", err)
 	}
 	if elapsed := time.Since(startedAt); elapsed > time.Second {
 		t.Fatalf("retry cancellation took %v", elapsed)

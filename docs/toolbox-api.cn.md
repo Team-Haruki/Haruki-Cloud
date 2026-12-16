@@ -34,16 +34,18 @@ toolbox:
   # suite_profile: ""   # 不写时为 "cloud"；写空串读取完整 Suite
 ```
 
-对应 Go 类型：`config.ToolboxConfig{BaseURL, APIToken, UserAgent, ConditionalFetch, SuiteProfile, Retry}`
+对应 Go 类型：`config.ToolboxConfig{BaseURL, APIToken, UserAgent, ConditionalFetch, Timeout, SuiteProfile, Retry}`
 （`conditional_fetch` 见下文“条件拉取”；`suite_profile` 见下文“Suite profile”；
 `retry` 为 `config.UpstreamRetryConfig`）。
 
 请求默认启用：
 
-- 重试：由 `toolbox.retry`（`max_retries` / `wait` / `max_wait` / `budget`，env `HARUKI_TOOLBOX_RETRY_*`）控制；
-  未设置时最多重试 4 次，首次等待 1s、最长 2s，不设预算；`max_retries` 为负数时关闭重试
-- 重试触发条件：网络级错误（`connection refused`、`connection reset`、`no such host`、`EOF`、`i/o timeout`，含客户端超时）或 HTTP 5xx；
-  调用方 context 已取消或超时时不重试；`budget` 为正时，超过首次请求开始后的预算不再发起重试
+- 超时：单次请求（含响应体）由 `toolbox.timeout`（env `HARUKI_TOOLBOX_TIMEOUT`）控制，未设置时为 5s
+- 重试：由 `toolbox.retry`（`max_retries` / `wait` / `max_wait` / `budget` / `mode`，env `HARUKI_TOOLBOX_RETRY_*`）控制；
+  未设置时最多重试 4 次，首次等待 1s、最长 2s（带 jitter），不设预算；`max_retries` 为负数时关闭重试
+- 重试触发条件（默认 `mode: transient`）：网络级错误（`connection refused`、`connection reset`、`no such host`、`EOF`、`i/o timeout`，含客户端超时）或 HTTP 5xx；
+  `mode: connect` 时只重试未能连上 Toolbox 的失败和首次请求的 502/504（一次），503 与超时不重试；
+  调用方 context 已取消或超时时不重试，退避会越过调用方期限时也不重试；`budget` 为正时，超过首次请求开始后的预算不再发起重试
 
 ---
 

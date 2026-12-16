@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"haruki-cloud/config"
 	"haruki-cloud/internal/core/upstreamerr"
@@ -65,10 +66,19 @@ type MysekaiBirthdayEvent struct {
 func NewToolboxClient(cfg *config.ToolboxConfig) *HarukiToolboxClient {
 	return &HarukiToolboxClient{
 		http: newRestyClient(toolboxRetryConfig(cfg)).
-			SetTimeout(apiTimeout).
+			SetTimeout(toolboxTimeout(cfg)).
 			SetResponseBodyLimit(toolboxMaxResponseBytes),
 		config: cfg,
 	}
+}
+
+// toolboxTimeout is toolbox.timeout, or config.DefaultToolboxTimeout when
+// unset.
+func toolboxTimeout(cfg *config.ToolboxConfig) time.Duration {
+	if cfg != nil && cfg.Timeout > 0 {
+		return cfg.Timeout
+	}
+	return config.DefaultToolboxTimeout
 }
 
 func (c *HarukiToolboxClient) userAgent() string {

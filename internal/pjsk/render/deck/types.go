@@ -267,6 +267,19 @@ type remoteExecution struct {
 	// before the lease (hasUserdataKey), so the upload reuses it.
 	userdataKey    [32]byte
 	hasUserdataKey bool
+	// failover is set while another target is left to try: a
+	// connection-level failure is then not retried on this target but
+	// returned at once, and the command moves on (RecommendBatchContext).
+	failover bool
+}
+
+// shared is the execution handed to work shared between commands (ready
+// and userdata upload flights): same target and failover setting, no lease.
+func (e *remoteExecution) shared() *remoteExecution {
+	if e == nil {
+		return &remoteExecution{}
+	}
+	return &remoteExecution{state: e.state, failover: e.failover}
 }
 
 func (e *remoteExecution) Release() {

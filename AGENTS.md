@@ -189,6 +189,15 @@ Redis client, and runtime config.
   (503 maintenance included) never mark down or fail over. See
   "Sekai API 入口故障转移" in `docs/architecture.cn.md`. `backup` is honoured
   only by `upstream.Pool.AcquireHealthy`; other pool users are unaffected.
+- Retries (`config.UpstreamRetryConfig`, `sekai_api` / `toolbox` / `tracker`
+  `.retry`): the default `mode: transient` retries any 5xx and transport
+  failure (the 3.8.0 narrowing caused an error spike, see #139); the opt-in
+  `mode: connect` retries only unreachable-target failures and one 502/504.
+  No retry starts when its backoff would outlast the caller's deadline.
+  `toolbox.timeout` (default 5 s) bounds one Toolbox attempt.
+- Deck-service and Drawing share `upstream.WithConnTrace` /
+  `ConnTrace.NeverProcessed` to decide that a target never received a
+  request (the only failures they resend; deck also retries 502/504 once).
 - All methods are **nil-receiver safe**; nil clients return
   `ErrClientNotConfigured` (defined in `internal/pjsk/sekai/errors.go`).
 - When writing tests that exercise a real Sekai HTTP server

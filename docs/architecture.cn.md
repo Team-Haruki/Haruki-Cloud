@@ -239,6 +239,7 @@ censor:                    # 内容审核（百度/腾讯凭据 + censor DB）
 
 toolbox:                   # Toolbox 外部服务
   base_url: ""
+  timeout: "5s"            # 单次请求（含响应体）超时，0 为默认 5s（HARUKI_TOOLBOX_TIMEOUT）；retry 同 sekai_api.retry
 
 hmes:                      # public_base_url：下发给 Client 的 SSE 基址；internal_base_url / internal_token：仍在使用，并行期向旧网关发送关闭通知，旧网关下线后留空
   public_base_url: ""
@@ -253,7 +254,7 @@ sekai_api:                 # 上游 Sekai API 客户端
   base_url: ""
   backup_base_url: ""      # 备用入口节点（HARUKI_SEKAI_API_BACKUP_BASE_URL），只在未配置 targets 时生效：目标为 base_url 加这个备用目标
   targets: []              # name / base_url / concurrency / backup；backup: true 为备用目标，故障转移规则见下文“Sekai API 入口故障转移”
-  retry: {}                # 重试策略（toolbox / tracker 同结构）：默认 max_retries 4、wait 1s、max_wait 2s、不设 budget（即 3.7.18 及之前的行为）；任何 5xx 与传输错误（含客户端超时）都会重试，调用方取消不重试；budget 为正时首个请求开始超过 budget 后不再重试；max_retries 为负关闭
+  retry: {}                # 重试策略（toolbox / tracker 同结构）：默认 max_retries 4、wait 1s、max_wait 2s、不设 budget、mode transient（即 3.7.18 及之前的行为）；任何 5xx 与传输错误（含客户端超时）都会重试，调用方取消不重试；退避（带 jitter）会越过调用方期限时不再重试，直接返回上游的答复；budget 为正时首个请求开始超过 budget 后不再重试；max_retries 为负关闭；mode: connect（可选，env HARUKI_*_RETRY_MODE）只重试未能连上上游的失败（拨号失败、连接被拒、未知主机、收到响应前连接被重置或 EOF）以及首次请求的 502/504（只重试一次），503（维护）、其他 5xx 与连接建立后的超时都不重试；未知 mode 启动失败
 
 tracker:                   # SK Tracker 客户端
   base_url: ""
@@ -671,6 +672,8 @@ HTTP 监听建立后（fiber OnListen 钩子），各区服的卡牌索引和相
 Deck 的每个远端目标状态持有独立 userdata 缓存，以最终上传字节的 SHA-256 为键，仅保存远端 hash。每个目标最多 256 项、TTL 10 分钟，单个 hash 最多 4 KiB；缓存不保留用户数据或压缩包。同目标同内容上传通过 singleflight 合并，只有发起上传的请求复制和压缩数据。更改满配或筛卡预设导致最终字节变化时会重新上传。
 
 远端报告 userdata_hash 丢失时，只失效本次使用的缓存条目，重新上传并重试一次；再次失败保留原有旧协议回退。旧请求的延迟失败不会删除新上传条目。上传使用受超时约束的上下文，并关联发起请求的取消；发起请求取消后等 HTTP 清理完成再释放并发名额，其他仍有效的等待者可在自己的请求下重试上传，普通等待者可独立取消。
+
+**重试、故障转移与熔断。** 对 deck-service 的每个 POST 只在两种情况下在同一目标上重发：目标根本没有收到请求（`upstream.ConnTrace.NeverProcessed`：没拿到连接，即拨号失败、连接被拒、DNS 或 TLS 握手失败；或请求还没写完连接就断开且没有收到任何响应字节），最多 `max_retries` 次；以及 502/504 网关答复，只重发一次。客户端超时（`timeout`，默认 75s）、调用方期限、503、500 等其他 5xx、读响应体失败都不重发：目标可能仍在计算，重发只会叠加负载。重发间隔从 `retry_wait_time` 开始逐次翻倍，最多 8 倍，并在上半区间随机取值（jitter）；退避会越过调用方期限时不再重发，直接返回本次答复。`max_retries` 不写为 3，为负关闭重试。配置了多个目标时，一条组卡命令在目标上遇到上述“未收到请求”的失败，不在该目标上重发，而是释放名额、换一个本命令尚未试过的目标从就绪检查开始重做（每个目标每条命令最多一次，最后一个目标保留完整重试），trace 计数事件为 `deck.failover`，WARN 日志 `deck target unreachable; trying another target` 只带目标名。熔断按 HTTP 尝试计数：每次传输失败或 5xx（重新预热类答复除外）发生时立即计入该目标的连续失败数，命令层不再重复计数；未经过 HTTP 尝试的命令失败（就绪失败、批次结果里的错误等）仍按命令计一次。
 
 **就绪探测。** Cloud 重启后每个目标都被视为未就绪；推送 masterdata / music metas 之前，先在就绪 singleflight 内 `GET /state/masterdata`（5 秒超时）：目标报告的 `musicMetas[region]`（旧版 deck-service 只有 registry 区服的 `regions[region].musicMetasDigest`）等于本地 music metas 的 SHA-256 时跳过推送（trace 记 `deck.ready_music_metas_current`）；registry 模式下目标已加载的 `contentHash` 与 Cloud 已知值相同（或 Cloud 尚未轮询到）时视为 masterdata 就绪并采纳该 hash（`deck.ready_masterdata_current`）。目标从 registry 加载了该区服、且报告了它自己拉到的 music metas（`regions[region]` 同时有 `contentHash` 和 `musicMetasDigest`）时，该区服的 music metas 由目标自己跟 registry 保持最新，Cloud 不再推送自己的副本（包括按文件路径的 metas）：Cloud 的副本按自己更慢的周期刷新，可能落后于 registry，推过去会把目标回退到旧版本。此时 Cloud 改为调用一次不带 `content_hash` 的 `POST /update/masterdata/registry`，让目标立即对 registry 做条件复查（trace 记 `deck.ready_music_metas_registry`）；复查失败只记日志，目标保留现有 metas，按自己的刷新周期追上。其余情况下，探测失败、字段缺失、按文件路径推送的 metas 一律照旧推送。
 

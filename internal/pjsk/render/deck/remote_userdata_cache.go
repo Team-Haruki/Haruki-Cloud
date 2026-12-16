@@ -104,7 +104,8 @@ type remoteUserdataFlight struct {
 	operations             []commandtrace.Stats
 }
 
-func (r *RemoteDeckRecommender) cachedUserdata(ctx context.Context, state *remoteTargetState, key [32]byte, data []byte) (*remoteUserdataEntry, error) {
+func (r *RemoteDeckRecommender) cachedUserdata(ctx context.Context, exec *remoteExecution, key [32]byte, data []byte) (*remoteUserdataEntry, error) {
+	state := exec.state
 	cache := &state.userdata
 	for {
 		if err := ctx.Err(); err != nil {
@@ -140,7 +141,7 @@ func (r *RemoteDeckRecommender) cachedUserdata(ctx context.Context, state *remot
 			finish := commandtrace.MeasureOperation(shared, "deck.userdata_upload")
 			payload := buildMultipartPayload(shared, owned)
 			var response remoteUserDataCacheResponse
-			err := r.postBinary(shared, &remoteExecution{state: state}, "/cache_userdata", payload, &response)
+			err := r.postBinary(shared, exec.shared(), "/cache_userdata", payload, &response)
 			if err == nil && (strings.TrimSpace(response.UserdataHash) == "" || len(response.UserdataHash) > remoteUserdataMaxHashBytes) {
 				err = deckTagged(upstreamerr.KindCacheExpired, fmt.Errorf("deck-service cache_userdata returned empty userdata_hash or oversized hash"))
 			}

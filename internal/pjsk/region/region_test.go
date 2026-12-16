@@ -44,3 +44,35 @@ func TestParseRejectsEverythingElse(t *testing.T) {
 		}
 	}
 }
+
+func TestCutCommandPrefix(t *testing.T) {
+	cases := []struct {
+		trigger    string
+		allowed    []Value
+		wantRegion Value
+		wantRest   string
+		wantOK     bool
+	}{
+		{trigger: "/jpsk", wantRegion: JP, wantRest: "/sk", wantOK: true},
+		{trigger: "/JPsk", wantRegion: JP, wantRest: "/sk", wantOK: true},
+		{trigger: "/Cn查卡 1", wantRegion: CN, wantRest: "/查卡 1", wantOK: true},
+		{trigger: "  /tw", wantRegion: TW, wantRest: "/", wantOK: true},
+		{trigger: "/EN/music", wantRegion: EN, wantRest: "//music", wantOK: true},
+		{trigger: "/Kr生日", wantRegion: KR, wantRest: "/生日", wantOK: true}, // Kelvin sign, as the registry trie folds it.
+		{trigger: "/kr 生日提醒", wantRegion: KR, wantRest: "/ 生日提醒", wantOK: true},
+		{trigger: "/cnsk", allowed: []Value{JP, TW}, wantRest: "/cnsk"},
+		{trigger: "/twsk", allowed: []Value{JP, TW}, wantRegion: TW, wantRest: "/sk", wantOK: true},
+		{trigger: "/sk", wantRest: "/sk"},
+		{trigger: "/j", wantRest: "/j"},
+		{trigger: "jpsk", wantRest: "jpsk"},
+		{trigger: "", wantRest: ""},
+		{trigger: "/ｊｐsk", wantRest: "/ｊｐsk"},
+	}
+	for _, tc := range cases {
+		region, rest, ok := CutCommandPrefix(tc.trigger, tc.allowed...)
+		if region != tc.wantRegion || rest != tc.wantRest || ok != tc.wantOK {
+			t.Errorf("CutCommandPrefix(%q, %v) = %q, %q, %v; want %q, %q, %v",
+				tc.trigger, tc.allowed, region, rest, ok, tc.wantRegion, tc.wantRest, tc.wantOK)
+		}
+	}
+}

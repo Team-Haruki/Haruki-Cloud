@@ -1,4 +1,9 @@
-package handler
+// Package commandregistry matches bot command triggers to command handlers.
+//
+// A Registry is a value: the PJSK command layer builds one with every PJSK
+// command (internal/pjsk/handler.NewCommandRegistry), and tests can build
+// their own with only the handlers they need.
+package commandregistry
 
 import (
 	"fmt"
@@ -12,12 +17,6 @@ import (
 )
 
 var commandRegistryLogger = logger.NewLoggerFromGlobal("CommandRegistry")
-
-var commandHandlerTree handlerTreeNode
-var commandLookupRegistry = map[string]*lookupEntry{}
-var commandMatchRegistry []*lookupEntry
-var treeMutex = &sync.RWMutex{}
-var maxDepth int
 
 const DefaultPriority = 100
 
@@ -57,21 +56,50 @@ func (b *CommandHandlerBase) GetHelper() string {
 	return b.Helper
 }
 
-func RegisterCommandHandler(module string, handler CommandHandler) {
-	treeMutex.Lock()
-	defer treeMutex.Unlock()
-	for _, command := range handler.GetCommands() {
-		commandHandlerTree.add(0, 0, []rune(command), handler)
-		registerCommandLookupLocked(command, handler)
-	}
-	registerBotRouteLocked(module, handler)
+// Registry holds registered command handlers: a trie for the fast prefix
+// match, a lookup table keyed by the normalized command, and the bot routes
+// the handlers serve. The zero value is not usable; call New. A nil
+// *Registry matches nothing and lists no routes.
+type Registry struct {
+	mu       sync.RWMutex
+	tree     handlerTreeNode
+	lookup   map[string]*lookupEntry
+	match    []*lookupEntry
+	routes   map[string]*botRouteEntry
+	maxDepth int
 }
 
-func MatchCommandHandler(message string) MatchedHandler {
-	treeMutex.RLock()
-	defer treeMutex.RUnlock()
+// New returns an empty registry.
+func New() *Registry {
+	return &Registry{
+		lookup: map[string]*lookupEntry{},
+		routes: map[string]*botRouteEntry{},
+	}
+}
+
+// Register adds handler under every command it lists and records the bot
+// route it serves for module.
+func (r *Registry) Register(module string, handler CommandHandler) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, command := range handler.GetCommands() {
+		if depth := r.tree.add(0, 0, []rune(command), handler); depth > r.maxDepth {
+			r.maxDepth = depth
+		}
+		r.registerLookupLocked(command, handler)
+	}
+	r.registerBotRouteLocked(module, handler)
+}
+
+// Match returns the handler whose command is the best prefix of message.
+func (r *Registry) Match(message string) MatchedHandler {
+	if r == nil {
+		return MatchedHandler{}
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	messageRune := []rune(message)
-	matched := commandHandlerTree.get(messageRune, 0, MatchedHandler{})
+	matched := r.tree.get(messageRune, 0, MatchedHandler{})
 	if matched.Handler != nil && !matched.Handler.IsDisabled() {
 		if prefixLength, ok := MatchCommandPrefix(message, matched.Command); ok {
 			matched.PrefixLength = prefixLength
@@ -79,7 +107,7 @@ func MatchCommandHandler(message string) MatchedHandler {
 			return matched
 		}
 	}
-	matched = matchCommandHandlerStrictLocked(message)
+	matched = r.matchStrictLocked(message)
 	if matched.Handler == nil || matched.Handler.IsDisabled() {
 		return MatchedHandler{}
 	}
@@ -87,11 +115,16 @@ func MatchCommandHandler(message string) MatchedHandler {
 	return matched
 }
 
-func LookupCommandHandler(command string) (MatchedHandler, bool) {
-	treeMutex.RLock()
-	defer treeMutex.RUnlock()
+// Lookup returns the handler registered for exactly command, ignoring case
+// and command separators.
+func (r *Registry) Lookup(command string) (MatchedHandler, bool) {
+	if r == nil {
+		return MatchedHandler{}, false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 
-	entry := commandLookupRegistry[normalizeCommandKey(command)]
+	entry := r.lookup[normalizeCommandKey(command)]
 	if entry == nil || entry.handler == nil || entry.handler.IsDisabled() {
 		return MatchedHandler{}, false
 	}
@@ -176,7 +209,8 @@ type handlerTreeNode struct {
 	children map[rune]*handlerTreeNode
 }
 
-func (t *handlerTreeNode) add(depth, index int, command []rune, handler CommandHandler) {
+// add inserts handler at command and returns the depth of its node.
+func (t *handlerTreeNode) add(depth, index int, command []rune, handler CommandHandler) int {
 	var nextR rune
 	for _, r := range command[index:] {
 		index++
@@ -196,18 +230,15 @@ func (t *handlerTreeNode) add(depth, index int, command []rune, handler CommandH
 				"new_priority", handlerPriority,
 			)
 			if !shouldReplaceRegisteredHandler(t.handler, handler) {
-				return
+				return depth
 			}
 			commandRegistryLogger.Info("command handler replaced", "command", string(command))
 		}
 		t.priority = handlerPriority
 		t.command = string(command)
 		t.depth = depth
-		if t.depth > maxDepth {
-			maxDepth = t.depth
-		}
 		t.handler = handler
-		return
+		return depth
 	}
 	if t.children == nil {
 		t.children = make(map[rune]*handlerTreeNode)
@@ -216,8 +247,8 @@ func (t *handlerTreeNode) add(depth, index int, command []rune, handler CommandH
 	if child == nil {
 		child = &handlerTreeNode{}
 	}
-	child.add(depth+1, index, command, handler)
 	t.children[nextR] = child
+	return child.add(depth+1, index, command, handler)
 }
 
 type lookupEntry struct {
@@ -232,23 +263,23 @@ type MatchedHandler struct {
 	Handler      CommandHandler
 }
 
-func registerCommandLookupLocked(command string, handler CommandHandler) {
+func (r *Registry) registerLookupLocked(command string, handler CommandHandler) {
 	key := normalizeCommandKey(command)
 	if key == "" {
 		return
 	}
-	commandMatchRegistry = append(commandMatchRegistry, &lookupEntry{
+	r.match = append(r.match, &lookupEntry{
 		command: command,
 		handler: handler,
 	})
 
-	existing := commandLookupRegistry[key]
+	existing := r.lookup[key]
 	if existing != nil && existing.handler != nil && !existing.handler.IsDisabled() {
 		if !shouldReplaceRegisteredHandler(existing.handler, handler) {
 			return
 		}
 	}
-	commandLookupRegistry[key] = &lookupEntry{
+	r.lookup[key] = &lookupEntry{
 		command: command,
 		handler: handler,
 	}
@@ -275,9 +306,9 @@ func normalizeCommandKey(command string) string {
 	return string(normalized)
 }
 
-func matchCommandHandlerStrictLocked(message string) MatchedHandler {
+func (r *Registry) matchStrictLocked(message string) MatchedHandler {
 	var best MatchedHandler
-	for _, entry := range commandMatchRegistry {
+	for _, entry := range r.match {
 		if entry == nil || entry.handler == nil || entry.handler.IsDisabled() {
 			continue
 		}
@@ -375,10 +406,16 @@ func (t *handlerTreeNode) Json() []byte {
 	return result
 }
 
-func PrintTree() {
-	message := commandHandlerTree.Json()
+// LogTree logs the size and depth of the command trie at debug level.
+func (r *Registry) LogTree() {
+	if r == nil {
+		return
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	message := r.tree.Json()
 	commandRegistryLogger.Debug("command handler tree built",
 		"tree_bytes", len(message),
-		"max_depth", maxDepth,
+		"max_depth", r.maxDepth,
 	)
 }

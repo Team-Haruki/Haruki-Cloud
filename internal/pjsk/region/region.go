@@ -3,6 +3,8 @@ package region
 import (
 	"errors"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 type Value string
@@ -15,6 +17,10 @@ const (
 	EN      Value = "en"
 	KR      Value = "kr"
 )
+
+// gameRegions is every region Parse accepts. The two-letter codes share no
+// prefix, so the order does not change what CutCommandPrefix finds.
+var gameRegions = [...]Value{JP, CN, TW, EN, KR}
 
 // ErrInvalid is returned by Parse for a value that is not one of the game
 // regions.
@@ -61,4 +67,50 @@ func (v Value) String() string {
 
 func (v Value) IsZero() bool {
 	return v == Unknown
+}
+
+// CutCommandPrefix is the one parser for the "/<region>" prefix a command
+// trigger may start with ("/jpsk", "/CN查卡", "/kr 生日提醒"). It reports the
+// region and returns the trigger with the region code removed and the slash
+// kept ("/jpsk" -> "/sk"). Leading space before the slash is ignored and the
+// region code is matched without regard to case, rune by rune with
+// unicode.ToLower, the same comparison the command registry uses to match
+// triggers. allowed limits the regions considered; when it is empty every
+// game region is.
+//
+// The bot API, the command handlers and the birthday-monitor parser all call
+// this, so a prefix that one of them treats as an explicit region is one the
+// others strip.
+func CutCommandPrefix(trigger string, allowed ...Value) (Value, string, bool) {
+	text := strings.TrimLeftFunc(trigger, unicode.IsSpace)
+	afterSlash, ok := strings.CutPrefix(text, "/")
+	if !ok {
+		return Unknown, trigger, false
+	}
+	if len(allowed) == 0 {
+		allowed = gameRegions[:]
+	}
+	for _, candidate := range allowed {
+		if rest, ok := cutFoldedPrefix(afterSlash, candidate.String()); ok && !candidate.IsZero() {
+			return candidate, "/" + rest, true
+		}
+	}
+	return Unknown, trigger, false
+}
+
+// cutFoldedPrefix removes code from the start of text when the runes of text
+// lower-case to it.
+func cutFoldedPrefix(text, code string) (string, bool) {
+	index := 0
+	for _, want := range code {
+		if index >= len(text) {
+			return "", false
+		}
+		got, size := utf8.DecodeRuneInString(text[index:])
+		if unicode.ToLower(got) != want {
+			return "", false
+		}
+		index += size
+	}
+	return text[index:], true
 }

@@ -7,7 +7,7 @@ import (
 
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/drawing"
-	commandhandler "haruki-cloud/internal/pjsk/handler"
+	pjskhandler "haruki-cloud/internal/pjsk/handler"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -78,7 +78,7 @@ func TestBirthdayMonitorRejectsServerThatIsNotARegion(t *testing.T) {
 }
 
 func TestApplyBotRequestRegionIgnoresServerThatIsNotARegion(t *testing.T) {
-	resolved := &commandhandler.CommandRequest{Region: "jp"}
+	resolved := &pjskhandler.CommandRequest{Region: "jp"}
 	applyBotRequestRegion(resolved, BotCommandRequest{Server: "jp/../x"})
 	if resolved.Region != "jp" || resolved.RegionExplicit {
 		t.Fatalf("resolved region = %q explicit=%v, want jp unchanged", resolved.Region, resolved.RegionExplicit)

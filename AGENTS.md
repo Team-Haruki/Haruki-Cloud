@@ -70,6 +70,7 @@ Haruki-Cloud/
 ├── internal/
 │   ├── cachepersist/       # bounded background writer for rebuildable cache snapshots
 │   ├── cluster/            # read-only write guard (EnsureWritable/ErrReadOnly); node.read_only is read once in internal/server and injected
+│   ├── commandregistry/    # command trie + bot routes as a Registry value (no package-level state)
 │   ├── core/authban/       # AuthV3 login IP ban after repeated failures (docs/build-policy.cn.md)
 │   ├── core/buildpolicy/   # AuthV3 client build allowlist / revocations (docs/build-policy.cn.md)
 │   ├── core/crypto/        # Noise protocol helpers
@@ -78,7 +79,6 @@ Haruki-Cloud/
 │   ├── core/trustsign/     # detached-payload Ed25519 signing contract (shared with Haruki-Client)
 │   ├── core/upstream/      # upstream connection pool / transport
 │   ├── core/urlhost/       # picks one public base URL out of per-node hosts
-│   ├── handler/            # cross-domain command registry / bot routing
 │   ├── httpcoding/         # zstd content coding with internal services (deck-service, Drawing)
 │   ├── i18n/               # ALL user-facing copy: TOML catalogs + help docs under locales/<locale>/ (see §12)
 │   ├── identity/           # platform user → haruki user resolution
@@ -118,7 +118,7 @@ Haruki-Cloud/
 | `handler/`        | Bot command parsing + execution dispatch (NOT the upstream client)  |
 | `meta/`           | Static meta tables                                                  |
 | `parser/`         | Free-text command parsers (card parser lives in `render/card`)      |
-| `region/`         | Region normalisation                                                |
+| `region/`         | Region normalisation; `CutCommandPrefix` is the only "/<region>" parser |
 | `render/`         | Render runtime (controllers, providers, snapshots)                  |
 | `requestbuilder/` | Internal request builders for the render layer                      |
 | `sekai/`          | **Upstream Sekai HTTP client** — always import as alias `sekaiapi`  |
@@ -287,6 +287,8 @@ event name).
 | `internal/pjsk/handler/` (bot command parsing) ≠ `internal/pjsk/sekai/` (upstream HTTP client). The latter is **always** imported as `sekaiapi`.      |
 | `internal/pjsk/accountdata/` (user binding / profile settings) ≠ `internal/pjsk/render/snapshot/` (game snapshot data; previously `render/userdata`). |
 | `internal/pjsk/parser/` no longer contains card parsers — card query parsing lives in `internal/pjsk/render/card/parser.go`.                          |
+| `internal/commandregistry/` (trie + bot routes, imported without an alias) ≠ `internal/pjsk/handler/` (PJSK commands, imported as `pjskhandler` outside its package). The PJSK table is `pjskhandler.Commands()`; `NewCommandRegistry()` builds an isolated one. |
+| A `/<region>` command prefix is parsed only by `region.CutCommandPrefix` (case-insensitive, same folding as the trie). The bot API, the command handlers and the birthday-monitor parser all call it; do not add another prefix loop. |
 
 ---
 

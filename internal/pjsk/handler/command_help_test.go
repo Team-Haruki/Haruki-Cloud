@@ -12,7 +12,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	corehandler "haruki-cloud/internal/handler"
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/drawing"
@@ -173,8 +172,7 @@ func TestCommandHelpFallsBackToTextWhenDrawingFails(t *testing.T) {
 }
 
 func TestCommandHelpMarkdownAvailableForRegisteredRoutes(t *testing.T) {
-	EnsureCommandHandlersRegistered()
-	routes := corehandler.ListBotRoutes()
+	routes := Commands().ListBotRoutes()
 	if len(routes) == 0 {
 		t.Fatal("expected registered bot routes")
 	}
@@ -193,8 +191,7 @@ func TestCommandHelpMarkdownAvailableForRegisteredRoutes(t *testing.T) {
 }
 
 func TestCommandHelpExactMarkdownAvailableForRegisteredRoutes(t *testing.T) {
-	EnsureCommandHandlersRegistered()
-	routes := corehandler.ListBotRoutes()
+	routes := Commands().ListBotRoutes()
 	if len(routes) == 0 {
 		t.Fatal("expected registered bot routes")
 	}
@@ -246,7 +243,6 @@ func TestCommandHelpMarkdownPrefersExactFile(t *testing.T) {
 }
 
 func TestCommandHelpGeneratesRegionSection(t *testing.T) {
-	EnsureCommandHandlersRegistered()
 	md, err := commandHelpMarkdown(&CommandRequest{CommandPath: "music"})
 	if err != nil {
 		t.Fatal(err)
@@ -278,8 +274,7 @@ func TestCommandHelpGeneratesRegionSection(t *testing.T) {
 }
 
 func TestCommandHelpRegionExamplesAreRegistered(t *testing.T) {
-	EnsureCommandHandlersRegistered()
-	for _, route := range corehandler.ListBotRoutes() {
+	for _, route := range Commands().ListBotRoutes() {
 		md, err := commandHelpMarkdown(&CommandRequest{CommandPath: route.Path})
 		if err != nil {
 			t.Fatal(err)
@@ -301,7 +296,6 @@ func TestCommandHelpRegionExamplesAreRegistered(t *testing.T) {
 }
 
 func TestCommandHelpAliasSectionSkipsShownAndPrefixedSpellings(t *testing.T) {
-	EnsureCommandHandlersRegistered()
 	md, err := commandHelpMarkdown(&CommandRequest{CommandPath: "sk/line"})
 	if err != nil {
 		t.Fatal(err)
@@ -322,7 +316,6 @@ func TestCommandHelpAliasSectionSkipsShownAndPrefixedSpellings(t *testing.T) {
 }
 
 func TestCommandHelpBlueprintAliasesStayInTheirDocument(t *testing.T) {
-	EnsureCommandHandlersRegistered()
 	blueprint := commandHelpAliases(mysekaiBlueprintHelpPath)
 	talk := commandHelpAliases("mysekai/talk-list")
 	if len(blueprint) == 0 || len(talk) == 0 {
@@ -387,7 +380,6 @@ func newCommandHelpDrawingServer(t *testing.T, wantPath string) (*httptest.Serve
 // The generated 区服 section of a MySekai route that CN rejects leaves cn
 // out and says so; the routes open to CN keep it.
 func TestMySekaiHelpRegionSectionLeavesOutCN(t *testing.T) {
-	EnsureCommandHandlersRegistered()
 	note := i18n.M("usage.help.region_no_cn_mysekai").String()
 	for path, blocked := range map[string]bool{
 		"mysekai/map":                true,

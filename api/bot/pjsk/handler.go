@@ -19,16 +19,16 @@ import (
 	botDB "haruki-cloud/database/bot"
 	"haruki-cloud/database/bot/commandmanifest"
 	botuser "haruki-cloud/database/bot/user"
+	"haruki-cloud/internal/commandregistry"
 	"haruki-cloud/internal/core/crypto"
 	"haruki-cloud/internal/core/secevent"
 	"haruki-cloud/internal/core/trustsign"
-	commandregistry "haruki-cloud/internal/handler"
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/middleware/secure"
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/accountdata"
-	commandhandler "haruki-cloud/internal/pjsk/handler"
+	pjskhandler "haruki-cloud/internal/pjsk/handler"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/utils/logger"
@@ -130,7 +130,9 @@ func RegisterPJSKBotRoutesWithOptions(initCtx context.Context, app *fiber.App, r
 		initCtx = context.Background()
 	}
 
-	commandhandler.EnsureCommandHandlersRegistered()
+	// Build the command table now, so a handler without an executor fails
+	// startup instead of the first request.
+	_ = pjskhandler.Commands()
 	readOnly := renderApp.Config.ReadOnly
 	seedBotCommandManifests(initCtx, botDBClient, readOnly)
 	bot := app.Group(botRouteBase+"/:botId", commandTraceMiddleware)
@@ -233,7 +235,7 @@ func registerBotCommandRoutes(
 	preview3DEnabled bool,
 ) bool {
 	hasMysekaiBlueprintRoute := false
-	for _, route := range commandregistry.ListBotRoutes() {
+	for _, route := range pjskhandler.Commands().ListBotRoutes() {
 		if !botRouteEnabled(route.Path, preview3DEnabled) {
 			continue
 		}
@@ -474,7 +476,7 @@ func executeSharedBotCommand(
 	metadata.Region = resolved.Region
 	applyBotRequestRegion(resolved, req)
 
-	responseData, err := commandhandler.ExecuteCommandRequest(ctx, resolved, renderApp)
+	responseData, err := pjskhandler.ExecuteCommandRequest(ctx, resolved, renderApp)
 	metadata.Region = resolved.Region
 	forceExecutor := commandResponseDependsOnExecutor(resolved)
 	if err != nil {
@@ -519,7 +521,7 @@ func resolveBotCommandWithCompat(
 	allowCompatReroute bool,
 	req BotCommandRequest,
 	executorBotID string,
-) (*commandhandler.CommandRequest, error) {
+) (*pjskhandler.CommandRequest, error) {
 	resolved, err := resolveBotCommand(ctx, req.Message, expectedPath, req, executorBotID)
 	if err == nil || !allowCompatReroute {
 		return resolved, err
@@ -536,7 +538,7 @@ func resolveBotCommandWithCompat(
 	return resolveBotCommand(ctx, req.Message, validationErr.actualPath, req, executorBotID)
 }
 
-func applyBotRequestRegion(resolved *commandhandler.CommandRequest, req BotCommandRequest) {
+func applyBotRequestRegion(resolved *pjskhandler.CommandRequest, req BotCommandRequest) {
 	if region, ok := explicitRegionFromBotRequest(req); ok {
 		resolved.Region = region
 		resolved.RegionExplicit = true
@@ -614,7 +616,7 @@ func commandErrorEnvelope(ctx context.Context, err error, expectedPath, matchedC
 		[]onebot11.Segment{onebot11.Text(commandErrorText(ctx, err, expectedPath, matchedCommand))})
 }
 
-func commandResponseDependsOnExecutor(resolved *commandhandler.CommandRequest) bool {
+func commandResponseDependsOnExecutor(resolved *pjskhandler.CommandRequest) bool {
 	if resolved == nil || !strings.EqualFold(strings.TrimSpace(resolved.Region), "cn") {
 		return false
 	}
@@ -646,7 +648,7 @@ func isExpectedCommandError(err error) bool {
 	return usererror.IsExpected(err)
 }
 
-func syncExplicitRegionToProfileParams(resolved *commandhandler.CommandRequest, region string) {
+func syncExplicitRegionToProfileParams(resolved *pjskhandler.CommandRequest, region string) {
 	if resolved == nil {
 		return
 	}
@@ -688,7 +690,7 @@ func syncExplicitRegionToProfileParams(resolved *commandhandler.CommandRequest, 
 	}
 }
 
-func syncExplicitRegionToProfileBindingParams(resolved *commandhandler.CommandRequest, normalized renderregion.Value) {
+func syncExplicitRegionToProfileBindingParams(resolved *pjskhandler.CommandRequest, normalized renderregion.Value) {
 	params, err := accountdata.DecodeProfileBindingParams(resolved.Params)
 	if err != nil {
 		return
@@ -703,7 +705,7 @@ func syncExplicitRegionToProfileBindingParams(resolved *commandhandler.CommandRe
 	}
 }
 
-func syncExplicitRegionToProfileSettingsParams(resolved *commandhandler.CommandRequest, normalized renderregion.Value) {
+func syncExplicitRegionToProfileSettingsParams(resolved *pjskhandler.CommandRequest, normalized renderregion.Value) {
 	params, err := accountdata.DecodeProfileSettingsParams(resolved.Params)
 	if err != nil {
 		return
@@ -810,24 +812,15 @@ func explicitRegionFromBotRequest(req BotCommandRequest) (string, bool) {
 	return "", false
 }
 
+// explicitRegionFromCommandText reports the region a "/<region>" prefix
+// names. It uses the same parser as the command handlers, so a prefix that
+// sets the region here is one the handler strips from the trigger.
 func explicitRegionFromCommandText(text string) (string, bool) {
-	text = strings.ToLower(strings.TrimSpace(text))
-	if text == "" {
+	region, _, ok := renderregion.CutCommandPrefix(text)
+	if !ok {
 		return "", false
 	}
-	for _, region := range []renderregion.Value{
-		renderregion.JP,
-		renderregion.CN,
-		renderregion.TW,
-		renderregion.KR,
-		renderregion.EN,
-	} {
-		prefix := "/" + region.String()
-		if strings.HasPrefix(text, prefix) {
-			return region.String(), true
-		}
-	}
-	return "", false
+	return region.String(), true
 }
 
 func extractBotCommandText(message onebot11.Message) string {
@@ -893,9 +886,9 @@ func botPathFamily(path string) string {
 	return path
 }
 
-func resolveBotCommand(requestCtx context.Context, message onebot11.Message, expectedPath string, req BotCommandRequest, botID string) (*commandhandler.CommandRequest, error) {
+func resolveBotCommand(requestCtx context.Context, message onebot11.Message, expectedPath string, req BotCommandRequest, botID string) (*pjskhandler.CommandRequest, error) {
 	messageType := botCommandMessageType(req.PlatformGroupID)
-	event := commandhandler.Event{
+	event := pjskhandler.Event{
 		Platform:    req.Platform,
 		MessageType: messageType,
 		Message:     message,
@@ -904,7 +897,7 @@ func resolveBotCommand(requestCtx context.Context, message onebot11.Message, exp
 	}
 
 	finishContext := commandtrace.MeasureOperation(requestCtx, "command.context_build")
-	ctx, err := commandhandler.BuildContext(requestCtx, event)
+	ctx, err := pjskhandler.BuildContext(requestCtx, event)
 	finishContext()
 	if err != nil {
 		return nil, fmt.Errorf("build command context: %w", err)
@@ -930,7 +923,7 @@ func resolveBotCommand(requestCtx context.Context, message onebot11.Message, exp
 	ctx.TriggerCmd = triggerCmd
 	ctx.ArgText = args
 	ctx.MessageType = messageType
-	executable, ok := matched.Handler.(commandhandler.CommandHandler)
+	executable, ok := matched.Handler.(pjskhandler.CommandHandler)
 	if !ok {
 		return nil, fmt.Errorf("registered handler %T does not implement the PJSK command interface", matched.Handler)
 	}
@@ -950,16 +943,16 @@ func resolveBotCommand(requestCtx context.Context, message onebot11.Message, exp
 	return resolved, nil
 }
 
-func botCommandMessageType(groupID string) commandhandler.MessageType {
+func botCommandMessageType(groupID string) pjskhandler.MessageType {
 	if groupID != "" {
-		return commandhandler.MessageTypeGroup
+		return pjskhandler.MessageTypeGroup
 	}
-	return commandhandler.MessageTypePrivate
+	return pjskhandler.MessageTypePrivate
 }
 
 func selectBotCommandMatch(requestCtx context.Context, message, expectedPath, matchedCommand string) (commandregistry.MatchedHandler, string, error) {
-	actual := commandregistry.MatchCommandHandler(message)
-	matched, ok := commandregistry.LookupCommandHandler(matchedCommand)
+	actual := pjskhandler.Commands().Match(message)
+	matched, ok := pjskhandler.Commands().Lookup(matchedCommand)
 	if shouldPreferMoreSpecificMessageMatch(message, matched, ok, actual) {
 		logger.WarnContext(requestCtx, "bot command matched route corrected", "corrected_command", actual.Command)
 		return actual, actual.Handler.GetPath(), nil
@@ -994,7 +987,7 @@ func resolveBotCommandArgs(message string, matched commandregistry.MatchedHandle
 	if ok {
 		return args, matched.Command, nil
 	}
-	actual := commandregistry.MatchCommandHandler(message)
+	actual := pjskhandler.Commands().Match(message)
 	if actual.Handler == nil || actual.Handler.IsDisabled() || actual.Handler.GetPath() != matched.Handler.GetPath() {
 		return "", "", &botValidationError{msg: fmt.Sprintf("message does not match matched_command: %s", matchedCommand)}
 	}

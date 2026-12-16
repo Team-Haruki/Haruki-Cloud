@@ -8,7 +8,6 @@ import (
 	"strings"
 	"unicode"
 
-	corehandler "haruki-cloud/internal/handler"
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/drawing"
@@ -336,7 +335,7 @@ func commandHelpPrimaryHandler(markdown, path string) (string, *HarukiSekaiComma
 	}
 	candidates = append(candidates, aliases...)
 	for _, command := range candidates {
-		matched, ok := corehandler.LookupCommandHandler(command)
+		matched, ok := Commands().Lookup(command)
 		if !ok {
 			continue
 		}
@@ -397,7 +396,7 @@ func commandHelpAliases(path string) []string {
 	routePath := commandHelpRoutePath(path)
 	seen := map[string]struct{}{}
 	var prefixes []string
-	for _, route := range corehandler.ListBotRoutes() {
+	for _, route := range Commands().ListBotRoutes() {
 		if strings.Trim(strings.TrimSpace(route.Path), "/") != routePath {
 			continue
 		}
@@ -437,7 +436,7 @@ func commandHelpAliases(path string) []string {
 }
 
 func commandHelpPrefixArgs(command string) []string {
-	matched, ok := corehandler.LookupCommandHandler(command)
+	matched, ok := Commands().Lookup(command)
 	if !ok {
 		return []string{}
 	}
@@ -505,7 +504,7 @@ func helpDocSpanCommand(span string) string {
 	if !strings.HasPrefix(span, "/") || span == "/" {
 		return ""
 	}
-	matched := corehandler.MatchCommandHandler(span)
+	matched := Commands().Match(span)
 	if matched.Handler == nil {
 		return ""
 	}

@@ -13,12 +13,12 @@ import (
 	"haruki-cloud/api"
 	botauth "haruki-cloud/api/bot/auth"
 	usersenttest "haruki-cloud/database/users/enttest"
-	commandregistry "haruki-cloud/internal/handler"
+	"haruki-cloud/internal/commandregistry"
 	"haruki-cloud/internal/i18n"
 	json "haruki-cloud/internal/jsonutil"
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/accountdata"
-	commandhandler "haruki-cloud/internal/pjsk/handler"
+	pjskhandler "haruki-cloud/internal/pjsk/handler"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 
 	"github.com/alicebob/miniredis/v2"
@@ -69,15 +69,15 @@ func testSharedCommandEncodingAndValidation(t *testing.T) {
 func testExplicitProfileRegionSynchronization(t *testing.T) {
 	t.Helper()
 	syncExplicitRegionToProfileParams(nil, "jp")
-	invalidRegion := &commandhandler.CommandRequest{Mode: accountdata.ProfileModeBindList, Params: []byte(`{"platform":"qq","platform_user_id":"1"}`)}
+	invalidRegion := &pjskhandler.CommandRequest{Mode: accountdata.ProfileModeBindList, Params: []byte(`{"platform":"qq","platform_user_id":"1"}`)}
 	syncExplicitRegionToProfileParams(invalidRegion, "invalid")
-	unknownMode := &commandhandler.CommandRequest{Mode: "other", Params: []byte(`{"unchanged":true}`)}
+	unknownMode := &pjskhandler.CommandRequest{Mode: "other", Params: []byte(`{"unchanged":true}`)}
 	syncExplicitRegionToProfileParams(unknownMode, "jp")
 	if string(unknownMode.Params) != `{"unchanged":true}` {
 		t.Fatalf("unknown mode params changed: %s", unknownMode.Params)
 	}
 
-	badBinding := &commandhandler.CommandRequest{Mode: accountdata.ProfileModeBindList, Params: []byte(`{`)}
+	badBinding := &pjskhandler.CommandRequest{Mode: accountdata.ProfileModeBindList, Params: []byte(`{`)}
 	syncExplicitRegionToProfileParams(badBinding, "en")
 	if string(badBinding.Params) != "{" {
 		t.Fatalf("invalid binding params changed: %s", badBinding.Params)
@@ -88,7 +88,7 @@ func testExplicitProfileRegionSynchronization(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal binding params: %v", err)
 	}
-	binding := &commandhandler.CommandRequest{Mode: accountdata.ProfileModeDefaultSet, Params: bindingRaw}
+	binding := &pjskhandler.CommandRequest{Mode: accountdata.ProfileModeDefaultSet, Params: bindingRaw}
 	syncExplicitRegionToProfileParams(binding, "en")
 	decodedBinding, err := accountdata.DecodeProfileBindingParams(binding.Params)
 	if err != nil {
@@ -98,7 +98,7 @@ func testExplicitProfileRegionSynchronization(t *testing.T) {
 		t.Fatalf("synchronized binding params = %+v", decodedBinding)
 	}
 
-	badSettings := &commandhandler.CommandRequest{Mode: accountdata.ProfileModeHideID, Params: []byte(`{`)}
+	badSettings := &pjskhandler.CommandRequest{Mode: accountdata.ProfileModeHideID, Params: []byte(`{`)}
 	syncExplicitRegionToProfileParams(badSettings, "tw")
 	if string(badSettings.Params) != "{" {
 		t.Fatalf("invalid settings params changed: %s", badSettings.Params)
@@ -109,7 +109,7 @@ func testExplicitProfileRegionSynchronization(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal settings params: %v", err)
 	}
-	settings := &commandhandler.CommandRequest{Mode: accountdata.ProfileModeShowID, Params: settingsRaw}
+	settings := &pjskhandler.CommandRequest{Mode: accountdata.ProfileModeShowID, Params: settingsRaw}
 	syncExplicitRegionToProfileParams(settings, "cn")
 	decodedSettings, err := accountdata.DecodeProfileSettingsParams(settings.Params)
 	if err != nil {

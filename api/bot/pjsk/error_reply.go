@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	"haruki-cloud/internal/core/upstreamerr"
-	commandregistry "haruki-cloud/internal/handler"
 	"haruki-cloud/internal/i18n"
+	pjskhandler "haruki-cloud/internal/pjsk/handler"
 	"haruki-cloud/utils/logger"
 	"haruki-cloud/utils/usererror"
 )
@@ -81,7 +81,7 @@ func helpTrigger(trigger string, echo bool) string {
 	if !strings.HasPrefix(trigger, "/") {
 		return ""
 	}
-	if matched := commandregistry.MatchCommandHandler(trigger); matched.Handler != nil {
+	if matched := pjskhandler.Commands().Match(trigger); matched.Handler != nil {
 		if command := strings.TrimSpace(matched.Command); command != "" {
 			return command
 		}

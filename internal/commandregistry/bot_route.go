@@ -1,4 +1,4 @@
-package handler
+package commandregistry
 
 import (
 	"slices"
@@ -6,8 +6,6 @@ import (
 )
 
 const DefaultBotCommandMode = "POST"
-
-var DefaultBotAdditionalParams []string
 
 type BotRoute struct {
 	Path              string
@@ -24,25 +22,27 @@ type botRouteEntry struct {
 	Commands map[string]struct{}
 }
 
-var botRouteRegistry = map[string]*botRouteEntry{}
+// ListBotRoutes returns the bot routes of every registered handler, sorted
+// by path.
+func (r *Registry) ListBotRoutes() []BotRoute {
+	if r == nil {
+		return nil
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 
-func ListBotRoutes() []BotRoute {
-	treeMutex.RLock()
-	defer treeMutex.RUnlock()
-
-	routes := make([]BotRoute, 0, len(botRouteRegistry))
-	for _, route := range botRouteRegistry {
+	routes := make([]BotRoute, 0, len(r.routes))
+	for _, route := range r.routes {
 		commands := make([]string, 0, len(route.Commands))
 		for command := range route.Commands {
 			commands = append(commands, command)
 		}
 		slices.Sort(commands)
 		routes = append(routes, BotRoute{
-			Path:             route.Path,
-			Module:           route.Module,
-			Commands:         commands,
-			CommandMode:      DefaultBotCommandMode,
-			AdditionalParams: slices.Clone(DefaultBotAdditionalParams),
+			Path:        route.Path,
+			Module:      route.Module,
+			Commands:    commands,
+			CommandMode: DefaultBotCommandMode,
 		})
 	}
 	slices.SortFunc(routes, func(a, b BotRoute) int {
@@ -51,7 +51,7 @@ func ListBotRoutes() []BotRoute {
 	return routes
 }
 
-func registerBotRouteLocked(module string, handler CommandHandler) {
+func (r *Registry) registerBotRouteLocked(module string, handler CommandHandler) {
 	if handler == nil || handler.IsDisabled() {
 		return
 	}
@@ -61,14 +61,14 @@ func registerBotRouteLocked(module string, handler CommandHandler) {
 		return
 	}
 
-	route := botRouteRegistry[path]
+	route := r.routes[path]
 	if route == nil {
 		route = &botRouteEntry{
 			Path:     path,
 			Module:   module,
 			Commands: map[string]struct{}{},
 		}
-		botRouteRegistry[path] = route
+		r.routes[path] = route
 	}
 	for _, command := range handler.GetCommands() {
 		route.Commands[command] = struct{}{}

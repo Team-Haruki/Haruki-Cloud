@@ -1,19 +1,9 @@
-package handler
+package commandregistry
 
 import (
 	"strings"
 	"testing"
 )
-
-func resetCommandRegistryForTest() {
-	treeMutex.Lock()
-	defer treeMutex.Unlock()
-	commandHandlerTree = handlerTreeNode{}
-	commandLookupRegistry = map[string]*lookupEntry{}
-	commandMatchRegistry = nil
-	botRouteRegistry = map[string]*botRouteEntry{}
-	maxDepth = 0
-}
 
 func TestMatchCommandPrefixDoesNotCrossMessageSeparatorWithoutCommandSeparator(t *testing.T) {
 	cases := []struct {
@@ -83,9 +73,7 @@ func TestMatchCommandPrefixDoesNotCrossMessageSeparatorWithoutCommandSeparator(t
 }
 
 func TestMatchCommandHandlerTreatsMessageSeparatorAsArgumentBoundary(t *testing.T) {
-	resetCommandRegistryForTest()
-	defer resetCommandRegistryForTest()
-
+	registry := New()
 	eventHandler := &CommandHandlerBase{
 		Commands: []string{"/event"},
 		Path:     "event",
@@ -96,10 +84,10 @@ func TestMatchCommandHandlerTreatsMessageSeparatorAsArgumentBoundary(t *testing.
 		Path:     "event/list",
 		Priority: DefaultPriority,
 	}
-	RegisterCommandHandler("test", eventHandler)
-	RegisterCommandHandler("test", eventsHandler)
+	registry.Register("test", eventHandler)
+	registry.Register("test", eventsHandler)
 
-	matched := MatchCommandHandler("/event saki")
+	matched := registry.Match("/event saki")
 	if matched.Command != "/event" {
 		t.Fatalf("matched command = %q, want /event", matched.Command)
 	}
@@ -107,11 +95,47 @@ func TestMatchCommandHandlerTreatsMessageSeparatorAsArgumentBoundary(t *testing.
 		t.Fatalf("arg text = %q, want saki", got)
 	}
 
-	matched = MatchCommandHandler("/events saki")
+	matched = registry.Match("/events saki")
 	if matched.Command != "/events" {
 		t.Fatalf("matched command = %q, want /events", matched.Command)
 	}
 	if got := strings.TrimSpace(string(matched.ArgText)); got != "saki" {
 		t.Fatalf("arg text = %q, want saki", got)
 	}
+}
+
+func TestRegistriesAreIndependent(t *testing.T) {
+	first := New()
+	second := New()
+	first.Register("test", &CommandHandlerBase{Commands: []string{"/event"}, Path: "event", Priority: DefaultPriority})
+
+	if first.Match("/event 1").Handler == nil {
+		t.Fatal("first registry does not match its own command")
+	}
+	if second.Match("/event 1").Handler != nil {
+		t.Fatal("second registry matched a command registered on the first")
+	}
+	if _, ok := second.Lookup("/event"); ok {
+		t.Fatal("second registry looked up a command registered on the first")
+	}
+	if routes := first.ListBotRoutes(); len(routes) != 1 || routes[0].Path != "event" || routes[0].Module != "test" {
+		t.Fatalf("first routes = %+v, want the event route", routes)
+	}
+	if routes := second.ListBotRoutes(); len(routes) != 0 {
+		t.Fatalf("second routes = %+v, want none", routes)
+	}
+}
+
+func TestNilRegistryMatchesNothing(t *testing.T) {
+	var registry *Registry
+	if registry.Match("/event").Handler != nil {
+		t.Fatal("nil registry matched a command")
+	}
+	if _, ok := registry.Lookup("/event"); ok {
+		t.Fatal("nil registry looked up a command")
+	}
+	if routes := registry.ListBotRoutes(); routes != nil {
+		t.Fatalf("nil registry routes = %+v, want nil", routes)
+	}
+	registry.LogTree()
 }

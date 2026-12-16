@@ -6,13 +6,11 @@ import (
 	"testing"
 
 	"haruki-cloud/ent/pjsk/schema"
-	corehandler "haruki-cloud/internal/handler"
 	json "haruki-cloud/internal/jsonutil"
 )
 
 func TestModularProfileCommandsAreNotRegistered(t *testing.T) {
-	EnsureCommandHandlersRegistered()
-	for _, route := range corehandler.ListBotRoutes() {
+	for _, route := range Commands().ListBotRoutes() {
 		if strings.HasPrefix(route.Path, "profile/modular/") {
 			t.Fatalf("retired route registered: %s", route.Path)
 		}

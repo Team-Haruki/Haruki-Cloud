@@ -992,31 +992,14 @@ func stripBirthdayMonitorCommand(message string) (string, bool, bool) {
 
 func stripBirthdayMonitorRegionPrefix(message string) (string, bool, string) {
 	trimmed := strings.TrimSpace(message)
-	if !strings.HasPrefix(trimmed, "/") {
+	region, rest, ok := renderregion.CutCommandPrefix(trimmed)
+	if !ok {
 		return "", false, trimmed
 	}
-	afterSlash := trimmed[1:]
-	for _, region := range []renderregion.Value{
-		renderregion.JP,
-		renderregion.TW,
-		renderregion.KR,
-		renderregion.EN,
-		renderregion.CN,
-	} {
-		prefix := region.String()
-		if len(afterSlash) < len(prefix) || !strings.EqualFold(afterSlash[:len(prefix)], prefix) {
-			continue
-		}
-		rest := afterSlash[len(prefix):]
-		rest = strings.TrimLeftFunc(rest, func(r rune) bool {
-			return r == '/' || r == ' ' || r == '\t'
-		})
-		if rest == "" {
-			return prefix, true, "/"
-		}
-		return prefix, true, "/" + rest
-	}
-	return "", false, trimmed
+	rest = strings.TrimLeftFunc(rest[1:], func(r rune) bool {
+		return r == '/' || r == ' ' || r == '\t'
+	})
+	return region.String(), true, "/" + rest
 }
 
 func parseDurationToken(token string) (int, bool) {

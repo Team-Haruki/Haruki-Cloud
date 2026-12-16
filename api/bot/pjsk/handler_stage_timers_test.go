@@ -9,7 +9,6 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/onebot11"
-	commandhandler "haruki-cloud/internal/pjsk/handler"
 )
 
 func stageOperationCount(snapshot commandtrace.Snapshot, name string) int {
@@ -66,7 +65,6 @@ func TestParseBotRequestStageTimers(t *testing.T) {
 }
 
 func TestResolveBotCommandStageTimers(t *testing.T) {
-	commandhandler.EnsureCommandHandlersRegistered()
 	ctx, trace := commandtrace.WithTrace(t.Context())
 	_, err := resolveBotCommand(ctx, onebot11.Message{onebot11.Text("/pjsktzHKT")}, "profile/timezone", BotCommandRequest{Platform: "qq", PlatformUserID: "12345", MatchedCommand: "/pjsktzHKT"}, testBotID)
 	if err != nil {

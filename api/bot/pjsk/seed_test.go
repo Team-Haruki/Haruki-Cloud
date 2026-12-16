@@ -11,7 +11,7 @@ import (
 	botDB "haruki-cloud/database/bot"
 	"haruki-cloud/database/bot/commandmanifest"
 	botenttest "haruki-cloud/database/bot/enttest"
-	commandhandler "haruki-cloud/internal/handler"
+	"haruki-cloud/internal/commandregistry"
 	pjskhandler "haruki-cloud/internal/pjsk/handler"
 
 	"entgo.io/ent"
@@ -22,7 +22,6 @@ func TestSeedCommandManifestsIncludesBirthdayMonitor(t *testing.T) {
 	ctx := context.Background()
 	client := botenttest.Open(t, "sqlite3", fmt.Sprintf("file:bot_manifest_birthday_%d?mode=memory&cache=shared&_fk=1", time.Now().UnixNano()))
 	defer client.Close()
-	pjskhandler.EnsureCommandHandlersRegistered()
 
 	if err := SeedCommandManifests(ctx, client); err != nil {
 		t.Fatalf("seed manifests: %v", err)
@@ -54,8 +53,6 @@ func TestSeedCommandManifestsIncludesBirthdayMonitor(t *testing.T) {
 }
 
 func TestCommandManifestRoutesMarksFeaturePolicyScopes(t *testing.T) {
-	pjskhandler.EnsureCommandHandlersRegistered()
-
 	scopes := commandManifestClientPolicyScopes()
 	want := map[string]string{
 		manifestKey(pjskhandler.BotModulePJSK, customProfileCommandPath):   customProfileClientPolicyScope,
@@ -82,7 +79,6 @@ func TestSeedCommandManifestsWritesOnlyChangedRows(t *testing.T) {
 	ctx := context.Background()
 	client := botenttest.Open(t, "sqlite3", fmt.Sprintf("file:bot_manifest_diff_%d?mode=memory&cache=shared&_fk=1", time.Now().UnixNano()))
 	defer client.Close()
-	pjskhandler.EnsureCommandHandlersRegistered()
 	counts := map[string]int{}
 	client.CommandManifest.Use(countingManifestHook(counts))
 
@@ -142,7 +138,7 @@ func TestSeedCommandManifestsWritesOnlyChangedRows(t *testing.T) {
 
 func TestManifestRowMatchesRouteTreatsNilAndEmptyAlike(t *testing.T) {
 	row := &botDB.CommandManifest{CommandMode: "POST", CommandPrefixes: []string{"/a"}, CommandAdditionalParams: []string{}}
-	route := commandhandler.BotRoute{CommandMode: "POST", Commands: []string{"/a"}}
+	route := commandregistry.BotRoute{CommandMode: "POST", Commands: []string{"/a"}}
 	if !manifestRowMatchesRoute(row, route) {
 		t.Fatal("nil and empty additional params should match")
 	}
@@ -171,7 +167,6 @@ func failingManifestHook(op ent.Op, err error) ent.Hook {
 
 func TestSeedCommandManifestsSurfacesStoreFailures(t *testing.T) {
 	ctx := context.Background()
-	pjskhandler.EnsureCommandHandlersRegistered()
 	wantErr := errors.New("store down")
 
 	// Bulk create failure on an empty table.

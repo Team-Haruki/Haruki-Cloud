@@ -82,7 +82,6 @@ func helpDefinitionLabels(markdown string) []string {
 // column. Shorten the label, move the detail after the colon, or write the
 // item without a colon.
 func TestHelpDefinitionLabelsFitTheKeyColumn(t *testing.T) {
-	EnsureCommandHandlersRegistered()
 	for _, key := range i18n.HelpDocKeys(i18n.DefaultLocale) {
 		path := strings.ReplaceAll(key, "_", "/")
 		if key == commandHelpGenericKey {

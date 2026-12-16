@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	registryhandler "haruki-cloud/internal/handler"
 	"haruki-cloud/internal/pjsk/accountdata"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/utils/usererror"
@@ -105,11 +104,10 @@ func TestModerationFailureHidesUntypedCauses(t *testing.T) {
 }
 
 func TestGlobalKillCommandRemoved(t *testing.T) {
-	EnsureCommandHandlersRegistered()
-	if _, ok := registryhandler.LookupCommandHandler("/kill"); ok {
+	if _, ok := Commands().Lookup("/kill"); ok {
 		t.Fatal("removed kill command is still registered")
 	}
-	if _, ok := registryhandler.LookupCommandHandler("/back"); !ok {
+	if _, ok := Commands().Lookup("/back"); !ok {
 		t.Fatal("back command is missing")
 	}
 	_, err := executeGlobalModeration(&RequestContext{

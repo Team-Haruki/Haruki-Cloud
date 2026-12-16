@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	corehandler "haruki-cloud/internal/handler"
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/subscription"
@@ -68,7 +67,6 @@ func helpDocMarkdown(t *testing.T, key string) string {
 // shows in backticks can actually be sent. Fix the document, or register the
 // documented spelling as an alias when that is unambiguous.
 func TestHelpDocTriggersAreRegistered(t *testing.T) {
-	EnsureCommandHandlersRegistered()
 	var findings []string
 	for _, key := range i18n.HelpDocKeys(i18n.DefaultLocale) {
 		for _, trigger := range helpDocTriggers(helpDocMarkdown(t, key)) {
@@ -89,10 +87,9 @@ func sortedStrings(values []string) []string {
 // TestEveryRouteHasHelpDoc checks that each registered bot route has its own
 // help document (locales/<locale>/help/<route path with / as _>.md).
 func TestEveryRouteHasHelpDoc(t *testing.T) {
-	EnsureCommandHandlersRegistered()
 	var findings []string
 	paths := []string{BirthdayMonitorHelpPath}
-	for _, route := range corehandler.ListBotRoutes() {
+	for _, route := range Commands().ListBotRoutes() {
 		paths = append(paths, route.Path)
 	}
 	for _, path := range paths {
@@ -111,7 +108,7 @@ func helpDocRouteKeys() map[string]string {
 		commandHelpDocKey(mysekaiBlueprintHelpPath): commandHelpRoutePath(mysekaiBlueprintHelpPath),
 		commandHelpDocKey(BirthdayMonitorHelpPath):  BirthdayMonitorHelpPath,
 	}
-	for _, route := range corehandler.ListBotRoutes() {
+	for _, route := range Commands().ListBotRoutes() {
 		keys[commandHelpDocKey(route.Path)] = strings.Trim(route.Path, "/")
 	}
 	return keys
@@ -120,7 +117,6 @@ func helpDocRouteKeys() map[string]string {
 // TestEveryHelpDocIsReachable rejects help documents that no route shows, so
 // no copy is kept that users can never see.
 func TestEveryHelpDocIsReachable(t *testing.T) {
-	EnsureCommandHandlersRegistered()
 	reachable := helpDocRouteKeys()
 	for _, locale := range i18n.Locales() {
 		for _, key := range i18n.HelpDocKeys(locale) {
@@ -261,7 +257,6 @@ func helpExampleEvent(example string) Event {
 // through the command parser: it must reach the document's own route and be
 // accepted, so the help never teaches a command that fails.
 func TestHelpDocExamplesParse(t *testing.T) {
-	EnsureCommandHandlersRegistered()
 	routes := helpDocRouteKeys()
 	for _, key := range i18n.HelpDocKeys(i18n.DefaultLocale) {
 		route := routes[key]
@@ -297,7 +292,6 @@ func TestHelpDocTriggerExtraction(t *testing.T) {
 	if !slices.Equal(got, []string{"/查曲 <歌曲名> [难度]", "/jp查曲"}) {
 		t.Fatalf("helpDocTriggers() = %v", got)
 	}
-	EnsureCommandHandlersRegistered()
 	for trigger, want := range map[string]bool{
 		"/查曲":         true,
 		"/jp查曲 tyw":   true,
@@ -353,7 +347,6 @@ var catalogCommandPattern = regexp.MustCompile(`(?:^|[\s“「（，、：；])(
 // TestCatalogCommandsAreRegistered checks that every slash command a catalog
 // message tells users to send is registered, like the help documents.
 func TestCatalogCommandsAreRegistered(t *testing.T) {
-	EnsureCommandHandlersRegistered()
 	var findings []string
 	for _, entry := range i18n.Entries(i18n.DefaultLocale) {
 		for _, match := range catalogCommandPattern.FindAllStringSubmatch(entry.Text, -1) {

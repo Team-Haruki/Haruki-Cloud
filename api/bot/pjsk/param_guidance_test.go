@@ -4,17 +4,15 @@ import (
 	"strings"
 	"testing"
 
-	commandregistry "haruki-cloud/internal/handler"
-	commandhandler "haruki-cloud/internal/pjsk/handler"
+	pjskhandler "haruki-cloud/internal/pjsk/handler"
 )
 
 // TestRouteGuidanceKeysAreRegisteredRoutes keeps the guidance table in step
 // with the router: a renamed or removed route must not leave guidance that
 // can never be shown.
 func TestRouteGuidanceKeysAreRegisteredRoutes(t *testing.T) {
-	commandhandler.EnsureCommandHandlersRegistered()
 	routes := map[string]bool{}
-	for _, route := range commandregistry.ListBotRoutes() {
+	for _, route := range pjskhandler.Commands().ListBotRoutes() {
 		routes[strings.Trim(route.Path, "/")] = true
 	}
 	for path := range routeGuidance {

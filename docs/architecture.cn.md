@@ -29,7 +29,7 @@
 > 2026-04-18 补充：
 > 1. `internal/pjsk/handler/sekai/` 子包已扁平化至 `internal/pjsk/handler/`；所有 `bridge_*.go` 分发文件已删除，执行逻辑合并进各命令文件。
 > 2. `internal/pjsk/onebot11/` 已上移至 `internal/onebot11/`（通用工具包，不专属 pjsk）。
-> 3. `internal/handler/` 新增统一命令注册表（`handler.go` + `bot_route.go`）。
+> 3. 新增统一命令注册表（现为 `internal/commandregistry/`：`registry.go` + `bot_route.go`）。
 > 4. `internal/pjsk/parser/global_resolver.go` 已删除。
 >
 > 2026-04-09 补充：
@@ -89,12 +89,12 @@ Haruki-Cloud/
 │
 ├── internal/                     # ── 内部业务逻辑（不对外暴露） ──
 │   ├── cluster/                  #   只读写保护（EnsureWritable）；node.read_only 只在 internal/server 读取后注入
+│   ├── commandregistry/          #   统一命令注册表（Registry 值：trie + bot route；PJSK 命令表见 pjsk/handler.Commands()）
 │   ├── core/crypto/              #   Noise NK 协议加密工具（含多 key 密钥环）
 │   ├── core/urlhost/             #   按节点选择公开主机（image_cache.hosts / assets_base_urls）
 │   ├── core/trustsign/           #   Ed25519 分离载荷签名契约（keyset / manifest / release）
 │   ├── core/upstream/            #   上游连接池 / Transport
 │   ├── core/upstreamerr/         #   上游错误分类（跨仓库错误约定 + 契约测试）
-│   ├── handler/                  #   统一命令注册表（handler.go + bot_route.go）
 │   ├── i18n/                     #   全部用户文案：locales/<语言>/*.toml 目录 + help/*.md 帮助文档（见 docs/i18n.md）
 │   ├── identity/                 #   平台用户身份解析
 │   ├── jsonutil/                 #   JSON 门面（json/v2 引擎 + v1 兼容语义）
@@ -111,10 +111,10 @@ Haruki-Cloud/
 │       ├── drawing/              #     Drawing API 客户端、C13 指令头、ArtifactRef、渲染缓存
 │       ├── eventutil/            #     活动工具
 │       ├── filteralias/          #     属性/筛选关键词别名表
-│       ├── handler/              #     命令注册、端点归属、执行桥接
+│       ├── handler/              #     PJSK 命令表（Commands()）、端点归属、执行桥接
 │       ├── meta/                 #     元数据工具
 │       ├── parser/               #     指令解析与提取能力
-│       ├── region/               #     区服类型定义；Parse 只接受 jp/en/tw/kr/cn
+│       ├── region/               #     区服类型定义；Parse 只接受 jp/en/tw/kr/cn；CutCommandPrefix 是唯一的 /<区服> 前缀解析
 │       ├── requestbuilder/       #     请求构建器
 │       ├── sekai/                #     上游 Sekai/Toolbox HTTP 客户端
 │       ├── subscription/         #     订阅推送（MySekai 生日等）
@@ -545,7 +545,7 @@ Bot 客户端
        │
        ▼ BuildContext()   ←── 从消息段提取纯文本参数 + at 列表
        │
-       ▼ MatchCommandHandler(ctx.GetArgs())
+       ▼ pjskhandler.Commands().Match(ctx.GetArgs())
        │
        ▼ 校验 registry 命中结果 == matched_command，且 handler.path == 当前端点
        │
@@ -756,17 +756,17 @@ internal/pjsk/parser/
 ### 8.2 handler — 指令处理
 
 ```
-internal/handler/                 # 统一命令注册表
-├── handler.go                    # 路由元数据、命令注册、manifest 分发
-└── bot_route.go                  # Bot route 类型定义
+internal/commandregistry/         # 统一命令注册表（Registry 值，无包级状态）
+├── registry.go                   # Trie、命令匹配（Match / Lookup）、参数截取
+└── bot_route.go                  # Bot route 类型与 ListBotRoutes
 
 internal/onebot11/                # OneBot11 协议工具（已从 pjsk 上移）
 ├── segment.go                    # 消息段类型与构造器
 └── parse.go                      # CQ 码解析
 
 internal/pjsk/handler/            # PJSK 功能命令（已扁平化，无子包）
-├── handler.go                    # Trie 注册、命令匹配、参数截取
-├── sekai_registry.go             # 各命令注册入口
+├── handler.go                    # CommandHandler 接口（在 commandregistry 的基础上加 Handle）
+├── sekai_registry.go             # NewCommandRegistry / Commands()、区服前缀与开关参数解析
 ├── command_executor.go           # 执行器绑定
 ├── command_request.go            # 类型化命令输入
 ├── execute_prelude.go            # 统一执行前置（封禁检查、区服默认值、时区、上下文构建）
@@ -784,6 +784,10 @@ internal/pjsk/handler/            # PJSK 功能命令（已扁平化，无子包
 ├── resolver_*.go                 # 各类解析器（snapshot, profiles, targets, character 等）
 └── *_test.go                     # 测试文件
 ```
+
+**命令表：** `pjskhandler.Commands()` 返回唯一的 PJSK 命令表，首次使用时由 `NewCommandRegistry()` 构建（Bot 路由注册时即构建，缺执行器的命令在启动时 panic），之后只读；Bot API 的匹配、manifest 同步和帮助文档的别名都读它。测试需要隔离的注册表时调用 `NewCommandRegistry()` 或 `commandregistry.New()`。包导入约定：`internal/commandregistry` 不加别名，`internal/pjsk/handler` 在包外统一别名为 `pjskhandler`。
+
+**区服前缀：** `/<区服>` 前缀（如 `/jpsk`、`/CN查卡`）只由 `region.CutCommandPrefix` 解析，不区分大小写，按 rune 用 `unicode.ToLower` 比较（与命令 trie 一致）。Bot API 的显式区服（`explicitRegionFromCommandText`）、命令 handler 的前缀剥离（`resolveSekaiTrigger`，只认该 handler 支持的区服）和生日监听的解析（`ParseBirthdayMonitorCommand`）都调用它，所以 API 认作显式区服的前缀，handler 一定会剥掉。
 
 **设计说明：** 原有的 `bridge_*.go` 分发层和 `sekai/` 子包已在 2026-04-18 的 handler 重构中合并。每个命令文件（如 `card.go`、`music.go`）现在同时包含解析逻辑和执行逻辑，不再需要中间桥梁层。`execute_prelude.go` 提供统一的执行前置处理（封禁检查、区服默认值、时区设置），各命令执行器直接返回 `onebot11.Message`。
 

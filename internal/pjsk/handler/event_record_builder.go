@@ -2,6 +2,7 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"haruki-cloud/internal/i18n"
 	"sort"
@@ -17,6 +18,7 @@ import (
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	renderprovider "haruki-cloud/internal/pjsk/render/provider"
 	rendersnapshot "haruki-cloud/internal/pjsk/render/snapshot"
+	"haruki-cloud/utils/usererror"
 )
 
 type eventMasterEntry = map[string]any
@@ -112,10 +114,16 @@ func eventRecordRanks(rawData *rendersnapshot.RawUserData) map[int]int {
 }
 
 func (b *eventRecordBuilder) loadMasterData() error {
+	if b.rc.App.Sekai == nil {
+		return usererror.Misconfigured(errors.New("event record unavailable: sekai client not configured"))
+	}
 	eventEntities, err := b.rc.App.Sekai.Event.Query().
 		Where(eventdb.ServerRegionEQ(b.region.String())).
 		All(b.rc.Ctx)
-	if err != nil || len(eventEntities) == 0 {
+	if err != nil {
+		return usererror.Unavailable(i18n.FeatureGameData, fmt.Errorf("event record: query event master data: %w", err))
+	}
+	if len(eventEntities) == 0 {
 		return fmt.Errorf("event master data not available")
 	}
 	b.eventMaster = make(map[int]eventMasterEntry, len(eventEntities))

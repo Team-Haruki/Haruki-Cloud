@@ -110,7 +110,11 @@ func TestMysekaiShopImageKeepsColdAndWarmReferences(t *testing.T) {
 			if got := pipelineOperation(trace, "drawing.artifact_fetch"); got.Count != 0 {
 				t.Fatalf("reference-only result fetched an artifact: %+v", got)
 			}
-			data, err := client.GenerateMysekaiShop(request)
+			image, err = client.GenerateMysekaiShopImage(request)
+			if err != nil {
+				t.Fatalf("second render: %v", err)
+			}
+			data, err := image.Bytes(ctx)
 			if err != nil || !bytes.Equal(data, objects.data) || objects.gets.Load() != 1 {
 				t.Fatalf("legacy bytes: len=%d gets=%d err=%v", len(data), objects.gets.Load(), err)
 			}
@@ -154,7 +158,7 @@ func TestCostumeImagePrepareRunsOnlyOnMiss(t *testing.T) {
 	index.warm.Store(false)
 	cacheRequest = map[string]any{"variant": "uncached"}
 	want := errors.New("prepare failed")
-	_, err = client.GenerateCostumeDetailWithPrepareImage(cacheRequest, &CostumeDetailRequest{}, func(any) error { return want })
+	_, err = client.GenerateCostumeDetailWithContextPrepareImage(cacheRequest, &CostumeDetailRequest{}, func(context.Context, any) error { return want })
 	if !errors.Is(err, want) || renders.Load() != 1 {
 		t.Fatalf("prepare error=%v renders=%d", err, renders.Load())
 	}

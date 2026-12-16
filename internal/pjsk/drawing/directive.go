@@ -167,23 +167,11 @@ func (c *HarukiDrawingClient) activeDirective() *renderDirective {
 	return d
 }
 
-// postUncached is attach point B: the deliberately uncached endpoints send
-// the full directive with X-Haruki-Cache-Store: 0 when allow-listed.
-func (c *HarukiDrawingClient) postUncached(endpoint string, body any) ([]byte, error) {
-	image, err := c.postUncachedResult(endpoint, body, false)
-	if err != nil {
-		return nil, err
-	}
-	return image.data, nil
-}
-
-// postUncachedImage is postUncached for image callers: on a store-ref path it
-// asks Drawing for a store-ref and returns the ref instead of bytes.
+// postUncachedImage is attach point B: the deliberately uncached endpoints
+// send the full directive with X-Haruki-Cache-Store: 0 when allow-listed. On
+// a store-ref path it asks Drawing for a store-ref and returns the ref
+// instead of bytes.
 func (c *HarukiDrawingClient) postUncachedImage(endpoint string, body any) (ImageResult, error) {
-	return c.postUncachedResult(endpoint, body, true)
-}
-
-func (c *HarukiDrawingClient) postUncachedResult(endpoint string, body any, acceptRef bool) (ImageResult, error) {
 	var requestCtx context.Context
 	if c != nil {
 		requestCtx = c.requestCtx
@@ -200,7 +188,7 @@ func (c *HarukiDrawingClient) postUncachedResult(endpoint string, body any, acce
 		data, err := c.WithContext(requestCtx).postPrepared(endpoint, prepared)
 		return ImageBytes(data), err
 	}
-	d.StoreRef = acceptRef && c.artifact.storeRefFor(d.APIPath)
+	d.StoreRef = c.artifact.storeRefFor(d.APIPath)
 	data, err := c.WithContext(withDirective(requestCtx, d)).postPrepared(endpoint, prepared)
 	if err != nil {
 		return ImageResult{}, err

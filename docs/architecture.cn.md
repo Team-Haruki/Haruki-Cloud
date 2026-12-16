@@ -649,7 +649,7 @@ Cloud 的处理：
 
 **字节与暂存。** 渲染缓存只在 `render_index.lookup_enabled` 打开且索引可用时启用；`ImageResult` 要么携带字节，要么携带 ArtifactRef（只有字节消费者调用 `Bytes(ctx)` 时才从 `image_cache` 槽位或主机读回）。暂存缓存最多 128 项、64 MiB，有效期不超过 120 秒与业务 TTL；新 ArtifactRef 暂存节点提示，即使 Drawing 已写入索引也保留到该期限。索引保存短期有效的 writer node 提示，使其他 Cloud 实例优先访问刚写入的节点。Drawing 响应明确 `Cache-Store: 0` 时不进入持久或暂存缓存。
 
-Bot 命令和生日推送使用控制器的 `Render*Image` 与 Drawing 客户端的 `Generate*Image` 入口，将 `ImageResult` 保留到消息构建阶段；多图结果逐张选择公开 URL。旧 `[]byte` 入口保留兼容，通过 `Bytes(ctx)` 读取图片。没有可用公开主机时也会读取字节，沿用图片存储回退。活动详情与别名列表继续不缓存（启用 store-ref 且未写 `store_ref.paths` 时活动详情的 `Generate*Image` 入口返回 store-ref，别名列表需列入 `store_ref.paths`；旧 `[]byte` 入口从不请求 store-ref）。
+Bot 命令和生日推送使用控制器的 `Render*Image` 与 Drawing 客户端的 `Generate*Image` 入口，将 `ImageResult` 保留到消息构建阶段；多图结果逐张选择公开 URL。控制器与 Drawing 客户端只提供 `ImageResult` 入口（另有不发请求的 `Build*Request` 载荷构建方法），需要字节的调用方自行调用 `Bytes(ctx)`。没有可用公开主机时也会读取字节，沿用图片存储回退。活动详情与别名列表继续不缓存（启用 store-ref 且未写 `store_ref.paths` 时活动详情的 `Generate*Image` 入口返回 store-ref，别名列表需列入 `store_ref.paths`）。
 
 命令计时中，`drawing.http` 是 Drawing 请求的完整往返；`drawing.artifact_fetch` 单独统计引用转为字节时的等待与下载，`drawing.artifact_store` 与 `drawing.artifact_public` 分别统计对象存储读取和公开主机读取。共享下载的内部操作会并入各等待请求的 trace，因此这些操作时长可能重叠，不能直接相加作为总耗时。直接返回图片引用的路径没有图片下载操作。
 

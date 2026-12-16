@@ -154,14 +154,14 @@ func TestNewUncachedDirectiveDropsUnkeyableAndNonAllowListed(t *testing.T) {
 }
 
 // Attach point C is deliberately not taken: every rule-disabled endpoint must
-// reach Drawing through postUncached, never through cachedPost.
+// reach Drawing through postUncachedImage, never through cachedPostImage.
 func TestRenderCacheDisabledEndpointsUsePostUncached(t *testing.T) {
-	source, err := os.ReadFile("client.go")
+	source, err := os.ReadFile("client_images.go")
 	if err != nil {
 		t.Fatal(err)
 	}
 	callSites := map[string]bool{}
-	for _, match := range regexp.MustCompile(`c\.postUncached\("([^"]+)"`).FindAllStringSubmatch(string(source), -1) {
+	for _, match := range regexp.MustCompile(`c\.postUncachedImage\("([^"]+)"`).FindAllStringSubmatch(string(source), -1) {
 		callSites[match[1]] = true
 	}
 	if len(callSites) != 2 {
@@ -169,7 +169,7 @@ func TestRenderCacheDisabledEndpointsUsePostUncached(t *testing.T) {
 	}
 	for endpoint := range renderCacheDisabledEndpoints {
 		if !callSites[endpoint] {
-			t.Fatalf("disabled endpoint %s is not a postUncached call site", endpoint)
+			t.Fatalf("disabled endpoint %s is not a postUncachedImage call site", endpoint)
 		}
 	}
 	entries, err := os.ReadDir(".")

@@ -2,6 +2,7 @@ package drawing
 
 import (
 	"fmt"
+	"haruki-cloud/internal/testutil"
 	"testing"
 )
 
@@ -30,7 +31,7 @@ func BenchmarkImageResultPipeline(b *testing.B) {
 								b.Fatalf("image ref=%v err=%v", image.Ref(), err)
 							}
 						} else {
-							data, err := client.GenerateMysekaiShop(request)
+							data, err := testutil.ImageBytes(client.GenerateMysekaiShopImage(request))
 							if err != nil || len(data) != size {
 								b.Fatalf("image len=%d err=%v", len(data), err)
 							}

@@ -43,7 +43,7 @@ func TestDrawingSKLimiterLimitsDifferentCacheMisses(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := client.RenderWithCache("/api/pjsk/sk/query", map[string]any{
+			_, err := testRenderWithCache(client, "/api/pjsk/sk/query", map[string]any{
 				"region": "CN",
 				"rank":   rank,
 			}, render)
@@ -76,14 +76,14 @@ func TestDrawingSKLimiterDoesNotRunOnCacheHit(t *testing.T) {
 	}))
 	req := map[string]any{"region": "CN", "rank": 100}
 	var renders atomic.Int32
-	first, err := client.RenderWithCache("/api/pjsk/sk/query", req, func(any) ([]byte, error) {
+	first, err := testRenderWithCache(client, "/api/pjsk/sk/query", req, func(any) ([]byte, error) {
 		renders.Add(1)
 		return []byte("cached-image"), nil
 	})
 	if err != nil {
 		t.Fatalf("first render failed: %v", err)
 	}
-	second, err := client.RenderWithCache("/api/pjsk/sk/query", req, func(any) ([]byte, error) {
+	second, err := testRenderWithCache(client, "/api/pjsk/sk/query", req, func(any) ([]byte, error) {
 		renders.Add(1)
 		return nil, errors.New("cache hit should not render")
 	})
@@ -106,7 +106,7 @@ func TestDrawingSKLimiterRespectsContextTimeout(t *testing.T) {
 	release := make(chan struct{})
 	started := make(chan struct{})
 	go func() {
-		_, _ = client.RenderWithCache("/api/pjsk/sk/query", map[string]any{"region": "CN", "rank": 1}, func(any) ([]byte, error) {
+		_, _ = testRenderWithCache(client, "/api/pjsk/sk/query", map[string]any{"region": "CN", "rank": 1}, func(any) ([]byte, error) {
 			close(started)
 			<-release
 			return []byte("image"), nil
@@ -119,7 +119,7 @@ func TestDrawingSKLimiterRespectsContextTimeout(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	_, err := client.WithContext(ctx).RenderWithCache("/api/pjsk/sk/query", map[string]any{"region": "CN", "rank": 2}, func(any) ([]byte, error) {
+	_, err := testRenderWithCache(client.WithContext(ctx), "/api/pjsk/sk/query", map[string]any{"region": "CN", "rank": 2}, func(any) ([]byte, error) {
 		return []byte("unexpected"), nil
 	})
 	close(release)

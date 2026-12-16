@@ -159,46 +159,6 @@ func (c *HarukiDrawingClient) WithContext(ctx context.Context) *HarukiDrawingCli
 	return &clone
 }
 
-func (c *HarukiDrawingClient) RenderWithCache(endpoint string, request any, render func(any) ([]byte, error)) ([]byte, error) {
-	return c.renderWithCacheRequestAndPrepare(endpoint, request, request, nil, func(_ context.Context, prepared any) ([]byte, error) {
-		return render(prepared)
-	}, true)
-}
-
-func (c *HarukiDrawingClient) RenderWithCacheAndPrepare(endpoint string, request any, prepare func(any) error, render func(any) ([]byte, error)) ([]byte, error) {
-	return c.renderWithCacheRequestAndPrepare(endpoint, request, request, func(_ context.Context, prepared any) error {
-		if prepare == nil {
-			return nil
-		}
-		return prepare(prepared)
-	}, func(_ context.Context, prepared any) ([]byte, error) {
-		return render(prepared)
-	}, true)
-}
-
-func (c *HarukiDrawingClient) RenderWithCacheRequestAndPrepare(endpoint string, cacheRequest any, renderRequest any, prepare func(any) error, render func(any) ([]byte, error)) ([]byte, error) {
-	return c.renderWithCacheRequestAndPrepare(endpoint, cacheRequest, renderRequest, func(_ context.Context, prepared any) error {
-		if prepare == nil {
-			return nil
-		}
-		return prepare(prepared)
-	}, func(_ context.Context, prepared any) ([]byte, error) {
-		return render(prepared)
-	}, false)
-}
-
-func (c *HarukiDrawingClient) renderWithCacheRequestAndPrepare(endpoint string, cacheRequest any, renderRequest any, prepare func(context.Context, any) error, render func(context.Context, any) ([]byte, error), sameRequest bool) ([]byte, error) {
-	image, err := c.renderImageWithCacheRequestAndPrepare(endpoint, cacheRequest, renderRequest, prepare, render, sameRequest)
-	if err != nil {
-		return nil, err
-	}
-	var ctx context.Context
-	if c != nil {
-		ctx = c.requestCtx
-	}
-	return image.Bytes(ctx)
-}
-
 func (c *HarukiDrawingClient) renderImageWithCacheRequestAndPrepare(endpoint string, cacheRequest any, renderRequest any, prepare func(context.Context, any) error, render func(context.Context, any) ([]byte, error), sameRequest bool) (ImageResult, error) {
 	var requestCtx context.Context
 	if c != nil {
@@ -761,300 +721,39 @@ func drawingResponseIndicatesInsufficientData(code string, body []byte) bool {
 	return upstreamerr.MatchMessage(upstreamerr.ServiceRender, string(body)) == upstreamerr.KindDataInsufficient
 }
 
-func (c *HarukiDrawingClient) cachedPost(endpoint string, body any) ([]byte, error) {
-	return c.renderWithCacheRequestAndPrepare(endpoint, body, body, nil, func(renderCtx context.Context, prepared any) ([]byte, error) {
-		return c.WithContext(renderCtx).postPrepared(endpoint, prepared)
-	}, true)
-}
-
 // =========================== Music API ===========================
-
-func (c *HarukiDrawingClient) GenerateMusicDetail(req *MusicDetailRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/music/detail", req)
-}
-
-func (c *HarukiDrawingClient) GenerateMusicBriefList(req *MusicBriefListRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/music/brief-list", req)
-}
-
-func (c *HarukiDrawingClient) GenerateMusicList(req *MusicListRequest, showID bool, showLeak bool) ([]byte, error) {
-	// Query params: show_id, show_leak
-	endpoint := fmt.Sprintf("/api/pjsk/music/list?show_id=%v&show_leak=%v", showID, showLeak)
-	return c.cachedPost(endpoint, req)
-}
-
-func (c *HarukiDrawingClient) GeneratePlayProgress(req *PlayProgressRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/music/progress", req)
-}
-
-func (c *HarukiDrawingClient) GenerateDetailMusicRewards(req *DetailMusicRewardsRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/music/rewards/detail", req)
-}
-
-func (c *HarukiDrawingClient) GenerateBasicMusicRewards(req *BasicMusicRewardsRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/music/rewards/basic", req)
-}
 
 // =========================== Profile API ===========================
 
-func (c *HarukiDrawingClient) GenerateProfile(req *ProfileRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/profile", req)
-}
-
-func (c *HarukiDrawingClient) GenerateCustomProfileCard(req *CustomProfileCardRenderRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/profile/custom-profile-card", req)
-}
-
 // =========================== Card API ===========================
-
-func (c *HarukiDrawingClient) GenerateCardDetail(req *CardDetailRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/card/detail", req)
-}
-
-func (c *HarukiDrawingClient) GenerateCardList(req *CardListRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/card/list", req)
-}
-
-func (c *HarukiDrawingClient) GenerateCardBox(req *CardBoxRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/card/box", req)
-}
 
 // =========================== Costume API ===========================
 
-func (c *HarukiDrawingClient) GenerateCostumeList(req *CostumeListRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/costume/list", req)
-}
-
-func (c *HarukiDrawingClient) GenerateCostumeDetail(req *CostumeDetailRequest) ([]byte, error) {
-	return c.cachedPost(costumeDetailEndpoint, req)
-}
-
-func (c *HarukiDrawingClient) GenerateCostumeDetailWithPrepare(cacheReq any, req *CostumeDetailRequest, prepare func(any) error) ([]byte, error) {
-	return c.GenerateCostumeDetailWithContextPrepare(cacheReq, req, func(_ context.Context, prepared any) error {
-		if prepare == nil {
-			return nil
-		}
-		return prepare(prepared)
-	})
-}
-
-func (c *HarukiDrawingClient) GenerateCostumeDetailWithContextPrepare(cacheReq any, req *CostumeDetailRequest, prepare func(context.Context, any) error) ([]byte, error) {
-	return c.renderWithCacheRequestAndPrepare(costumeDetailEndpoint, cacheReq, req, prepare, func(renderCtx context.Context, prepared any) ([]byte, error) {
-		return c.WithContext(renderCtx).postPrepared(costumeDetailEndpoint, prepared)
-	}, false)
-}
-
 // =========================== Deck API ===========================
-
-func (c *HarukiDrawingClient) GenerateDeckRecommendation(req *DeckRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/deck/recommend", req)
-}
 
 // =========================== Education API ===========================
 
-func (c *HarukiDrawingClient) GenerateChallengeLiveDetails(req *ChallengeLiveDetailsRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/education/challenge-live", req)
-}
-
-func (c *HarukiDrawingClient) GeneratePowerBonusDetail(req *PowerBonusDetailRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/education/power-bonus", req)
-}
-
-func (c *HarukiDrawingClient) GenerateAreaItemUpgradeMaterials(req *AreaItemUpgradeMaterialsRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/education/area-item", req)
-}
-
-func (c *HarukiDrawingClient) GenerateBonds(req *BondsRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/education/bonds", req)
-}
-
-func (c *HarukiDrawingClient) GenerateLeaderCount(req *LeaderCountRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/education/leader-count", req)
-}
-
-func (c *HarukiDrawingClient) GenerateCharacterMissionOverview(req *CharacterMissionOverviewRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/education/character-mission-overview", req)
-}
-
-func (c *HarukiDrawingClient) GenerateCharacterMissionAll(req *CharacterMissionAllRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/education/character-mission-all", req)
-}
-
 // =========================== Inventory API ===========================
-
-func (c *HarukiDrawingClient) GenerateInventoryList(req *InventoryListRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/inventory/list", req)
-}
 
 // =========================== Event API ===========================
 
-func (c *HarukiDrawingClient) GenerateEventDetail(req *EventDetailRequest) ([]byte, error) {
-	return c.postUncached("/api/pjsk/event/detail", req)
-}
-
-func (c *HarukiDrawingClient) GenerateEventRecord(req *EventRecordRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/event/record", req)
-}
-
-func (c *HarukiDrawingClient) GenerateEventList(req *EventListRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/event/list", req)
-}
-
-func (c *HarukiDrawingClient) GenerateEventPlanner(req *EventPlannerRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/event/planner", req)
-}
-
 // =========================== VLive API ===========================
-
-func (c *HarukiDrawingClient) GenerateVLiveList(req *VLiveListRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/vlive/list", req)
-}
-
-func (c *HarukiDrawingClient) GenerateVLiveDetail(req *VLiveDetailRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/vlive/detail", req)
-}
 
 // =========================== Gacha API ===========================
 
-func (c *HarukiDrawingClient) GenerateGachaList(req *GachaListRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/gacha/list", req)
-}
-
-func (c *HarukiDrawingClient) GenerateGachaDetail(req *GachaDetailRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/gacha/detail", req)
-}
-
 // =========================== Honor API ===========================
-
-func (c *HarukiDrawingClient) GenerateHonor(req *HonorRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/honor", req)
-}
 
 // =========================== Misc API ===========================
 
-func (c *HarukiDrawingClient) GenerateCharacterBirthday(req *CharaBirthdayRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/misc/chara-birthday", req)
-}
-
-func (c *HarukiDrawingClient) GenerateAliasList(req *AliasListRequest) ([]byte, error) {
-	// Alias-list watermarks include request DT, so we intentionally bypass the
-	// render cache here to avoid serving stale timestamps.
-	return c.postUncached("/api/pjsk/misc/alias-list", req)
-}
-
-func (c *HarukiDrawingClient) GenerateCommandHelp(req *CommandHelpRenderRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/help/render", req)
-}
-
 // =========================== MySekai API ===========================
-
-func (c *HarukiDrawingClient) GenerateMysekaiResource(req *MysekaiResourceRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/mysekai/resource", req)
-}
-
-func (c *HarukiDrawingClient) GenerateMysekaiMap(req *MysekaiMsrMapRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/mysekai/map", req)
-}
-
-func (c *HarukiDrawingClient) GenerateMysekaiFixtureList(req *MysekaiFixtureListRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/mysekai/fixture-list", req)
-}
-
-func (c *HarukiDrawingClient) GenerateMysekaiFixtureDetail(req *MysekaiFixtureDetailRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/mysekai/fixture-detail", []any{req})
-}
-
-func (c *HarukiDrawingClient) GenerateMysekaiDoorUpgrade(req *MysekaiDoorUpgradeRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/mysekai/door-upgrade", req)
-}
-
-func (c *HarukiDrawingClient) GenerateMysekaiMusicRecord(req *MysekaiMusicrecordRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/mysekai/music-record", req)
-}
-
-func (c *HarukiDrawingClient) GenerateMysekaiTalkList(req *MysekaiTalkListRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/mysekai/talk-list", req)
-}
-
-func (c *HarukiDrawingClient) GenerateMysekaiShop(req *MysekaiShopRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/mysekai/shop", req)
-}
-
-func (c *HarukiDrawingClient) GenerateMysekaiBlueprintTerm(req *MysekaiBlueprintTermRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/mysekai/blueprint-term", req)
-}
-
-func (c *HarukiDrawingClient) GenerateMysekaiHousingCompetition(req *MysekaiHousingCompetitionRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/mysekai/housing-competition", req)
-}
 
 // =========================== Score API ===========================
 
-func (c *HarukiDrawingClient) GenerateScoreControl(req *ScoreControlRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/score/control", req)
-}
-
-func (c *HarukiDrawingClient) GenerateCustomRoomScore(req *CustomRoomScoreRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/score/custom-room", req)
-}
-
-func (c *HarukiDrawingClient) GenerateMusicMeta(req []MusicMetaRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/score/music-meta", req)
-}
-
-func (c *HarukiDrawingClient) GenerateMusicBoard(req *MusicBoardRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/score/music-board", req)
-}
-
 // =========================== Stamp API ===========================
-
-func (c *HarukiDrawingClient) GenerateStampList(req *StampListRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/stamp/list", req)
-}
 
 // =========================== Chart API ===========================
 
-func (c *HarukiDrawingClient) GenerateMusicChart(req *GenerateMusicChartRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/chart", req)
-}
-
 // =========================== SK API ===========================
-
-func (c *HarukiDrawingClient) GenerateSKLine(req *SklRequest, full bool) ([]byte, error) {
-	// Full arg needs to be passed as query param. `post` helper doesn't support query params easily.
-	// We might need to handle query params manually or modify `post` helper, but simplicity first:
-	// Let's assume URL query construction.
-	url := fmt.Sprintf("/api/pjsk/sk/line?full=%t", full)
-	return c.cachedPost(url, req)
-}
-
-func (c *HarukiDrawingClient) GenerateSKQuery(req *SKRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/sk/query", req)
-}
-
-func (c *HarukiDrawingClient) GenerateSKCheckRoom(req *CFRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/sk/check-room", req)
-}
-
-func (c *HarukiDrawingClient) GenerateSKCSB(req *CSBRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/sk/csb", req)
-}
-
-func (c *HarukiDrawingClient) GenerateSKSpeed(req *SpeedRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/sk/speed", req)
-}
-
-func (c *HarukiDrawingClient) GenerateSKPlayerTrace(req *PlayerTraceRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/sk/player-trace", req)
-}
-
-func (c *HarukiDrawingClient) GenerateSKRankTrace(req *RankTraceRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/sk/rank-trace", req)
-}
-
-func (c *HarukiDrawingClient) GenerateSKWinRate(req *WinRateRequest) ([]byte, error) {
-	return c.cachedPost("/api/pjsk/sk/winrate", req)
-}
 
 func (c *HarukiDrawingClient) GenerateCardDetailImage(req *CardDetailRequest) (ImageResult, error) {
 	return c.cachedPostImage("/api/pjsk/card/detail", req)

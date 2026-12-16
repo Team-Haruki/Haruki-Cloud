@@ -5,18 +5,6 @@ import (
 	"fmt"
 )
 
-func (c *HarukiDrawingClient) GenerateBasicMusicRewardsImage(req *BasicMusicRewardsRequest) (ImageResult, error) {
-	return c.cachedPostImage("/api/pjsk/music/rewards/basic", req)
-}
-
-func (c *HarukiDrawingClient) GenerateCostumeListImage(req *CostumeListRequest) (ImageResult, error) {
-	return c.cachedPostImage("/api/pjsk/costume/list", req)
-}
-
-func (c *HarukiDrawingClient) GenerateCostumeDetailImage(req *CostumeDetailRequest) (ImageResult, error) {
-	return c.cachedPostImage(costumeDetailEndpoint, req)
-}
-
 func (c *HarukiDrawingClient) GenerateDeckRecommendationImage(req *DeckRequest) (ImageResult, error) {
 	return c.cachedPostImage("/api/pjsk/deck/recommend", req)
 }
@@ -83,10 +71,6 @@ func (c *HarukiDrawingClient) GenerateGachaListImage(req *GachaListRequest) (Ima
 
 func (c *HarukiDrawingClient) GenerateGachaDetailImage(req *GachaDetailRequest) (ImageResult, error) {
 	return c.cachedPostImage("/api/pjsk/gacha/detail", req)
-}
-
-func (c *HarukiDrawingClient) GenerateHonorImage(req *HonorRequest) (ImageResult, error) {
-	return c.cachedPostImage("/api/pjsk/honor", req)
 }
 
 func (c *HarukiDrawingClient) GenerateCharacterBirthdayImage(req *CharaBirthdayRequest) (ImageResult, error) {
@@ -198,15 +182,6 @@ func (c *HarukiDrawingClient) GenerateSKRankTraceImage(req *RankTraceRequest) (I
 
 func (c *HarukiDrawingClient) GenerateSKWinRateImage(req *WinRateRequest) (ImageResult, error) {
 	return c.cachedPostImage("/api/pjsk/sk/winrate", req)
-}
-
-func (c *HarukiDrawingClient) GenerateCostumeDetailWithPrepareImage(cacheReq any, req *CostumeDetailRequest, prepare func(any) error) (ImageResult, error) {
-	return c.GenerateCostumeDetailWithContextPrepareImage(cacheReq, req, func(_ context.Context, prepared any) error {
-		if prepare == nil {
-			return nil
-		}
-		return prepare(prepared)
-	})
 }
 
 func (c *HarukiDrawingClient) GenerateCostumeDetailWithContextPrepareImage(cacheReq any, req *CostumeDetailRequest, prepare func(context.Context, any) error) (ImageResult, error) {

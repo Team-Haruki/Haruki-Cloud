@@ -70,7 +70,7 @@ func newRestyClientWithTransport(retry config.UpstreamRetryConfig, transport ups
 	if retry.MaxRetries <= 0 {
 		return client
 	}
-	policy := retryPolicy{budget: retry.Budget, wait: retry.Wait, connectOnly: retry.ConnectOnly()}
+	policy := retryPolicy{budget: retry.Budget, wait: retry.Wait, maxWait: retry.MaxWait, connectOnly: retry.ConnectOnly()}
 	return client.
 		SetRetryCount(retry.MaxRetries).
 		SetRetryWaitTime(retry.Wait).
@@ -86,15 +86,30 @@ func newRestyClientWithTransport(retry config.UpstreamRetryConfig, transport ups
 // upstream at all (isNoRouteFailure) and a 502/504 answer to the first
 // attempt are retried; 503 (maintenance), other 5xx and timeouts after the
 // connection was made are not. A cancelled or expired caller context is
-// never retried (resty also stops on it), nor is one whose deadline would
-// pass before the shortest backoff ends: resty would only sleep into the
-// deadline and replace the upstream's answer with a context error. With a
-// positive budget no retry starts once the next attempt would begin more
-// than budget after the first one.
+// never retried (resty also stops on it), nor is one whose deadline could
+// pass before the backoff ends (backoffCeiling, the longest wait resty may
+// draw for this retry): resty would only sleep into the deadline and replace
+// the upstream's answer with a context error. With a positive budget no
+// retry starts once the next attempt could begin more than budget after the
+// first one.
 type retryPolicy struct {
 	budget      time.Duration
 	wait        time.Duration
+	maxWait     time.Duration
 	connectOnly bool
+}
+
+// backoffCeiling is the longest backoff resty can draw after the given
+// failed attempt (1-based, resty.Request.Attempt). resty's jitterBackoff
+// picks from [c/2, c) with c = min(max_wait, wait * 2^(attempt-1)), and
+// never less than wait.
+func (p retryPolicy) backoffCeiling(attempt int) time.Duration {
+	ceiling := p.wait
+	limit := max(p.maxWait, p.wait)
+	for i := 1; i < attempt && ceiling < limit; i++ {
+		ceiling *= 2
+	}
+	return min(ceiling, limit)
 }
 
 type firstAttemptKey struct{}
@@ -116,7 +131,8 @@ func (p retryPolicy) shouldRetry(r *resty.Response, err error) bool {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return false
 	}
-	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= p.wait {
+	backoff := p.backoffCeiling(r.Request.Attempt)
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= backoff {
 		return false
 	}
 	if p.budget > 0 {
@@ -124,7 +140,7 @@ func (p retryPolicy) shouldRetry(r *resty.Response, err error) bool {
 		if !ok {
 			started = r.Request.Time
 		}
-		if time.Since(started)+p.wait > p.budget {
+		if time.Since(started)+backoff > p.budget {
 			return false
 		}
 	}

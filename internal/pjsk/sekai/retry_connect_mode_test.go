@@ -158,3 +158,51 @@ func TestToolboxTimeoutIsConfigurable(t *testing.T) {
 		t.Fatalf("upstream calls = %d, want 1", calls.Load())
 	}
 }
+
+// resty's backoff grows with the attempt number up to max_wait, so the
+// deadline check uses the longest wait the next retry may draw, not the
+// first backoff.
+func TestRetryPolicyBackoffCeiling(t *testing.T) {
+	p := retryPolicy{wait: 10 * time.Millisecond, maxWait: 2 * time.Second}
+	want := map[int]time.Duration{0: 10, 1: 10, 2: 20, 3: 40, 4: 80, 9: 2000, 40: 2000}
+	for attempt, ms := range want {
+		if got := p.backoffCeiling(attempt); got != ms*time.Millisecond {
+			t.Fatalf("backoffCeiling(%d) = %s, want %s", attempt, got, ms*time.Millisecond)
+		}
+	}
+	if got := (retryPolicy{wait: time.Second}).backoffCeiling(5); got != time.Second {
+		t.Fatalf("max_wait below wait caps at wait, got %s", got)
+	}
+
+	// wait < remaining deadline < the third retry's ceiling: no retry.
+	client := resty.New()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	req := client.R().SetContext(ctx)
+	req.Attempt = 3
+	resp := &resty.Response{Request: req, RawResponse: &http.Response{StatusCode: http.StatusServiceUnavailable}}
+	if p.shouldRetry(resp, nil) {
+		t.Fatal("retry 3 may sleep 40ms past a 30ms deadline")
+	}
+	req.Attempt = 1
+	if !p.shouldRetry(resp, nil) {
+		t.Fatal("retry 1 (10ms backoff) fits a 30ms deadline")
+	}
+}
+
+// With a small first backoff and a large max_wait the later, longer
+// backoffs must not sleep into the deadline: the caller still gets the
+// upstream's last answer.
+func TestRetryPolicyGrowingBackoffStopsBeforeDeadline(t *testing.T) {
+	server, _ := retryServer(t, 503, 503, 503, 503, 503, 503, 503, 503, 503, 503, 503, 503)
+	cfg := config.UpstreamRetryConfig{MaxRetries: 10, Wait: 10 * time.Millisecond, MaxWait: 10 * time.Second}
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	resp, err := newRestyClient(cfg).R().SetContext(ctx).Get(server.URL)
+	if err != nil {
+		t.Fatalf("err = %v, want the 503 answer", err)
+	}
+	if resp.StatusCode() != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d", resp.StatusCode())
+	}
+}

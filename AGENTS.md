@@ -193,11 +193,14 @@ Redis client, and runtime config.
   `.retry`): the default `mode: transient` retries any 5xx and transport
   failure (the 3.8.0 narrowing caused an error spike, see #139); the opt-in
   `mode: connect` retries only unreachable-target failures and one 502/504.
-  No retry starts when its backoff would outlast the caller's deadline.
+  No retry starts when the longest backoff resty may draw for it
+  (`min(max_wait, wait * 2^(attempt-1))`) could outlast the caller's deadline.
   `toolbox.timeout` (default 5 s) bounds one Toolbox attempt.
 - Deck-service and Drawing share `upstream.WithConnTrace` /
   `ConnTrace.NeverProcessed` to decide that a target never received a
   request (the only failures they resend; deck also retries 502/504 once).
+  Deck fails a command over to another target only when one may accept it;
+  a failover that finds none repeats on the same target with full retries.
 - All methods are **nil-receiver safe**; nil clients return
   `ErrClientNotConfigured` (defined in `internal/pjsk/sekai/errors.go`).
 - When writing tests that exercise a real Sekai HTTP server

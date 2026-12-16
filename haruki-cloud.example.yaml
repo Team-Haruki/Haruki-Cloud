@@ -291,7 +291,8 @@ sekai_api:
   # `wait` growing to `max_wait`; a cancelled caller is never retried. A positive `budget` stops
   # starting retries that late after the first attempt (off by default). max_retries < 0
   # disables retries. The defaults below are the behaviour Cloud ran with through 3.7.18.
-  # A retry whose (jittered) backoff would outlast the caller's deadline is not started.
+  # A retry whose longest possible (jittered) backoff, min(max_wait, wait * 2^(attempt-1)),
+  # could outlast the caller's deadline is not started.
   # mode: "transient" (default) as above; "connect" retries only failures to reach the
   # upstream at all (dial error, refused, unknown host, reset/EOF before any response) and a
   # 502/504 answer to the first attempt, once; 503 (maintenance), other 5xx and timeouts after

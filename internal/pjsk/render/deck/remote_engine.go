@@ -32,6 +32,7 @@ func newRemoteEngineProvider(cfg RecommendConfig) engineProvider {
 		targets:                   targets,
 		masterdataRefreshInterval: refreshInterval,
 		registryURL:               strings.TrimRight(strings.TrimSpace(cfg.RegistryURL), "/"),
+		lifecycle:                 cfg.Lifecycle,
 		coding:                    httpcoding.NewNegotiator(),
 		recommenders:              make(map[string]PjskDeckRecommender),
 	}
@@ -88,6 +89,7 @@ func (p *remoteEngineProvider) Get(region string) (PjskDeckRecommender, error) {
 		defaultAlgs:   algs,
 		masterdataDir: masterdataDir,
 		registryURL:   p.registryURL,
+		lifecycle:     p.lifecycle,
 		region:        region,
 		maxRetries:    maxRetries,
 		retryWaitTime: retryWait,

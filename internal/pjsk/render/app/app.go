@@ -371,6 +371,7 @@ func newAppDeckController(cardProvider deck.CardSource, eventProvider deck.Event
 		RegistryURL: cfg.DeckRecommend.RegistryURL,
 		Timeout:     cfg.DeckRecommend.Timeout, MaxRetries: cfg.DeckRecommend.MaxRetries,
 		RetryWaitTime: cfg.DeckRecommend.RetryWaitTime, DefaultAlgs: slices.Clone(cfg.DeckRecommend.DefaultAlgs),
+		Lifecycle: cfg.InitContext,
 	}, cfg.MetaLoader)
 }
 

@@ -53,6 +53,7 @@ func NewControllerWithConfig(cards CardSource, events EventSource, drawingClient
 			MaxRetries:                cfg.MaxRetries,
 			RetryWaitTime:             cfg.RetryWaitTime,
 			DefaultAlgs:               slices.Clone(cfg.DefaultAlgs),
+			Lifecycle:                 cfg.Lifecycle,
 		},
 		metaLoader: metaLoader,
 	}

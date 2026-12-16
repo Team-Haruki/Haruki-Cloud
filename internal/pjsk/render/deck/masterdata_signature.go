@@ -31,13 +31,35 @@ func (p *remoteEngineProvider) startMasterdataRefreshLoop() {
 	if p == nil || p.masterdataRefreshInterval <= 0 {
 		return
 	}
+	done := lifecycleDone(p.lifecycle)
 	go func() {
 		ticker := time.NewTicker(p.masterdataRefreshInterval)
 		defer ticker.Stop()
-		for range ticker.C {
-			p.refreshMasterdataSignatures()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				if lifecycleEnded(p.lifecycle) {
+					return
+				}
+				p.refreshMasterdataSignatures()
+			}
 		}
 	}()
+}
+
+// lifecycleDone returns the lifecycle's Done channel, or nil (blocks forever)
+// when the provider was built without one.
+func lifecycleDone(lifecycle context.Context) <-chan struct{} {
+	if lifecycle == nil {
+		return nil
+	}
+	return lifecycle.Done()
+}
+
+func lifecycleEnded(lifecycle context.Context) bool {
+	return lifecycle != nil && lifecycle.Err() != nil
 }
 
 func (p *remoteEngineProvider) refreshMasterdataSignatures() {
@@ -172,7 +194,14 @@ func (r *RemoteDeckRecommender) pollRegistryVersion() {
 	if client == nil {
 		client = http.DefaultClient
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), registryPollTimeout)
+	parent := r.lifecycle
+	if parent == nil {
+		parent = context.Background()
+	}
+	if parent.Err() != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(parent, registryPollTimeout)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, registryCurrentURL(r.registryURL, r.region), nil)
 	if err != nil {

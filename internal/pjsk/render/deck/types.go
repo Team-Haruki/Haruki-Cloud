@@ -128,6 +128,11 @@ type RecommendConfig struct {
 	MaxRetries    int
 	RetryWaitTime time.Duration
 	DefaultAlgs   []string
+	// Lifecycle bounds the background masterdata refresh loop and its
+	// registry polls. It should be the owning App's lifecycle context so
+	// App.Close stops the loop; nil means the loop runs for the process
+	// lifetime.
+	Lifecycle context.Context
 }
 
 type MusicMetaSource interface {
@@ -213,6 +218,7 @@ type remoteEngineProvider struct {
 	targets                   []upstream.TargetConfig
 	masterdataRefreshInterval time.Duration
 	registryURL               string
+	lifecycle                 context.Context
 	// coding remembers which deck-service targets take zstd request bodies;
 	// shared by every region's recommender.
 	coding       *httpcoding.Negotiator
@@ -236,6 +242,9 @@ type RemoteDeckRecommender struct {
 	region              string
 	maxRetries          int
 	retryWaitTime       time.Duration
+	// lifecycle bounds background registry polls; nil polls with a
+	// standalone timeout.
+	lifecycle context.Context
 	// coding negotiates zstd request bodies per target; nil sends identity.
 	coding *httpcoding.Negotiator
 	logger *logger.Logger

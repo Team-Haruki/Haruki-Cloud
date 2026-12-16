@@ -3,6 +3,7 @@ package sk
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 )
@@ -266,7 +267,7 @@ func (p *RemoteForecastProvider) fetchLocalForecastByQuery(ctx context.Context, 
 }
 
 func buildLocalForecastURLs(baseURL string, query ForecastQuery) []string {
-	basePath := fmt.Sprintf("%s/prediction/%s", baseURL, query.Region)
+	basePath := baseURL + "/prediction/" + url.PathEscape(query.Region)
 	switch normalizeForecastScope(query.Scope) {
 	case ForecastScopeChapter:
 		return []string{basePath + "/chapter", basePath}

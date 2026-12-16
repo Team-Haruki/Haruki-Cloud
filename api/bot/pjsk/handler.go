@@ -539,18 +539,18 @@ func applyBotRequestRegion(resolved *commandhandler.CommandRequest, req BotComma
 		syncExplicitRegionToProfileParams(resolved, region)
 		return
 	}
-	server := strings.TrimSpace(req.Server)
-	if server == "" || resolved.RegionExplicit {
+	if strings.TrimSpace(req.Server) == "" || resolved.RegionExplicit {
 		return
 	}
-	normalized := renderregion.Normalize(server)
-	if normalized.IsZero() {
-		resolved.Region = server
+	// parseBotRequest already refused a server that is not a game region;
+	// a value that still fails to parse is ignored, never passed on.
+	parsed, err := renderregion.Parse(req.Server)
+	if err != nil {
 		return
 	}
-	resolved.Region = normalized.String()
+	resolved.Region = parsed.String()
 	resolved.RegionExplicit = true
-	syncExplicitRegionToProfileParams(resolved, normalized.String())
+	syncExplicitRegionToProfileParams(resolved, parsed.String())
 }
 
 func failedSharedBotCommand(
@@ -730,12 +730,30 @@ func parseBotRequest(c fiber.Ctx) (BotCommandRequest, error) {
 		return BotCommandRequest{}, err
 	}
 	finishDecode()
+	if err := validateBotRequestServer(req.Server); err != nil {
+		return BotCommandRequest{}, err
+	}
 	finishMessage := commandtrace.MeasureOperation(c.Context(), "request.message_parse")
 	req.Message = onebot11.ParseMessage(req.Message)
 	finishMessage()
 	finishDetach := commandtrace.MeasureOperation(c.Context(), "request.detach")
 	defer finishDetach()
 	return detachBotCommandRequest(req), nil
+}
+
+// validateBotRequestServer refuses a server field that is set but is not a
+// game region. The field picks the region of the command, which ends up as a
+// path segment of upstream URLs, so it is checked against the whitelist at
+// the request boundary. The field itself is left as sent: it is part of the
+// request the dedup and replay keys are computed from.
+func validateBotRequestServer(server string) error {
+	if strings.TrimSpace(server) == "" {
+		return nil
+	}
+	if _, err := renderregion.Parse(server); err != nil {
+		return err
+	}
+	return nil
 }
 
 func detachBotCommandRequest(req BotCommandRequest) BotCommandRequest {

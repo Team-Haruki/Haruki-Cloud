@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -98,7 +99,11 @@ func (c *HarukiToolboxClient) UpsertMysekaiBirthdayMonitor(ctx context.Context, 
 	if err != nil {
 		return err
 	}
-	endpoint := fmt.Sprintf("%s/internal/mysekai-birthday-monitors/%s", strings.TrimRight(c.config.BaseURL, "/"), req.SubscriptionID)
+	subscriptionSegment, err := numericPathSegment(upstreamerr.ServiceToolbox, "subscription_id", req.SubscriptionID)
+	if err != nil {
+		return err
+	}
+	endpoint := strings.TrimRight(c.config.BaseURL, "/") + "/internal/mysekai-birthday-monitors/" + subscriptionSegment
 	finishHTTP := commandtrace.MeasureOperation(ctx, toolboxHTTPStage)
 	resp, err := r.SetBody(req).Put(endpoint)
 	finishHTTP()
@@ -119,7 +124,11 @@ func (c *HarukiToolboxClient) DeleteMysekaiBirthdayMonitor(ctx context.Context, 
 	if err != nil {
 		return err
 	}
-	endpoint := fmt.Sprintf("%s/internal/mysekai-birthday-monitors/%s", strings.TrimRight(c.config.BaseURL, "/"), subscriptionID)
+	subscriptionSegment, err := numericPathSegment(upstreamerr.ServiceToolbox, "subscription_id", subscriptionID)
+	if err != nil {
+		return err
+	}
+	endpoint := strings.TrimRight(c.config.BaseURL, "/") + "/internal/mysekai-birthday-monitors/" + subscriptionSegment
 	finishHTTP := commandtrace.MeasureOperation(ctx, toolboxHTTPStage)
 	resp, err := r.SetQueryParam("subscription_version", subscriptionVersion).Delete(endpoint)
 	finishHTTP()
@@ -140,7 +149,11 @@ func (c *HarukiToolboxClient) GetMysekaiBirthdayEvent(ctx context.Context, req M
 	if err != nil {
 		return nil, err
 	}
-	endpoint := fmt.Sprintf("%s/internal/mysekai-birthday-events/%s", strings.TrimRight(c.config.BaseURL, "/"), req.EventID)
+	eventSegment, err := tokenPathSegment(upstreamerr.ServiceToolbox, "event_id", req.EventID)
+	if err != nil {
+		return nil, err
+	}
+	endpoint := strings.TrimRight(c.config.BaseURL, "/") + "/internal/mysekai-birthday-events/" + eventSegment
 	finishHTTP := commandtrace.MeasureOperation(ctx, toolboxHTTPStage)
 	resp, err := r.SetQueryParams(map[string]string{
 		"subscription_id":      req.SubscriptionID,
@@ -171,7 +184,11 @@ func (c *HarukiToolboxClient) AckMysekaiBirthdayEvent(ctx context.Context, req M
 	if err != nil {
 		return err
 	}
-	endpoint := fmt.Sprintf("%s/internal/mysekai-birthday-events/%s/ack", strings.TrimRight(c.config.BaseURL, "/"), req.EventID)
+	eventSegment, err := tokenPathSegment(upstreamerr.ServiceToolbox, "event_id", req.EventID)
+	if err != nil {
+		return err
+	}
+	endpoint := strings.TrimRight(c.config.BaseURL, "/") + "/internal/mysekai-birthday-events/" + eventSegment + "/ack"
 	finishHTTP := commandtrace.MeasureOperation(ctx, toolboxHTTPStage)
 	resp, err := r.SetBody(req).Post(endpoint)
 	finishHTTP()
@@ -185,6 +202,20 @@ func (c *HarukiToolboxClient) AckMysekaiBirthdayEvent(ctx context.Context, req M
 		return &ToolboxAPIError{StatusCode: resp.StatusCode(), Message: parseMessage(resp.Body())}
 	}
 	return nil
+}
+
+// privateGameDataURL is the Toolbox private game-data URL
+// "{base}/api/private/game-data/{server}/{dataType}/{userID}", with server
+// checked against the game regions and every segment escaped.
+func (c *HarukiToolboxClient) privateGameDataURL(server string, dataType ToolboxDataType, userID int64) (string, error) {
+	serverSegment, err := serverPathSegment(upstreamerr.ServiceToolbox, server)
+	if err != nil {
+		return "", err
+	}
+	if userID <= 0 {
+		return "", invalidPathParam(upstreamerr.ServiceToolbox, "user_id")
+	}
+	return c.config.BaseURL + "/api/private/game-data/" + serverSegment + "/" + url.PathEscape(string(dataType)) + "/" + strconv.FormatInt(userID, 10), nil
 }
 
 // GetPrivateData fetches private game-data snapshots from the Toolbox API.
@@ -311,7 +342,10 @@ func (c *HarukiToolboxClient) getPrivateDataWithKey(ctx context.Context, server 
 	if err != nil {
 		return nil, false, err
 	}
-	url := fmt.Sprintf("%s/api/private/game-data/%s/%s/%d", c.config.BaseURL, server, string(dataType), userID)
+	url, err := c.privateGameDataURL(server, dataType, userID)
+	if err != nil {
+		return nil, false, err
+	}
 	params := map[string]string{
 		"platform":         platform,
 		"platform_user_id": platformUserID,
@@ -426,7 +460,10 @@ func (c *HarukiToolboxClient) GetPrivateDataValueContext(ctx context.Context, se
 	if err != nil {
 		return nil, err
 	}
-	url := fmt.Sprintf("%s/api/private/game-data/%s/%s/%d", c.config.BaseURL, server, string(dataType), userID)
+	url, err := c.privateGameDataURL(server, dataType, userID)
+	if err != nil {
+		return nil, err
+	}
 
 	finishHTTP := commandtrace.MeasureOperation(ctx, toolboxHTTPStage)
 	resp, err := r.

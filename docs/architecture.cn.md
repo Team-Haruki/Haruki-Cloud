@@ -114,7 +114,7 @@ Haruki-Cloud/
 │       ├── handler/              #     命令注册、端点归属、执行桥接
 │       ├── meta/                 #     元数据工具
 │       ├── parser/               #     指令解析与提取能力
-│       ├── region/               #     区服类型定义
+│       ├── region/               #     区服类型定义；Parse 只接受 jp/en/tw/kr/cn
 │       ├── requestbuilder/       #     请求构建器
 │       ├── sekai/                #     上游 Sekai/Toolbox HTTP 客户端
 │       ├── subscription/         #     订阅推送（MySekai 生日等）
@@ -519,7 +519,7 @@ Bot 客户端
        │
        ▼ VerifyBotSession middleware
        │
-       ▼ parseBotRequest()  ←── MsgPack / JSON 解码 → 恢复消息段
+       ▼ parseBotRequest()  ←── MsgPack / JSON 解码 → 校验 server（非空时须为五区服之一，否则 400）→ 恢复消息段
        │
        ▼ BuildContext()   ←── 从消息段提取纯文本参数 + at 列表
        │
@@ -545,6 +545,8 @@ Bot 客户端
 1. Bot 端点直接进入 `handler -> Execute -> render/snapshot`
 2. 渲染控制器仍然存在，但仅作为代码内部执行层
 3. 图片命令最终通过 Drawing API + ImageCache 返回 OneBot11 `image` segment
+
+**上游路径参数。** Sekai API、Tracker、Toolbox 客户端在发请求之前校验所有进入 URL 路径的值：server 必须通过 `region.Parse`（jp/en/tw/kr/cn），游戏用户 ID 与订阅 ID 必须是纯数字，Toolbox 的生日事件 ID 只允许字母、数字、`-`、`_`，来自快照的图片/谱面子路径逐段 `url.PathEscape` 并拒绝空段、`.`、`..`。不合格的值不发请求，返回 `ErrInvalidPathParam`（分类为对应服务的 `rejected`）；`GetUserProfile` 的非数字用户 ID 直接返回 `ErrUserNotFound`。
 
 #### 请求耗时日志
 

@@ -97,16 +97,22 @@ func (c *TrackerClient) baseURL() (string, error) {
 }
 
 func (c *TrackerClient) GetEventStatus(server string, eventID int) (*EventStatusResponse, error) {
-	path := fmt.Sprintf("/api/v2/cloud/events/%s/%d/leaderboards/total/sk/status", server, eventID)
-	return c.getAs[EventStatusResponse](path)
+	prefix, err := trackerEventPathPrefix(server, eventID)
+	if err != nil {
+		return nil, err
+	}
+	return c.getAs[EventStatusResponse](prefix + "/leaderboards/total/sk/status")
 }
 
 func (c *TrackerClient) GetCloudSKQuery(server string, eventID int, characterID *int, ranks []int, userID *int64, includeAdjacent, skipMissing bool, intervalSeconds int64) (*CloudRankQueryResponse, error) {
 	values := cloudSKValues(ranks, userID, intervalSeconds)
 	values.Set("includeAdjacent", strconv.FormatBool(includeAdjacent))
 	values.Set("skipMissing", strconv.FormatBool(skipMissing))
-	path := fmt.Sprintf("/api/v2/cloud/events/%s/%d/leaderboards/%s/sk/query?%s", server, eventID, trackerLeaderboardScope(characterID), values.Encode())
-	return c.getAs[CloudRankQueryResponse](path)
+	prefix, err := trackerEventPathPrefix(server, eventID)
+	if err != nil {
+		return nil, err
+	}
+	return c.getAs[CloudRankQueryResponse](prefix + "/leaderboards/" + trackerLeaderboardScope(characterID) + "/sk/query?" + values.Encode())
 }
 
 // GetCloudSKRankProfiles reads the current holders of ranks together with
@@ -116,31 +122,43 @@ func (c *TrackerClient) GetCloudSKRankProfiles(server string, eventID int, chara
 	values.Set("includeAdjacent", "false")
 	values.Set("skipMissing", "true")
 	values.Set("includeProfile", "true")
-	path := fmt.Sprintf("/api/v2/cloud/events/%s/%d/leaderboards/%s/sk/query?%s", server, eventID, trackerLeaderboardScope(characterID), values.Encode())
-	return c.getAs[CloudRankQueryResponse](path)
+	prefix, err := trackerEventPathPrefix(server, eventID)
+	if err != nil {
+		return nil, err
+	}
+	return c.getAs[CloudRankQueryResponse](prefix + "/leaderboards/" + trackerLeaderboardScope(characterID) + "/sk/query?" + values.Encode())
 }
 
 func (c *TrackerClient) GetCloudSKCheckRoom(server string, eventID int, characterID *int, ranks []int, userID *int64, skipMissing bool, intervalSeconds int64) (*CloudCheckRoomResponse, error) {
 	values := cloudSKValues(ranks, userID, intervalSeconds)
 	values.Set("includeAdjacent", "true")
 	values.Set("skipMissing", strconv.FormatBool(skipMissing))
-	path := fmt.Sprintf("/api/v2/cloud/events/%s/%d/leaderboards/%s/sk/check-room?%s", server, eventID, trackerLeaderboardScope(characterID), values.Encode())
-	return c.getAs[CloudCheckRoomResponse](path)
+	prefix, err := trackerEventPathPrefix(server, eventID)
+	if err != nil {
+		return nil, err
+	}
+	return c.getAs[CloudCheckRoomResponse](prefix + "/leaderboards/" + trackerLeaderboardScope(characterID) + "/sk/check-room?" + values.Encode())
 }
 
 func (c *TrackerClient) GetCloudSKLine(server string, eventID int, characterID *int, ranks []int, userID *int64, skipMissing bool, intervalSeconds int64) (*CloudLineResponse, error) {
 	values := cloudSKValues(ranks, userID, intervalSeconds)
 	values.Set("skipMissing", strconv.FormatBool(skipMissing))
-	path := fmt.Sprintf("/api/v2/cloud/events/%s/%d/leaderboards/%s/sk/line?%s", server, eventID, trackerLeaderboardScope(characterID), values.Encode())
-	return c.getAs[CloudLineResponse](path)
+	prefix, err := trackerEventPathPrefix(server, eventID)
+	if err != nil {
+		return nil, err
+	}
+	return c.getAs[CloudLineResponse](prefix + "/leaderboards/" + trackerLeaderboardScope(characterID) + "/sk/line?" + values.Encode())
 }
 
 func (c *TrackerClient) GetCloudSKSpeed(server string, eventID int, characterID *int, ranks []int, intervalSeconds, unitSeconds int64, skipMissing bool) (*CloudSpeedResponse, error) {
 	values := cloudSKValues(ranks, nil, intervalSeconds)
 	values.Set("unitSeconds", strconv.FormatInt(unitSeconds, 10))
 	values.Set("skipMissing", strconv.FormatBool(skipMissing))
-	path := fmt.Sprintf("/api/v2/cloud/events/%s/%d/leaderboards/%s/sk/speed?%s", server, eventID, trackerLeaderboardScope(characterID), values.Encode())
-	return c.getAs[CloudSpeedResponse](path)
+	prefix, err := trackerEventPathPrefix(server, eventID)
+	if err != nil {
+		return nil, err
+	}
+	return c.getAs[CloudSpeedResponse](prefix + "/leaderboards/" + trackerLeaderboardScope(characterID) + "/sk/speed?" + values.Encode())
 }
 
 func (c *TrackerClient) GetCloudSKTrace(server string, eventID int, characterID *int, subjectType string, subject string, limit int) (*CloudTraceResponse, error) {
@@ -150,8 +168,21 @@ func (c *TrackerClient) GetCloudSKTrace(server string, eventID int, characterID 
 	if limit > 0 {
 		values.Set("limit", strconv.Itoa(limit))
 	}
-	path := fmt.Sprintf("/api/v2/cloud/events/%s/%d/leaderboards/%s/sk/trace?%s", server, eventID, trackerLeaderboardScope(characterID), values.Encode())
-	return c.getAs[CloudTraceResponse](path)
+	prefix, err := trackerEventPathPrefix(server, eventID)
+	if err != nil {
+		return nil, err
+	}
+	return c.getAs[CloudTraceResponse](prefix + "/leaderboards/" + trackerLeaderboardScope(characterID) + "/sk/trace?" + values.Encode())
+}
+
+// trackerEventPathPrefix is "/api/v2/cloud/events/{server}/{eventID}" with
+// server checked against the game regions.
+func trackerEventPathPrefix(server string, eventID int) (string, error) {
+	serverSegment, err := serverPathSegment(upstreamerr.ServiceRanking, server)
+	if err != nil {
+		return "", err
+	}
+	return "/api/v2/cloud/events/" + serverSegment + "/" + strconv.Itoa(eventID), nil
 }
 
 func cloudSKValues(ranks []int, userID *int64, intervalSeconds int64) url.Values {

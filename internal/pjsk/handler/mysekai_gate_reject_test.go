@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	renderinventory "haruki-cloud/internal/pjsk/render/inventory"
 	rendermysekai "haruki-cloud/internal/pjsk/render/mysekai"
+	harukiLogger "haruki-cloud/utils/logger"
 )
 
 func rejectionText(t *testing.T, message onebot11.Message) string {
@@ -118,5 +120,33 @@ func TestRequesterBanReplyRefusesBannedRequesterOnly(t *testing.T) {
 		if reply, banned := RequesterBanReply(ctx, tt.app, tt.platform, tt.user, tt.module); banned || reply != nil {
 			t.Errorf("RequesterBanReply(%q, %q, %v) = %+v, %t; want not banned", tt.platform, tt.user, tt.module, reply, banned)
 		}
+	}
+}
+
+// S22: a tracking failure is logged with error_type only, never the
+// requester's platform user id or the raw driver error.
+func TestRejectCNMySekaiTrackingFailureLogsErrorTypeOnly(t *testing.T) {
+	client := usersenttest.Open(t, "sqlite3", "file:cn_mysekai_reject_log?mode=memory&cache=shared&_fk=1")
+	_ = client.Close() // every query now fails
+	var buf bytes.Buffer
+	prevLevel := harukiLogger.GetGlobalLogLevel()
+	harukiLogger.SetGlobalLogLevel("INFO")
+	harukiLogger.SetGlobalFileWriter(&buf)
+	t.Cleanup(func() {
+		harukiLogger.SetGlobalFileWriter(nil)
+		harukiLogger.SetGlobalLogLevel(prevLevel)
+	})
+
+	const qq = "1234567890123"
+	msg := RejectCNMySekaiReply(context.Background(), &renderapp.App{BanChecker: accountdata.NewBanService(client)}, "qq", qq)
+	if rejectionText(t, msg) != cnMySekaiNotice() {
+		t.Fatalf("message = %+v", msg)
+	}
+	out := buf.String()
+	if !strings.Contains(out, "cn mysekai attempt tracking failed") || !strings.Contains(out, "error_type=") {
+		t.Fatalf("tracking failure not logged with error_type: %q", out)
+	}
+	if strings.Contains(out, qq) || strings.Contains(out, "user_id") || strings.Contains(out, "closed") {
+		t.Fatalf("log leaks the user id or error text: %q", out)
 	}
 }

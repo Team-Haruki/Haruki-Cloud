@@ -2,7 +2,7 @@ package handler
 
 import (
 	"context"
-	"log/slog"
+	"fmt"
 	"strings"
 
 	harukiConfig "haruki-cloud/config"
@@ -10,7 +10,10 @@ import (
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/accountdata"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
+	"haruki-cloud/utils/logger"
 )
+
+var mysekaiGateLogger = logger.NewLoggerFromGlobal("PJSKMySekaiGate")
 
 // cnMySekaiNotice is the reply to a blocked CN MySekai command.
 func cnMySekaiNotice() string {
@@ -87,10 +90,11 @@ func RejectCNMySekaiReply(ctx context.Context, app *renderapp.App, platform, use
 	}
 	attempt, err := app.BanChecker.RecordCNMySekaiAttempt(ctx, platform, userID)
 	if err != nil {
-		slog.WarnContext(ctx, "cn mysekai attempt tracking failed",
-			slog.String("platform", platform),
-			slog.String("user_id", userID),
-			slog.String("error", err.Error()),
+		// error_type only: no platform user id and no driver error text,
+		// which can carry host and key names.
+		mysekaiGateLogger.WarnContext(ctx, "cn mysekai attempt tracking failed",
+			"platform", platform,
+			"error_type", fmt.Sprintf("%T", err),
 		)
 		return onebot11.Message{onebot11.Text(cnMySekaiNotice())}
 	}

@@ -7,9 +7,9 @@ import (
 	"strings"
 
 	"haruki-cloud/internal/i18n"
-	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
+	"haruki-cloud/internal/pjsk/render/common"
 	"haruki-cloud/utils/usererror"
 )
 
@@ -441,14 +441,8 @@ func sortSingleTalkFixtures(items []drawing.MysekaiTalkFixtures) {
 }
 
 func (c *Controller) RenderTalkListImage(query TalkListQuery) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, "payload.build")
-	payload, err := c.BuildTalkListRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateMysekaiTalkListImage(payload)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildTalkListRequest, query, c.drawing.GenerateMysekaiTalkListImage)
 }

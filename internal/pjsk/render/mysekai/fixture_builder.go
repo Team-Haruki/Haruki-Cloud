@@ -11,6 +11,7 @@ import (
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
+	"haruki-cloud/internal/pjsk/render/common"
 	"haruki-cloud/utils/usererror"
 )
 
@@ -433,16 +434,10 @@ func (c *Controller) fixtureListObtainedIDs(source string, merged map[string]any
 }
 
 func (c *Controller) RenderFixtureListImage(query FixtureListQuery) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, "payload.build")
-	payload, err := c.BuildFixtureListRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateMysekaiFixtureListImage(payload)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildFixtureListRequest, query, c.drawing.GenerateMysekaiFixtureListImage)
 }
 
 // BuildFixtureDetailRequests builds the requests for rendering MySekai fixture detail views.

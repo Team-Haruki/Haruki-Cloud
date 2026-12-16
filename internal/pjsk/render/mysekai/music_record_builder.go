@@ -6,9 +6,9 @@ import (
 	"time"
 
 	"haruki-cloud/internal/i18n"
-	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
+	"haruki-cloud/internal/pjsk/render/common"
 	"haruki-cloud/internal/pjsk/render/snapshot"
 )
 
@@ -195,14 +195,8 @@ func (c *Controller) musicRecordTagIcons() map[string]string {
 }
 
 func (c *Controller) RenderMusicRecordImage(query MusicRecordQuery) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, "payload.build")
-	payload, err := c.BuildMusicRecordRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateMysekaiMusicRecordImage(payload)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildMusicRecordRequest, query, c.drawing.GenerateMysekaiMusicRecordImage)
 }

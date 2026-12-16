@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"haruki-cloud/internal/i18n"
-	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
+	"haruki-cloud/internal/pjsk/render/common"
 	"haruki-cloud/utils/usererror"
 )
 
@@ -40,16 +40,10 @@ func (c *Controller) BuildScoreControlRequest(req drawing.ScoreControlRequest) (
 }
 
 func (c *Controller) RenderScoreControlImage(req drawing.ScoreControlRequest) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, payloadBuildStage)
-	payload, err := c.BuildScoreControlRequest(req)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateScoreControlImage(payload)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildScoreControlRequest, req, c.drawing.GenerateScoreControlImage)
 }
 
 func (c *Controller) BuildCustomRoomScoreRequest(req drawing.CustomRoomScoreRequest) (*drawing.CustomRoomScoreRequest, error) {
@@ -68,16 +62,10 @@ func (c *Controller) BuildCustomRoomScoreRequest(req drawing.CustomRoomScoreRequ
 }
 
 func (c *Controller) RenderCustomRoomScoreImage(req drawing.CustomRoomScoreRequest) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, payloadBuildStage)
-	payload, err := c.BuildCustomRoomScoreRequest(req)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateCustomRoomScoreImage(payload)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildCustomRoomScoreRequest, req, c.drawing.GenerateCustomRoomScoreImage)
 }
 
 func (c *Controller) BuildMusicMetaRequest(req []drawing.MusicMetaRequest) ([]drawing.MusicMetaRequest, error) {
@@ -91,16 +79,10 @@ func (c *Controller) BuildMusicMetaRequest(req []drawing.MusicMetaRequest) ([]dr
 }
 
 func (c *Controller) RenderMusicMetaImage(req []drawing.MusicMetaRequest) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, payloadBuildStage)
-	payload, err := c.BuildMusicMetaRequest(req)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateMusicMetaImage(payload)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildMusicMetaRequest, req, c.drawing.GenerateMusicMetaImage)
 }
 
 func (c *Controller) BuildMusicBoardRequest(req drawing.MusicBoardRequest) (*drawing.MusicBoardRequest, error) {
@@ -114,16 +96,10 @@ func (c *Controller) BuildMusicBoardRequest(req drawing.MusicBoardRequest) (*dra
 }
 
 func (c *Controller) RenderMusicBoardImage(req drawing.MusicBoardRequest) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, payloadBuildStage)
-	payload, err := c.BuildMusicBoardRequest(req)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateMusicBoardImage(payload)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildMusicBoardRequest, req, c.drawing.GenerateMusicBoardImage)
 }
 
 func normalizeScoreCoverPath(raw string) string {

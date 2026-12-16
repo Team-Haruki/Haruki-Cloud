@@ -12,6 +12,7 @@ import (
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/assets"
+	"haruki-cloud/internal/pjsk/render/common"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	"haruki-cloud/utils/usererror"
 )
@@ -93,16 +94,10 @@ func (c *Controller) BuildMusicDetailRequest(query Query) (*drawing.MusicDetailR
 }
 
 func (c *Controller) RenderMusicDetailImage(query Query) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.contextOrBackground(), payloadBuildStage)
-	payload, err := c.BuildMusicDetailRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateMusicDetailImage(payload)
+	return common.RenderImage(c.contextOrBackground(), c.drawing, c.BuildMusicDetailRequest, query, c.drawing.GenerateMusicDetailImage)
 }
 
 func (c *Controller) BuildMusicBriefListRequest(query BriefListQuery) (*drawing.MusicBriefListRequest, error) {
@@ -129,16 +124,10 @@ func (c *Controller) BuildMusicBriefListRequest(query BriefListQuery) (*drawing.
 }
 
 func (c *Controller) RenderMusicBriefListImage(query BriefListQuery) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.contextOrBackground(), payloadBuildStage)
-	payload, err := c.BuildMusicBriefListRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateMusicBriefListImage(payload)
+	return common.RenderImage(c.contextOrBackground(), c.drawing, c.BuildMusicBriefListRequest, query, c.drawing.GenerateMusicBriefListImage)
 }
 
 func (c *Controller) BuildMusicListRequest(query ListQuery) (*drawing.MusicListRequest, error) {

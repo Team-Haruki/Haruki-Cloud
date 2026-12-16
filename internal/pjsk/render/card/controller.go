@@ -12,6 +12,7 @@ import (
 	"haruki-cloud/internal/pjsk/notfound"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/assets"
+	"haruki-cloud/internal/pjsk/render/common"
 	"haruki-cloud/internal/pjsk/render/event"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	regionsource "haruki-cloud/internal/pjsk/render/source"
@@ -129,16 +130,7 @@ func (c *Controller) BuildCardDetailRequest(query Query) (*drawing.CardDetailReq
 }
 
 func (c *Controller) RenderCardDetailImage(query Query) (drawing.ImageResult, error) {
-	if c.drawing == nil {
-		return drawing.ImageResult{}, drawing.ErrNotConfigured
-	}
-	finishBuild := commandtrace.MeasureOperation(c.ctx, payloadBuildStage)
-	req, err := c.BuildCardDetailRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateCardDetailImage(req)
+	return common.RenderImage(c.ctx, c.drawing, c.BuildCardDetailRequest, query, c.drawing.GenerateCardDetailImage)
 }
 
 func (c *Controller) BuildCardListRequest(query ListRequest) (*drawing.CardListRequest, error) {
@@ -286,16 +278,7 @@ func (c *Controller) resolveCardBoxCards(source DataSource, region renderregion.
 }
 
 func (c *Controller) RenderCardBoxImage(queries []Query) (drawing.ImageResult, error) {
-	if c.drawing == nil {
-		return drawing.ImageResult{}, drawing.ErrNotConfigured
-	}
-	finishBuild := commandtrace.MeasureOperation(c.ctx, payloadBuildStage)
-	req, err := c.BuildCardBoxRequest(queries)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateCardBoxImage(req)
+	return common.RenderImage(c.ctx, c.drawing, c.BuildCardBoxRequest, queries, c.drawing.GenerateCardBoxImage)
 }
 
 func (c *Controller) resolveBuilder(region string) (renderregion.Value, DataSource, *Builder, error) {

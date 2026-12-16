@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"haruki-cloud/internal/i18n"
-	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/assets"
+	"haruki-cloud/internal/pjsk/render/common"
 	"haruki-cloud/internal/pjsk/render/provider"
 	regionsource "haruki-cloud/internal/pjsk/render/source"
 	"haruki-cloud/utils/usererror"
@@ -235,16 +235,10 @@ func (c *Controller) BuildListRequest(query ListQuery) (*drawing.VLiveListReques
 }
 
 func (c *Controller) RenderListImage(query ListQuery) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, "payload.build")
-	req, err := c.BuildListRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateVLiveListImage(req)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildListRequest, query, c.drawing.GenerateVLiveListImage)
 }
 
 func (c *Controller) resolveRegion(region string) renderregion.Value {

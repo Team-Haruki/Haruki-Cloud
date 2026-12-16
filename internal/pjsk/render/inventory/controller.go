@@ -9,10 +9,10 @@ import (
 	"strings"
 
 	"haruki-cloud/internal/i18n"
-	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/assets"
+	"haruki-cloud/internal/pjsk/render/common"
 	"haruki-cloud/internal/pjsk/render/snapshot"
 	"haruki-cloud/utils/usererror"
 )
@@ -397,16 +397,10 @@ func (c *Controller) inventoryBoostItems(region renderregion.Value, raw *snapsho
 }
 
 func (c *Controller) RenderListImage(query Query) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, "payload.build")
-	payload, err := c.BuildListRequestFromSnapshot(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateInventoryListImage(payload)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildListRequestFromSnapshot, query, c.drawing.GenerateInventoryListImage)
 }
 
 func (c *Controller) inventoryIconPath(region renderregion.Value, resourceType string, id int) drawing.AssetKey {

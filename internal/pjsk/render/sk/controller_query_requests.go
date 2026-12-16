@@ -10,6 +10,7 @@ import (
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
+	"haruki-cloud/internal/pjsk/render/common"
 	"haruki-cloud/utils/usererror"
 )
 
@@ -38,16 +39,10 @@ func (c *Controller) BuildQueryRequest(req drawing.SKRequest) (*drawing.SKReques
 }
 
 func (c *Controller) RenderQueryImage(req drawing.SKRequest) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.contextOrBackground(), payloadBuildStage)
-	payload, err := c.BuildQueryRequest(req)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateSKQueryImage(payload)
+	return common.RenderImage(c.contextOrBackground(), c.drawing, c.BuildQueryRequest, req, c.drawing.GenerateSKQueryImage)
 }
 
 func (c *Controller) BuildQueryRequestFromTracker(req TrackerRankQuery) (*drawing.SKRequest, error) {
@@ -332,16 +327,10 @@ func (c *Controller) populateCheckRoomAdjacentRanks(payload *drawing.CFRequest, 
 }
 
 func (c *Controller) RenderCheckRoomImage(req drawing.CFRequest) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.contextOrBackground(), payloadBuildStage)
-	payload, err := c.BuildCheckRoomRequest(req)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateSKCheckRoomImage(payload)
+	return common.RenderImage(c.contextOrBackground(), c.drawing, c.BuildCheckRoomRequest, req, c.drawing.GenerateSKCheckRoomImage)
 }
 
 func (c *Controller) BuildCSBRequest(req drawing.CSBRequest) (*drawing.CSBRequest, error) {
@@ -436,16 +425,10 @@ func (c *Controller) resolveCSBRankTrace(query TrackerRankQuery) ([]drawing.Rank
 }
 
 func (c *Controller) RenderCSBImage(req drawing.CSBRequest) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.contextOrBackground(), payloadBuildStage)
-	payload, err := c.BuildCSBRequest(req)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateSKCSBImage(payload)
+	return common.RenderImage(c.contextOrBackground(), c.drawing, c.BuildCSBRequest, req, c.drawing.GenerateSKCSBImage)
 }
 
 func validateSKCheckRoomSupportedRanks(ranks []drawing.RankInfo) error {

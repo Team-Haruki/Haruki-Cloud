@@ -7,12 +7,12 @@ import (
 	"time"
 
 	"haruki-cloud/internal/i18n"
-	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
 	"haruki-cloud/internal/pjsk/eventutil"
 	"haruki-cloud/internal/pjsk/notfound"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/assets"
+	"haruki-cloud/internal/pjsk/render/common"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	"haruki-cloud/internal/pjsk/render/releasecheck"
 	regionsource "haruki-cloud/internal/pjsk/render/source"
@@ -64,16 +64,7 @@ func (c *Controller) BuildEventDetailRequest(query DetailQuery) (*drawing.EventD
 }
 
 func (c *Controller) RenderEventDetailImage(query DetailQuery) (drawing.ImageResult, error) {
-	if c.drawing == nil {
-		return drawing.ImageResult{}, drawing.ErrNotConfigured
-	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, payloadBuildStage)
-	req, err := c.BuildEventDetailRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateEventDetailImage(req)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildEventDetailRequest, query, c.drawing.GenerateEventDetailImage)
 }
 
 func (c *Controller) BuildEventListRequest(query ListQuery) (*drawing.EventListRequest, error) {
@@ -86,16 +77,7 @@ func (c *Controller) BuildEventListRequest(query ListQuery) (*drawing.EventListR
 }
 
 func (c *Controller) RenderEventListImage(query ListQuery) (drawing.ImageResult, error) {
-	if c.drawing == nil {
-		return drawing.ImageResult{}, drawing.ErrNotConfigured
-	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, payloadBuildStage)
-	req, err := c.BuildEventListRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateEventListImage(req)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildEventListRequest, query, c.drawing.GenerateEventListImage)
 }
 
 func (c *Controller) BuildEventRecordRequest(req drawing.EventRecordRequest) (*drawing.EventRecordRequest, error) {
@@ -115,16 +97,7 @@ func (c *Controller) BuildEventRecordRequest(req drawing.EventRecordRequest) (*d
 }
 
 func (c *Controller) RenderEventRecordImage(req drawing.EventRecordRequest) (drawing.ImageResult, error) {
-	if c.drawing == nil {
-		return drawing.ImageResult{}, drawing.ErrNotConfigured
-	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, payloadBuildStage)
-	payload, err := c.BuildEventRecordRequest(req)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateEventRecordImage(payload)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildEventRecordRequest, req, c.drawing.GenerateEventRecordImage)
 }
 
 func (c *Controller) resolveDetailQuery(query DetailQuery) (DetailQuery, DataSource, error) {

@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"haruki-cloud/internal/i18n"
-	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/displaytime"
 	"haruki-cloud/internal/pjsk/drawing"
+	"haruki-cloud/internal/pjsk/render/common"
 	"haruki-cloud/utils/usererror"
 )
 
@@ -210,14 +210,8 @@ func (c *Controller) blueprintTermCostText(groupID int) string {
 }
 
 func (c *Controller) RenderBlueprintTermImage(query BlueprintTermQuery) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, "payload.build")
-	request, err := c.BuildBlueprintTermRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateMysekaiBlueprintTermImage(request)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildBlueprintTermRequest, query, c.drawing.GenerateMysekaiBlueprintTermImage)
 }

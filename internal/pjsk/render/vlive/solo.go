@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
+	"haruki-cloud/internal/pjsk/render/common"
 	"haruki-cloud/utils/usererror"
 )
 
@@ -381,16 +381,10 @@ func (c *Controller) buildOverrideCost(source DataSource, live *Live) *drawing.V
 }
 
 func (c *Controller) RenderDetailImage(query DetailQuery) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, "payload.build")
-	req, err := c.BuildDetailRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateVLiveDetailImage(req)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildDetailRequest, query, c.drawing.GenerateVLiveDetailImage)
 }
 
 // nonNilRewards keeps a required reward list a JSON array.

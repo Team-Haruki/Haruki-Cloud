@@ -7,11 +7,11 @@ import (
 	"time"
 
 	"haruki-cloud/internal/i18n"
-	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
 	"haruki-cloud/internal/pjsk/notfound"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/assets"
+	"haruki-cloud/internal/pjsk/render/common"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	"haruki-cloud/internal/pjsk/render/releasecheck"
 	regionsource "haruki-cloud/internal/pjsk/render/source"
@@ -64,16 +64,7 @@ func (c *Controller) BuildGachaListRequest(query ListQuery) (*drawing.GachaListR
 }
 
 func (c *Controller) RenderGachaListImage(query ListQuery) (drawing.ImageResult, error) {
-	if c.drawing == nil {
-		return drawing.ImageResult{}, drawing.ErrNotConfigured
-	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, "payload.build")
-	req, err := c.BuildGachaListRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateGachaListImage(req)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildGachaListRequest, query, c.drawing.GenerateGachaListImage)
 }
 
 func (c *Controller) BuildGachaDetailRequest(query DetailQuery) (*drawing.GachaDetailRequest, error) {
@@ -85,16 +76,7 @@ func (c *Controller) BuildGachaDetailRequest(query DetailQuery) (*drawing.GachaD
 }
 
 func (c *Controller) RenderGachaDetailImage(query DetailQuery) (drawing.ImageResult, error) {
-	if c.drawing == nil {
-		return drawing.ImageResult{}, drawing.ErrNotConfigured
-	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, "payload.build")
-	req, err := c.BuildGachaDetailRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateGachaDetailImage(req)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildGachaDetailRequest, query, c.drawing.GenerateGachaDetailImage)
 }
 
 func (c *Controller) resolveDetailQuery(query DetailQuery) (DetailQuery, DataSource, error) {

@@ -5,7 +5,6 @@ import (
 	"sort"
 
 	"haruki-cloud/internal/i18n"
-	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/common"
@@ -259,14 +258,8 @@ func (c *Controller) doorUpgradeProfile(region renderregion.Value, merged map[st
 }
 
 func (c *Controller) RenderDoorUpgradeImage(query DoorUpgradeQuery) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, "payload.build")
-	payload, err := c.BuildDoorUpgradeRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateMysekaiDoorUpgradeImage(payload)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildDoorUpgradeRequest, query, c.drawing.GenerateMysekaiDoorUpgradeImage)
 }

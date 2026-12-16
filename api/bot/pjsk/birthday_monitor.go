@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"haruki-cloud/api"
-	harukiConfig "haruki-cloud/config"
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/onebot11"
 	pjskhandler "haruki-cloud/internal/pjsk/handler"
@@ -120,7 +119,7 @@ func newBirthdayMonitorService(renderApp *renderapp.App) *subscription.Service {
 	service.SetReadOnly(renderApp.Config.ReadOnly)
 	service.SetEventStreams(renderApp.EventStreams)
 	service.SetHMESClient(renderApp.HMES)
-	service.SetRegionPolicy(pjskhandler.MySekaiRegionAllowedFor)
+	service.SetRegionPolicy(pjskhandler.MySekaiRegionPolicy(renderApp))
 	return service
 }
 
@@ -225,7 +224,7 @@ func makeBirthdayMonitorHandler(renderApp *renderapp.App, guard commandRequestGu
 		}
 
 		visible := onebot11.Message{onebot11.Text(i18n.T("subscription.birthday.updated", i18n.Data{"Minutes": int(result.Duration.Minutes())}))}
-		actions := birthdayMonitorActions(result)
+		actions := birthdayMonitorActions(hmesPublicBaseURL(renderApp), result)
 		setCommandTraceOutcome(c, "ok", nil)
 		return botResponseWithActions(c, fiber.StatusOK, api.ResponseOK, visible, actions)
 	}
@@ -267,7 +266,7 @@ func makeBirthdayMonitorRenderHandler(renderApp *renderapp.App, replay *replayGu
 			return botResponse(c, fiber.StatusOK, api.ResponseOK, onebot11.Message{onebot11.Text(commandErrorText(c.Context(), err, birthdayMonitorCommandPath, ""))})
 		}
 		setResolvedCommandTraceMetadata(c, "pjsk", "birthday_monitor_render", event.Region)
-		if !pjskhandler.MySekaiRegionAllowedFor(req.Platform, strings.TrimSpace(req.PlatformGroupID), botID, event.Region) {
+		if !pjskhandler.MySekaiRegionAllowedFor(renderApp, req.Platform, strings.TrimSpace(req.PlatformGroupID), botID, event.Region) {
 			// Subscriptions made before the CN policy covered this route
 			// stay silent rather than warning on every push.
 			finishExecute()
@@ -419,8 +418,17 @@ func makeBirthdayMonitorEventWriteHandler(renderApp *renderapp.App) fiber.Handle
 	}
 }
 
-func birthdayMonitorActions(result *subscription.BirthdayMonitorResult) []birthdayMonitorClientAction {
-	base := strings.TrimRight(strings.TrimSpace(harukiConfig.Cfg.HMES.PublicBaseURL), "/")
+func hmesPublicBaseURL(renderApp *renderapp.App) string {
+	if renderApp == nil {
+		return ""
+	}
+	return renderApp.Config.HMES.PublicBaseURL
+}
+
+// birthdayMonitorActions is the HMES SSE action handed to the client;
+// publicBaseURL is hmes.public_base_url (blank: no action).
+func birthdayMonitorActions(publicBaseURL string, result *subscription.BirthdayMonitorResult) []birthdayMonitorClientAction {
+	base := strings.TrimRight(strings.TrimSpace(publicBaseURL), "/")
 	if result == nil || result.Subscription == nil || base == "" {
 		return nil
 	}

@@ -96,6 +96,13 @@ func Run(ctx context.Context) {
 		ManifestSigner: manifestSigner,
 		SessionPolicy:  sessionPolicyFor(buildPolicy),
 		Security:       securityMonitor,
+
+		RequestNonceWindow:        harukiConfig.Cfg.HarukiBotDB.RequestNonceWindow,
+		AllowRequestsWithoutNonce: harukiConfig.Cfg.HarukiBotDB.AllowRequestsWithoutNonce,
+		ResponseElectionWindow:    harukiConfig.Cfg.HarukiBotDB.ResponseElectionWindow,
+		ResponseElectionRoster:    harukiConfig.Cfg.HarukiBotDB.ResponseElectionRoster,
+		LatestHarukiClientVersion: harukiConfig.Cfg.Backend.LatestHarukiClientVersion,
+		Profile:                   harukiConfig.Cfg.Profile,
 	})
 	trustAPI.RegisterTrustRoutes(app, harukiConfig.Cfg.HarukiBotDB.TrustKeysetPath)
 

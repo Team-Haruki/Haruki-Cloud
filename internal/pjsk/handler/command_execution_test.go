@@ -179,12 +179,6 @@ func TestExecuteCheckDataMySekaiRequiresVisibleMySekaiSnapshot(t *testing.T) {
 }
 
 func TestExecuteCheckDataMySekaiWarnsOnCNWhenNotAllowed(t *testing.T) {
-	original := config.Cfg.PJSK.AllowCNMySekai
-	config.Cfg.PJSK.AllowCNMySekai = nil
-	t.Cleanup(func() {
-		config.Cfg.PJSK.AllowCNMySekai = original
-	})
-
 	params, err := json.Marshal(userQueryParams{
 		Mode:           "self",
 		Platform:       "qq",

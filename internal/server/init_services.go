@@ -274,6 +274,7 @@ func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logge
 		MySekaiHousingCompetitionCacheStore:      cacheTargets.housing,
 		MySekaiHousingCompetitionCacheKey:        cacheTargets.housingKey,
 		MySekaiHousingCompetitionRefreshInterval: harukiConfig.Cfg.PJSKRender.MySekaiHousingCompetition.RefreshInterval,
+		AllowCNMySekai:                           harukiConfig.Cfg.PJSK.AllowCNMySekai,
 		ReadOnly:                                 nodeReadOnly(),
 		Preview3D: rendercostume.Preview3DConfig{
 			Enabled:               harukiConfig.Cfg.PJSKRender.Preview3D.Enabled,
@@ -317,6 +318,7 @@ func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logge
 		BanChecker:    sekaiServices.banChecker,
 		EventStreams:  deps.eventStreams,
 		HMES: subscription.HMESConfig{
+			PublicBaseURL:   harukiConfig.Cfg.HMES.PublicBaseURL,
 			InternalBaseURL: harukiConfig.Cfg.HMES.InternalBaseURL,
 			InternalToken:   harukiConfig.Cfg.HMES.InternalToken,
 			UserAgent:       harukiConfig.Cfg.HMES.UserAgent,

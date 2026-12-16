@@ -301,17 +301,15 @@ func TestBirthdayMonitorPureHelpersAndResponseEncoding(t *testing.T) {
 		testutil.RequireArgs(t, !(service == nil), "birthday DB service is nil")
 	}
 
-	originalConfig := harukiConfig.Cfg
-	t.Cleanup(func() { harukiConfig.Cfg = originalConfig })
-	harukiConfig.Cfg.HMES.PublicBaseURL = " https://hmes.example/ "
+	const publicBase = " https://hmes.example/ "
 	{
-		testutil.RequireArgs(t, !(birthdayMonitorActions(nil) != nil), "incomplete birthday result produced actions")
-		testutil.RequireArgs(t, !(birthdayMonitorActions(&subscription.BirthdayMonitorResult{}) != nil), "incomplete birthday result produced actions")
+		testutil.RequireArgs(t, !(birthdayMonitorActions(publicBase, nil) != nil), "incomplete birthday result produced actions")
+		testutil.RequireArgs(t, !(birthdayMonitorActions(publicBase, &subscription.BirthdayMonitorResult{}) != nil), "incomplete birthday result produced actions")
 	}
 
 	sub := createAPIBirthdaySubscription(t, client)
 	result := &subscription.BirthdayMonitorResult{Subscription: sub, SubscriptionVersion: "v1", Token: "token"}
-	actions := birthdayMonitorActions(result)
+	actions := birthdayMonitorActions(publicBase, result)
 	{
 		testutil.Require(t, !(len(actions) != 1), "birthday actions = %+v", actions)
 		testutil.Require(t, !(actions[0].Endpoint != "https://hmes.example/sse"), "birthday actions = %+v", actions)
@@ -319,8 +317,8 @@ func TestBirthdayMonitorPureHelpersAndResponseEncoding(t *testing.T) {
 		testutil.Require(t, !(actions[0].ExpiresAt != sub.ExpiresAt.Unix()), "birthday actions = %+v", actions)
 	}
 
-	harukiConfig.Cfg.HMES.PublicBaseURL = " "
-	testutil.RequireArgs(t, !(birthdayMonitorActions(result) != nil), "blank public URL produced actions")
+	testutil.RequireArgs(t, !(birthdayMonitorActions(" ", result) != nil), "blank public URL produced actions")
+	testutil.RequireArgs(t, hmesPublicBaseURL(nil) == "", "nil App has no HMES public base URL")
 
 	message := BotCommandRequest{Message: onebot11.Message{
 		onebot11.Text(" first "),
@@ -460,13 +458,10 @@ func TestBirthdayMonitorCommandHandlerCreateAndCancelSuccess(t *testing.T) {
 	}))
 	defer toolbox.Close()
 
-	originalConfig := harukiConfig.Cfg
-	t.Cleanup(func() { harukiConfig.Cfg = originalConfig })
-	harukiConfig.Cfg.HMES.PublicBaseURL = "https://hmes.example"
-	harukiConfig.Cfg.HMES.InternalBaseURL = ""
 	renderApp := &renderapp.App{
 		PJSK: pjskClient, Bindings: bindings,
 		Toolbox: sekaiapi.NewToolboxClient(&harukiConfig.ToolboxConfig{BaseURL: toolbox.URL, APIToken: "test"}),
+		Config:  renderapp.Config{HMES: subscription.HMESConfig{PublicBaseURL: "https://hmes.example"}},
 	}
 	guard := &birthdayMonitorTestGuard{allow: true}
 	app := fiber.New()

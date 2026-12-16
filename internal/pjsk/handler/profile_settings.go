@@ -518,7 +518,7 @@ func executeCheckData(rc *RequestContext) (onebot11.Message, error) {
 
 	switch rc.Cmd.Mode {
 	case "mysekai":
-		if !isMySekaiRegionAllowed(rc.Cmd, regionWithDefault(rc.Cmd.Region)) {
+		if !isMySekaiRegionAllowed(rc.App, rc.Cmd, regionWithDefault(rc.Cmd.Region)) {
 			return rejectCNMySekai(rc)
 		}
 		if p.Mode != "self" {

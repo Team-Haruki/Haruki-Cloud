@@ -113,9 +113,13 @@ type Config struct {
 	// MySekaiFixtureFriendcodes configures the third-party fixture
 	// friend-code source of the MySekai controller.
 	MySekaiFixtureFriendcodes mysekai.FixtureFriendcodeConfig
-	ReadOnly                  bool
-	DeckRecommend             DeckRecommendConfig
-	Preview3D                 costume.Preview3DConfig
+	// AllowCNMySekai is pjsk.allow_cn_mysekai: the groups (optionally
+	// pinned to one cloud bot) that may run CN MySekai commands and the
+	// CN birthday monitor. Empty allows none.
+	AllowCNMySekai []config.MySekaiCNWhitelistEntry
+	ReadOnly       bool
+	DeckRecommend  DeckRecommendConfig
+	Preview3D      costume.Preview3DConfig
 	// Stores holds one storage.Store per slot, built by storage.BuildSet at
 	// the composition root. Zero fields are normalised to storage.Disabled().
 	Stores storage.Set
@@ -150,7 +154,8 @@ type Config struct {
 	// birthday subscription; nil when no events role is configured.
 	EventStreams realtime.Closer
 	// HMES locates the legacy HMES close endpoint; New builds App.HMES
-	// from it (no internal base URL -> no client).
+	// from it (no internal base URL -> no client). HMES.PublicBaseURL is
+	// the client-facing SSE base the birthday monitor routes hand out.
 	HMES subscription.HMESConfig
 }
 

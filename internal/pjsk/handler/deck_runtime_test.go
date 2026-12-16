@@ -209,12 +209,6 @@ func TestResolveDeckRenderProfileSnapshotAndPublicReturnsSelectedPublicProfile(t
 }
 
 func TestExecuteDeckMySekaiAllowsCNRegion(t *testing.T) {
-	original := harukiConfig.Cfg.PJSK.AllowCNMySekai
-	harukiConfig.Cfg.PJSK.AllowCNMySekai = nil
-	t.Cleanup(func() {
-		harukiConfig.Cfg.PJSK.AllowCNMySekai = original
-	})
-
 	params, err := json.Marshal(struct {
 		Deck  map[string]any `json:"deck"`
 		Query map[string]any `json:"query"`

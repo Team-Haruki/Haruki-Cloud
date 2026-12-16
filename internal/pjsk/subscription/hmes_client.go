@@ -17,6 +17,9 @@ const defaultHMESCloseTimeout = 5 * time.Second
 // HMESConfig locates the legacy HMES internal close endpoint
 // (hmes.internal_base_url / internal_token / user_agent).
 type HMESConfig struct {
+	// PublicBaseURL is hmes.public_base_url: the SSE base the birthday
+	// monitor routes return to bot clients. The close client ignores it.
+	PublicBaseURL   string
 	InternalBaseURL string
 	InternalToken   string
 	UserAgent       string

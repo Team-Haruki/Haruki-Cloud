@@ -277,8 +277,12 @@ event name).
   because the Client does not stamp pushes), `handler.RequesterBanReply`
   (subscribe/cancel/render) and the CN MySekai policy
   `handler.MySekaiRegionAllowedFor` (subscribe via
-  `subscription.Service.SetRegionPolicy`, and render). Keep them in step when
-  the command guard chain changes.
+  `subscription.Service.SetRegionPolicy(handler.MySekaiRegionPolicy(app))`,
+  and render). Keep them in step when the command guard chain changes. The
+  policy reads `App.Config.AllowCNMySekai`, not `config.Cfg`; the bot route
+  replay, response election and manifest version/profile settings arrive
+  through `BotRouteOptions`, and the HMES SSE base through
+  `App.Config.HMES.PublicBaseURL`.
 
 ### Naming pitfalls
 

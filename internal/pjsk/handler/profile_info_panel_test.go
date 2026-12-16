@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	harukiConfig "haruki-cloud/config"
 	"haruki-cloud/internal/i18n"
 	json "haruki-cloud/internal/jsonutil"
 
@@ -332,10 +331,6 @@ func TestInfoPanelAllRequiresVisibleSuite(t *testing.T) {
 }
 
 func TestInfoPanelAllFollowsTheMySekaiCNGate(t *testing.T) {
-	original := harukiConfig.Cfg.PJSK.AllowCNMySekai
-	harukiConfig.Cfg.PJSK.AllowCNMySekai = nil
-	t.Cleanup(func() { harukiConfig.Cfg.PJSK.AllowCNMySekai = original })
-
 	run := func(mode string) onebot11.Message {
 		message, err := executeInfoPanel(NewRequestContext(context.Background(), &CommandRequest{
 			Module: parser.ModuleMysekai, Mode: mode, Region: "cn",

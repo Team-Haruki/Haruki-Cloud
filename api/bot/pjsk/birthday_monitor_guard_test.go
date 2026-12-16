@@ -67,12 +67,6 @@ func newBirthdayGuardFixture(t *testing.T, region string) *birthdayGuardFixture 
 	}))
 	t.Cleanup(toolbox.Close)
 
-	originalConfig := harukiConfig.Cfg
-	t.Cleanup(func() { harukiConfig.Cfg = originalConfig })
-	harukiConfig.Cfg.HMES.PublicBaseURL = "https://hmes.example"
-	harukiConfig.Cfg.HMES.InternalBaseURL = ""
-	harukiConfig.Cfg.PJSK.AllowCNMySekai = nil
-
 	return &birthdayGuardFixture{
 		pjsk:  pjskClient,
 		users: usersClient,
@@ -80,6 +74,9 @@ func newBirthdayGuardFixture(t *testing.T, region string) *birthdayGuardFixture 
 			PJSK: pjskClient, Bindings: bindings,
 			BanChecker: accountdata.NewBanService(usersClient),
 			Toolbox:    sekaiapi.NewToolboxClient(&harukiConfig.ToolboxConfig{BaseURL: toolbox.URL, APIToken: "test"}),
+			// No CN allowlist and no HMES close client (App.HMES nil);
+			// the public base URL only shapes the client action.
+			Config: renderapp.Config{HMES: subscription.HMESConfig{PublicBaseURL: "https://hmes.example"}},
 		},
 		request: BotCommandRequest{
 			Platform: "qq", PlatformUserID: "user-1", PlatformGroupID: "group-1", SelfID: "self-1",
@@ -261,7 +258,7 @@ func TestBirthdayMonitorHandlerAppliesCNMySekaiPolicy(t *testing.T) {
 	testutil.Require(t, f.subscriptionCount(t) == 0, "blocked CN requester created a subscription")
 	testutil.Require(t, f.requester(t).PjskCnMysekaiAttempts == 1, "CN attempts = %d, want 1", f.requester(t).PjskCnMysekaiAttempts)
 
-	harukiConfig.Cfg.PJSK.AllowCNMySekai = []harukiConfig.MySekaiCNWhitelistEntry{{Platform: "qq", GroupID: "group-1"}}
+	f.app.Config.AllowCNMySekai = []harukiConfig.MySekaiCNWhitelistEntry{{Platform: "qq", GroupID: "group-1"}}
 	body = f.monitor(t, nil, f.request)
 	assertSingleTextMessageContains(t, body, i18n.T("subscription.birthday.updated", i18n.Data{"Minutes": 10}))
 	testutil.Require(t, strings.Contains(string(body), "hmes_sse"), "allowlisted CN subscribe body=%s", body)
@@ -269,10 +266,6 @@ func TestBirthdayMonitorHandlerAppliesCNMySekaiPolicy(t *testing.T) {
 }
 
 func TestBirthdayMonitorRenderAppliesCNMySekaiPolicy(t *testing.T) {
-	originalConfig := harukiConfig.Cfg
-	t.Cleanup(func() { harukiConfig.Cfg = originalConfig })
-	harukiConfig.Cfg.PJSK.AllowCNMySekai = nil
-
 	client := newAPIBirthdayDB(t)
 	sub := createAPIBirthdaySubscription(t, client)
 	sub, err := client.MysekaiBirthdaySubscription.UpdateOne(sub).SetRegion("cn").Save(context.Background())
@@ -280,7 +273,8 @@ func TestBirthdayMonitorRenderAppliesCNMySekaiPolicy(t *testing.T) {
 	empty := storeAPIBirthdayEvent(t, client, sub, true, nil)
 
 	app := fiber.New()
-	app.Post("/bots/:botId/render", makeBirthdayMonitorRenderHandler(&renderapp.App{PJSK: client}, nil))
+	renderApp := &renderapp.App{PJSK: client}
+	app.Post("/bots/:botId/render", makeBirthdayMonitorRenderHandler(renderApp, nil))
 	request := birthdayRenderRequest{
 		Platform: "qq", PlatformUserID: sub.PlatformUserID, PlatformGroupID: sub.PlatformGroupID,
 		SelfID: sub.SelfID, SubscriptionID: fmt.Sprint(sub.ID), Token: sub.Token, EventID: empty.EventID,
@@ -288,7 +282,7 @@ func TestBirthdayMonitorRenderAppliesCNMySekaiPolicy(t *testing.T) {
 	_, body := birthdayHandlerRequest(t, app, http.MethodPost, "/bots/bot-1/render", request, fiber.MIMEApplicationJSON)
 	testutil.Require(t, len(decodeSuccessMessage(t, body)) == 0, "blocked CN render body=%s, want no push", body)
 
-	harukiConfig.Cfg.PJSK.AllowCNMySekai = []harukiConfig.MySekaiCNWhitelistEntry{{Platform: "qq", GroupID: sub.PlatformGroupID, BotID: "bot-1"}}
+	renderApp.Config.AllowCNMySekai = []harukiConfig.MySekaiCNWhitelistEntry{{Platform: "qq", GroupID: sub.PlatformGroupID, BotID: "bot-1"}}
 	_, body = birthdayHandlerRequest(t, app, http.MethodPost, "/bots/bot-1/render", request, fiber.MIMEApplicationJSON)
 	testutil.Require(t, strings.Contains(string(body), subscription.EmptyBirthdayMonitorMessage), "allowlisted CN render body=%s", body)
 }

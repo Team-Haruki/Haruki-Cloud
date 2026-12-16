@@ -4,18 +4,18 @@ import (
 	"testing"
 
 	harukiConfig "haruki-cloud/config"
+	renderapp "haruki-cloud/internal/pjsk/render/app"
 )
 
-func TestIsMySekaiRegionAllowedMatchesWhitelistedBot(t *testing.T) {
-	original := harukiConfig.Cfg.PJSK.AllowCNMySekai
-	harukiConfig.Cfg.PJSK.AllowCNMySekai = []harukiConfig.MySekaiCNWhitelistEntry{
-		{Platform: "qq", GroupID: "123456", BotID: "11451419"},
-	}
-	t.Cleanup(func() {
-		harukiConfig.Cfg.PJSK.AllowCNMySekai = original
-	})
+// cnMySekaiApp is an App whose CN MySekai allowlist is entries.
+func cnMySekaiApp(entries ...harukiConfig.MySekaiCNWhitelistEntry) *renderapp.App {
+	return &renderapp.App{Config: renderapp.Config{AllowCNMySekai: entries}}
+}
 
-	allowed := isMySekaiRegionAllowed(&CommandRequest{
+func TestIsMySekaiRegionAllowedMatchesWhitelistedBot(t *testing.T) {
+	app := cnMySekaiApp(harukiConfig.MySekaiCNWhitelistEntry{Platform: "qq", GroupID: "123456", BotID: "11451419"})
+
+	allowed := isMySekaiRegionAllowed(app, &CommandRequest{
 		RequesterPlatform: "qq",
 		RequesterGroupID:  "123456",
 		RequesterBotID:    "11451419",
@@ -26,15 +26,9 @@ func TestIsMySekaiRegionAllowedMatchesWhitelistedBot(t *testing.T) {
 }
 
 func TestIsMySekaiRegionAllowedRejectsDifferentBot(t *testing.T) {
-	original := harukiConfig.Cfg.PJSK.AllowCNMySekai
-	harukiConfig.Cfg.PJSK.AllowCNMySekai = []harukiConfig.MySekaiCNWhitelistEntry{
-		{Platform: "qq", GroupID: "123456", BotID: "11451419"},
-	}
-	t.Cleanup(func() {
-		harukiConfig.Cfg.PJSK.AllowCNMySekai = original
-	})
+	app := cnMySekaiApp(harukiConfig.MySekaiCNWhitelistEntry{Platform: "qq", GroupID: "123456", BotID: "11451419"})
 
-	allowed := isMySekaiRegionAllowed(&CommandRequest{
+	allowed := isMySekaiRegionAllowed(app, &CommandRequest{
 		RequesterPlatform: "qq",
 		RequesterGroupID:  "123456",
 		RequesterBotID:    "1919810",
@@ -45,15 +39,9 @@ func TestIsMySekaiRegionAllowedRejectsDifferentBot(t *testing.T) {
 }
 
 func TestIsMySekaiRegionAllowedKeepsLegacyGroupWhitelist(t *testing.T) {
-	original := harukiConfig.Cfg.PJSK.AllowCNMySekai
-	harukiConfig.Cfg.PJSK.AllowCNMySekai = []harukiConfig.MySekaiCNWhitelistEntry{
-		{Platform: "qq", GroupID: "123456"},
-	}
-	t.Cleanup(func() {
-		harukiConfig.Cfg.PJSK.AllowCNMySekai = original
-	})
+	app := cnMySekaiApp(harukiConfig.MySekaiCNWhitelistEntry{Platform: "qq", GroupID: "123456"})
 
-	allowed := isMySekaiRegionAllowed(&CommandRequest{
+	allowed := isMySekaiRegionAllowed(app, &CommandRequest{
 		RequesterPlatform: "qq",
 		RequesterGroupID:  "123456",
 		RequesterBotID:    "1919810",
@@ -64,13 +52,7 @@ func TestIsMySekaiRegionAllowedKeepsLegacyGroupWhitelist(t *testing.T) {
 }
 
 func TestIsMySekaiDeckRegionAllowedAlwaysAllowsCNDeckMode(t *testing.T) {
-	original := harukiConfig.Cfg.PJSK.AllowCNMySekai
-	harukiConfig.Cfg.PJSK.AllowCNMySekai = nil
-	t.Cleanup(func() {
-		harukiConfig.Cfg.PJSK.AllowCNMySekai = original
-	})
-
-	allowed := isMySekaiDeckRegionAllowed(&CommandRequest{
+	allowed := isMySekaiDeckRegionAllowed(cnMySekaiApp(), &CommandRequest{
 		Mode:              "deck-mysekai",
 		RequesterPlatform: "qq",
 		RequesterGroupID:  "123456",
@@ -82,13 +64,7 @@ func TestIsMySekaiDeckRegionAllowedAlwaysAllowsCNDeckMode(t *testing.T) {
 }
 
 func TestIsMySekaiRegionAllowedForModeAllowsCNHousingSK(t *testing.T) {
-	original := harukiConfig.Cfg.PJSK.AllowCNMySekai
-	harukiConfig.Cfg.PJSK.AllowCNMySekai = nil
-	t.Cleanup(func() {
-		harukiConfig.Cfg.PJSK.AllowCNMySekai = original
-	})
-
-	allowed := isMySekaiRegionAllowedForMode(&CommandRequest{
+	allowed := isMySekaiRegionAllowedForMode(cnMySekaiApp(), &CommandRequest{
 		Mode:              "mysekai-housing-sk",
 		RequesterPlatform: "qq",
 		RequesterGroupID:  "123456",
@@ -100,13 +76,7 @@ func TestIsMySekaiRegionAllowedForModeAllowsCNHousingSK(t *testing.T) {
 }
 
 func TestIsMySekaiRegionAllowedForModeStillRejectsOtherCNMySekai(t *testing.T) {
-	original := harukiConfig.Cfg.PJSK.AllowCNMySekai
-	harukiConfig.Cfg.PJSK.AllowCNMySekai = nil
-	t.Cleanup(func() {
-		harukiConfig.Cfg.PJSK.AllowCNMySekai = original
-	})
-
-	allowed := isMySekaiRegionAllowedForMode(&CommandRequest{
+	allowed := isMySekaiRegionAllowedForMode(cnMySekaiApp(), &CommandRequest{
 		Mode:              "mysekai-resource",
 		RequesterPlatform: "qq",
 		RequesterGroupID:  "123456",
@@ -120,13 +90,8 @@ func TestIsMySekaiRegionAllowedForModeStillRejectsOtherCNMySekai(t *testing.T) {
 // The birthday monitor routes call the exported policy directly, without a
 // CommandRequest.
 func TestMySekaiRegionAllowedForAppliesTheCNAllowlist(t *testing.T) {
-	original := harukiConfig.Cfg.PJSK.AllowCNMySekai
-	harukiConfig.Cfg.PJSK.AllowCNMySekai = []harukiConfig.MySekaiCNWhitelistEntry{
-		{Platform: "qq", GroupID: "123456", BotID: "11451419"},
-	}
-	t.Cleanup(func() {
-		harukiConfig.Cfg.PJSK.AllowCNMySekai = original
-	})
+	app := cnMySekaiApp(harukiConfig.MySekaiCNWhitelistEntry{Platform: "qq", GroupID: "123456", BotID: "11451419"})
+	policy := MySekaiRegionPolicy(app)
 
 	for _, tt := range []struct {
 		platform, group, bot, region string
@@ -138,11 +103,29 @@ func TestMySekaiRegionAllowedForAppliesTheCNAllowlist(t *testing.T) {
 		{"qq", "123456", "1919810", "cn", false},
 		{"qq", "654321", "11451419", "cn", false},
 	} {
-		if got := MySekaiRegionAllowedFor(tt.platform, tt.group, tt.bot, tt.region); got != tt.want {
+		if got := MySekaiRegionAllowedFor(app, tt.platform, tt.group, tt.bot, tt.region); got != tt.want {
 			t.Errorf("MySekaiRegionAllowedFor(%q, %q, %q, %q) = %t, want %t", tt.platform, tt.group, tt.bot, tt.region, got, tt.want)
 		}
+		if got := policy(tt.platform, tt.group, tt.bot, tt.region); got != tt.want {
+			t.Errorf("MySekaiRegionPolicy(%q, %q, %q, %q) = %t, want %t", tt.platform, tt.group, tt.bot, tt.region, got, tt.want)
+		}
 	}
-	if isMySekaiRegionAllowed(nil, "cn") || !isMySekaiRegionAllowed(nil, "jp") {
+	if isMySekaiRegionAllowed(app, nil, "cn") || !isMySekaiRegionAllowed(app, nil, "jp") {
 		t.Fatal("a nil command must be refused CN only")
+	}
+}
+
+// The allowlist is the App's: the process-wide config is never consulted,
+// and an App without one (or no App) opens CN to nobody.
+func TestMySekaiRegionAllowedForReadsTheInjectedAllowlistOnly(t *testing.T) {
+	original := harukiConfig.Cfg.PJSK.AllowCNMySekai
+	harukiConfig.Cfg.PJSK.AllowCNMySekai = []harukiConfig.MySekaiCNWhitelistEntry{{Platform: "qq", GroupID: "123456"}}
+	t.Cleanup(func() { harukiConfig.Cfg.PJSK.AllowCNMySekai = original })
+
+	if MySekaiRegionAllowedFor(cnMySekaiApp(), "qq", "123456", "1", "cn") {
+		t.Fatal("global allow_cn_mysekai leaked into an App without an allowlist")
+	}
+	if MySekaiRegionAllowedFor(nil, "qq", "123456", "1", "cn") || !MySekaiRegionAllowedFor(nil, "qq", "123456", "1", "jp") {
+		t.Fatal("a nil App must refuse CN only")
 	}
 }

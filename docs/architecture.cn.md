@@ -246,7 +246,7 @@ toolbox:                   # Toolbox 外部服务
   base_url: ""
   timeout: "5s"            # 单次请求（含响应体）超时，0 为默认 5s（HARUKI_TOOLBOX_TIMEOUT）；retry 同 sekai_api.retry
 
-hmes:                      # public_base_url：下发给 Client 的 SSE 基址；internal_base_url / internal_token：仍在使用，并行期向旧网关发送关闭通知，旧网关下线后留空
+hmes:                      # public_base_url：下发给 Client 的 SSE 基址（经 renderapp.Config.HMES 注入）；internal_base_url / internal_token：仍在使用，并行期向旧网关发送关闭通知，旧网关下线后留空
   public_base_url: ""
 
 events:                    # 实时事件角色（SSE 网关）；字段说明见 haruki-cloud.example.yaml
@@ -438,7 +438,8 @@ domain ∈ { "haruki-cloud/keyset/v1", "haruki-cloud/manifest/v1", "haruki-cloud
      `execute_prelude.go` 共用），帮助不受限；render 对被封禁用户返回空消息（不推送、不确认，
      事件重投后作废）；ack 不检查
    - 国服烤森策略：订阅时按解析出的账号区服套用 `pjsk.allow_cn_mysekai`
-     （`handler.MySekaiRegionAllowedFor`），未放行的国服账号不建订阅，回复与其他烤森指令共用
+     （由 internal/server 读取后注入 `renderapp.Config.AllowCNMySekai`，
+     `handler.MySekaiRegionAllowedFor` / `MySekaiRegionPolicy` 只读 App 配置），未放行的国服账号不建订阅，回复与其他烤森指令共用
      三次提醒（`handler.RejectCNMySekaiReply`）；render 遇到未放行的国服事件返回空消息；
      取消与 ack 不受限，旧的国服订阅仍可取消
 

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 
-	harukiConfig "haruki-cloud/config"
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/accountdata"
@@ -20,11 +19,11 @@ func cnMySekaiNotice() string {
 	return i18n.T("mysekai.cn_gate.notice", i18n.Data{"Region": i18n.RegionLabel("cn")})
 }
 
-func isMySekaiRegionAllowed(cmd *CommandRequest, region string) bool {
+func isMySekaiRegionAllowed(app *renderapp.App, cmd *CommandRequest, region string) bool {
 	if cmd == nil {
 		return !isCNRegion(region)
 	}
-	return MySekaiRegionAllowedFor(cmd.RequesterPlatform, cmd.RequesterGroupID, cmd.RequesterBotID, region)
+	return MySekaiRegionAllowedFor(app, cmd.RequesterPlatform, cmd.RequesterGroupID, cmd.RequesterBotID, region)
 }
 
 func isCNRegion(region string) bool {
@@ -32,14 +31,18 @@ func isCNRegion(region string) bool {
 }
 
 // MySekaiRegionAllowedFor is the CN MySekai policy: every region except CN is
-// open; CN is open only to the groups in pjsk.allow_cn_mysekai (optionally
-// pinned to one cloud bot). It is shared by the MySekai commands and the
-// birthday monitor routes, which run outside the command registry.
-func MySekaiRegionAllowedFor(platform, groupID, cloudBotID, region string) bool {
+// open; CN is open only to the groups in app.Config.AllowCNMySekai
+// (pjsk.allow_cn_mysekai, optionally pinned to one cloud bot). A nil app
+// allows no CN group. It is shared by the MySekai commands and the birthday
+// monitor routes, which run outside the command registry.
+func MySekaiRegionAllowedFor(app *renderapp.App, platform, groupID, cloudBotID, region string) bool {
 	if !isCNRegion(region) {
 		return true
 	}
-	for _, entry := range harukiConfig.Cfg.PJSK.AllowCNMySekai {
+	if app == nil {
+		return false
+	}
+	for _, entry := range app.Config.AllowCNMySekai {
 		if strings.EqualFold(entry.Platform, platform) &&
 			entry.GroupID == groupID &&
 			(strings.TrimSpace(entry.BotID) == "" || entry.BotID == cloudBotID) {
@@ -49,7 +52,15 @@ func MySekaiRegionAllowedFor(platform, groupID, cloudBotID, region string) bool 
 	return false
 }
 
-func isMySekaiDeckRegionAllowed(cmd *CommandRequest, region string) bool {
+// MySekaiRegionPolicy is MySekaiRegionAllowedFor bound to app, in the shape
+// the birthday subscription service takes.
+func MySekaiRegionPolicy(app *renderapp.App) func(platform, groupID, cloudBotID, region string) bool {
+	return func(platform, groupID, cloudBotID, region string) bool {
+		return MySekaiRegionAllowedFor(app, platform, groupID, cloudBotID, region)
+	}
+}
+
+func isMySekaiDeckRegionAllowed(app *renderapp.App, cmd *CommandRequest, region string) bool {
 	region = strings.ToLower(strings.TrimSpace(region))
 	if region != "cn" {
 		return true
@@ -57,10 +68,10 @@ func isMySekaiDeckRegionAllowed(cmd *CommandRequest, region string) bool {
 	if cmd != nil && strings.EqualFold(strings.TrimSpace(cmd.Mode), "deck-mysekai") {
 		return true
 	}
-	return isMySekaiRegionAllowed(cmd, region)
+	return isMySekaiRegionAllowed(app, cmd, region)
 }
 
-func isMySekaiRegionAllowedForMode(cmd *CommandRequest, region string) bool {
+func isMySekaiRegionAllowedForMode(app *renderapp.App, cmd *CommandRequest, region string) bool {
 	region = strings.ToLower(strings.TrimSpace(region))
 	if region != "cn" {
 		return true
@@ -68,7 +79,7 @@ func isMySekaiRegionAllowedForMode(cmd *CommandRequest, region string) bool {
 	if cmd != nil && strings.EqualFold(strings.TrimSpace(cmd.Mode), "mysekai-housing-sk") {
 		return true
 	}
-	return isMySekaiRegionAllowed(cmd, region)
+	return isMySekaiRegionAllowed(app, cmd, region)
 }
 
 // rejectCNMySekai shares the requester's three warnings across blocked CN

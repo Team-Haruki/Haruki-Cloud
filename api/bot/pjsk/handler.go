@@ -80,6 +80,22 @@ type BotRouteOptions struct {
 	SessionPolicy api.SessionPolicy
 	// Security receives replay and revocation events.
 	Security secevent.Reporter
+
+	// RequestNonceWindow and AllowRequestsWithoutNonce are
+	// harukibot_db.request_nonce_window / allow_requests_without_nonce: the
+	// replay guard's timestamp skew (<= 0 selects the default) and whether
+	// requests without a nonce pass.
+	RequestNonceWindow        time.Duration
+	AllowRequestsWithoutNonce bool
+	// ResponseElectionWindow and ResponseElectionRoster are
+	// harukibot_db.response_election_window / response_election_roster
+	// (window 0 selects the default, < 0 disables the election).
+	ResponseElectionWindow time.Duration
+	ResponseElectionRoster bool
+	// LatestHarukiClientVersion (backend.latest_haruki_client_version) and
+	// Profile are echoed in the command manifest.
+	LatestHarukiClientVersion string
+	Profile                   harukiConfig.Profile
 }
 
 // RegisterPJSKBotRoutes registers per-feature bot endpoints under
@@ -139,17 +155,16 @@ func RegisterPJSKBotRoutesWithOptions(initCtx context.Context, app *fiber.App, r
 	ownerGuard := botOwnerGuardMiddleware(renderApp, botDBClient)
 
 	preview3DEnabled := renderApp.Config.Preview3D.Enabled
-	manifestChain := append(ownerGuard, buildManifestHandler(botDBClient, preview3DEnabled, opts.ManifestSigner))
+	manifestChain := append(ownerGuard, buildManifestHandler(botDBClient, manifestSettings{
+		Preview3DEnabled:          preview3DEnabled,
+		LatestHarukiClientVersion: opts.LatestHarukiClientVersion,
+		Profile:                   string(opts.Profile),
+	}, opts.ManifestSigner))
 	bot.Get("/command/manifests", headerSessionMiddleware(redisClient, opts.SessionPolicy, opts.Security), manifestChain...)
 
 	guard := NewRequestGuard(redisClient)
-	replay := newReplayGuard(
-		redisClient,
-		harukiConfig.Cfg.HarukiBotDB.RequestNonceWindow,
-		!harukiConfig.Cfg.HarukiBotDB.AllowRequestsWithoutNonce,
-		opts.Security,
-	)
-	election, commandElection := newBotCommandElection(initCtx, redisClient, guard)
+	replay := newBotReplayGuard(redisClient, opts)
+	election, commandElection := newBotCommandElection(initCtx, redisClient, guard, opts.ResponseElectionWindow, opts.ResponseElectionRoster)
 	// A read-only node writes no command telemetry: a nil dispatcher drops it.
 	var telemetry *botauth.CommandTelemetryDispatcher
 	if !readOnly {
@@ -208,13 +223,18 @@ func botOwnerGuardMiddleware(renderApp *renderapp.App, botDBClient *botDB.Client
 	return []any{verifyBotOwnerNotBanned(botDBClient, renderApp.BanChecker)}
 }
 
-func newBotCommandElection(initCtx context.Context, redisClient *redis.Client, guard *RequestGuard) (*ResponseElectionCoordinator, commandResponseElection) {
+// newBotReplayGuard builds the request replay guard from the route options.
+func newBotReplayGuard(redisClient *redis.Client, opts BotRouteOptions) *replayGuard {
+	return newReplayGuard(redisClient, opts.RequestNonceWindow, !opts.AllowRequestsWithoutNonce, opts.Security)
+}
+
+func newBotCommandElection(initCtx context.Context, redisClient *redis.Client, guard *RequestGuard, window time.Duration, roster bool) (*ResponseElectionCoordinator, commandResponseElection) {
 	election := NewResponseElectionCoordinator(
 		logger.DetachedContext(initCtx),
 		redisClient,
-		harukiConfig.Cfg.HarukiBotDB.ResponseElectionWindow,
+		window,
 	)
-	if harukiConfig.Cfg.HarukiBotDB.ResponseElectionRoster {
+	if roster {
 		election = election.WithRoster(newResponseElectionRoster(redisClient))
 	}
 	if election != nil {
@@ -1034,7 +1054,7 @@ func shouldPreferMoreSpecificMessageMatch(message string, matched commandregistr
 // the data field: the JSON bytes of ManifestResponse are the payload, signed
 // under DomainManifest. Clients verify the signature over the raw payload bytes
 // before decoding them.
-func buildManifestHandler(botDBClient *botDB.Client, preview3DEnabled bool, signer *trustsign.Signer) fiber.Handler {
+func buildManifestHandler(botDBClient *botDB.Client, settings manifestSettings, signer *trustsign.Signer) fiber.Handler {
 	cache := &manifestCache{}
 	return func(c fiber.Ctx) error {
 		if botDBClient == nil {
@@ -1042,7 +1062,7 @@ func buildManifestHandler(botDBClient *botDB.Client, preview3DEnabled bool, sign
 				"command manifest unavailable", nil)
 		}
 		entry, failure := cache.get(time.Now(), func() ([]byte, string) {
-			return buildManifestPayload(c.Context(), botDBClient, preview3DEnabled)
+			return buildManifestPayload(c.Context(), botDBClient, settings)
 		}, func(payload []byte) ([]byte, string) {
 			return encodeManifestResponse(payload, signer)
 		})
@@ -1112,7 +1132,14 @@ func (m *manifestCache) get(now time.Time, build func() ([]byte, string), encode
 
 // buildManifestPayload returns the manifest's JSON payload, or a failure
 // message for the 500 response.
-func buildManifestPayload(ctx context.Context, botDBClient *botDB.Client, preview3DEnabled bool) ([]byte, string) {
+// manifestSettings are the route options the command manifest reflects.
+type manifestSettings struct {
+	Preview3DEnabled          bool
+	LatestHarukiClientVersion string
+	Profile                   string
+}
+
+func buildManifestPayload(ctx context.Context, botDBClient *botDB.Client, settings manifestSettings) ([]byte, string) {
 	rows, err := botDBClient.CommandManifest.Query().
 		Order(commandmanifest.ByCommandPriority(sql.OrderDesc())).
 		All(ctx)
@@ -1123,7 +1150,7 @@ func buildManifestPayload(ctx context.Context, botDBClient *botDB.Client, previe
 	clientPolicyScopes := commandManifestClientPolicyScopes()
 	entries := make([]ManifestEntry, 0, len(rows))
 	for _, r := range rows {
-		if !botRouteEnabled(r.CommandPath, preview3DEnabled) {
+		if !botRouteEnabled(r.CommandPath, settings.Preview3DEnabled) {
 			continue
 		}
 		entries = append(entries, ManifestEntry{
@@ -1139,8 +1166,8 @@ func buildManifestPayload(ctx context.Context, botDBClient *botDB.Client, previe
 	manifest := ManifestResponse{
 		Entries:                   entries,
 		CurrentHarukiCloudVersion: version.Get(),
-		LatestHarukiClientVersion: harukiConfig.Cfg.Backend.LatestHarukiClientVersion,
-		Profile:                   string(harukiConfig.Cfg.Profile),
+		LatestHarukiClientVersion: settings.LatestHarukiClientVersion,
+		Profile:                   settings.Profile,
 	}
 	payload, err := json.Marshal(manifest)
 	if err != nil {

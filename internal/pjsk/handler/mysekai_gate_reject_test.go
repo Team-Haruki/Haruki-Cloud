@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	harukiConfig "haruki-cloud/config"
 	usersenttest "haruki-cloud/database/users/enttest"
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/onebot11"
@@ -42,9 +41,6 @@ func TestRejectCNMySekaiWithoutTrackingStillNotifies(t *testing.T) {
 }
 
 func TestCNMySekaiWarningsAreSharedAcrossCommandsAndGroups(t *testing.T) {
-	original := harukiConfig.Cfg.PJSK.AllowCNMySekai
-	harukiConfig.Cfg.PJSK.AllowCNMySekai = nil
-	t.Cleanup(func() { harukiConfig.Cfg.PJSK.AllowCNMySekai = original })
 	client := usersenttest.Open(t, "sqlite3", "file:cn_mysekai_reject?mode=memory&cache=shared&_fk=1")
 	t.Cleanup(func() { _ = client.Close() })
 	app := &renderapp.App{

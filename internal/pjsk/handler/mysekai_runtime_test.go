@@ -464,12 +464,6 @@ func TestExecuteMySekaiReturnsBindingErrorBeforeDataMessage(t *testing.T) {
 }
 
 func TestExecuteMySekaiWarnsOnBlockedCNRegion(t *testing.T) {
-	original := harukiConfig.Cfg.PJSK.AllowCNMySekai
-	harukiConfig.Cfg.PJSK.AllowCNMySekai = nil
-	t.Cleanup(func() {
-		harukiConfig.Cfg.PJSK.AllowCNMySekai = original
-	})
-
 	message, err := executeMysekai(NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMysekai,
 		Mode:   "mysekai-photo",

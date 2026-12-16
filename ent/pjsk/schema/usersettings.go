@@ -3,8 +3,6 @@ package schema
 import (
 	"entgo.io/ent"
 	"entgo.io/ent/schema/field"
-
-	"haruki-cloud/internal/pjsk/sekai"
 )
 
 // UserSettings holds all user-configurable preferences in a single JSONB value.
@@ -13,7 +11,7 @@ import (
 type UserSettings struct {
 	// PJSKEnabledDifficulties controls which music difficulties are shown in
 	// arrest/clear-stats output. Defaults to [expert, master].
-	PJSKEnabledDifficulties []sekai.MusicDifficultyType `json:"pjsk_enabled_difficulties,omitempty"`
+	PJSKEnabledDifficulties []MusicDifficulty `json:"pjsk_enabled_difficulties,omitempty"`
 
 	// NoncompliantBGCount tracks how many times image moderation has rejected
 	// a profile background upload for this user. Once it reaches 3, BG upload
@@ -44,9 +42,9 @@ func (UserPreference) Fields() []ent.Field {
 		field.JSON("settings", &UserSettings{}).
 			Default(func() *UserSettings {
 				return &UserSettings{
-					PJSKEnabledDifficulties: []sekai.MusicDifficultyType{
-						sekai.MusicDifficultyExpert,
-						sekai.MusicDifficultyMaster,
+					PJSKEnabledDifficulties: []MusicDifficulty{
+						MusicDifficultyExpert,
+						MusicDifficultyMaster,
 					},
 				}
 			}).

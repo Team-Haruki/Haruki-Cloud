@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"haruki-cloud/database/pjsk/gameaccount"
-	"haruki-cloud/internal/pjsk/drawing"
+	"haruki-cloud/ent/pjsk/schema"
 	"strings"
 
 	"entgo.io/ent"
@@ -27,7 +27,7 @@ type GameAccount struct {
 	// CAS version for profile background changes
 	BgRevision int64 `json:"bg_revision,omitempty"`
 	// Profile card background settings stored as JSONB
-	Bg *drawing.ProfileBgSettings `json:"bg,omitempty"`
+	Bg *schema.ProfileBG `json:"bg,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the GameAccountQuery when eager-loading is set.
 	Edges        GameAccountEdges `json:"edges"`

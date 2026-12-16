@@ -5,8 +5,6 @@ import (
 	"entgo.io/ent/schema/edge"
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
-
-	"haruki-cloud/internal/pjsk/drawing"
 )
 
 type GameAccount struct {
@@ -22,7 +20,7 @@ func (GameAccount) Fields() []ent.Field {
 			Default(false).
 			Comment("Whether this PJSK game account is blocked from new bindings"),
 		field.Int64("bg_revision").Default(0).Comment("CAS version for profile background changes"),
-		field.JSON("bg", &drawing.ProfileBgSettings{}).
+		field.JSON("bg", &ProfileBG{}).
 			Optional().
 			Comment("Profile card background settings stored as JSONB"),
 	}

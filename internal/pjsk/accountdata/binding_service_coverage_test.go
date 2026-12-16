@@ -443,7 +443,7 @@ func testProfileBackgroundBindingHelpers(t *testing.T, accountID int) {
 	if bindingGameAccount(nil) != nil || bindingGameAccountID(nil) != 0 || bindingServer(nil) != "" || bindingUserID(nil) != "" || resolveBindingProfileBG(nil) != nil {
 		t.Fatal("nil binding helpers should return zero values")
 	}
-	edgeBinding := &pjskdb.UserBinding{Edges: pjskdb.UserBindingEdges{GameAccount: &pjskdb.GameAccount{ID: accountID, Server: " JP ", UserID: " 9001 ", Bg: bg}}}
+	edgeBinding := &pjskdb.UserBinding{Edges: pjskdb.UserBindingEdges{GameAccount: &pjskdb.GameAccount{ID: accountID, Server: " JP ", UserID: " 9001 ", Bg: profileBGToStored(bg)}}}
 	if bindingGameAccountID(edgeBinding) != accountID || bindingServer(edgeBinding) != "jp" || bindingUserID(edgeBinding) != "9001" || resolveBindingProfileBG(edgeBinding) == nil {
 		t.Fatal("binding game-account helpers mismatch")
 	}

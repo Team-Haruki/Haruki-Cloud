@@ -310,6 +310,12 @@ event name).
 - After editing any `ent/<db>/schema/*.go`, run `go generate ./ent/<db>/...`
   and commit both the schema change **and** the regenerated files under
   `database/<db>/`.
+- Schemas and the generated `database/` clients must not import application
+  packages (`internal/`, `api/`, `utils/`, `config`); `ent/persistence_layering_test.go`
+  enforces this. A JSON column uses a value type owned by its schema package
+  (for example `ProfileBG` and `MusicDifficulty` in `ent/pjsk/schema/value_types.go`)
+  whose JSON encoding is the stored-data contract; services convert to domain
+  or Drawing-API types at their boundary (`internal/pjsk/accountdata/stored_types.go`).
 - A data step that must follow a schema change (initialising a new column
   from an old one) runs right after `Schema.Create` in `init_database.go`
   (`migratePJSKData` for the PJSK DB), only on a writable node, and must be

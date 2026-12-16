@@ -9,7 +9,7 @@ import (
 	"haruki-cloud/database/pjsk/gameaccount"
 	"haruki-cloud/database/pjsk/predicate"
 	"haruki-cloud/database/pjsk/userbinding"
-	"haruki-cloud/internal/pjsk/drawing"
+	"haruki-cloud/ent/pjsk/schema"
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
@@ -93,7 +93,7 @@ func (_u *GameAccountUpdate) AddBgRevision(v int64) *GameAccountUpdate {
 }
 
 // SetBg sets the "bg" field.
-func (_u *GameAccountUpdate) SetBg(v *drawing.ProfileBgSettings) *GameAccountUpdate {
+func (_u *GameAccountUpdate) SetBg(v *schema.ProfileBG) *GameAccountUpdate {
 	_u.mutation.SetBg(v)
 	return _u
 }
@@ -349,7 +349,7 @@ func (_u *GameAccountUpdateOne) AddBgRevision(v int64) *GameAccountUpdateOne {
 }
 
 // SetBg sets the "bg" field.
-func (_u *GameAccountUpdateOne) SetBg(v *drawing.ProfileBgSettings) *GameAccountUpdateOne {
+func (_u *GameAccountUpdateOne) SetBg(v *schema.ProfileBG) *GameAccountUpdateOne {
 	_u.mutation.SetBg(v)
 	return _u
 }

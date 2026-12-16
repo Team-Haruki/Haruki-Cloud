@@ -311,7 +311,7 @@ CHUNITHM 数据分为两个独立数据库：**maindb**（用户数据）和 **m
 | `id` | int | PK | 主键 |
 | `user_id` | string(30) | — | PJSK 游戏内 UID |
 | `server` | string(2) | — | 服务器区域（jp/cn/tw/en/kr） |
-| `bg` | JSONB | optional | 个人信息背景图设置（`drawing.ProfileBgSettings`） |
+| `bg` | JSONB | optional | 个人信息背景图设置（`schema.ProfileBG`，JSON 与 `drawing.ProfileBgSettings` 完全一致） |
 
 唯一索引：`(server, user_id)`  
 Edge：`← user_bindings`（一对多）
@@ -375,6 +375,7 @@ Edge：`← user_bindings`（多对一，CASCADE 删除）
 
 1. `settings` 当前承载 `pjsk_enabled_difficulties`、`noncompliant_bg_count`、`time_zone`、`chart_style`、`sk_layout` 等配置。
 2. 新增设置项通过 JSONB 向后兼容，不再为每个选项单独开列。
+3. JSON 列的值类型（`UserSettings`、`ProfileBG`、`MusicDifficulty`）由 `ent/pjsk/schema` 自己定义，不引用 `internal/pjsk/drawing` 或 `internal/pjsk/sekai`；字段名、tag 和枚举字符串就是存储格式，改动需要数据迁移。`accountdata/stored_types.go` 负责和领域类型互转，`stored_types_test.go` 用旧数据样本校验编码逐字节不变。
 
 ### 6.7 `alias_admins` 表（别名管理员）
 

@@ -347,14 +347,15 @@ func executeProfileArrestDifficultyMode(ctx context.Context, service *BindingSer
 	if err != nil {
 		return nil, err
 	}
-	settings.PJSKEnabledDifficulties, err = applyProfileDifficultyToggles(settings.PJSKEnabledDifficulties, params.DifficultyToggles)
+	enabled, err := applyProfileDifficultyToggles(EnabledDifficulties(settings), params.DifficultyToggles)
 	if err != nil {
 		return nil, err
 	}
+	settings.PJSKEnabledDifficulties = difficultiesToStored(enabled)
 	if err := UpsertUserSettings(ctx, service.pjskDB, userID, settings); err != nil {
 		return nil, usererror.Wrap(usererror.CodeUnavailable, i18n.M("profile.settings.save_failed"), fmt.Errorf("save arrest difficulties: %w", err))
 	}
-	return []byte(formatProfileDifficultySummary(settings.PJSKEnabledDifficulties)), nil
+	return []byte(formatProfileDifficultySummary(enabled)), nil
 }
 
 func executeProfileChartStyleMode(ctx context.Context, service *BindingService, params ProfileSettingsCommandParams) ([]byte, error) {
@@ -608,9 +609,9 @@ func difficultyListOrNone(labels []string) string {
 
 func newDefaultUserSettings() *pjskschema.UserSettings {
 	return &pjskschema.UserSettings{
-		PJSKEnabledDifficulties: []sekai.MusicDifficultyType{
-			sekai.MusicDifficultyExpert,
-			sekai.MusicDifficultyMaster,
+		PJSKEnabledDifficulties: []pjskschema.MusicDifficulty{
+			pjskschema.MusicDifficultyExpert,
+			pjskschema.MusicDifficultyMaster,
 		},
 	}
 }

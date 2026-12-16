@@ -37,7 +37,7 @@ func loadProfileBackgroundRevision(ctx context.Context, db *pjskdb.Client, accou
 	if err != nil {
 		return nil, 0, err
 	}
-	return cloneProfileBGSettings(account.Bg), account.BgRevision, nil
+	return profileBGFromStored(account.Bg), account.BgRevision, nil
 }
 
 func (s *BindingService) reserveProfileBGUpload(ctx context.Context, accountID int, settings *drawing.ProfileBgSettings) (int, error) {
@@ -67,7 +67,7 @@ func (s *BindingService) commitProfileBackground(ctx context.Context, accountID 
 	if nextBG == nil {
 		update.ClearBg()
 	} else {
-		update.SetBg(cloneProfileBGSettings(nextBG))
+		update.SetBg(profileBGToStored(nextBG))
 	}
 	changed, err := update.Save(ctx)
 	if err != nil {

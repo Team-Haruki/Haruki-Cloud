@@ -152,8 +152,8 @@ func executeArrest(rc *RequestContext) (onebot11.Message, error) {
 	enabledDiffs := defaultEnabledDiffs()
 	if p.Mode == "self" && harukiUserID > 0 && rc.App.PJSK != nil {
 		if settings, sErr := accountdata.GetUserSettings(rc.Ctx, rc.App.PJSK, harukiUserID); sErr == nil && settings != nil {
-			if len(settings.PJSKEnabledDifficulties) > 0 {
-				enabledDiffs = settings.PJSKEnabledDifficulties
+			if stored := accountdata.EnabledDifficulties(settings); len(stored) > 0 {
+				enabledDiffs = stored
 			}
 		}
 	}

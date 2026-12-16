@@ -119,6 +119,7 @@ func New(config Config) fiber.Handler {
 			slog.WarnContext(c.Context(), "noise response encryption failed", "error_type", fmt.Sprintf("%T", err))
 			finishResponse := commandtrace.MeasurePhase(c.Context(), "response_encode")
 			defer finishResponse()
+			discardPlaintextResponse(c)
 			return c.SendStatus(fiber.StatusInternalServerError)
 		}
 
@@ -128,6 +129,20 @@ func New(config Config) fiber.Handler {
 
 		return nil
 	}
+}
+
+// discardPlaintextResponse drops the handler's response body when it could
+// not be encrypted. Fiber's SendStatus keeps an existing body, so without
+// this the plaintext reply would leave on the channel meant to hide it.
+// Headers that describe that body go with it; SendStatus then writes the
+// generic status text.
+func discardPlaintextResponse(c fiber.Ctx) {
+	resp := c.Response()
+	resp.ResetBody()
+	resp.Header.Del(fiber.HeaderContentLength)
+	resp.Header.Del(fiber.HeaderContentEncoding)
+	resp.Header.Del(fiber.HeaderContentDisposition)
+	resp.Header.SetContentType(fiber.MIMETextPlainCharsetUTF8)
 }
 
 func nextSecureHandler(c fiber.Ctx) (recovered any, panicStack []byte, err error) {

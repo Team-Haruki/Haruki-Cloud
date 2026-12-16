@@ -230,3 +230,45 @@ func TestSecureMiddlewarePanicsWithoutKeys(t *testing.T) {
 	}()
 	New(Config{})
 }
+
+// A reply too large for one Noise message cannot be encrypted. The 500 must
+// not carry the handler's plaintext body or the headers that described it.
+func TestSecureMiddlewareDropsPlaintextWhenEncryptionFails(t *testing.T) {
+	keyPair := secureTestKeyPair(t)
+	secret := strings.Repeat("SECRET-USER-DATA", 70000/16+1)
+	app := fiber.New()
+	app.Post("/secure", New(Config{ServerPrivateKey: keyPair}), func(c fiber.Ctx) error {
+		c.Set(fiber.HeaderContentType, "application/msgpack")
+		c.Set(fiber.HeaderContentDisposition, "attachment; filename=reply.bin")
+		return c.SendString(secret)
+	})
+
+	initiator, err := crypto.NewInitiator(keyPair.Public)
+	if err != nil {
+		t.Fatalf("NewInitiator: %v", err)
+	}
+	ciphertext, err := initiator.EncryptPacket([]byte("request"))
+	if err != nil {
+		t.Fatalf("encrypt request: %v", err)
+	}
+	response, err := app.Test(httptest.NewRequest("POST", "/secure", bytes.NewReader(ciphertext)))
+	if err != nil {
+		t.Fatalf("app.Test: %v", err)
+	}
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatalf("read response: %v", err)
+	}
+	if response.StatusCode != fiber.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", response.StatusCode)
+	}
+	if strings.Contains(string(body), "SECRET-USER-DATA") || string(body) != "Internal Server Error" {
+		t.Fatalf("plaintext leaked in failure body (%d bytes): %.64q", len(body), body)
+	}
+	if got := response.Header.Get(fiber.HeaderContentType); strings.Contains(got, "msgpack") {
+		t.Fatalf("content type still describes the dropped body: %q", got)
+	}
+	if got := response.Header.Get(fiber.HeaderContentDisposition); got != "" {
+		t.Fatalf("content disposition kept: %q", got)
+	}
+}

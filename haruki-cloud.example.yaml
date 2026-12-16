@@ -448,7 +448,7 @@ pjsk_render:
     uri: ""         # CDN base URL for generic image cache, e.g. "https://image-cache.example.com" (env HARUKI_PJSK_RENDER_IMAGE_CACHE_URI)
     dir: ""         # local filesystem directory for cached images (env HARUKI_PJSK_RENDER_IMAGE_CACHE_DIR)
     pg_url: "host=localhost port=5432 user=haruki password=changeme dbname=haruki_imagecache sslmode=disable"
-    pg_max_open: 8              # index connection pool bound (env HARUKI_PJSK_RENDER_IMAGE_CACHE_PG_MAX_OPEN)
+    pg_max_open: 8              # index connection pool bound; idle/lifetimes follow pjsk.pool defaults, stats in db_pools "image_cache" (env HARUKI_PJSK_RENDER_IMAGE_CACHE_PG_MAX_OPEN)
     render_index:
       # true: an unreachable pg_url / failed schema init stops startup; false: ERROR log, dedup off
       # (env HARUKI_PJSK_RENDER_IMAGE_CACHE_RENDER_INDEX_REQUIRE_PG)

@@ -190,7 +190,7 @@ redis:                     # Redis 连接
 
 pjsk:                      # PJSK 数据库
   db_url: "..."
-  pool: {}                 # 连接池（每个 ent 客户端和 sekai 原生池都有）：max_open / max_idle（缺省等于 max_open）/ conn_max_lifetime 30m / conn_max_idle_time 5m；默认 max_open：pjsk 10、users 8、bot 10、censor 4、chunithm 各 4、sekai 16（另有每区服 mysekai_pool 3、provider_pool 1）。五区服时单进程最多 84 个连接（含 image_cache 8），远低于与 tracker 共用的 PG max_connections 200；统计见诊断监听 /debug/vars 的 db_pools
+  pool: {}                 # 连接池（每个 ent 客户端和 sekai 原生池都有）：max_open / max_idle（缺省等于 max_open）/ conn_max_lifetime 30m / conn_max_idle_time 5m；默认 max_open：pjsk 10、users 8、bot 10、censor 4、chunithm 各 4、sekai 16（另有每区服 mysekai_pool 3、provider_pool 1）。五区服时单进程最多 84 个连接（含 image_cache 索引池 8，由 `pjsk_render.image_cache.pg_max_open` 设定，其余参数同样取上述缺省值，统计项名为 `image_cache`），远低于与 tracker 共用的 PG max_connections 200；统计见诊断监听 /debug/vars 的 db_pools
 pjsk_render:               # 渲染引擎配置
   drawing:
     base_url: ""           # Drawing API 地址

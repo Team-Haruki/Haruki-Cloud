@@ -665,6 +665,8 @@ Toolbox 在内容变化时推进 `upload_time`，Cloud 沿用该值标识版本�
 
 构建缓存按区服、游戏账号、Suite 字段集与版本以及是否需要 MySekai 和其版本保存 Snapshot。同一键的并发构建通过 singleflight 合并，合并范围不包括绑定查询和 Toolbox 鉴权。等待者可独立取消；共享构建使用独立的 30 秒超时上下文，构建错误不进入缓存。需要 music meta 或缺少有效源版本时仍直接构建。原始数据和已构建 Snapshot 的容量、TTL 与淘汰边界保持原有配置。
 
+已构建的 Snapshot 在多个请求间共享，派生视图只计算一次：`RawValue` 第一次调用时扫描一遍原始 JSON，建立顶层字段到原字节片段的索引（不复制、不解码），之后按 key 直接取值并只复制该字段。只读取不修改的调用方（MySekai 时间检查与解码、曲目成就的嵌套回退、Deck 上传）通过 `snapshot.RawBytesView` 借用共享字节，不再复制整份文档；需要可修改副本时仍用 `RawBytes`。养成"队长次数"的调试摘要只在 debug 日志开启时才读取原始 JSON。
+
 商店、对话列表和大门升级通过 `ResolveOptions.SuiteFields` 选择已核对的 Suite 顶层字段；其他命令读取完整 Suite，MySekai 始终完整读取。字段集排序去重，并包含身份和 `upload_time`，参与请求缓存和共享构建键。普通 Suite + MySekai JSON 以 `RawMessage` 按字段合并，保留既有覆盖和空数组规则；Extended JSON、数组导出及重复键文档仍使用原规范化路径。
 
 ### 6.5 卡牌全集与 Deck 上传缓存
@@ -680,6 +682,8 @@ registry 轮询循环每轮先读 sekai 库的 `master_ingest_version`（ingest 
 `sekai.remote_sync` 的后台循环在 render runtime 构建之后启动（初始同步仍在 Sekai 客户端初始化之前执行），每次 pg_restore 成功后调用 `App.ResetMasterdataCaches`：无条件重置每个区服的 provider 缓存（含 MySekai 经 provider 读取的 DB 表）以及 MySekai 的 registry/本地文件缓存、库存控制器的整表缓存（日志 reason 为 `remote_sync`），并在后台重新加载索引；registry 轮询循环运行时，该次重置读到的 ingest hash 会记为缓存所持版本，轮询不会对同一变化再重置一次。未配置 registry URL 的节点也依靠这条路径刷新缓存。
 
 HTTP 监听建立后（fiber OnListen 钩子），各区服的卡牌索引和相关小表在后台预热，预热不阻塞就绪，并发上限为 2 个区服，与重置后的重新加载共用同一个名额。
+
+带筛卡、满配、固定卡、区域道具等级或当前编队选项的组卡请求，需要在用户数据上修改后再上传：`CloneRawUserData` 按类型深拷贝（共享缓存中的 Snapshot 不被修改），最终字节只替换 `userCards`、`userAreas`、`userHonors`、`userProfileHonors` 四个顶层字段，其余字段保留原始字节；被替换的数组只按元素解码一层，未变化的卡牌复用原对象，变化的元素以类型字段覆盖原对象，模型未知的字段照旧保留。无需修改时直接上传共享的原始字节。
 
 Deck 的每个远端目标状态持有独立 userdata 缓存，以最终上传字节的 SHA-256 为键，仅保存远端 hash。每个目标最多 256 项、TTL 10 分钟，单个 hash 最多 4 KiB；缓存不保留用户数据或压缩包。同目标同内容上传通过 singleflight 合并，只有发起上传的请求复制和压缩数据。更改满配或筛卡预设导致最终字节变化时会重新上传。
 

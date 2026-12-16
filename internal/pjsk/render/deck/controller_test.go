@@ -349,7 +349,7 @@ func TestBuildAutoRecommendRequestSimulatesWorldBloomWhenDeckMasterdataMissesEve
 			if err := json.Unmarshal(payloads[0], &payload); err != nil {
 				t.Fatalf("decode recommend json: %v", err)
 			}
-			options := jsonArrayToObjects(payload["batch_options"])
+			options := testJSONArrayObjects(payload["batch_options"])
 			if len(options) != 1 {
 				t.Fatalf("unexpected batch options: %+v", payload["batch_options"])
 			}
@@ -2883,7 +2883,7 @@ func (c remoteServiceServerConfig) handleRecommend(w http.ResponseWriter, r *htt
 	if err := json.Unmarshal(payloads[0], &payload); err != nil {
 		c.t.Fatalf("decode recommend json: %v", err)
 	}
-	options := jsonArrayToObjects(payload["batch_options"])
+	options := testJSONArrayObjects(payload["batch_options"])
 	if len(options) != 1 || options[0]["algorithm"] != "rl" {
 		c.t.Fatalf("unexpected algorithm batch: %+v", payload["batch_options"])
 	}
@@ -2954,7 +2954,7 @@ func (c challengeAllServerConfig) handleRecommend(w http.ResponseWriter, r *http
 	if err := json.Unmarshal(payloads[0], &payload); err != nil {
 		c.t.Fatalf("decode recommend json: %v", err)
 	}
-	options := jsonArrayToObjects(payload["batch_options"])
+	options := testJSONArrayObjects(payload["batch_options"])
 	expectedCount := challengeCharacterCount * len(c.algorithms)
 	if len(options) != expectedCount {
 		c.t.Fatalf("unexpected batch_options: %+v", payload["batch_options"])
@@ -3166,7 +3166,7 @@ func (c musicCompareServerConfig) decodeOption(r *http.Request) map[string]any {
 	if err := json.Unmarshal(payloads[0], &payload); err != nil {
 		c.t.Fatalf("decode recommend json: %v", err)
 	}
-	options := jsonArrayToObjects(payload["batch_options"])
+	options := testJSONArrayObjects(payload["batch_options"])
 	if len(options) != 1 {
 		c.t.Fatalf("unexpected batch_options: %+v", payload["batch_options"])
 	}

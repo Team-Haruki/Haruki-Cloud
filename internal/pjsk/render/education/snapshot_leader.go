@@ -2,6 +2,7 @@ package education
 
 import (
 	"bytes"
+	"log/slog"
 	"sort"
 	"strings"
 
@@ -33,16 +34,33 @@ func (c *Controller) BuildLeaderCountRequestFromSnapshot(query LeaderCountQuery)
 	leaders := c.buildLeaderCounts(progress)
 	maxPlay := leaderMaximumPlayCount(leaders, maxPlayLimit)
 
-	rawBytes, rawBytesErr := ctx.snapshot.RawBytes()
-	leaderCountDebugLogger.DebugContext(c.traceContext(), "leader count snapshot summarized",
+	c.logLeaderCountSummary(ctx, progress, len(missionStatuses), status101Count, len(missionRequirements), maxPlayLimit)
+
+	return c.BuildLeaderCountRequest(drawing.LeaderCountRequest{
+		Profile:      *ctx.profile,
+		LeaderCounts: leaders,
+		MaxPlayCount: maxPlay,
+	})
+}
+
+// logLeaderCountSummary emits the leader-count debug summary. The raw-JSON
+// presence probes scan the whole snapshot, so they run only when debug
+// logging is enabled; slog would otherwise evaluate them on every request.
+func (c *Controller) logLeaderCountSummary(ctx *resolvedSnapshotContext, progress *leaderMissionProgress, statusCount, status101Count, requirementCount, maxPlayLimit int) {
+	traceCtx := c.traceContext()
+	if !leaderCountDebugLogger.Enabled(traceCtx, slog.LevelDebug) {
+		return
+	}
+	rawBytes, rawBytesErr := rendersnapshot.RawBytesView(ctx.snapshot)
+	leaderCountDebugLogger.DebugContext(traceCtx, "leader count snapshot summarized",
 		"region", ctx.region.String(),
 		"mission_v2_count", len(ctx.raw.UserCharacterMissionV2s),
 		"play_live_count", progress.playLiveMissionCount,
 		"play_live_ex_count", progress.playLiveExMissionCount,
-		"mission_v2_status_count", len(missionStatuses),
+		"mission_v2_status_count", statusCount,
 		"status_101_count", status101Count,
 		"live_usage_count", len(ctx.raw.UserCharacterLiveUsageCounts),
-		"requirements_101_count", len(missionRequirements),
+		"requirements_101_count", requirementCount,
 		"max_play_limit", maxPlayLimit,
 		"has_mission_v2", bytes.Contains(rawBytes, []byte(`"userCharacterMissionV2s"`)),
 		"has_mission_v2_statuses", bytes.Contains(rawBytes, []byte(`"userCharacterMissionV2Statuses"`)),
@@ -51,12 +69,6 @@ func (c *Controller) BuildLeaderCountRequestFromSnapshot(query LeaderCountQuery)
 		"has_mission_status", bytes.Contains(rawBytes, []byte(`"userCharacterMissionStatus"`)),
 		"raw_bytes_ok", rawBytesErr == nil,
 	)
-
-	return c.BuildLeaderCountRequest(drawing.LeaderCountRequest{
-		Profile:      *ctx.profile,
-		LeaderCounts: leaders,
-		MaxPlayCount: maxPlay,
-	})
 }
 
 type leaderMissionProgress struct {
@@ -165,25 +177,27 @@ func leaderMissionStatuses(snapshot rendersnapshot.Snapshot, raw *rendersnapshot
 	if snapshot == nil {
 		return nil
 	}
-	rawBytes, err := snapshot.RawBytes()
-	if err != nil || len(rawBytes) == 0 {
-		return nil
-	}
-
-	var payload map[string]json.RawMessage
-	if err := json.Unmarshal(rawBytes, &payload); err != nil {
-		return nil
-	}
-
+	// RawValue reads one top-level member; a built snapshot serves it from a
+	// memoized index instead of decoding the whole document per key.
 	for _, key := range []string{"userCharacterMissionStatuses", "userCharacterMissionStatus"} {
-		if items := decodeLegacyLeaderMissionStatuses(payload[key]); len(items) > 0 {
+		if items := decodeLegacyLeaderMissionStatuses(leaderRawValue(snapshot, key)); len(items) > 0 {
 			return items
 		}
 	}
-	if items := rendersnapshot.DecodeCompactCharacterMissionV2Statuses(payload["compactUserCharacterMissionV2Statuses"]); len(items) > 0 {
+	if items := rendersnapshot.DecodeCompactCharacterMissionV2Statuses(leaderRawValue(snapshot, "compactUserCharacterMissionV2Statuses")); len(items) > 0 {
 		return items
 	}
 	return nil
+}
+
+// leaderRawValue returns one top-level snapshot member, or nil when the
+// snapshot has no raw JSON or the member is absent or unreadable.
+func leaderRawValue(snapshot rendersnapshot.Snapshot, key string) json.RawMessage {
+	value, err := snapshot.RawValue(key)
+	if err != nil {
+		return nil
+	}
+	return value
 }
 
 func decodeLegacyLeaderMissionStatuses(raw json.RawMessage) []rendersnapshot.RawUserCharacterMissionV2Status {

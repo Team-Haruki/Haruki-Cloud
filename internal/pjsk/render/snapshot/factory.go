@@ -139,6 +139,7 @@ func (f *DefaultSnapshotFactory) buildService(ctx context.Context, input BuildIn
 	}
 	service.rawData = &raw
 	service.rawJSON = retainedSnapshotJSON(input, data)
+	service.views = newRawViews()
 
 	if len(input.MusicMetaJSON) > 0 {
 		processed, view, prepareErr := meta.Prepare(input.MusicMetaJSON)

@@ -687,20 +687,30 @@ func assertPreparedCardComparison(t *testing.T) {
 func assertPreparedJSONNormalization(t *testing.T) {
 	t.Helper()
 	normalizePreparedUserCardJSON(nil)
-	cardMap := map[string]any{"episodes": nil}
+	cardMap := jsonObject{"episodes": json.RawMessage(`null`)}
 	normalizePreparedUserCardJSON(cardMap)
 	if _, ok := cardMap["episodes"]; ok {
 		t.Fatal("nil episode JSON was not removed")
 	}
+	cardMap = jsonObject{"episodes": json.RawMessage(`[]`)}
+	normalizePreparedUserCardJSON(cardMap)
+	if string(cardMap["episodes"]) != `[]` {
+		t.Fatal("non-null episode JSON was removed")
+	}
 	normalizePreparedUserAreaJSON(nil)
-	areaMap := map[string]any{}
+	areaMap := jsonObject{}
 	normalizePreparedUserAreaJSON(areaMap)
-	if areaMap["userAreaStatus"] == nil {
+	if string(areaMap["userAreaStatus"]) != `{}` {
 		t.Fatal("missing user area status was not added")
 	}
-	areaMap = map[string]any{"userAreaStatus": map[string]any{"ok": true}}
+	areaMap = jsonObject{"userAreaStatus": json.RawMessage(` null `)}
 	normalizePreparedUserAreaJSON(areaMap)
-	if areaMap["userAreaStatus"].(map[string]any)["ok"] != true {
+	if string(areaMap["userAreaStatus"]) != `{}` {
+		t.Fatal("null user area status was not replaced")
+	}
+	areaMap = jsonObject{"userAreaStatus": json.RawMessage(`{"ok":true}`)}
+	normalizePreparedUserAreaJSON(areaMap)
+	if string(areaMap["userAreaStatus"]) != `{"ok":true}` {
 		t.Fatal("existing user area status changed")
 	}
 }

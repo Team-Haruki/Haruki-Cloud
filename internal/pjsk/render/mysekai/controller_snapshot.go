@@ -177,13 +177,16 @@ func (c *Controller) decodeSnapshot(region string) (map[string]any, renderregion
 	return merged, c.resolveRegion(region), nil
 }
 
+// snapshotBytes returns the document to decode. Both decoders only read their
+// input, so a built snapshot lends its shared buffer instead of a copy; the
+// result must not be modified.
 func (c *Controller) snapshotBytes() ([]byte, error) {
 	if len(c.rawMySekaiJSON) > 0 {
 		return c.rawMySekaiJSON, nil
 	}
 	finishCopy := commandtrace.MeasureOperation(c.requestCtx, "mysekai.snapshot_copy")
 	defer finishCopy()
-	return c.snapshot.RawBytes()
+	return snapshot.RawBytesView(c.snapshot)
 }
 
 // decodeSnapshotTimeMembers returns the map decodeSnapshotBytes would build,

@@ -31,6 +31,12 @@ backend:
   # Negative alias_api_cache_ttl = api_cache_ttl; negative not-found TTL = 404s uncached.
   alias_api_cache_ttl: "12h"            # env HARUKI_BACKEND_ALIAS_API_CACHE_TTL
   alias_api_not_found_cache_ttl: "1h"   # env HARUKI_BACKEND_ALIAS_API_NOT_FOUND_CACHE_TTL
+  # Main listener connection limits. 0 = default, negative = unlimited.
+  # write_timeout starts after the handler returns, so long renders are not cut;
+  # idle_timeout stays above the reverse proxy's upstream keep-alive (Caddy 2m).
+  read_timeout: "30s"    # env HARUKI_BACKEND_READ_TIMEOUT
+  write_timeout: "120s"  # env HARUKI_BACKEND_WRITE_TIMEOUT
+  idle_timeout: "180s"   # env HARUKI_BACKEND_IDLE_TIMEOUT
   enable_trust_proxy: true
   trusted_proxies:
     - "127.0.0.0/8"

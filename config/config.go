@@ -409,6 +409,9 @@ func ApplyEnvOverrides(cfg *Config) error {
 	envStr("HARUKI_LATEST_CLIENT_VERSION", &cfg.Backend.LatestHarukiClientVersion)
 	envDuration("HARUKI_BACKEND_ALIAS_API_CACHE_TTL", &cfg.Backend.AliasAPICacheTTL)
 	envDuration("HARUKI_BACKEND_ALIAS_API_NOT_FOUND_CACHE_TTL", &cfg.Backend.AliasAPINotFoundCacheTTL)
+	envDuration("HARUKI_BACKEND_READ_TIMEOUT", &cfg.Backend.ReadTimeout)
+	envDuration("HARUKI_BACKEND_WRITE_TIMEOUT", &cfg.Backend.WriteTimeout)
+	envDuration("HARUKI_BACKEND_IDLE_TIMEOUT", &cfg.Backend.IdleTimeout)
 
 	// Redis
 	envStr("HARUKI_REDIS_HOST", &cfg.Redis.Host)
@@ -690,6 +693,29 @@ type BackendConfig struct {
 	TrustProxies              []string `yaml:"trusted_proxies"`
 	ProxyHeader               string   `yaml:"proxy_header"`
 	LatestHarukiClientVersion string   `yaml:"latest_haruki_client_version"`
+	// ReadTimeout / WriteTimeout / IdleTimeout bound the main HTTP listener's
+	// connections (see HTTPServerTimeouts). 0 = default, negative = no limit.
+	ReadTimeout  time.Duration `yaml:"read_timeout"`
+	WriteTimeout time.Duration `yaml:"write_timeout"`
+	IdleTimeout  time.Duration `yaml:"idle_timeout"`
+}
+
+// HTTPServerTimeouts resolves the main listener's read, write and idle
+// timeouts: 0 takes the default (HTTPServerReadTimeout and friends), a
+// negative value disables that limit (returned as 0, Fiber's "unlimited").
+func (b BackendConfig) HTTPServerTimeouts() (read, write, idle time.Duration) {
+	resolve := func(v, def time.Duration) time.Duration {
+		switch {
+		case v == 0:
+			return def
+		case v < 0:
+			return 0
+		}
+		return v
+	}
+	return resolve(b.ReadTimeout, HTTPServerReadTimeout),
+		resolve(b.WriteTimeout, HTTPServerWriteTimeout),
+		resolve(b.IdleTimeout, HTTPServerIdleTimeout)
 }
 
 type NodeConfig struct {

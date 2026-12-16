@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	botAuth "haruki-cloud/api/bot/auth"
 	harukiConfig "haruki-cloud/config"
 	harukiLogger "haruki-cloud/utils/logger"
 
@@ -36,7 +37,9 @@ const (
 	defaultRequestBodyLimit       = 1 << 20
 	botCommandRequestBodyLimit    = 4 << 20
 	birthdayEventRequestBodyLimit = 12 << 20
-	cacheControlRequestBodyLimit  = 64 << 10
+	// authRequestBodyLimit bounds the anonymous AuthV3 login (one Noise NK
+	// message carrying a small MsgPack payload) and the header-only logout.
+	authRequestBodyLimit = 64 << 10
 )
 
 func createFiberApp(mainLogger *harukiLogger.Logger) *fiber.App {
@@ -79,9 +82,24 @@ func createFiberApp(mainLogger *harukiLogger.Logger) *fiber.App {
 // valid address that is not a trusted proxy. Without it Fiber returns the raw
 // header, so a chain such as "spoofed, real" would reach the security
 // counters and the login IP ban verbatim.
+//
+// Read/write/idle timeouts keep a slow or idle client from holding a
+// connection (and its buffered body) open indefinitely; the reverse proxy in
+// front is no longer the only bound. The write timeout starts after the
+// handler returns, so long renders are not cut. With events.embedded the
+// long-lived SSE streams share this listener; a write deadline would end each
+// stream after write_timeout, so it is left off there (as on the events role's
+// own listener).
 func fiberConfig() fiber.Config {
+	readTimeout, writeTimeout, idleTimeout := harukiConfig.Cfg.Backend.HTTPServerTimeouts()
+	if harukiConfig.Cfg.Events.Embedded {
+		writeTimeout = 0
+	}
 	return fiber.Config{
 		BodyLimit:          globalRequestBodyLimit,
+		ReadTimeout:        readTimeout,
+		WriteTimeout:       writeTimeout,
+		IdleTimeout:        idleTimeout,
 		JSONEncoder:        json.Marshal,
 		JSONDecoder:        json.Unmarshal,
 		ProxyHeader:        harukiConfig.Cfg.Backend.ProxyHeader,
@@ -116,7 +134,9 @@ func requestBodyLimitMiddleware() fiber.Handler {
 }
 
 func requestBodyLimitForPath(path string) int {
-	path = strings.Trim(strings.TrimSpace(path), "/")
+	// Fiber routes case-insensitively, so match the same way: an upper-case
+	// spelling must not reach a route with a looser limit.
+	path = strings.ToLower(strings.Trim(strings.TrimSpace(path), "/"))
 	if path != "" {
 		path = "/" + path
 	}
@@ -125,14 +145,16 @@ func requestBodyLimitForPath(path string) int {
 		return birthdayEventRequestBodyLimit
 	}
 
+	if rest, ok := strings.CutPrefix(path, strings.ToLower(botAuth.AuthV3RouteBase)+"/"); ok {
+		// <base>/:bot_id/auth and <base>/:bot_id/logout
+		if segments := strings.Split(rest, "/"); len(segments) == 2 && (segments[1] == "auth" || segments[1] == "logout") {
+			return authRequestBodyLimit
+		}
+	}
+
 	parts := strings.Split(strings.Trim(path, "/"), "/")
-	if len(parts) >= 5 && parts[0] == "api" && parts[1] == "v2" && parts[2] == "bot" {
-		if parts[4] == "pjsk" {
-			return botCommandRequestBodyLimit
-		}
-		if len(parts) == 5 && parts[4] == "auth" {
-			return cacheControlRequestBodyLimit
-		}
+	if len(parts) >= 5 && parts[0] == "api" && parts[1] == "v2" && parts[2] == "bot" && parts[4] == "pjsk" {
+		return botCommandRequestBodyLimit
 	}
 	return defaultRequestBodyLimit
 }

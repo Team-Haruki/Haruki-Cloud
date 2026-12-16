@@ -186,6 +186,9 @@ backend:                   # 服务基础配置
   access_log_probes: false           # true 时成功的 /readyz 探测也写访问日志；失败的探测总会记录
   alias_api_cache_ttl: "12h"         # 公开别名查询缓存（高于约 6h 的爬取间隔）；审核通过/删除别名时立即清除对应 key
   alias_api_not_found_cache_ttl: "1h" # 公开别名查询 404 的缓存时间；负值不缓存
+  read_timeout: 0                    # 主监听读完整个请求的上限；0 = 默认 30s，负值不限
+  write_timeout: 0                   # 写响应的上限（handler 返回后才开始计时，长渲染不受影响）；0 = 默认 120s；events.embedded=true 时不设（SSE 长连接）
+  idle_timeout: 0                    # keep-alive 空闲上限；0 = 默认 180s（高于 Caddy 上游 2m 空闲超时）
 
 redis:                     # Redis 连接
   addr: "localhost:6379"
@@ -347,7 +350,7 @@ AuthV3 契约（请求体 Noise NK Message 1，响应体 Message 2，payload 均
 响应头 `X-Haruki-Noise-Key-Id` 回传实际匹配的 key_id。auth 限流为每个来源 IP 对每个 bot_id
 每分钟 10 次（按 IP + bot_id 计数，其他地址的垃圾登录不会耗尽 bot 自己的配额）。bot 不存在、
 credential 无效、credential 属于其他 bot、credential 不匹配一律返回同一条 400 `认证失败`，
-不暴露 bot_id 是否存在；具体原因只记在安全事件的 `reason` 里。
+不暴露 bot_id 是否存在；具体原因只记在安全事件的 `reason` 里。登录与注销的请求体上限为 64 KiB。
 开启 `security.auth_ip_ban.enabled` 后（默认关闭），同一来源地址登录失败过多会被自动禁止登录（默认 10 分钟内 10 次封 6 小时），被封地址在
 Noise 握手之前收到明文 429 和 `Retry-After`，见 [build-policy.cn.md](build-policy.cn.md)
 “登录失败自动封禁”。

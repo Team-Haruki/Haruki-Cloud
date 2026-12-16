@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	botAuth "haruki-cloud/api/bot/auth"
+	harukiConfig "haruki-cloud/config"
 	"haruki-cloud/internal/core/crypto"
 	"haruki-cloud/internal/middleware/secure"
 	harukiLogger "haruki-cloud/utils/logger"
@@ -26,17 +28,53 @@ func TestCreateFiberAppUsesBoundedGlobalRequestBodyLimit(t *testing.T) {
 	}
 }
 
+// S16: the main listener bounds slow and idle connections by default, and the
+// limits follow config.
+func TestFiberConfigSetsConnectionTimeouts(t *testing.T) {
+	prev, prevEmbedded := harukiConfig.Cfg.Backend, harukiConfig.Cfg.Events.Embedded
+	t.Cleanup(func() { harukiConfig.Cfg.Backend, harukiConfig.Cfg.Events.Embedded = prev, prevEmbedded })
+	harukiConfig.Cfg.Events.Embedded = false
+
+	harukiConfig.Cfg.Backend.ReadTimeout, harukiConfig.Cfg.Backend.WriteTimeout, harukiConfig.Cfg.Backend.IdleTimeout = 0, 0, 0
+	cfg := fiberConfig()
+	if cfg.ReadTimeout != harukiConfig.HTTPServerReadTimeout || cfg.WriteTimeout != harukiConfig.HTTPServerWriteTimeout || cfg.IdleTimeout != harukiConfig.HTTPServerIdleTimeout {
+		t.Fatalf("default timeouts = %v/%v/%v", cfg.ReadTimeout, cfg.WriteTimeout, cfg.IdleTimeout)
+	}
+
+	harukiConfig.Cfg.Backend.ReadTimeout, harukiConfig.Cfg.Backend.WriteTimeout, harukiConfig.Cfg.Backend.IdleTimeout = 10*time.Second, -1, time.Minute
+	cfg = createFiberApp(harukiLogger.NewLogger("Test", "ERROR", io.Discard)).Config()
+	if cfg.ReadTimeout != 10*time.Second || cfg.WriteTimeout != 0 || cfg.IdleTimeout != time.Minute {
+		t.Fatalf("configured timeouts = %v/%v/%v", cfg.ReadTimeout, cfg.WriteTimeout, cfg.IdleTimeout)
+	}
+
+	// Embedded realtime streams share the listener: no write deadline.
+	harukiConfig.Cfg.Backend.WriteTimeout = 0
+	harukiConfig.Cfg.Events.Embedded = true
+	if cfg = fiberConfig(); cfg.WriteTimeout != 0 || cfg.ReadTimeout != 10*time.Second {
+		t.Fatalf("embedded events timeouts = %v/%v", cfg.ReadTimeout, cfg.WriteTimeout)
+	}
+}
+
 func TestRequestBodyLimitForPath(t *testing.T) {
 	tests := []struct {
 		path string
 		want int
 	}{
 		{path: "/api/v2/public/chunithm/music/query-batch", want: defaultRequestBodyLimit},
-		{path: "/api/v2/bot/66666666/auth", want: cacheControlRequestBodyLimit},
+		{path: "/api/v3/bot/66666666/auth", want: authRequestBodyLimit},
+		{path: "/api/v3/bot/66666666/auth/", want: authRequestBodyLimit},
+		{path: "/API/V3/Bot/66666666/AUTH", want: authRequestBodyLimit},
+		{path: "/api/v3/bot/66666666/logout", want: authRequestBodyLimit},
+		{path: "/api/v3/bot/66666666/other", want: defaultRequestBodyLimit},
+		{path: "/api/v3/trust/keyset", want: defaultRequestBodyLimit},
+		// No v2 login route exists; it gets the default.
+		{path: "/api/v2/bot/66666666/auth", want: defaultRequestBodyLimit},
 		{path: "/api/v2/bot/66666666/pjsk/card/box", want: botCommandRequestBodyLimit},
 		{path: "/api/v2/bot/66666666/pjsk/profile/settings", want: botCommandRequestBodyLimit},
+		{path: "/API/V2/BOT/66666666/PJSK/card", want: botCommandRequestBodyLimit},
 		{path: "/internal/subscription-events/mysekai-birthday", want: birthdayEventRequestBodyLimit},
 		{path: "/internal/subscription-events/mysekai-birthday/", want: birthdayEventRequestBodyLimit},
+		{path: "/Internal/Subscription-Events/MySekai-Birthday", want: birthdayEventRequestBodyLimit},
 	}
 	for _, test := range tests {
 		t.Run(test.path, func(t *testing.T) {
@@ -238,5 +276,33 @@ func TestAccessLogMiddlewareClassifiesReturned4xxAsWarning(t *testing.T) {
 		if !strings.Contains(line, field) {
 			t.Fatalf("4xx access log missing %q: %q", field, line)
 		}
+	}
+}
+
+// S14: the 64 KiB login limit applies to the mounted AuthV3 route, not to a
+// stale path that no route serves.
+func TestRequestBodyLimitAppliesToAuthV3Login(t *testing.T) {
+	app := fiber.New(fiber.Config{BodyLimit: globalRequestBodyLimit})
+	app.Use(requestBodyLimitMiddleware())
+	handled := 0
+	app.Post(botAuth.AuthV3RouteBase+"/:bot_id/auth", func(c fiber.Ctx) error {
+		handled++
+		return c.SendStatus(fiber.StatusNoContent)
+	})
+	send := func(size int) int {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, botAuth.AuthV3RouteBase+"/66666666/auth", bytes.NewReader(make([]byte, size)))
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: 5 * time.Second, FailOnTimeout: true})
+		if err != nil {
+			t.Fatalf("request size %d: %v", size, err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	if status := send(authRequestBodyLimit); status != fiber.StatusNoContent || handled != 1 {
+		t.Fatalf("boundary login: status %d handled %d", status, handled)
+	}
+	if status := send(authRequestBodyLimit + 1); status != fiber.StatusRequestEntityTooLarge || handled != 1 {
+		t.Fatalf("oversized login: status %d handled %d", status, handled)
 	}
 }

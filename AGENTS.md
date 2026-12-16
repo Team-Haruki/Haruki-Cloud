@@ -235,7 +235,8 @@ event name).
   compression and no read/write/idle timeouts. `events.embedded=true` mounts
   the same routes on the main app instead (development, integration tests,
   emergency fallback), registered before any `/internal` group so the group's
-  shared-token middleware does not shadow the ingest token.
+  shared-token middleware does not shadow the ingest token; the main app then
+  drops its `backend.write_timeout` so SSE streams are not cut.
 - **Migrations and deploy order.** Only the API role migrates
   (`realtime_events` is additive). Deploy the API role first, then the events
   role.

@@ -122,3 +122,25 @@ func TestReplayGuardFailsOpenOnStoreError(t *testing.T) {
 		t.Fatal("store errors must fail open")
 	}
 }
+
+func TestReplayGuardAllowIfPresentChecksOnlySuppliedFields(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	guard := newTestReplayGuard(&fakeNonceStore{}, true, now)
+	ctx := context.Background()
+	if !guard.allowIfPresent(ctx, "bot", 0, "") {
+		t.Fatal("a request without replay fields must pass even when the guard requires them")
+	}
+	if !guard.allowIfPresent(ctx, "bot", now.Unix(), "push-nonce") {
+		t.Fatal("fresh nonce rejected")
+	}
+	if guard.allowIfPresent(ctx, "bot", now.Unix(), "push-nonce") {
+		t.Fatal("reused nonce accepted")
+	}
+	if guard.allowIfPresent(ctx, "bot", now.Add(-time.Hour).Unix(), "other-nonce") {
+		t.Fatal("stale timestamp accepted")
+	}
+	var nilGuard *replayGuard
+	if !nilGuard.allowIfPresent(ctx, "bot", now.Unix(), "push-nonce") {
+		t.Fatal("nil guard must allow everything")
+	}
+}

@@ -78,16 +78,29 @@ func newReplayGuard(rc *redis.Client, window time.Duration, requireNonce bool, s
 // requests must be dropped silently (empty OK response), indistinguishable
 // from a dedup drop.
 func (g *replayGuard) allow(ctx context.Context, botID string, req BotCommandRequest) bool {
+	requireNonce := g != nil && g.requireNonce
+	return g.check(ctx, botID, req.Timestamp, req.Nonce, requireNonce)
+}
+
+// allowIfPresent validates timestamp and nonce only when the request carries
+// them. It serves the birthday monitor render/ack routes: the bot client
+// posts those without replay fields, so requiring them would drop every
+// push, while a client that does send them gets the full check.
+func (g *replayGuard) allowIfPresent(ctx context.Context, botID string, timestamp int64, nonce string) bool {
+	return g.check(ctx, botID, timestamp, nonce, false)
+}
+
+func (g *replayGuard) check(ctx context.Context, botID string, timestamp int64, nonce string, requireNonce bool) bool {
 	finish := commandtrace.MeasureOperation(ctx, "request.replay_check")
 	defer finish()
 	if g == nil || g.nonces == nil {
 		return true
 	}
 
-	nonce := strings.TrimSpace(req.Nonce)
-	if nonce == "" || req.Timestamp == 0 {
+	nonce = strings.TrimSpace(nonce)
+	if nonce == "" || timestamp == 0 {
 		// Lenient rollout: only reject missing fields once enforcement is on.
-		if g.requireNonce {
+		if requireNonce {
 			replayGuardLogger.InfoContext(ctx, "bot request rejected without nonce",
 				"event", "request_replay",
 				"outcome", "missing_nonce",
@@ -99,11 +112,11 @@ func (g *replayGuard) allow(ctx context.Context, botID string, req BotCommandReq
 
 	now := g.now().Unix()
 	windowSecs := int64(g.window.Seconds())
-	if req.Timestamp < now-windowSecs || req.Timestamp > now+windowSecs {
+	if timestamp < now-windowSecs || timestamp > now+windowSecs {
 		replayGuardLogger.InfoContext(ctx, "bot request rejected as stale",
 			"event", "request_replay",
 			"outcome", "stale_timestamp",
-			"skew_seconds", req.Timestamp-now,
+			"skew_seconds", timestamp-now,
 		)
 		return false
 	}

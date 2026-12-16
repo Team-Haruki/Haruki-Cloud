@@ -208,8 +208,8 @@ func TestBirthdayMonitorRenderAndAckHandlerBranches(t *testing.T) {
 
 	renderApp := &renderapp.App{PJSK: client}
 	app := fiber.New()
-	app.Post("/bots/:botId/render", makeBirthdayMonitorRenderHandler(renderApp))
-	app.Post("/bots/:botId/ack", makeBirthdayMonitorAckHandler(renderApp))
+	app.Post("/bots/:botId/render", makeBirthdayMonitorRenderHandler(renderApp, nil))
+	app.Post("/bots/:botId/ack", makeBirthdayMonitorAckHandler(renderApp, nil))
 	requestFor := func(eventID string) birthdayRenderRequest {
 		return birthdayRenderRequest{
 			Platform: "qq", PlatformUserID: sub.PlatformUserID, PlatformGroupID: sub.PlatformGroupID,
@@ -470,7 +470,7 @@ func TestBirthdayMonitorCommandHandlerCreateAndCancelSuccess(t *testing.T) {
 	}
 	guard := &birthdayMonitorTestGuard{allow: true}
 	app := fiber.New()
-	app.Post("/bots/:botId/monitor", makeBirthdayMonitorHandler(renderApp, guard))
+	app.Post("/bots/:botId/monitor", makeBirthdayMonitorHandler(renderApp, guard, nil))
 
 	request := BotCommandRequest{
 		Platform: "qq", PlatformUserID: "user-1", PlatformGroupID: "group-1", SelfID: "self-1", Server: "jp",

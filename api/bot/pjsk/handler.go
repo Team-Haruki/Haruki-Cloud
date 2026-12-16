@@ -160,7 +160,7 @@ func RegisterPJSKBotRoutesWithOptions(initCtx context.Context, app *fiber.App, r
 	for _, guard := range ownerGuard {
 		pjsk.Use(guard)
 	}
-	registerBirthdayMonitorRoutes(pjsk, app, renderApp, guard)
+	registerBirthdayMonitorRoutes(pjsk, app, renderApp, guard, replay)
 	if !registerBotCommandRoutes(pjsk, renderApp, commandElection, telemetry, replay, preview3DEnabled) {
 		// Keep the retired endpoint alive so older manifests can continue posting
 		// /msb until they refresh to the canonical mysekai/talk-list path.
@@ -288,10 +288,7 @@ func makeBotHandler(renderApp *renderapp.App, election commandResponseElection, 
 		}
 		requestCtx := c.Context()
 		if !replay.allow(requestCtx, c.Params("botId"), req) {
-			// A stale or replayed request is dropped exactly like a dedup drop:
-			// empty OK, indistinguishable to the sender.
-			setCommandTraceOutcome(c, "replayed", nil)
-			return botResponse(c, fiber.StatusOK, api.ResponseOK, make(onebot11.Message, 0))
+			return writeReplayedBotDrop(c)
 		}
 		botID := strings.Clone(strings.TrimSpace(c.Params("botId")))
 		decision := runBotResponseElection(requestCtx, renderApp, election, expectedPath, traceCommand, allowCompatReroute, req, botID)
@@ -304,6 +301,14 @@ func makeBotHandler(renderApp *renderapp.App, election commandResponseElection, 
 		enqueueBotCommandTelemetry(c, telemetry, req, botID, metadata)
 		return writeEncodedBotResponse(c, decision.result.responseFor(req))
 	}
+}
+
+// writeReplayedBotDrop answers a request the replay guard refused. A stale or
+// replayed request is dropped exactly like a dedup drop: empty OK,
+// indistinguishable to the sender. Every /pjsk POST route uses it.
+func writeReplayedBotDrop(c fiber.Ctx) error {
+	setCommandTraceOutcome(c, "replayed", nil)
+	return botResponse(c, fiber.StatusOK, api.ResponseOK, make(onebot11.Message, 0))
 }
 
 // responseFor is the reply for req: the echo variant only when its client

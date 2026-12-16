@@ -244,6 +244,15 @@ event name).
 - **Tokens.** The ingest token is dedicated; config holds only its SHA-256
   (`events.ingest_token_sha256`). Never accept the shared internal token for
   ingest or the ingest token for anything else.
+- **Bot route guards.** The birthday monitor bot routes
+  (`mysekai/birthday-monitor`, `/render`, `/ack`) sit outside the command
+  registry, so their handlers apply the registry guards themselves: the
+  replay guard (render/ack only check `timestamp`/`nonce` when present,
+  because the Client does not stamp pushes), `handler.RequesterBanReply`
+  (subscribe/cancel/render) and the CN MySekai policy
+  `handler.MySekaiRegionAllowedFor` (subscribe via
+  `subscription.Service.SetRegionPolicy`, and render). Keep them in step when
+  the command guard chain changes.
 
 ### Naming pitfalls
 

@@ -117,7 +117,7 @@ func birthdayMonitorTestApp(guard commandRequestGuard) *fiber.App {
 	app := fiber.New()
 	bot := app.Group(botRouteBase + "/:botId")
 	pjsk := bot.Group("/pjsk")
-	pjsk.Post("/"+birthdayMonitorCommandPath, makeBirthdayMonitorHandler(&renderapp.App{}, guard))
+	pjsk.Post("/"+birthdayMonitorCommandPath, makeBirthdayMonitorHandler(&renderapp.App{}, guard, nil))
 	return app
 }
 

@@ -162,12 +162,21 @@ type BirthdayMonitorCommand struct {
 	Materials       []string
 }
 
+// RegionPolicy reports whether a requester (platform, group, cloud bot) may
+// monitor an account in region.
+type RegionPolicy func(platform, platformGroupID, cloudBotID, region string) bool
+
+// ErrRegionNotAllowed is returned by CreateOrUpdate when the region policy
+// refuses the resolved account's region. Nothing is stored.
+var ErrRegionNotAllowed = errors.New("birthday monitor: region is not allowed for this requester")
+
 type Service struct {
-	db       *pjskdb.Client
-	bindings *accountdata.BindingService
-	toolbox  *sekaiapi.HarukiToolboxClient
-	streams  realtime.Closer
-	readOnly bool
+	db           *pjskdb.Client
+	bindings     *accountdata.BindingService
+	toolbox      *sekaiapi.HarukiToolboxClient
+	streams      realtime.Closer
+	regionPolicy RegionPolicy
+	readOnly     bool
 }
 
 func NewService(db *pjskdb.Client, bindings *accountdata.BindingService) *Service {
@@ -183,6 +192,15 @@ func (s *Service) SetReadOnly(readOnly bool) {
 		return
 	}
 	s.readOnly = readOnly
+}
+
+// SetRegionPolicy sets the policy CreateOrUpdate applies to the resolved
+// account's region (nil: every region is allowed).
+func (s *Service) SetRegionPolicy(policy RegionPolicy) {
+	if s == nil {
+		return
+	}
+	s.regionPolicy = policy
 }
 
 // SetEventStreams sets how replaced or cancelled subscriptions get their
@@ -241,6 +259,9 @@ func (s *Service) CreateOrUpdate(
 	}
 	if binding == nil {
 		return nil, usererror.Setup(i18n.M("subscription.birthday.no_binding"))
+	}
+	if s.regionPolicy != nil && !s.regionPolicy(platform, strings.TrimSpace(platformGroupID), strings.TrimSpace(cloudBotID), normalizeRegion(binding.Server)) {
+		return nil, ErrRegionNotAllowed
 	}
 	if !binding.Verified {
 		return nil, usererror.Setup(i18n.M("subscription.birthday.unverified"))

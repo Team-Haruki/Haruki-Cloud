@@ -2,6 +2,7 @@ package subscription
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -216,5 +217,52 @@ func TestBirthdayMonitorBatteryAndAmethyst(t *testing.T) {
 	cmd, err := ParseBirthdayMonitorCommand("/烤森生日监听 电池 紫水晶关闭")
 	if err != nil || !slices.Equal(cmd.Materials, []string{"battery"}) {
 		t.Fatalf("disable amethyst: %+v, %v", cmd, err)
+	}
+}
+
+func TestCreateOrUpdateAppliesRegionPolicyBeforeStoring(t *testing.T) {
+	ctx := context.Background()
+	pjskClient := pjskenttest.Open(t, "sqlite3", fmt.Sprintf("file:birthday_monitor_pjsk_policy_%d?mode=memory&cache=shared&_fk=1", time.Now().UnixNano()))
+	t.Cleanup(func() { _ = pjskClient.Close() })
+	usersClient := usersenttest.Open(t, "sqlite3", fmt.Sprintf("file:birthday_monitor_users_policy_%d?mode=memory&cache=shared&_fk=1", time.Now().UnixNano()))
+	t.Cleanup(func() { _ = usersClient.Close() })
+
+	bindings := accountdata.NewBindingService(pjskClient, identity.NewResolver(usersClient), birthdayMonitorProfileValidator{})
+	if _, err := bindings.Bind(ctx, "qq", "42", "11111111111111"); err != nil {
+		t.Fatalf("bind account: %v", err)
+	}
+	if err := pjskClient.UserBinding.Update().SetVerified(true).Exec(ctx); err != nil {
+		t.Fatalf("mark binding verified: %v", err)
+	}
+	toolboxCalls := 0
+	toolboxServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		toolboxCalls++
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer toolboxServer.Close()
+
+	var got []string
+	service := NewServiceWithToolbox(pjskClient, bindings, sekaiapi.NewToolboxClient(&config.ToolboxConfig{BaseURL: toolboxServer.URL, APIToken: "test"}))
+	service.SetRegionPolicy(func(platform, groupID, botID, region string) bool {
+		got = []string{platform, groupID, botID, region}
+		return false
+	})
+	_, err := service.CreateOrUpdate(ctx, "qq", "42", " 100 ", " bot ", "self", "", false, "/烤森生日监听", false)
+	if !errors.Is(err, ErrRegionNotAllowed) {
+		t.Fatalf("CreateOrUpdate error = %v, want ErrRegionNotAllowed", err)
+	}
+	if !slices.Equal(got, []string{"qq", "100", "bot", "jp"}) {
+		t.Fatalf("policy called with %q, want [qq 100 bot jp]", got)
+	}
+	if count, err := pjskClient.MysekaiBirthdaySubscription.Query().Count(ctx); err != nil || count != 0 {
+		t.Fatalf("refused request stored %d subscriptions (err %v)", count, err)
+	}
+	if toolboxCalls != 0 {
+		t.Fatalf("refused request reached Toolbox %d times", toolboxCalls)
+	}
+
+	service.SetRegionPolicy(func(_, _, _, region string) bool { return region == "jp" })
+	if _, err := service.CreateOrUpdate(ctx, "qq", "42", "100", "bot", "self", "", false, "/烤森生日监听", false); err != nil {
+		t.Fatalf("allowed CreateOrUpdate returned error: %v", err)
 	}
 }

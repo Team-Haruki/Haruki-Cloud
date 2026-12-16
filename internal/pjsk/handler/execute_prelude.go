@@ -9,6 +9,7 @@ import (
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/displaytime"
+	"haruki-cloud/internal/pjsk/parser"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	rendersnapshot "haruki-cloud/internal/pjsk/render/snapshot"
 	"haruki-cloud/utils/usererror"
@@ -40,20 +41,9 @@ func PrepareExecutionRuntime(ctx context.Context, resolved *CommandRequest, app 
 
 	// The time zone is resolved first so a ban reply shows the expiry in the
 	// requester's time zone.
-	finishTimeZone := commandtrace.MeasureOperation(ctx, "runtime.timezone_resolve")
-	timeZone := resolveRequesterHarukiUserTimeZone(ctx, app, resolved.RequesterPlatform, resolved.RequesterUserID)
-	finishTimeZone()
-	ctx = displaytime.WithRequestTimeZone(ctx, timeZone)
-
-	if platform := strings.TrimSpace(resolved.RequesterPlatform); platform != "" {
-		if userID := strings.TrimSpace(resolved.RequesterUserID); userID != "" {
-			finishBan := commandtrace.MeasureOperation(ctx, "runtime.ban_check")
-			err := app.BanChecker.CheckBan(ctx, platform, userID, resolved.Module)
-			finishBan()
-			if err != nil {
-				return nil, onebot11.Message{onebot11.Text(banReplyText(ctx, err))}, nil
-			}
-		}
+	ctx = WithRequesterTimeZone(ctx, app, resolved.RequesterPlatform, resolved.RequesterUserID)
+	if reply, banned := RequesterBanReply(ctx, app, resolved.RequesterPlatform, resolved.RequesterUserID, resolved.Module); banned {
+		return nil, reply, nil
 	}
 
 	finishRegion := commandtrace.MeasureOperation(ctx, "runtime.region_resolve")
@@ -68,6 +58,35 @@ func PrepareExecutionRuntime(ctx context.Context, resolved *CommandRequest, app 
 		App:      app,
 		Request:  NewRequestContext(ctx, resolved, app),
 	}, nil, nil
+}
+
+// WithRequesterTimeZone returns ctx carrying the requester's display time
+// zone, so replies (for example a ban expiry) are shown in it.
+func WithRequesterTimeZone(ctx context.Context, app *renderapp.App, platform, userID string) context.Context {
+	finishTimeZone := commandtrace.MeasureOperation(ctx, "runtime.timezone_resolve")
+	timeZone := resolveRequesterHarukiUserTimeZone(ctx, app, platform, userID)
+	finishTimeZone()
+	return displaytime.WithRequestTimeZone(ctx, timeZone)
+}
+
+// RequesterBanReply is the requester ban check shared by command execution
+// and the bot routes outside the command registry (the MySekai birthday
+// monitor). banned is true when the requester may not use module; reply is
+// then the refusal to send. A requester without a platform or user ID is not
+// checked. ctx should carry the requester's time zone (WithRequesterTimeZone).
+func RequesterBanReply(ctx context.Context, app *renderapp.App, platform, userID string, module parser.TargetModule) (reply onebot11.Message, banned bool) {
+	platform = strings.TrimSpace(platform)
+	userID = strings.TrimSpace(userID)
+	if app == nil || platform == "" || userID == "" {
+		return nil, false
+	}
+	finishBan := commandtrace.MeasureOperation(ctx, "runtime.ban_check")
+	err := app.BanChecker.CheckBan(ctx, platform, userID, module)
+	finishBan()
+	if err == nil {
+		return nil, false
+	}
+	return onebot11.Message{onebot11.Text(banReplyText(ctx, err))}, true
 }
 
 // banReplyText is the reply for a refused (banned) requester: the typed ban

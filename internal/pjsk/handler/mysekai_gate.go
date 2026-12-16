@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"log/slog"
 	"strings"
 
@@ -8,6 +9,7 @@ import (
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/accountdata"
+	renderapp "haruki-cloud/internal/pjsk/render/app"
 )
 
 // cnMySekaiNotice is the reply to a blocked CN MySekai command.
@@ -16,17 +18,28 @@ func cnMySekaiNotice() string {
 }
 
 func isMySekaiRegionAllowed(cmd *CommandRequest, region string) bool {
-	region = strings.ToLower(strings.TrimSpace(region))
-	if region != "cn" {
+	if cmd == nil {
+		return !isCNRegion(region)
+	}
+	return MySekaiRegionAllowedFor(cmd.RequesterPlatform, cmd.RequesterGroupID, cmd.RequesterBotID, region)
+}
+
+func isCNRegion(region string) bool {
+	return strings.EqualFold(strings.TrimSpace(region), "cn")
+}
+
+// MySekaiRegionAllowedFor is the CN MySekai policy: every region except CN is
+// open; CN is open only to the groups in pjsk.allow_cn_mysekai (optionally
+// pinned to one cloud bot). It is shared by the MySekai commands and the
+// birthday monitor routes, which run outside the command registry.
+func MySekaiRegionAllowedFor(platform, groupID, cloudBotID, region string) bool {
+	if !isCNRegion(region) {
 		return true
 	}
-	if cmd == nil {
-		return false
-	}
 	for _, entry := range harukiConfig.Cfg.PJSK.AllowCNMySekai {
-		if strings.EqualFold(entry.Platform, cmd.RequesterPlatform) &&
-			entry.GroupID == cmd.RequesterGroupID &&
-			(strings.TrimSpace(entry.BotID) == "" || entry.BotID == cmd.RequesterBotID) {
+		if strings.EqualFold(entry.Platform, platform) &&
+			entry.GroupID == groupID &&
+			(strings.TrimSpace(entry.BotID) == "" || entry.BotID == cloudBotID) {
 			return true
 		}
 	}
@@ -58,26 +71,33 @@ func isMySekaiRegionAllowedForMode(cmd *CommandRequest, region string) bool {
 // rejectCNMySekai shares the requester's three warnings across blocked CN
 // MySekai commands. Tracking failures still return the notice.
 func rejectCNMySekai(rc *RequestContext) (onebot11.Message, error) {
-	if rc == nil || rc.App == nil || rc.Cmd == nil {
+	if rc == nil || rc.Cmd == nil {
 		return onebot11.Message{onebot11.Text(cnMySekaiNotice())}, nil
 	}
-	attempt, err := rc.App.BanChecker.RecordCNMySekaiAttempt(
-		rc.Ctx,
-		rc.Cmd.RequesterPlatform,
-		rc.Cmd.RequesterUserID,
-	)
+	return RejectCNMySekaiReply(rc.Ctx, rc.App, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID), nil
+}
+
+// RejectCNMySekaiReply is the reply to a request refused by
+// MySekaiRegionAllowedFor: a counted notice for the first three blocked
+// requests of the requester, then an empty message. Tracking failures still
+// return the notice.
+func RejectCNMySekaiReply(ctx context.Context, app *renderapp.App, platform, userID string) onebot11.Message {
+	if app == nil {
+		return onebot11.Message{onebot11.Text(cnMySekaiNotice())}
+	}
+	attempt, err := app.BanChecker.RecordCNMySekaiAttempt(ctx, platform, userID)
 	if err != nil {
-		slog.WarnContext(rc.Ctx, "cn mysekai attempt tracking failed",
-			slog.String("platform", rc.Cmd.RequesterPlatform),
-			slog.String("user_id", rc.Cmd.RequesterUserID),
+		slog.WarnContext(ctx, "cn mysekai attempt tracking failed",
+			slog.String("platform", platform),
+			slog.String("user_id", userID),
 			slog.String("error", err.Error()),
 		)
-		return onebot11.Message{onebot11.Text(cnMySekaiNotice())}, nil
+		return onebot11.Message{onebot11.Text(cnMySekaiNotice())}
 	}
 	if attempt.Silenced {
-		return onebot11.Message{}, nil
+		return onebot11.Message{}
 	}
-	return onebot11.Message{onebot11.Text(cnMySekaiRejectionText(attempt))}, nil
+	return onebot11.Message{onebot11.Text(cnMySekaiRejectionText(attempt))}
 }
 
 func cnMySekaiRejectionText(attempt accountdata.CNMySekaiAttempt) string {

@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	harukiConfig "haruki-cloud/config"
@@ -79,6 +80,43 @@ func TestCNMySekaiWarningsAreSharedAcrossCommandsAndGroups(t *testing.T) {
 			}
 		} else {
 			assertEmptyMySekaiMessage(t, msg)
+		}
+	}
+}
+
+// RequesterBanReply is the ban check shared with the birthday monitor routes.
+func TestRequesterBanReplyRefusesBannedRequesterOnly(t *testing.T) {
+	ctx := context.Background()
+	usersClient := usersenttest.Open(t, "sqlite3", fmt.Sprintf("file:requester_ban_reply_%s?mode=memory&cache=shared&_fk=1", t.Name()))
+	t.Cleanup(func() { _ = usersClient.Close() })
+	if _, err := usersClient.User.Create().
+		SetPlatform("qq").
+		SetUserID("banned").
+		SetPjskMysekaiBanState(true).
+		SetPjskMysekaiBanReason("shared ban reason").
+		Save(ctx); err != nil {
+		t.Fatalf("create banned user: %v", err)
+	}
+	app := &renderapp.App{BanChecker: accountdata.NewBanService(usersClient)}
+
+	reply, banned := RequesterBanReply(ctx, app, "qq", " banned ", parser.ModuleMysekai)
+	if !banned || !strings.Contains(rejectionText(t, reply), "shared ban reason") {
+		t.Fatalf("banned requester reply = %+v, banned=%t", reply, banned)
+	}
+	for _, tt := range []struct {
+		app            *renderapp.App
+		platform, user string
+		module         parser.TargetModule
+	}{
+		{app, "qq", "other", parser.ModuleMysekai},
+		{app, "qq", "banned", parser.ModuleMusic},
+		{app, "", "banned", parser.ModuleMysekai},
+		{app, "qq", "", parser.ModuleMysekai},
+		{nil, "qq", "banned", parser.ModuleMysekai},
+		{&renderapp.App{}, "qq", "banned", parser.ModuleMysekai},
+	} {
+		if reply, banned := RequesterBanReply(ctx, tt.app, tt.platform, tt.user, tt.module); banned || reply != nil {
+			t.Errorf("RequesterBanReply(%q, %q, %v) = %+v, %t; want not banned", tt.platform, tt.user, tt.module, reply, banned)
 		}
 	}
 }

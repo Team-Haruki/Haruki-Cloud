@@ -12,6 +12,15 @@ type MusicDifficultyPreloader interface {
 	PreloadDifficulties(ctx context.Context) error
 }
 
+// MusicLocalizedTitleIndexer optionally serves every music's localized
+// titles from one shared index, for callers that scan the whole list (fuzzy
+// search) instead of asking per music. The map and its slices are shared and
+// must not be modified. ok is false when the provider cannot answer with the
+// same result GetLocalizedTitles would give; callers then ask per music.
+type MusicLocalizedTitleIndexer interface {
+	LocalizedTitleIndex(ctx context.Context) (index map[int][]string, ok bool)
+}
+
 // MusicProvider exposes music-related masterdata queries.
 type MusicProvider interface {
 	Search(ctx context.Context, query string) (*masterdata.Music, error)

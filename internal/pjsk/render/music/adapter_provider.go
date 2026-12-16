@@ -43,6 +43,16 @@ func (a *ProviderAdapter) GetMusicLocalizedTitles(musicID int) ([]string, error)
 	return a.P.Musics().GetLocalizedTitles(a.Context(), musicID)
 }
 
+// GetMusicLocalizedTitleIndex returns the provider's shared, read-only
+// localized title index when it has one equivalent to
+// GetMusicLocalizedTitles.
+func (a *ProviderAdapter) GetMusicLocalizedTitleIndex() (map[int][]string, bool) {
+	if indexer, ok := a.P.Musics().(provider.MusicLocalizedTitleIndexer); ok {
+		return indexer.LocalizedTitleIndex(a.Context())
+	}
+	return nil, false
+}
+
 func (a *ProviderAdapter) GetMusicDifficulties(musicID int) ([]*masterdata.MusicDifficulty, error) {
 	return a.P.Musics().GetDifficulties(a.Context(), musicID)
 }

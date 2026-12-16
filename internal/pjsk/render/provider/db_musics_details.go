@@ -24,9 +24,6 @@ func (p *dbMusicProvider) GetDifficulties(ctx context.Context, musicID int) ([]*
 	p.init()
 	if p.local != nil {
 		if result, err := p.local.GetDifficulties(ctx, musicID); err == nil && len(result) > 0 {
-			p.mu.Lock()
-			p.difficultiesByID[musicID] = common.CloneMusicDifficulties(result)
-			p.mu.Unlock()
 			return result, nil
 		}
 	}
@@ -142,9 +139,6 @@ func (p *dbMusicProvider) GetOutsideCharacterByID(ctx context.Context, id int) (
 	p.init()
 	if p.local != nil {
 		if name, err := p.local.GetOutsideCharacterByID(ctx, id); err == nil && strings.TrimSpace(name) != "" {
-			p.mu.Lock()
-			p.outsideByID[id] = name
-			p.mu.Unlock()
 			return name, nil
 		}
 	}

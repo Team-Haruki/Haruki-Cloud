@@ -50,11 +50,11 @@ func (p *dbMusicProvider) GetByID(ctx context.Context, id int) (*masterdata.Musi
 		return nil, fmt.Errorf("invalid music id: %d", id)
 	}
 	p.init()
+	// The local provider is authoritative while it is attached and keeps
+	// its own decoded index, so a local hit is returned without writing it
+	// through to musicByID (which would take the write lock on every read).
 	if p.local != nil {
 		if musicInfo, err := p.local.GetByID(ctx, id); err == nil && musicInfo != nil {
-			p.mu.Lock()
-			p.musicByID[id] = common.CloneMusic(musicInfo)
-			p.mu.Unlock()
 			return musicInfo, nil
 		}
 	}
@@ -109,9 +109,10 @@ func (p *dbMusicProvider) GetByEventID(ctx context.Context, eventID int) (*maste
 
 func (p *dbMusicProvider) GetAll(ctx context.Context) []*masterdata.Music {
 	p.init()
+	// A local list is already a fresh clone; it is not written through to
+	// musicList, which only the database path reads.
 	if localItems := p.localMusicList(ctx); len(localItems) > 0 {
-		p.storeMusicList(localItems, true)
-		return common.CloneMusicList(localItems)
+		return localItems
 	}
 	if cached := p.cachedMusicList(); len(cached) > 0 {
 		return cached
@@ -139,16 +140,18 @@ func (p *dbMusicProvider) GetAll(ctx context.Context) []*masterdata.Music {
 		return list[i].PublishedAt < list[j].PublishedAt
 	})
 	if categoriesFilled {
-		p.storeMusicListWithIndex(list, byID, false)
+		p.storeMusicListWithIndex(list, byID)
 	}
 	return common.CloneMusicList(list)
 }
 
+// localMusicList returns the local provider's list, which GetAll already
+// clones for the caller.
 func (p *dbMusicProvider) localMusicList(ctx context.Context) []*masterdata.Music {
 	if p.local == nil {
 		return nil
 	}
-	return common.CloneMusicList(p.local.GetAll(ctx))
+	return p.local.GetAll(ctx)
 }
 
 func (p *dbMusicProvider) cachedMusicList() []*masterdata.Music {
@@ -157,24 +160,10 @@ func (p *dbMusicProvider) cachedMusicList() []*masterdata.Music {
 	return common.CloneMusicList(p.musicList)
 }
 
-func (p *dbMusicProvider) storeMusicList(list []*masterdata.Music, replaceIndex bool) {
-	byID := make(map[int]*masterdata.Music, len(list))
-	for _, item := range list {
-		if item != nil {
-			byID[item.ID] = item
-		}
-	}
-	p.storeMusicListWithIndex(list, byID, replaceIndex)
-}
-
-func (p *dbMusicProvider) storeMusicListWithIndex(list []*masterdata.Music, byID map[int]*masterdata.Music, replaceIndex bool) {
+func (p *dbMusicProvider) storeMusicListWithIndex(list []*masterdata.Music, byID map[int]*masterdata.Music) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.musicList = list
-	if replaceIndex {
-		p.musicByID = byID
-		return
-	}
 	for id, item := range byID {
 		p.musicByID[id] = item
 	}

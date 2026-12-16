@@ -2,9 +2,11 @@ package profile
 
 import (
 	"context"
+	"errors"
 
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	"haruki-cloud/internal/pjsk/render/provider"
+	"haruki-cloud/utils/usererror"
 )
 
 // ProviderAdapter bridges provider.MasterDataProvider to profile.DataSource.
@@ -75,3 +77,31 @@ func (a *ProviderAdapter) GetEventIDByHonorID(honorID int) int {
 func (a *ProviderAdapter) GetPlayerFramePartsByGroupID(groupID int) (map[int]int, error) {
 	return a.P.PlayerFrames().GetPartsByGroupID(a.Context(), groupID)
 }
+
+// CustomProfileSource methods
+
+// CustomProfileMasterRows serves a whole master table (customProfile*,
+// omikujis, story and honor layer rows) through the provider's row store:
+// the database first, then the provider's configured local masterdata.
+func (a *ProviderAdapter) CustomProfileMasterRows(filename string) (map[int]map[string]any, bool) {
+	if a == nil {
+		return nil, false
+	}
+	return provider.LoadMasterRows(a.Context(), a.P, filename)
+}
+
+func (a *ProviderAdapter) GetStamps() ([]masterdata.Stamp, error) {
+	if a == nil || a.P == nil || a.P.Stamps() == nil {
+		return nil, usererror.Misconfigured(errors.New("stamp masterdata provider is not configured"))
+	}
+	return a.P.Stamps().GetAll(a.Context())
+}
+
+func (a *ProviderAdapter) GetEventByID(id int) (*masterdata.Event, error) {
+	if a == nil || a.P == nil || a.P.Events() == nil {
+		return nil, errors.New("event masterdata provider is not configured")
+	}
+	return a.P.Events().GetByID(a.Context(), id)
+}
+
+var _ CustomProfileSource = (*ProviderAdapter)(nil)

@@ -586,7 +586,7 @@ func resolveDeckWorldBloomCharacterCandidateID(ctx context.Context, app *rendera
 	if charID, _ := resolveDeckCharacterToken(raw); charID > 0 {
 		return charID, nil
 	}
-	if app == nil || app.Sekai == nil {
+	if app == nil || len(app.OrderedProviders()) == 0 {
 		return 0, nil
 	}
 

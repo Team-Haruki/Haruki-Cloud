@@ -1,16 +1,14 @@
-package handler
+package profile
 
 import (
-	"context"
 	"encoding/json"
-	"path/filepath"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
 
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 	renderhonor "haruki-cloud/internal/pjsk/render/honor"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	"haruki-cloud/internal/pjsk/render/provider"
@@ -54,129 +52,104 @@ func TestCustomProfileCollectorAndMissingProviderBranches(t *testing.T) {
 	}
 
 	resources := drawing.CustomProfileResources{}
+	missing := NewController(nil, nil, nil, nil).newCustomProfileBuilder(renderregion.JP)
 	{
-		err := collectCustomProfileMasterResources(context.Background(), nil, renderregion.JP, c, resources)
+		err := missing.collectMasterResources(c, resources)
 		testutil.RequireArgs(t, !(err == nil), "missing custom-profile masterdata unexpectedly succeeded")
 	}
 	{
-
-		err := collectCustomProfileOmikujiResources(context.Background(), nil, renderregion.JP, customProfileResourceCollector{}, nil, resources)
+		err := missing.collectOmikujiResources(customProfileResourceCollector{}, nil, resources)
 		testutil.Require(t, !(err != nil), "empty omikuji collector = %v", err)
 	}
 
 	omikujiCollector := customProfileResourceCollector{collectionTargets: map[int]map[int]struct{}{1: {2: {}}}}
 	{
-		err := collectCustomProfileOmikujiResources(context.Background(), nil, renderregion.JP, omikujiCollector,
+		err := missing.collectOmikujiResources(omikujiCollector,
 			map[int]map[string]any{1: {"customProfileResourceCollectionType": " OMIKUJI "}}, resources)
 		testutil.RequireArgs(t, !(err == nil), "missing omikuji masterdata unexpectedly succeeded")
 	}
 	{
-
-		err := collectCustomProfileStampResources(context.Background(), nil, renderregion.JP, customProfileResourceCollector{}, resources)
+		err := missing.collectStampResources(customProfileResourceCollector{}, resources)
 		testutil.Require(t, !(err != nil), "empty stamp collector = %v", err)
 	}
 	{
-
-		err := collectCustomProfileStampResources(context.Background(), nil, renderregion.JP,
-			customProfileResourceCollector{stampIDs: map[int]struct{}{1: {}}}, resources)
-		testutil.RequireArgs(t, !(err == nil), "missing stamp provider unexpectedly succeeded")
+		err := missing.collectStampResources(customProfileResourceCollector{stampIDs: map[int]struct{}{1: {}}}, resources)
+		testutil.RequireArgs(t, !(err == nil), "missing stamp source unexpectedly succeeded")
 	}
 	{
-
-		err := collectCustomProfileCardResources(context.Background(), nil, renderregion.JP, customProfileResourceCollector{}, resources)
+		err := missing.collectCardResources(customProfileResourceCollector{}, resources)
 		testutil.Require(t, !(err != nil), "empty card collector = %v", err)
 	}
 	{
-
-		err := collectCustomProfileCardResources(context.Background(), nil, renderregion.JP,
-			customProfileResourceCollector{cardIDs: map[int]struct{}{1: {}}}, resources)
-		testutil.RequireArgs(t, !(err == nil), "missing card provider unexpectedly succeeded")
+		err := missing.collectCardResources(customProfileResourceCollector{cardIDs: map[int]struct{}{1: {}}}, resources)
+		testutil.RequireArgs(t, !(err == nil), "missing card source unexpectedly succeeded")
 	}
 	{
-
-		err := collectCustomProfileHonorResources(context.Background(), nil, renderregion.JP, customProfileResourceCollector{}, resources)
+		err := missing.collectHonorResources(customProfileResourceCollector{}, resources)
 		testutil.Require(t, !(err != nil), "empty honor collector = %v", err)
 	}
 	{
-
-		err := collectCustomProfileHonorResources(context.Background(), nil, renderregion.JP,
-			customProfileResourceCollector{honorQueries: map[string]renderhonor.Query{"x": {HonorID: 1}}}, resources)
-		testutil.RequireArgs(t, !(err == nil), "missing honor controller unexpectedly succeeded")
+		err := missing.collectHonorResources(customProfileResourceCollector{honorQueries: map[string]renderhonor.Query{"x": {HonorID: 1}}}, resources)
+		testutil.RequireArgs(t, !(err == nil), "missing honor source unexpectedly succeeded")
 	}
-
 }
 
 func TestCustomProfileStoryAndMasterdataErrorBranches(t *testing.T) {
 	resources := drawing.CustomProfileResources{}
+	missing := NewController(nil, nil, nil, nil).newCustomProfileBuilder(renderregion.JP)
 	{
-		err := collectCustomProfileStoryFavoriteResources(context.Background(), nil, renderregion.JP, customProfileResourceCollector{}, resources)
+		err := missing.collectStoryFavoriteResources(customProfileResourceCollector{}, resources)
 		testutil.Require(t, !(err != nil), "empty story favorites = %v", err)
 	}
 
 	invalidStories := customProfileResourceCollector{storyFavorites: []sekaiapi.UserStoryFavorite{{StoryID: 0}, {StoryID: 1, StoryType: "unknown"}}}
 	{
-		err := collectCustomProfileStoryFavoriteResources(context.Background(), nil, renderregion.JP, invalidStories, resources)
+		err := missing.collectStoryFavoriteResources(invalidStories, resources)
 		testutil.Require(t, !(err != nil), "ignored story favorites = %v", err)
 	}
 
 	eventStories := customProfileResourceCollector{storyFavorites: []sekaiapi.UserStoryFavorite{{StoryID: 1, StoryType: "event_story"}}}
 	{
-		err := collectCustomProfileStoryFavoriteResources(context.Background(), nil, renderregion.JP, eventStories, resources)
+		err := missing.collectStoryFavoriteResources(eventStories, resources)
 		testutil.RequireArgs(t, !(err == nil), "missing event-story masterdata unexpectedly succeeded")
 	}
 	{
-
-		got, err := loadCustomProfileMasterTable(context.Background(), nil, renderregion.JP, "x.json", nil)
-		{
-			testutil.Require(t, !(err != nil), "empty master table = %#v, %v", got, err)
-			testutil.Require(t, !(len(got) != 0), "empty master table = %#v, %v", got, err)
-		}
+		got, err := missing.loadMasterTable("x.json", nil)
+		testutil.Require(t, err == nil && len(got) == 0, "empty master table = %#v, %v", got, err)
 	}
 	{
-
-		_, err := loadCustomProfileMasterTable(context.Background(), nil, renderregion.JP, "missing.json", map[int]struct{}{1: {}})
+		_, err := missing.loadMasterTable("missing.json", map[int]struct{}{1: {}})
 		testutil.RequireArgs(t, !(err == nil), "missing master table unexpectedly succeeded")
 	}
-	testutil.RequireArgs(t, !(customProfileMasterdataDirs(nil, renderregion.JP) != nil), "nil app masterdata dirs should be nil")
-
-	root := filepath.Join(t.TempDir(), "nested", "master")
-	app := &renderapp.App{Config: renderapp.Config{
-		LocalMasterdata: renderapp.LocalMasterdataConfig{Dir: root},
-		DeckRecommend:   renderapp.DeckRecommendConfig{MasterdataDir: root},
-	}}
-	dirs := customProfileMasterdataDirs(app, renderregion.CN)
-	testutil.Require(t, !(len(dirs) < 3), "masterdata dirs = %#v", dirs)
-
-	for _, tc := range []struct {
-		region renderregion.Value
-		want   string
-	}{{renderregion.JP, "haruki-sekai-master"}, {renderregion.CN, "haruki-sekai-sc-master"}, {renderregion.TW, "haruki-sekai-tc-master"}, {renderregion.KR, "haruki-sekai-kr-master"}, {renderregion.EN, "haruki-sekai-en-master"}} {
-		{
-			got := customProfileMasterdataRepoDir(tc.region)
-			testutil.Require(t, !(got != tc.want), "repo dir for %s = %q", tc.region, got)
-		}
-
+	{
+		events := missing.loadStoryEvents(map[int]map[string]any{1: {"eventId": 5}})
+		testutil.Require(t, len(events) == 0, "story events without a source = %#v", events)
 	}
+	var nilCtrl *Controller
+	_, err := nilCtrl.BuildCustomProfileResources(renderregion.JP, sekaiapi.UserCustomProfileCard{}, nil)
+	testutil.RequireArgs(t, err != nil, "nil controller built custom profile resources")
+	_, err = nilCtrl.RenderCustomProfileCardImage("jp", sekaiapi.UserCustomProfileCard{}, nil, nil)
+	testutil.RequireArgs(t, errors.Is(err, drawing.ErrNotConfigured), "nil controller render error mismatch")
+	_, err = NewController(nil, nil, nil, nil).RenderCustomProfileCardImage("jp", sekaiapi.UserCustomProfileCard{}, nil, nil)
+	testutil.RequireArgs(t, errors.Is(err, drawing.ErrNotConfigured), "controller without drawing render error mismatch")
 }
 
 func TestCustomProfileMappingAndPathBranches(t *testing.T) {
-	local := provider.NewLocalProvider(t.TempDir(), renderregion.JP)
-	app := &renderapp.App{Provider: local, Providers: map[renderregion.Value]provider.MasterDataProvider{renderregion.CN: local}}
+	local := provider.NewLocalProvider(t.TempDir(), renderregion.CN)
+	ctrl := NewController(NewProviderAdapter(local), nil, nil, nil)
 	{
-		src, err := customProfileProviderForRegion(nil, renderregion.JP)
-		testutil.Require(t, src == nil && err != nil, "nil app must not resolve a provider: %v, %v", src, err)
-		src, err = customProfileProviderForRegion(app, renderregion.CN)
-		testutil.Require(t, err == nil && src == local, "custom profile provider selection mismatch: %v, %v", src, err)
-		src, err = customProfileProviderForRegion(app, renderregion.JP)
-		testutil.Require(t, err == nil && src == local, "legacy provider must serve its own region: %v, %v", src, err)
+		src, err := ctrl.newCustomProfileBuilder(renderregion.CN).requireSource()
+		testutil.Require(t, err == nil && src != nil, "custom profile source selection mismatch: %v, %v", src, err)
+		src, err = ctrl.newCustomProfileBuilder(renderregion.JP).requireSource()
+		testutil.Require(t, err != nil && src == nil, "another region's source must not serve: %v, %v", src, err)
 	}
 
 	card := &masterdata.Card{ID: 1, CharacterID: 2, CardRarityType: "rarity_4", Attr: "cool", Prefix: "prefix", AssetBundleName: "bundle", ReleaseAt: 3}
 	master := customProfileCardMasterMap(card)
-	assets := customProfileCardAssetMap(nil, renderregion.JP, card)
+	cardAssets := customProfileCardAssetMap(nil, renderregion.JP, card)
 	{
-		testutil.Require(t, !(master["id"] != 1), "card mappings = %#v / %#v", master, assets)
-		testutil.Require(t, strings.Contains(assets["normalPath"].(string), "bundle"), "card mappings = %#v / %#v", master, assets)
+		testutil.Require(t, !(master["id"] != 1), "card mappings = %#v / %#v", master, cardAssets)
+		testutil.Require(t, strings.Contains(cardAssets["normalPath"].(string), "bundle"), "card mappings = %#v / %#v", master, cardAssets)
 	}
 
 	for _, after := range []bool{false, true} {

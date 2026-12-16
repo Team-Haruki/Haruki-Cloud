@@ -2385,7 +2385,7 @@ func TestFormatArrestTextUsesResolvedChallengeCharacterName(t *testing.T) {
 		t.Fatalf("create gamecharacter: %v", err)
 	}
 
-	app := &renderapp.App{Sekai: sekaiClient}
+	app := &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}
 	resp := &sekaiapi.GetAnotherProfileResponse{
 		User: sekaiapi.AnotherUser{
 			UserID: 123456789,
@@ -2427,7 +2427,7 @@ func TestResolveEducationAreaCharacterIDUsesMasterdataName(t *testing.T) {
 		t.Fatalf("create gamecharacter: %v", err)
 	}
 
-	id, err := resolveEducationAreaCharacterID(ctx, &renderapp.App{Sekai: sekaiClient}, renderregion.JP, "初音未来")
+	id, err := resolveEducationAreaCharacterID(ctx, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}, renderregion.JP, "初音未来")
 	if err != nil {
 		t.Fatalf("resolveEducationAreaCharacterID() error = %v", err)
 	}
@@ -2435,7 +2435,7 @@ func TestResolveEducationAreaCharacterIDUsesMasterdataName(t *testing.T) {
 		t.Fatalf("unexpected character id: %d", id)
 	}
 
-	id, err = resolveEducationAreaCharacterID(ctx, &renderapp.App{Sekai: sekaiClient}, renderregion.JP, "Hatsune Miku")
+	id, err = resolveEducationAreaCharacterID(ctx, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}, renderregion.JP, "Hatsune Miku")
 	if err != nil {
 		t.Fatalf("resolveEducationAreaCharacterID() english error = %v", err)
 	}
@@ -4142,8 +4142,9 @@ func TestResolveGameCharacterIDByQueryUsesApprovedAlias(t *testing.T) {
 	}
 
 	app := &renderapp.App{
-		Sekai:   sekaiClient,
-		Aliases: pjskalias.NewService(sekaiClient, pjskClient, nil),
+		Sekai:     sekaiClient,
+		Providers: sekaiTestProviders(sekaiClient),
+		Aliases:   pjskalias.NewService(sekaiClient, pjskClient, nil),
 	}
 	charID, err := resolveGameCharacterIDByQuery(ctx, app, renderregion.JP, "葱", "bridge test")
 	if err != nil {
@@ -4277,9 +4278,11 @@ func TestExecuteProfileCustomProfileCard(t *testing.T) {
 	if _, err := service.Bind(context.Background(), "qq", "42", "77777777777777"); err != nil {
 		t.Fatalf("bind account: %v", err)
 	}
+	drawingClient := drawing.NewHarukiDrawingClient(drawingServer.URL)
 	app := &renderapp.App{
 		Bindings:   service,
-		Drawing:    drawing.NewHarukiDrawingClient(drawingServer.URL),
+		Drawing:    drawingClient,
+		Profiles:   renderprofile.NewController(nil, drawingClient, nil, nil),
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 		SekaiAPI:   sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI),
 	}
@@ -4353,9 +4356,11 @@ func TestExecuteProfileCustomProfileCardSelectsSeq(t *testing.T) {
 	if _, err := service.Bind(context.Background(), "qq", "42", "88888888888888"); err != nil {
 		t.Fatalf("bind account: %v", err)
 	}
+	drawingClient := drawing.NewHarukiDrawingClient(drawingServer.URL)
 	app := &renderapp.App{
 		Bindings:   service,
-		Drawing:    drawing.NewHarukiDrawingClient(drawingServer.URL),
+		Drawing:    drawingClient,
+		Profiles:   renderprofile.NewController(nil, drawingClient, nil, nil),
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 		SekaiAPI:   sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI),
 	}

@@ -70,11 +70,13 @@ type SkillEnhance struct {
 }
 
 type Character struct {
-	ID        int
-	FirstName string
-	GivenName string
-	Unit      string
-	Gender    string
+	ID               int
+	FirstName        string
+	GivenName        string
+	FirstNameEnglish string
+	GivenNameEnglish string
+	Unit             string
+	Gender           string
 }
 
 type Event struct {

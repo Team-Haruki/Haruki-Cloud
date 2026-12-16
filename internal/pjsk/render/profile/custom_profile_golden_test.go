@@ -1,4 +1,4 @@
-package handler
+package profile
 
 import (
 	"bytes"
@@ -12,7 +12,6 @@ import (
 	sekaienttest "haruki-cloud/database/sekai/enttest"
 	json "haruki-cloud/internal/jsonutil"
 	renderregion "haruki-cloud/internal/pjsk/region"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/render/assets"
 	"haruki-cloud/internal/pjsk/render/provider"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
@@ -30,7 +29,7 @@ func TestCustomProfileResourcesDatabasePathMatchesFilePath(t *testing.T) {
 	root := t.TempDir()
 	assetHelper := assets.NewAssetHelper(root, nil)
 
-	// File path: flag on, no provider.
+	// File path: a local-file provider over the same rows.
 	masterRoot := filepath.Join(root, "masterdata")
 	master := filepath.Join(masterRoot, "haruki-sekai-sc-master", "master")
 	writeCustomProfileJSONFile(t, filepath.Join(master, "customProfileTextColors.json"), []map[string]any{
@@ -73,12 +72,9 @@ func TestCustomProfileResourcesDatabasePathMatchesFilePath(t *testing.T) {
 	writeCustomProfileJSONFile(t, filepath.Join(master, "unitStoryEpisodeGroups.json"), []map[string]any{
 		{"id": 5, "unit": "piapro", "unitEpisodeCategory": "light_sound", "outline": "Test Unit Story\nSecond line", "assetbundleName": "main_lightsound_piapro"},
 	})
-	fileApp := &renderapp.App{
-		Assets: assetHelper,
-		Config: renderapp.Config{LocalMasterdata: renderapp.LocalMasterdataConfig{Enabled: true, AllowFallback: true, Dir: masterRoot}},
-	}
+	fileCtrl := NewController(NewProviderAdapter(provider.NewLocalProvider(master, renderregion.CN)), nil, assetHelper, nil)
 
-	// Database path: flag off, the provider's raw row store on the same SQLite database.
+	// Database path: the provider's raw row store on a SQLite database.
 	dsn := fmt.Sprintf("file:custom_profile_golden_%d?mode=memory&cache=shared&_fk=1", time.Now().UnixNano())
 	client := sekaienttest.Open(t, "sqlite3", dsn)
 	region := renderregion.CN.String()
@@ -126,11 +122,7 @@ func TestCustomProfileResourcesDatabasePathMatchesFilePath(t *testing.T) {
 
 	src := provider.NewDatabaseProvider(client, renderregion.CN, provider.WithSekaiDatabase("sqlite3", dsn))
 	t.Cleanup(func() { _ = src.Close() })
-	dbApp := &renderapp.App{
-		Assets:    assetHelper,
-		Provider:  src,
-		Providers: map[renderregion.Value]provider.MasterDataProvider{renderregion.CN: src},
-	}
+	dbCtrl := NewController(NewProviderAdapter(src), nil, assetHelper, nil)
 
 	card := sekaiapi.UserCustomProfileCard{
 		CustomProfileID: 1, CustomProfileCardID: 1,
@@ -148,9 +140,9 @@ func TestCustomProfileResourcesDatabasePathMatchesFilePath(t *testing.T) {
 		UserStoryFavorites: []sekaiapi.UserStoryFavorite{{StoryType: "event_story", StoryID: 19}, {StoryType: "unit_story", StoryID: 5}},
 	}
 
-	fromFiles, err := buildCustomProfileResources(ctx, fileApp, "cn", card, resp)
+	fromFiles, err := fileCtrl.WithContext(ctx).BuildCustomProfileResources(renderregion.CN, card, resp)
 	testutil.Require(t, err == nil, "file path: %v", err)
-	fromDB, err := buildCustomProfileResources(ctx, dbApp, "cn", card, resp)
+	fromDB, err := dbCtrl.WithContext(ctx).BuildCustomProfileResources(renderregion.CN, card, resp)
 	testutil.Require(t, err == nil, "database path: %v", err)
 
 	fileJSON, err := json.Marshal(fromFiles)
@@ -174,17 +166,15 @@ func TestCustomProfileResourcesDatabasePathMatchesFilePath(t *testing.T) {
 	testutil.Require(t, hasOmikujiCache, "omikuji row lost a column on the database path: %#v", fromDB["omikujis"])
 }
 
-// With the flag off and no row source, the handler must not read local files.
-func TestCustomProfileMasterTableRequiresSourceWhenFallbackIsOff(t *testing.T) {
+// Without a source for the region nothing is read from local files, whatever
+// masterdata directories exist on disk.
+func TestCustomProfileMasterTableRequiresSource(t *testing.T) {
 	root := t.TempDir()
 	master := filepath.Join(root, "haruki-sekai-master", "master")
 	writeCustomProfileJSONFile(t, filepath.Join(master, "customProfileTextColors.json"), []map[string]any{{"id": 1, "colorCode": "#000"}})
-	app := &renderapp.App{Config: renderapp.Config{LocalMasterdata: renderapp.LocalMasterdataConfig{Dir: root}}}
-	_, err := loadCustomProfileMasterTable(context.Background(), app, renderregion.JP, "customProfileTextColors.json", map[int]struct{}{1: {}})
-	testutil.Require(t, err != nil, "flag off read local files")
-
-	app.Config.LocalMasterdata.Enabled = true
-	app.Config.LocalMasterdata.AllowFallback = true
-	rows, err := loadCustomProfileMasterTable(context.Background(), app, renderregion.JP, "customProfileTextColors.json", map[int]struct{}{1: {}})
-	testutil.Require(t, err == nil && rows[1]["colorCode"] == "#000", "flag on local fallback = %#v, %v", rows, err)
+	ctrl := NewController(nil, nil, nil, nil)
+	_, err := ctrl.newCustomProfileBuilder(renderregion.JP).loadMasterTable("customProfileTextColors.json", map[int]struct{}{1: {}})
+	testutil.Require(t, err != nil, "a region without a source read local files")
+	_, err = ctrl.BuildCustomProfileResources(renderregion.JP, sekaiapi.UserCustomProfileCard{CustomProfileCard: sekaiapi.ProfileCardData{Texts: []sekaiapi.TextData{{ColorID: 1}}}}, nil)
+	testutil.Require(t, err != nil, "custom profile without a source built resources")
 }

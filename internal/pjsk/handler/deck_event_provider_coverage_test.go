@@ -17,13 +17,13 @@ func newDeckEventCoverageApp(t *testing.T) *renderapp.App {
 	t.Helper()
 	root := t.TempDir()
 	now := time.Now().UnixMilli()
-	writeCustomProfileJSONFile(t, root+"/events.json", []map[string]any{
+	writeJSONFile(t, root+"/events.json", []map[string]any{
 		{"id": 90, "eventType": "marathon", "unit": "idol", "name": "old", "startAt": now - 30_000, "aggregateAt": now - 20_000, "closedAt": now - 10_000},
 		{"id": 100, "eventType": "world_bloom", "unit": "", "name": "current-wl", "startAt": now - 5_000, "aggregateAt": now + 50_000, "closedAt": now + 60_000},
 		{"id": 101, "eventType": "world_bloom", "unit": "piapro", "name": "future-wl", "startAt": now + 100_000, "aggregateAt": now + 150_000, "closedAt": now + 160_000},
 		{"id": 102, "eventType": "marathon", "unit": "idol", "name": "future-regular", "startAt": now + 200_000, "aggregateAt": now + 250_000, "closedAt": now + 260_000},
 	})
-	writeCustomProfileJSONFile(t, root+"/worldBlooms.json", []map[string]any{
+	writeJSONFile(t, root+"/worldBlooms.json", []map[string]any{
 		{"id": 1, "eventId": 100, "gameCharacterId": 21, "worldBloomChapterType": "normal", "chapterNo": 1, "chapterStartAt": now - 5_000, "aggregateAt": now + 40_000},
 		{"id": 2, "eventId": 100, "gameCharacterId": 5, "worldBloomChapterType": "normal", "chapterNo": 2, "chapterStartAt": now + 40_001, "aggregateAt": now + 49_000},
 		{"id": 3, "eventId": 101, "gameCharacterId": 21, "worldBloomChapterType": "finale", "chapterNo": 1, "chapterStartAt": now + 100_000, "aggregateAt": now + 140_000},

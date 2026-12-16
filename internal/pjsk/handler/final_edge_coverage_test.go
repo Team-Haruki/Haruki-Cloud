@@ -13,6 +13,7 @@ import (
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	renderdeck "haruki-cloud/internal/pjsk/render/deck"
 	"haruki-cloud/internal/pjsk/render/masterdata"
+	renderprofile "haruki-cloud/internal/pjsk/render/profile"
 	rendersnapshot "haruki-cloud/internal/pjsk/render/snapshot"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/internal/testutil"
@@ -84,6 +85,10 @@ func testFinalCustomProfileExecutionGuards(t *testing.T) {
 		t.Fatalf("missing drawing error = %v", err)
 	}
 	rc.App.Drawing = drawing.NewHarukiDrawingClient("")
+	if _, err := executeProfileCustomProfileCard(rc); err == nil || !strings.Contains(testutil.ErrorDetail(err), "profile controller") {
+		t.Fatalf("missing profile controller error = %v", err)
+	}
+	rc.App.Profiles = renderprofile.NewController(nil, rc.App.Drawing, nil, nil)
 	if _, err := executeProfileCustomProfileCard(rc); !errors.Is(err, accountdata.ErrBindingServiceUnavailable) {
 		t.Fatalf("missing binding error = %v", err)
 	}

@@ -1,4 +1,4 @@
-package handler
+package profile
 
 import (
 	"context"
@@ -12,9 +12,7 @@ import (
 
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/render/assets"
-	renderhonor "haruki-cloud/internal/pjsk/render/honor"
 	"haruki-cloud/internal/pjsk/render/provider"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 )
@@ -83,17 +81,7 @@ func TestBuildCustomProfileResourcesResolvesPathsInCloud(t *testing.T) {
 	})
 
 	src := provider.NewLocalProvider(master, renderregion.CN)
-	app := &renderapp.App{
-		Assets:   assets.NewAssetHelper(root, nil),
-		Provider: src,
-		Providers: map[renderregion.Value]provider.MasterDataProvider{
-			renderregion.CN: src,
-		},
-		Honors: renderhonor.NewController(renderhonor.NewProviderAdapter(src), nil, assets.NewAssetHelper(root, nil)),
-		Config: renderapp.Config{
-			LocalMasterdata: renderapp.LocalMasterdataConfig{Dir: masterRoot},
-		},
-	}
+	ctrl := NewController(NewProviderAdapter(src), nil, assets.NewAssetHelper(root, nil), nil)
 
 	card := sekaiapi.UserCustomProfileCard{
 		CustomProfileID:     1,
@@ -129,8 +117,8 @@ func TestBuildCustomProfileResourcesResolvesPathsInCloud(t *testing.T) {
 		},
 	}
 
-	resources, err := buildCustomProfileResources(context.Background(), app, "cn", card, resp)
-	testutil.Require(t, !(err != nil), "buildCustomProfileResources() error = %v", err)
+	resources, err := ctrl.WithContext(context.Background()).BuildCustomProfileResources(renderregion.CN, card, resp)
+	testutil.Require(t, !(err != nil), "BuildCustomProfileResources() error = %v", err)
 
 	shape := resources["customProfileShapeResources"].(map[int]map[string]any)[12]
 	{
@@ -241,26 +229,51 @@ func TestBuildCustomProfileResourcesResolvesPathsInCloud(t *testing.T) {
 }
 
 func TestCustomProfileResourcesRejectRegionWithoutProvider(t *testing.T) {
-	ctx := context.Background()
 	root := t.TempDir()
-	src := provider.NewLocalProvider(filepath.Join(root, "haruki-sekai-sc-master", "master"), renderregion.CN)
-	app := &renderapp.App{
-		Provider:  src,
-		Providers: map[renderregion.Value]provider.MasterDataProvider{renderregion.CN: src},
-		Config:    renderapp.Config{LocalMasterdata: renderapp.LocalMasterdataConfig{Dir: root}},
-	}
+	master := filepath.Join(root, "haruki-sekai-sc-master", "master")
+	writeCustomProfileJSONFile(t, filepath.Join(master, "customProfileTextColors.json"), []map[string]any{{"id": 10, "colorCode": "#ffffff"}})
+	writeCustomProfileJSONFile(t, filepath.Join(master, "stamps.json"), []map[string]any{{"id": 1, "assetbundleName": "stamp0001", "characterId": 1}})
+	writeCustomProfileJSONFile(t, filepath.Join(master, "cards.json"), []map[string]any{{"id": 1, "characterId": 1, "assetbundleName": "res001_no001"}})
+	src := provider.NewLocalProvider(master, renderregion.CN)
+	ctrl := NewController(NewProviderAdapter(src), nil, nil, nil)
 
-	got, err := customProfileProviderForRegion(app, renderregion.CN)
-	testutil.Require(t, err == nil && got == src, "configured region provider = %v, %v", got, err)
-	got, err = customProfileProviderForRegion(app, renderregion.TW)
-	testutil.Require(t, got == nil && err != nil && strings.Contains(testutil.ErrorDetail(err), "not available for region tw"), "region without a provider = %v, %v", got, err)
+	cn := ctrl.newCustomProfileBuilder(renderregion.CN)
+	got, err := cn.requireSource()
+	testutil.Require(t, err == nil && got != nil, "configured region source = %v, %v", got, err)
+	rows, err := cn.loadMasterTable("customProfileTextColors.json", map[int]struct{}{10: {}})
+	testutil.Require(t, err == nil && rows[10]["colorCode"] == "#ffffff", "configured region rows = %#v, %v", rows, err)
+
+	tw := ctrl.newCustomProfileBuilder(renderregion.TW)
+	got, err = tw.requireSource()
+	testutil.Require(t, got == nil && err != nil && strings.Contains(err.Error(), "not available for region tw"), "region without a source = %v, %v", got, err)
 
 	resources := drawing.CustomProfileResources{}
-	err = collectCustomProfileStampResources(ctx, app, renderregion.TW, customProfileResourceCollector{stampIDs: map[int]struct{}{1: {}}}, resources)
-	testutil.Require(t, err != nil && strings.Contains(testutil.ErrorDetail(err), "not available for region tw"), "stamp resources for a region without a provider = %v", err)
-	err = collectCustomProfileCardResources(ctx, app, renderregion.TW, customProfileResourceCollector{cardIDs: map[int]struct{}{1: {}}}, resources)
-	testutil.Require(t, err != nil && strings.Contains(testutil.ErrorDetail(err), "not available for region tw"), "card resources for a region without a provider = %v", err)
+	err = tw.collectStampResources(customProfileResourceCollector{stampIDs: map[int]struct{}{1: {}}}, resources)
+	testutil.Require(t, err != nil && strings.Contains(err.Error(), "not available for region tw"), "stamp resources for a region without a source = %v", err)
+	err = tw.collectCardResources(customProfileResourceCollector{cardIDs: map[int]struct{}{1: {}}}, resources)
+	testutil.Require(t, err != nil && strings.Contains(err.Error(), "not available for region tw"), "card resources for a region without a source = %v", err)
+	_, err = tw.loadMasterTable("customProfileTextColors.json", map[int]struct{}{10: {}})
+	testutil.Require(t, err != nil && strings.Contains(err.Error(), "not available for region tw"), "master rows for a region without a source = %v", err)
 	testutil.Require(t, len(resources) == 0, "another region's rows were served: %#v", resources)
+}
+
+// Rows handed to Drawing are clones: a caller mutating them must not reach
+// the source cache the next request reads.
+func TestCustomProfileMasterTableRowsAreCallerOwned(t *testing.T) {
+	root := t.TempDir()
+	writeCustomProfileJSONFile(t, filepath.Join(root, "customProfileTextColors.json"), []map[string]any{
+		{"id": 1, "colorCode": "#000", "nested": map[string]any{"value": 1}},
+	})
+	ctrl := NewController(NewProviderAdapter(provider.NewLocalProvider(root, renderregion.JP)), nil, nil, nil)
+	b := ctrl.newCustomProfileBuilder(renderregion.JP)
+	ids := map[int]struct{}{1: {}}
+	first, err := b.loadMasterTable("customProfileTextColors.json", ids)
+	testutil.Require(t, err == nil, "first load: %v", err)
+	first[1]["colorCode"] = "mutated"
+	first[1]["nested"].(map[string]any)["value"] = "mutated"
+	second, err := b.loadMasterTable("customProfileTextColors.json", ids)
+	testutil.Require(t, err == nil, "second load: %v", err)
+	testutil.Require(t, second[1]["colorCode"] == "#000" && second[1]["nested"].(map[string]any)["value"] != "mutated", "cached row was mutated through caller ownership: %#v", second[1])
 }
 
 func TestCustomProfileHonorFcApLevelsUseMusicClearCounts(t *testing.T) {

@@ -13,8 +13,8 @@ import (
 
 func TestMysekaiSimulationCommandsResolveWithoutCurrentEvent(t *testing.T) {
 	root := t.TempDir()
-	writeCustomProfileJSONFile(t, root+"/events.json", []map[string]any{{"id": 140, "eventType": "world_bloom", "unit": "piapro"}})
-	writeCustomProfileJSONFile(t, root+"/worldBlooms.json", []map[string]any{{"id": 1, "eventId": 140, "gameCharacterId": 21, "worldBloomChapterType": "normal", "chapterNo": 1}})
+	writeJSONFile(t, root+"/events.json", []map[string]any{{"id": 140, "eventType": "world_bloom", "unit": "piapro"}})
+	writeJSONFile(t, root+"/worldBlooms.json", []map[string]any{{"id": 1, "eventId": 140, "gameCharacterId": 21, "worldBloomChapterType": "normal", "chapterNo": 1}})
 	source := provider.NewLocalProvider(root, renderregion.JP)
 	app := &renderapp.App{Provider: source, Providers: map[renderregion.Value]provider.MasterDataProvider{renderregion.JP: source}}
 	for _, args := range []string{"me ln", "me mmj", "me vbs", "me ws", "me 25h", "me vs", "wl3 miku", "wl3 终章 miku"} {

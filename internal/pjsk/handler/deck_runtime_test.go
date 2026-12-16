@@ -739,11 +739,14 @@ func newHandlerTestDeckControllerForRegion(t *testing.T, region renderregion.Val
 	t.Cleanup(recommendServer.Close)
 
 	drawingServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/pjsk/deck/recommend" {
+		switch r.URL.Path {
+		case "/api/pjsk/deck/recommend":
+			_, _ = w.Write([]byte("deck-render"))
+		case "/api/pjsk/event/planner":
+			_, _ = w.Write([]byte("planner-render"))
+		default:
 			http.NotFound(w, r)
-			return
 		}
-		_, _ = w.Write([]byte("deck-render"))
 	}))
 	t.Cleanup(drawingServer.Close)
 

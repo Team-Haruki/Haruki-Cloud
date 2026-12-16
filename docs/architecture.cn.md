@@ -792,7 +792,9 @@ internal/pjsk/handler/            # PJSK 功能命令（已扁平化，无子包
 - `render/event/worldbloom.go`：World Link 章节通用规则（默认章节、最近已开始章节、按章节号/角色查找、终章判断、`wl<N>` 解析）和活动标签 `Label`，组卡和冲榜共用。
 - `render/event/record.go`：`BuildRecordHistories` 根据快照和 `GetRankingRecords`/资源宝箱构建活动记录的普通活动行与 World Link 章节行（排名边界过滤、称号回填档位、排序、区服排名说明）；handler 只负责解析快照、选 provider 和生成名片头部。
 
-仍直接查询 ent 的 handler/requestbuilder 代码只剩角色与生日相关的读取（`resolver_character.go`、`arrest.go`、`requestbuilder/birthday_helpers.go`、`requestbuilder/misc_birthday.go`），不属于活动路径。
+**角色与生日主数据路径：** handler 与 requestbuilder 的非测试代码不 import 任何 `database/*` 包。按名字查角色（养成区域/羁绊、组卡 World Link 角色、生日）走 `provider.LookupCharacterIDs`：先在 `App.RegionProvider(region)`（只取该区服的 provider，不替换成其他区服）的 `Characters().List` 中匹配，没有命中再在 `App.OrderedProviders()`（JP、CN、TW、EN、KR 顺序）的全部区服中匹配；名字比较忽略大小写和空白，覆盖本名、英文名及其拼接形式（`provider.CharacterNames`）。逮捕的挑战角色名按同一区服顺序取第一个认识该角色的 provider 的全名。生日的生日卡（`Cards().Filter` 按角色和 `rarity_birthday`，按发布时间排序）与角色颜色（`Characters().GetColorCode`，缺省 `#FFFFFF`）读请求区服的 provider；区服没有 provider 时生日卡返回 Misconfigured，完全没有 provider 时角色查询与生日返回 Misconfigured。
+
+**自定义个人信息：** 资源解析在 `render/profile/custom_profile_resources.go`（`Controller.BuildCustomProfileResources`），渲染经 `Controller.RenderCustomProfileCardImage`，handler 只负责目标解析、抓取 profile、审核和错误映射。所有 master 行（`customProfile*`、`omikujis`、剧情收藏、称号背景/文字层）只从该区服注册在 profile controller 上的数据源读取（`ProviderAdapter.CustomProfileMasterRows` → provider 行存储：DB 优先，其次 provider 自己配置的本地 masterdata），没有独立的文件加载器、目录探测或包级缓存，行缓存与失效归 provider（masterdata 重置时一并清理）；返回给 Drawing 的行是克隆。区服没有数据源时报错，不会用其他区服的行。称号请求用同一数据源的 `renderhonor.Builder` 构建。活动规划的出图经 `deck.Controller.RenderEventPlannerImage`。
 
 ### 8.3 render — 渲染子系统
 
@@ -820,7 +822,7 @@ internal/pjsk/render/
 ├── score/                # 分数（control, custom-room, music-meta, music-board）
 ├── sk/                   # SK 排名（line, query, check-room, speed, trace, winrate）
 ├── honor/                # 称号
-├── profile/              # 个人名片
+├── profile/              # 个人名片、自定义个人信息资源
 ├── stamp/                # 贴纸
 ├── misc/                 # 杂项（角色生日）
 ├── mysekai/              # MySekai（资源, 家具, 大门, 唱片, 对话, 转换器配方）

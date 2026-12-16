@@ -1,66 +1,119 @@
-package handler
+package profile
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	json "haruki-cloud/internal/jsonutil"
-
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/render/assets"
 	"haruki-cloud/internal/pjsk/render/common"
 	renderhonor "haruki-cloud/internal/pjsk/render/honor"
 	"haruki-cloud/internal/pjsk/render/masterdata"
-	"haruki-cloud/internal/pjsk/render/provider"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/utils/usererror"
 )
 
-func buildCustomProfileResources(ctx context.Context, app *renderapp.App, region string, card sekaiapi.UserCustomProfileCard, resp *sekaiapi.GetAnotherProfileResponse) (drawing.CustomProfileResources, error) {
-	if app != nil {
-		contextualApp := *app
-		contextualApp.Assets = app.Assets.WithContext(ctx)
-		app = &contextualApp
+// CustomProfileSource is what custom profile card resource resolution reads
+// from a region's data source on top of DataSource: whole master rows with
+// the game JSON key names, the stamp table and events by ID. ProviderAdapter
+// implements it.
+type CustomProfileSource interface {
+	DataSource
+	CustomProfileMasterRows(filename string) (map[int]map[string]any, bool)
+	GetStamps() ([]masterdata.Stamp, error)
+	GetEventByID(id int) (*masterdata.Event, error)
+}
+
+// BuildCustomProfileResources resolves the master rows, asset paths and honor
+// requests a custom profile card references, for the Drawing payload. Every
+// row comes from the data source registered for region (its database first,
+// then the provider's configured local masterdata store); a region without a
+// source is an error, the rows of another region are never served in its
+// place.
+func (c *Controller) BuildCustomProfileResources(region renderregion.Value, card sekaiapi.UserCustomProfileCard, resp *sekaiapi.GetAnotherProfileResponse) (drawing.CustomProfileResources, error) {
+	if c == nil {
+		return nil, usererror.Misconfigured(errors.New("profile controller is not configured"))
 	}
+	return c.newCustomProfileBuilder(region).build(card, resp)
+}
+
+// RenderCustomProfileCardImage renders card with the resources
+// BuildCustomProfileResources returned.
+func (c *Controller) RenderCustomProfileCardImage(region string, card sekaiapi.UserCustomProfileCard, resp *sekaiapi.GetAnotherProfileResponse, resources drawing.CustomProfileResources) (drawing.ImageResult, error) {
+	if c == nil || c.drawing == nil {
+		return drawing.ImageResult{}, drawing.ErrNotConfigured
+	}
+	return c.drawing.GenerateCustomProfileCardImage(drawing.NewCustomProfileCardRenderRequest(region, card, resp, resources))
+}
+
+type customProfileBuilder struct {
+	ctx    context.Context
+	region renderregion.Value
+	assets *assets.AssetHelper
+	reader *assets.AssetReader
+	source CustomProfileSource
+}
+
+func (c *Controller) newCustomProfileBuilder(region renderregion.Value) customProfileBuilder {
+	b := customProfileBuilder{
+		ctx:    c.contextOrBackground(),
+		region: renderregion.WithDefault(renderregion.Normalize(region.String())),
+		assets: c.assets,
+		reader: c.assetReader,
+	}
+	if c.sources != nil {
+		if src, ok := c.sources.SourceForRegion(b.region); ok {
+			if custom, ok := any(src).(CustomProfileSource); ok {
+				b.source = custom
+			}
+		}
+	}
+	return b
+}
+
+// requireSource returns the region's source, or an error when the region has
+// none.
+func (b customProfileBuilder) requireSource() (CustomProfileSource, error) {
+	if b.source == nil {
+		return nil, fmt.Errorf("custom profile masterdata is not available for region %s", b.region)
+	}
+	return b.source, nil
+}
+
+func (b customProfileBuilder) build(card sekaiapi.UserCustomProfileCard, resp *sekaiapi.GetAnotherProfileResponse) (drawing.CustomProfileResources, error) {
 	resources := drawing.CustomProfileResources{}
-	regionValue := renderregion.WithDefault(renderregion.Normalize(region))
-	resources["charaRankIconPathMap"] = customProfileCharaRankIconPathMap(app)
+	resources["charaRankIconPathMap"] = customProfileCharaRankIconPathMap(b.assets)
 	collector := newCustomProfileResourceCollector(card, resp)
 
-	if err := collectCustomProfileMasterResources(ctx, app, regionValue, collector, resources); err != nil {
+	if err := b.collectMasterResources(collector, resources); err != nil {
 		return nil, err
 	}
-	if err := collectCustomProfileStampResources(ctx, app, regionValue, collector, resources); err != nil {
+	if err := b.collectStampResources(collector, resources); err != nil {
 		return nil, err
 	}
-	if err := collectCustomProfileCardResources(ctx, app, regionValue, collector, resources); err != nil {
+	if err := b.collectCardResources(collector, resources); err != nil {
 		return nil, err
 	}
-	if err := collectCustomProfileStoryFavoriteResources(ctx, app, regionValue, collector, resources); err != nil {
+	if err := b.collectStoryFavoriteResources(collector, resources); err != nil {
 		return nil, err
 	}
-	if err := collectCustomProfileHonorResources(ctx, app, regionValue, collector, resources); err != nil {
+	if err := b.collectHonorResources(collector, resources); err != nil {
 		return nil, err
 	}
-	collectCustomProfileHonorLayerResources(ctx, app, regionValue, collector, resources)
+	b.collectHonorLayerResources(collector, resources)
 
 	return resources, nil
 }
 
-func customProfileCharaRankIconPathMap(app *renderapp.App) map[string]string {
-	helper := (*assets.AssetHelper)(nil)
-	if app != nil {
-		helper = app.Assets
-	}
+func customProfileCharaRankIconPathMap(helper *assets.AssetHelper) map[string]string {
 	result := make(map[string]string, len(assets.CharacterIDToNickname))
 	for id, nickname := range assets.CharacterIDToNickname {
 		result[strconv.Itoa(id)] = assets.ResolveAssetPath(helper, assets.StaticImagesDir, filepath.Join("chara_icon", nickname+".png"))
@@ -238,7 +291,7 @@ func collectCustomProfileCardHonors(c *customProfileResourceCollector, card seka
 	}
 }
 
-func collectCustomProfileMasterResources(ctx context.Context, app *renderapp.App, region renderregion.Value, c customProfileResourceCollector, resources drawing.CustomProfileResources) error {
+func (b customProfileBuilder) collectMasterResources(c customProfileResourceCollector, resources drawing.CustomProfileResources) error {
 	tables := []struct {
 		key         string
 		filename    string
@@ -264,20 +317,20 @@ func collectCustomProfileMasterResources(ctx context.Context, app *renderapp.App
 		if len(table.ids) == 0 {
 			continue
 		}
-		items, err := loadCustomProfileMasterTable(ctx, app, region, table.filename, table.ids)
+		items, err := b.loadMasterTable(table.filename, table.ids)
 		if err != nil {
 			return err
 		}
 		if table.withPath {
 			for _, item := range items {
-				if imagePath := resolveCustomProfileResourceImagePath(app, region, item, table.fallbackDir); imagePath != "" {
+				if imagePath := resolveCustomProfileResourceImagePath(b.assets, b.region, item, table.fallbackDir); imagePath != "" {
 					item["imagePath"] = imagePath
 				}
 			}
 		}
 		resources[table.key] = items
 		if table.key == "customProfileCollectionResources" {
-			if err := collectCustomProfileOmikujiResources(ctx, app, region, c, items, resources); err != nil {
+			if err := b.collectOmikujiResources(c, items, resources); err != nil {
 				return err
 			}
 		}
@@ -285,7 +338,7 @@ func collectCustomProfileMasterResources(ctx context.Context, app *renderapp.App
 	return nil
 }
 
-func collectCustomProfileOmikujiResources(ctx context.Context, app *renderapp.App, region renderregion.Value, c customProfileResourceCollector, collectionResources map[int]map[string]any, resources drawing.CustomProfileResources) error {
+func (b customProfileBuilder) collectOmikujiResources(c customProfileResourceCollector, collectionResources map[int]map[string]any, resources drawing.CustomProfileResources) error {
 	ids := make(map[int]struct{})
 	for resourceID, resource := range collectionResources {
 		if !strings.EqualFold(strings.TrimSpace(mapString(resource, "customProfileResourceCollectionType")), "omikuji") {
@@ -298,7 +351,7 @@ func collectCustomProfileOmikujiResources(ctx context.Context, app *renderapp.Ap
 	if len(ids) == 0 {
 		return nil
 	}
-	omikujis, err := loadCustomProfileMasterTable(ctx, app, region, "omikujis.json", ids)
+	omikujis, err := b.loadMasterTable("omikujis.json", ids)
 	if err != nil {
 		return err
 	}
@@ -306,18 +359,15 @@ func collectCustomProfileOmikujiResources(ctx context.Context, app *renderapp.Ap
 	return nil
 }
 
-func collectCustomProfileStampResources(ctx context.Context, app *renderapp.App, region renderregion.Value, c customProfileResourceCollector, resources drawing.CustomProfileResources) error {
+func (b customProfileBuilder) collectStampResources(c customProfileResourceCollector, resources drawing.CustomProfileResources) error {
 	if len(c.stampIDs) == 0 {
 		return nil
 	}
-	src, err := customProfileProviderForRegion(app, region)
+	src, err := b.requireSource()
 	if err != nil {
 		return err
 	}
-	if src.Stamps() == nil {
-		return usererror.Misconfigured(errors.New("stamp masterdata provider is not configured"))
-	}
-	stamps, err := src.Stamps().GetAll(ctx)
+	stamps, err := src.GetStamps()
 	if err != nil {
 		return err
 	}
@@ -335,7 +385,7 @@ func collectCustomProfileStampResources(ctx context.Context, app *renderapp.App,
 		assetsByID[stamp.ID] = map[string]any{
 			"id":              stamp.ID,
 			"assetbundleName": stamp.AssetBundleName,
-			"imagePath":       resolveCustomProfileStampImagePath(app, region, stamp),
+			"imagePath":       resolveCustomProfileStampImagePath(b.assets, b.region, stamp),
 		}
 	}
 	resources["stamps"] = masters
@@ -343,33 +393,30 @@ func collectCustomProfileStampResources(ctx context.Context, app *renderapp.App,
 	return nil
 }
 
-func collectCustomProfileCardResources(ctx context.Context, app *renderapp.App, region renderregion.Value, c customProfileResourceCollector, resources drawing.CustomProfileResources) error {
+func (b customProfileBuilder) collectCardResources(c customProfileResourceCollector, resources drawing.CustomProfileResources) error {
 	if len(c.cardIDs) == 0 {
 		return nil
 	}
-	src, err := customProfileProviderForRegion(app, region)
+	src, err := b.requireSource()
 	if err != nil {
 		return err
-	}
-	if src.Cards() == nil {
-		return usererror.Misconfigured(errors.New("card masterdata provider is not configured"))
 	}
 	cards := make(map[int]map[string]any, len(c.cardIDs))
 	cardAssets := make(map[int]map[string]any, len(c.cardIDs))
 	for cardID := range c.cardIDs {
-		cardInfo, err := src.Cards().GetByID(ctx, cardID)
+		cardInfo, err := src.GetCardByID(cardID)
 		if err != nil || cardInfo == nil {
 			continue
 		}
 		cards[cardInfo.ID] = customProfileCardMasterMap(cardInfo)
-		cardAssets[cardInfo.ID] = customProfileCardAssetMap(app, region, cardInfo)
+		cardAssets[cardInfo.ID] = customProfileCardAssetMap(b.assets, b.region, cardInfo)
 	}
 	resources["cards"] = cards
 	resources["cardAssets"] = cardAssets
 	return nil
 }
 
-func collectCustomProfileStoryFavoriteResources(ctx context.Context, app *renderapp.App, region renderregion.Value, c customProfileResourceCollector, resources drawing.CustomProfileResources) error {
+func (b customProfileBuilder) collectStoryFavoriteResources(c customProfileResourceCollector, resources drawing.CustomProfileResources) error {
 	if len(c.storyFavorites) == 0 {
 		return nil
 	}
@@ -377,19 +424,19 @@ func collectCustomProfileStoryFavoriteResources(ctx context.Context, app *render
 	if len(eventStoryIDs) == 0 && len(unitStoryIDs) == 0 {
 		return nil
 	}
-	eventStories, err := loadCustomProfileMasterTable(ctx, app, region, "eventStories.json", eventStoryIDs)
+	eventStories, err := b.loadMasterTable("eventStories.json", eventStoryIDs)
 	if err != nil {
 		return err
 	}
-	unitStories, err := loadCustomProfileMasterTable(ctx, app, region, "unitStoryEpisodeGroups.json", unitStoryIDs)
+	unitStories, err := b.loadMasterTable("unitStoryEpisodeGroups.json", unitStoryIDs)
 	if err != nil {
 		return err
 	}
-	events := loadCustomProfileStoryEvents(ctx, app, region, eventStories)
+	events := b.loadStoryEvents(eventStories)
 	items := make(map[string]any, len(eventStories)+len(unitStories))
 	for _, story := range c.storyFavorites {
 		key := customProfileStoryFavoriteKey(story.StoryType, story.StoryID)
-		items[key] = customProfileStoryFavoriteResource(app, region, story, eventStories, unitStories, events)
+		items[key] = customProfileStoryFavoriteResource(b.assets, b.region, story, eventStories, unitStories, events)
 	}
 	resources["storyFavoriteResources"] = items
 	return nil
@@ -412,11 +459,11 @@ func customProfileStoryFavoriteIDs(stories []sekaiapi.UserStoryFavorite) (map[in
 	return eventStoryIDs, unitStoryIDs
 }
 
-// loadCustomProfileStoryEvents resolves the event names behind favourite
-// event stories through the typed event provider (database first, like every
-// other event read), falling back to the events master file only when no
-// provider serves the region.
-func loadCustomProfileStoryEvents(ctx context.Context, app *renderapp.App, region renderregion.Value, eventStories map[int]map[string]any) map[int]map[string]any {
+// loadStoryEvents resolves the event names behind favourite event stories
+// through the typed event source (database first, like every other event
+// read), falling back to the source's events master rows only when the typed
+// lookup found none of them.
+func (b customProfileBuilder) loadStoryEvents(eventStories map[int]map[string]any) map[int]map[string]any {
 	eventIDs := make(map[int]struct{})
 	for _, row := range eventStories {
 		if eventID, ok := mapInt(row, "eventId"); ok {
@@ -427,9 +474,9 @@ func loadCustomProfileStoryEvents(ctx context.Context, app *renderapp.App, regio
 	if len(eventIDs) == 0 {
 		return events
 	}
-	if src, err := customProfileProviderForRegion(app, region); err == nil && src.Events() != nil {
+	if src, err := b.requireSource(); err == nil {
 		for eventID := range eventIDs {
-			eventInfo, err := src.Events().GetByID(ctx, eventID)
+			eventInfo, err := src.GetEventByID(eventID)
 			if err != nil || eventInfo == nil {
 				continue
 			}
@@ -439,30 +486,30 @@ func loadCustomProfileStoryEvents(ctx context.Context, app *renderapp.App, regio
 			return events
 		}
 	}
-	if loaded, err := loadCustomProfileMasterTable(ctx, app, region, "events.json", eventIDs); err == nil {
+	if loaded, err := b.loadMasterTable("events.json", eventIDs); err == nil {
 		return loaded
 	}
 	return events
 }
 
-func customProfileStoryFavoriteResource(app *renderapp.App, region renderregion.Value, story sekaiapi.UserStoryFavorite, eventStories, unitStories, events map[int]map[string]any) map[string]any {
+func customProfileStoryFavoriteResource(helper *assets.AssetHelper, region renderregion.Value, story sekaiapi.UserStoryFavorite, eventStories, unitStories, events map[int]map[string]any) map[string]any {
 	item := map[string]any{"storyType": story.StoryType, "storyId": story.StoryID}
 	switch strings.ToLower(strings.TrimSpace(story.StoryType)) {
 	case "event_story":
-		applyCustomProfileEventStoryResource(item, app, region, eventStories[story.StoryID], events)
+		applyCustomProfileEventStoryResource(item, helper, region, eventStories[story.StoryID], events)
 	case "unit_story":
-		applyCustomProfileUnitStoryResource(item, app, region, unitStories[story.StoryID])
+		applyCustomProfileUnitStoryResource(item, helper, region, unitStories[story.StoryID])
 	}
 	return item
 }
 
-func applyCustomProfileEventStoryResource(item map[string]any, app *renderapp.App, region renderregion.Value, row map[string]any, events map[int]map[string]any) {
+func applyCustomProfileEventStoryResource(item map[string]any, helper *assets.AssetHelper, region renderregion.Value, row map[string]any, events map[int]map[string]any) {
 	if row == nil {
 		return
 	}
 	assetBundleName := strings.TrimSpace(mapString(row, "assetbundleName"))
 	item["assetbundleName"] = assetBundleName
-	if imagePath := resolveCustomProfileEventStoryBannerPath(app, region, assetBundleName); imagePath != "" {
+	if imagePath := resolveCustomProfileEventStoryBannerPath(helper, region, assetBundleName); imagePath != "" {
 		item["imagePath"] = imagePath
 	}
 	eventID, ok := mapInt(row, "eventId")
@@ -475,7 +522,7 @@ func applyCustomProfileEventStoryResource(item map[string]any, app *renderapp.Ap
 	}
 }
 
-func applyCustomProfileUnitStoryResource(item map[string]any, app *renderapp.App, region renderregion.Value, row map[string]any) {
+func applyCustomProfileUnitStoryResource(item map[string]any, helper *assets.AssetHelper, region renderregion.Value, row map[string]any) {
 	if row == nil {
 		return
 	}
@@ -485,7 +532,7 @@ func applyCustomProfileUnitStoryResource(item map[string]any, app *renderapp.App
 		"unit":                strings.TrimSpace(mapString(row, "unit")),
 		"unitEpisodeCategory": strings.TrimSpace(mapString(row, "unitEpisodeCategory")),
 		"title":               customProfileUnitStoryTitle(row),
-		"imagePath":           resolveCustomProfileUnitStoryBannerPath(app, region, assetBundleName),
+		"imagePath":           resolveCustomProfileUnitStoryBannerPath(helper, region, assetBundleName),
 	}
 	for key, value := range optional {
 		if value != "" {
@@ -494,19 +541,25 @@ func applyCustomProfileUnitStoryResource(item map[string]any, app *renderapp.App
 	}
 }
 
-func collectCustomProfileHonorResources(ctx context.Context, app *renderapp.App, region renderregion.Value, c customProfileResourceCollector, resources drawing.CustomProfileResources) error {
-	if app == nil || app.Honors == nil {
-		if len(c.honorQueries) > 0 || len(c.profileHonors) > 0 || len(c.bondsHonorQueries) > 0 {
-			return usererror.Misconfigured(errors.New("honor controller is not configured"))
-		}
+// collectHonorResources builds the honor requests the card and the profile
+// reference with the region's source, the same builder the honor controller
+// uses.
+func (b customProfileBuilder) collectHonorResources(c customProfileResourceCollector, resources drawing.CustomProfileResources) error {
+	if len(c.honorQueries) == 0 && len(c.profileHonors) == 0 && len(c.bondsHonorQueries) == 0 {
 		return nil
 	}
-	ctrl := app.Honors.WithContext(ctx)
+	src, err := b.requireSource()
+	if err != nil {
+		return err
+	}
+	finishBuild := commandtrace.MeasureOperation(b.ctx, "payload.build")
+	defer finishBuild()
+	builder := renderhonor.NewBuilder(src, b.assets).WithAssetReader(b.ctx, b.reader)
 	build := func(queries map[string]renderhonor.Query) (map[string]any, error) {
 		out := make(map[string]any, len(queries))
 		for key, query := range queries {
-			query.Region = region
-			req, err := ctrl.BuildHonorRequest(query)
+			query.Region = b.region
+			req, err := builder.BuildHonorRequest(query)
 			if err != nil {
 				return nil, err
 			}
@@ -514,35 +567,31 @@ func collectCustomProfileHonorResources(ctx context.Context, app *renderapp.App,
 		}
 		return out, nil
 	}
-	if len(c.honorQueries) > 0 {
-		items, err := build(c.honorQueries)
+	for _, group := range []struct {
+		key     string
+		queries map[string]renderhonor.Query
+	}{
+		{"honorRequests", c.honorQueries},
+		{"profileHonorRequests", c.profileHonors},
+		{"bondsHonorRequests", c.bondsHonorQueries},
+	} {
+		if len(group.queries) == 0 {
+			continue
+		}
+		items, err := build(group.queries)
 		if err != nil {
 			return err
 		}
-		resources["honorRequests"] = items
-	}
-	if len(c.profileHonors) > 0 {
-		items, err := build(c.profileHonors)
-		if err != nil {
-			return err
-		}
-		resources["profileHonorRequests"] = items
-	}
-	if len(c.bondsHonorQueries) > 0 {
-		items, err := build(c.bondsHonorQueries)
-		if err != nil {
-			return err
-		}
-		resources["bondsHonorRequests"] = items
+		resources[group.key] = items
 	}
 	return nil
 }
 
-// collectCustomProfileHonorLayerResources forwards the honorBackgrounds /
-// honorWords rows the card references (JP 7.0.0). A region or database
-// without the tables simply sends nothing: Drawing then uses the prebuilt
-// honor requests, which already fell back to the classic honor art.
-func collectCustomProfileHonorLayerResources(ctx context.Context, app *renderapp.App, region renderregion.Value, c customProfileResourceCollector, resources drawing.CustomProfileResources) {
+// collectHonorLayerResources forwards the honorBackgrounds / honorWords rows
+// the card references (JP 7.0.0). A region or database without the tables
+// simply sends nothing: Drawing then uses the prebuilt honor requests, which
+// already fell back to the classic honor art.
+func (b customProfileBuilder) collectHonorLayerResources(c customProfileResourceCollector, resources drawing.CustomProfileResources) {
 	for _, table := range []struct {
 		key      string
 		filename string
@@ -554,7 +603,7 @@ func collectCustomProfileHonorLayerResources(ctx context.Context, app *renderapp
 		if len(table.ids) == 0 {
 			continue
 		}
-		rows, ok := customProfileMasterRows(ctx, app, region, table.filename)
+		rows, ok := b.masterRows(table.filename)
 		if !ok {
 			continue
 		}
@@ -570,181 +619,68 @@ func collectCustomProfileHonorLayerResources(ctx context.Context, app *renderapp
 	}
 }
 
-// loadCustomProfileMasterTable returns the requested rows of a custom profile
-// master table, whole and with the game JSON key names, so Drawing receives
-// the same payload whichever source served them. The region's master row
-// source (database first, its local store second) answers first; the local
-// masterdata files are read only when no source answered and the local
-// fallback flag is on.
-func loadCustomProfileMasterTable(ctx context.Context, app *renderapp.App, region renderregion.Value, filename string, ids map[int]struct{}) (map[int]map[string]any, error) {
+// loadMasterTable returns the requested rows of a custom profile master
+// table, whole, cloned and with the game JSON key names, so Drawing receives
+// the same payload whichever source served them. A table the region's source
+// cannot serve is an error.
+func (b customProfileBuilder) loadMasterTable(filename string, ids map[int]struct{}) (map[int]map[string]any, error) {
 	if len(ids) == 0 {
 		return map[int]map[string]any{}, nil
 	}
-	if rows, ok := customProfileMasterRows(ctx, app, region, filename); ok {
-		result := make(map[int]map[string]any, len(ids))
-		for id := range ids {
-			if row := rows[id]; row != nil {
-				result[id] = cloneCustomProfileMasterRow(row)
-			}
+	rows, ok := b.masterRows(filename)
+	if !ok {
+		return nil, fmt.Errorf("custom profile masterdata %s is not available for region %s", filename, b.region)
+	}
+	result := make(map[int]map[string]any, len(ids))
+	for id := range ids {
+		if row := rows[id]; row != nil {
+			result[id] = cloneCustomProfileMasterRow(row)
 		}
-		return result, nil
 	}
-	if app != nil && !app.LocalMasterdataFallbackEnabled() {
-		return nil, fmt.Errorf("custom profile masterdata %s is not available for region %s", filename, region)
-	}
-	return loadCustomProfileMasterFile(ctx, app, region, filename, ids)
+	return result, nil
 }
 
-// customProfileMasterRows serves a whole master table from the region's row
-// source. ok is false when no provider is configured or none of its sources
-// (database, local store) could answer.
-func customProfileMasterRows(ctx context.Context, app *renderapp.App, region renderregion.Value, filename string) (map[int]map[string]any, bool) {
-	src, err := customProfileProviderForRegion(app, region)
-	if err != nil {
-		return nil, false
-	}
-	store := src.MySekai()
-	if store == nil {
+// masterRows serves a whole master table from the region's source. ok is
+// false when the region has no source or none of its stores (database, local
+// masterdata) could answer. The rows are shared with the source cache and
+// must be cloned before they are handed out.
+func (b customProfileBuilder) masterRows(filename string) (map[int]map[string]any, bool) {
+	if b.source == nil {
 		return nil, false
 	}
 	startedAt := time.Now()
 	defer func() {
-		commandtrace.RecordOperation(ctx, "custom_profile.master.rows", time.Since(startedAt))
+		commandtrace.RecordOperation(b.ctx, "custom_profile.master.rows", time.Since(startedAt))
 	}()
-	if rowSource, ok := store.(provider.MasterRowSource); ok {
-		return rowSource.LoadMasterRows(ctx, filename)
-	}
-	rows := store.LoadMapByID(filename)
-	return rows, rows != nil
+	return b.source.CustomProfileMasterRows(filename)
 }
 
-func loadCustomProfileMasterFile(ctx context.Context, app *renderapp.App, region renderregion.Value, filename string, ids map[int]struct{}) (map[int]map[string]any, error) {
-	startedAt := time.Now()
-	var readErr error
-	for _, dir := range customProfileMasterdataDirs(app, region) {
-		path := filepath.Join(dir, filename)
-		info, err := os.Stat(path)
-		if err != nil {
-			if readErr == nil {
-				readErr = err
-			}
-			continue
+func cloneCustomProfileMasterValue(value any) any {
+	switch item := value.(type) {
+	case map[string]any:
+		result := make(map[string]any, len(item))
+		for key, nested := range item {
+			result[key] = cloneCustomProfileMasterValue(nested)
 		}
-		index, cacheHit, err := customProfileMasterCache.load(path, info)
-		operation := "custom_profile.master.load"
-		if cacheHit {
-			operation = "custom_profile.master.cache"
+		return result
+	case []any:
+		result := make([]any, len(item))
+		for i, nested := range item {
+			result[i] = cloneCustomProfileMasterValue(nested)
 		}
-		commandtrace.RecordOperation(ctx, operation, time.Since(startedAt))
-		if err != nil {
-			return nil, fmt.Errorf("load custom profile masterdata %s: %w", filename, err)
-		}
-		result := make(map[int]map[string]any, len(ids))
-		for id := range ids {
-			if row := index[id]; row != nil {
-				result[id] = cloneCustomProfileMasterRow(row)
-			}
-		}
-		return result, nil
-	}
-	if readErr == nil {
-		readErr = os.ErrNotExist
-	}
-	commandtrace.RecordOperation(ctx, "custom_profile.master.load", time.Since(startedAt))
-	return nil, fmt.Errorf("read custom profile masterdata %s: %w", filename, readErr)
-}
-
-func customProfileMasterdataDirs(app *renderapp.App, region renderregion.Value) []string {
-	if app == nil {
-		return nil
-	}
-	roots := []string{
-		app.Config.LocalMasterdata.Dir,
-		app.Config.DeckRecommend.MasterdataDir,
-	}
-	dirs := customProfileDirCollector{seen: make(map[string]struct{}, 12), result: make([]string, 0, 12)}
-	repoDir := customProfileMasterdataRepoDir(region)
-	for _, root := range roots {
-		dirs.addRoot(root, region.String(), repoDir)
-	}
-	return dirs.result
-}
-
-type customProfileDirCollector struct {
-	seen   map[string]struct{}
-	result []string
-}
-
-func (c *customProfileDirCollector) add(dir string) {
-	dir = strings.TrimSpace(dir)
-	if dir == "" || dir == "." || dir == "/" {
-		return
-	}
-	dir = filepath.Clean(dir)
-	if _, ok := c.seen[dir]; ok {
-		return
-	}
-	c.seen[dir] = struct{}{}
-	c.result = append(c.result, dir)
-}
-
-func (c *customProfileDirCollector) addRoot(root, region, repoDir string) {
-	root = strings.TrimSpace(root)
-	if root == "" {
-		return
-	}
-	c.addVariants(root, region, repoDir)
-	current := filepath.Clean(root)
-	for depth := 0; depth < 4; depth++ {
-		parent := filepath.Dir(current)
-		if parent == "" || parent == "." || parent == "/" || parent == current {
-			return
-		}
-		current = parent
-		c.addVariants(current, region, repoDir)
-	}
-}
-
-func (c *customProfileDirCollector) addVariants(root, region, repoDir string) {
-	c.add(filepath.Join(root, region))
-	if repoDir != "" {
-		c.add(filepath.Join(root, repoDir, "master"))
-	}
-	c.add(root)
-}
-
-func customProfileMasterdataRepoDir(region renderregion.Value) string {
-	switch renderregion.WithDefault(region) {
-	case renderregion.JP:
-		return "haruki-sekai-master"
-	case renderregion.CN:
-		return "haruki-sekai-sc-master"
-	case renderregion.TW:
-		return "haruki-sekai-tc-master"
-	case renderregion.KR:
-		return "haruki-sekai-kr-master"
-	case renderregion.EN:
-		return "haruki-sekai-en-master"
+		return result
+	case []float64:
+		return append([]float64(nil), item...)
+	case []string:
+		return append([]string(nil), item...)
 	default:
-		return ""
+		return item
 	}
 }
 
-// customProfileProviderForRegion returns the master data provider of the
-// region a custom profile belongs to. A region without a provider is an
-// error: the rows of another region must never be served in its place.
-func customProfileProviderForRegion(app *renderapp.App, region renderregion.Value) (provider.MasterDataProvider, error) {
-	if app == nil {
-		return nil, usererror.Misconfigured(errors.New("masterdata provider is not configured"))
-	}
-	resolved := renderregion.WithDefault(region)
-	if src := app.Providers[resolved]; src != nil {
-		return src, nil
-	}
-	if app.Provider != nil && renderregion.WithDefault(app.Provider.Region()) == resolved {
-		return app.Provider, nil
-	}
-	return nil, fmt.Errorf("custom profile masterdata is not available for region %s", resolved)
+func cloneCustomProfileMasterRow(row map[string]any) map[string]any {
+	cloned, _ := cloneCustomProfileMasterValue(row).(map[string]any)
+	return cloned
 }
 
 func customProfileCardMasterMap(card *masterdata.Card) map[string]any {
@@ -760,31 +696,23 @@ func customProfileCardMasterMap(card *masterdata.Card) map[string]any {
 	}
 }
 
-func customProfileCardAssetMap(app *renderapp.App, region renderregion.Value, card *masterdata.Card) map[string]any {
+func customProfileCardAssetMap(helper *assets.AssetHelper, region renderregion.Value, card *masterdata.Card) map[string]any {
 	item := customProfileCardMasterMap(card)
-	helper := (*assets.AssetHelper)(nil)
-	if app != nil {
-		helper = app.Assets
-	}
 	item["normalPath"] = common.ResolveCardMemberImagePath(helper, region, card.AssetBundleName, "card_normal.png")
 	item["afterTrainingPath"] = common.ResolveCardMemberImagePath(helper, region, card.AssetBundleName, "card_after_training.png")
-	item["deckNormalPath"] = resolveCustomProfileDeckCardImagePath(app, region, card.AssetBundleName, false)
-	item["deckAfterTrainingPath"] = resolveCustomProfileDeckCardImagePath(app, region, card.AssetBundleName, true)
-	item["clipNormalPath"] = resolveCustomProfileClipCardImagePath(app, region, card.AssetBundleName, false)
-	item["clipAfterTrainingPath"] = resolveCustomProfileClipCardImagePath(app, region, card.AssetBundleName, true)
-	item["smallNormalPath"] = resolveCustomProfileSmallCardImagePath(app, region, card.AssetBundleName, false)
-	item["smallAfterTrainingPath"] = resolveCustomProfileSmallCardImagePath(app, region, card.AssetBundleName, true)
+	item["deckNormalPath"] = resolveCustomProfileDeckCardImagePath(helper, region, card.AssetBundleName, false)
+	item["deckAfterTrainingPath"] = resolveCustomProfileDeckCardImagePath(helper, region, card.AssetBundleName, true)
+	item["clipNormalPath"] = resolveCustomProfileClipCardImagePath(helper, region, card.AssetBundleName, false)
+	item["clipAfterTrainingPath"] = resolveCustomProfileClipCardImagePath(helper, region, card.AssetBundleName, true)
+	item["smallNormalPath"] = resolveCustomProfileSmallCardImagePath(helper, region, card.AssetBundleName, false)
+	item["smallAfterTrainingPath"] = resolveCustomProfileSmallCardImagePath(helper, region, card.AssetBundleName, true)
 	return item
 }
 
-func resolveCustomProfileSmallCardImagePath(app *renderapp.App, region renderregion.Value, bundle string, afterTraining bool) string {
+func resolveCustomProfileSmallCardImagePath(helper *assets.AssetHelper, region renderregion.Value, bundle string, afterTraining bool) string {
 	fileName := "card_normal.png"
 	if afterTraining {
 		fileName = "card_after_training.png"
-	}
-	helper := (*assets.AssetHelper)(nil)
-	if app != nil {
-		helper = app.Assets
 	}
 	return assets.ResolveRegionAssetPath(helper, region.String(),
 		filepath.Join("character", "member_small", bundle, fileName),
@@ -792,16 +720,12 @@ func resolveCustomProfileSmallCardImagePath(app *renderapp.App, region renderreg
 	)
 }
 
-func resolveCustomProfileDeckCardImagePath(app *renderapp.App, region renderregion.Value, bundle string, afterTraining bool) string {
+func resolveCustomProfileDeckCardImagePath(helper *assets.AssetHelper, region renderregion.Value, bundle string, afterTraining bool) string {
 	cutoutFile := "normal.png"
 	cutoutTrimFile := "card_normal_trim.png"
 	if afterTraining {
 		cutoutFile = "after_training.png"
 		cutoutTrimFile = "card_after_training_trim.png"
-	}
-	helper := (*assets.AssetHelper)(nil)
-	if app != nil {
-		helper = app.Assets
 	}
 	return assets.ResolveRegionAssetPath(helper, region.String(),
 		filepath.Join("character", "member_cutout", bundle, cutoutFile),
@@ -813,16 +737,12 @@ func resolveCustomProfileDeckCardImagePath(app *renderapp.App, region renderregi
 	)
 }
 
-func resolveCustomProfileClipCardImagePath(app *renderapp.App, region renderregion.Value, bundle string, afterTraining bool) string {
+func resolveCustomProfileClipCardImagePath(helper *assets.AssetHelper, region renderregion.Value, bundle string, afterTraining bool) string {
 	cutoutFile := "normal.png"
 	cutoutTrimFile := "card_normal_trim.png"
 	if afterTraining {
 		cutoutFile = "after_training.png"
 		cutoutTrimFile = "card_after_training_trim.png"
-	}
-	helper := (*assets.AssetHelper)(nil)
-	if app != nil {
-		helper = app.Assets
 	}
 	return assets.ResolveRegionAssetPath(helper, region.String(),
 		filepath.Join("character", "member_cutout_trm", bundle, cutoutFile),
@@ -832,36 +752,24 @@ func resolveCustomProfileClipCardImagePath(app *renderapp.App, region renderregi
 	)
 }
 
-func resolveCustomProfileStampImagePath(app *renderapp.App, region renderregion.Value, stamp masterdata.Stamp) string {
-	helper := (*assets.AssetHelper)(nil)
-	if app != nil {
-		helper = app.Assets
-	}
+func resolveCustomProfileStampImagePath(helper *assets.AssetHelper, region renderregion.Value, stamp masterdata.Stamp) string {
 	return assets.ResolveRegionAssetPath(helper, region.String(), filepath.Join("stamp", stamp.AssetBundleName, stamp.AssetBundleName+".png"))
 }
 
-func resolveCustomProfileEventStoryBannerPath(app *renderapp.App, region renderregion.Value, assetBundleName string) string {
+func resolveCustomProfileEventStoryBannerPath(helper *assets.AssetHelper, region renderregion.Value, assetBundleName string) string {
 	assetBundleName = strings.TrimSpace(assetBundleName)
 	if assetBundleName == "" {
 		return ""
-	}
-	helper := (*assets.AssetHelper)(nil)
-	if app != nil {
-		helper = app.Assets
 	}
 	return assets.ResolveRegionAssetPath(helper, region.String(),
 		filepath.Join("event_story", assetBundleName, "screen_image", "banner_event_story.png"),
 	)
 }
 
-func resolveCustomProfileUnitStoryBannerPath(app *renderapp.App, region renderregion.Value, assetBundleName string) string {
+func resolveCustomProfileUnitStoryBannerPath(helper *assets.AssetHelper, region renderregion.Value, assetBundleName string) string {
 	assetBundleName = strings.TrimSpace(assetBundleName)
 	if assetBundleName == "" {
 		return ""
-	}
-	helper := (*assets.AssetHelper)(nil)
-	if app != nil {
-		helper = app.Assets
 	}
 	return assets.ResolveRegionAssetPath(helper, region.String(),
 		filepath.Join("unit_story", assetBundleName, "screen_image", "banner_unit_story.png"),
@@ -881,7 +789,7 @@ func customProfileUnitStoryTitle(row map[string]any) string {
 	return ""
 }
 
-func resolveCustomProfileResourceImagePath(app *renderapp.App, region renderregion.Value, resource map[string]any, fallbackDir string) string {
+func resolveCustomProfileResourceImagePath(helper *assets.AssetHelper, region renderregion.Value, resource map[string]any, fallbackDir string) string {
 	fileName := strings.Trim(mapString(resource, "fileName"), "/")
 	if fileName == "" {
 		return ""
@@ -902,10 +810,6 @@ func resolveCustomProfileResourceImagePath(app *renderapp.App, region renderregi
 		rels = append(rels, filepath.Join("custom_profile", fallbackDir, fileName))
 	default:
 		rels = append(rels, filepath.Join("custom_profile", fileName))
-	}
-	helper := (*assets.AssetHelper)(nil)
-	if app != nil {
-		helper = app.Assets
 	}
 	return assets.ResolveRegionAssetPath(helper, region.String(), rels...)
 }

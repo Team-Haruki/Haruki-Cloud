@@ -1,7 +1,6 @@
-package handler
+package profile
 
 import (
-	"context"
 	"testing"
 
 	"haruki-cloud/internal/pjsk/drawing"
@@ -47,7 +46,7 @@ func TestCustomProfileCollectorKeysCustomizedHonors(t *testing.T) {
 	// Without a provider (or a region without the tables) nothing is sent
 	// and nothing fails.
 	resources := drawing.CustomProfileResources{}
-	collectCustomProfileHonorLayerResources(context.Background(), nil, renderregion.JP, c, resources)
+	NewController(nil, nil, nil, nil).newCustomProfileBuilder(renderregion.JP).collectHonorLayerResources(c, resources)
 	_, hasBg := resources["honorBackgrounds"]
 	testutil.Require(t, !hasBg, "no rows must be sent without a row source: %+v", resources)
 }

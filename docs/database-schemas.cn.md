@@ -728,8 +728,9 @@ c, _ := client.Card.Query().
 ### 8.15 自定义名片系统（14 张）
 
 `customProfile*` 系列与 `omikujis`、`unitStoryEpisodeGroups` 由 Cloud 整行转发给 Drawing
-（`internal/pjsk/handler/profile_custom_profile_resources.go`），因此所有顶层键都有对应列，
-读取走 `provider.MySekai()` 的原生 SQL 行存储（`SELECT *` → camelCase 键，NULL 列省略）。
+（`internal/pjsk/render/profile/custom_profile_resources.go`），因此所有顶层键都有对应列，
+读取走 `provider.MySekai()` 的原生 SQL 行存储（`SELECT *` → camelCase 键，NULL 列省略），
+表不可用时回退到 provider 配置的本地 masterdata，不再另读其他目录。
 
 | Schema 类型 | 主要字段 | 说明 |
 |------------|---------|------|

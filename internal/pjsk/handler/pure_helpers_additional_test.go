@@ -103,15 +103,6 @@ func testArrestValueFormatting(t *testing.T) {
 	if arrestChallengeCharacterLabel(21, " Miku ").String() != "Miku" || arrestChallengeCharacterLabel(21, "").ID != "common.fallback.character" {
 		t.Fatal("challenge character label mismatch")
 	}
-	regions := []struct {
-		region string
-		want   int
-	}{{"jp", 0}, {"cn", 1}, {"tw", 2}, {"en", 3}, {"kr", 4}, {"bad", 999}}
-	for _, tt := range regions {
-		if got := arrestCharacterRegionRank(tt.region); got != tt.want {
-			t.Errorf("arrestCharacterRegionRank(%q) = %d", tt.region, got)
-		}
-	}
 	if arrestDisplayUID(1234567890, true) != "1234567890" || arrestDisplayUID(1234567890, false) == "1234567890" {
 		t.Fatal("UID visibility formatting mismatch")
 	}

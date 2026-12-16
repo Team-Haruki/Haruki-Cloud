@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	sekaidb "haruki-cloud/database/sekai"
 	"haruki-cloud/internal/i18n"
 	json "haruki-cloud/internal/jsonutil"
 	renderregion "haruki-cloud/internal/pjsk/region"
@@ -14,46 +13,6 @@ import (
 	"haruki-cloud/internal/pjsk/render/assets"
 	"haruki-cloud/internal/testutil"
 )
-
-func TestBirthdayCharacterMatchingHelpers(t *testing.T) {
-	rows := []*sekaidb.Gamecharacter{
-		nil,
-		{GameID: 0, FirstName: "ignored"},
-		{GameID: 2, FirstName: "天马", GivenName: "咲希", FirstNameEnglish: "Tenma", GivenNameEnglish: "Saki"},
-		{GameID: 2, FirstName: "天马", GivenName: "咲希"},
-		{GameID: 3, FirstName: "望月", GivenName: "穗波", FirstNameEnglish: "Mochizuki", GivenNameEnglish: "Honami"},
-	}
-	for _, query := range []string{"天马咲希", "天马 咲希", "TENMASAKI", " Saki "} {
-		ids := matchBirthdayCharacterIDs(rows, query)
-		{
-			testutil.Require(t, !(len(ids) != 1), "match %q = %v", query, ids)
-			testutil.Require(t, !(ids[0] != 2), "match %q = %v", query, ids)
-		}
-
-	}
-	{
-		got := matchBirthdayCharacterIDs(rows, "missing")
-		testutil.Require(t, !(got != nil), "missing match = %v", got)
-	}
-	{
-
-		got := matchBirthdayCharacterIDs(rows, " ")
-		testutil.Require(t, !(got != nil), "empty match = %v", got)
-	}
-	testutil.RequireArgs(t, !(birthdayCharacterMatches(rows[2], "not-a-name")), "unrelated character name matched")
-
-	names := birthdayCharacterNames(&sekaidb.Gamecharacter{FirstName: "Miku", GivenName: "Miku", FirstNameEnglish: "miku"})
-	testutil.Require(t, !(len(names) != 3), "deduplicated character names = %#v", names)
-
-	values := []string{"Miku"}
-	appendBirthdayCharacterName(&values, " miku ")
-	appendBirthdayCharacterName(&values, "")
-	{
-		testutil.Require(t, !(len(values) != 1), "normalized names = %#v", values)
-		testutil.Require(t, !(normalizeBirthdayCharacterText("  Hatsune   Miku ") != "hatsunemiku"), "normalized names = %#v", values)
-	}
-
-}
 
 func TestBirthdayDateRegionAndPathHelpers(t *testing.T) {
 	now := time.Date(2026, time.August, 12, 12, 0, 0, 0, time.UTC)

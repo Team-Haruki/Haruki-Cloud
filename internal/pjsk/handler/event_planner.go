@@ -231,7 +231,7 @@ func executeEventPlanner(rc *RequestContext) (onebot11.Message, error) {
 	}
 
 	finishBuild()
-	data, err := rc.App.Drawing.WithContext(rc.Ctx).GenerateEventPlannerImage(req)
+	data, err := rc.App.Decks.WithContext(rc.Ctx).RenderEventPlannerImage(req)
 	if err != nil {
 		return nil, err
 	}

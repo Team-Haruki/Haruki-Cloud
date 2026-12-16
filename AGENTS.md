@@ -178,6 +178,11 @@ Redis client, and runtime config.
   request context).
 - Handlers receive an `*App` (typically as `rc.App`) and must access shared
   dependencies via fields on it. **Do not introduce package-level singletons.**
+- `internal/pjsk/handler/` and `internal/pjsk/requestbuilder/` non-test code
+  imports no `database/*` package: masterdata reads go through
+  `App.ProviderForRegion` / `App.RegionProvider` (strict, never another
+  region) / `App.OrderedProviders` and the `render/provider` interfaces, and
+  rendering goes through a controller (`rc.App.<Controller>.WithContext(ctx)`).
 - Tests can construct `&renderapp.App{...}` literals and only set the fields
   they need; the unset clients are nil-safe.
 

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -15,7 +16,10 @@ import (
 	"haruki-cloud/internal/observability/commandtrace"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/cachefill"
+	"haruki-cloud/utils/logger"
 )
+
+var providerLogger = logger.NewLoggerFromGlobal("MasterdataProvider")
 
 // mysekaiFileToTable maps a master JSON file to the table that holds its
 // rows. Besides the MySekai tables it lists the tables Cloud forwards as
@@ -119,7 +123,8 @@ type MasterRowSource interface {
 var errCacheFillStale = errors.New("cache fill result predates a reset")
 
 // ErrMySekaiDatabaseUnconfigured reports a row store without a database
-// connection (no DSN, or the database did not answer at startup).
+// handle (no DSN, or the driver rejected it). A database that is only
+// unreachable keeps its handle and fails per fill instead.
 var ErrMySekaiDatabaseUnconfigured = errors.New("master row database is not configured")
 
 // ErrMySekaiTableUnmapped reports a master file that has no database table.
@@ -164,21 +169,36 @@ func newDBMySekaiProvider(client *sekaiDB.Client, region renderregion.Value, cfg
 		return p
 	}
 	dbpool.Apply(db, cfg.sekaiPool.WithDefaults(dbpool.Defaults(1)))
-	if err := db.Ping(); err != nil {
-		_ = db.Close()
-		return p
+	// sql.DB connects lazily and reconnects on demand, so a database that
+	// does not answer yet (Cloud started while PostgreSQL was still coming
+	// up) keeps its handle: fills fail into the fill backoff until it
+	// answers, and the rows come back without a restart.
+	if err := pingMySekaiDatabase(db); err != nil {
+		providerLogger.Warn("sekai row database did not answer at startup; rows load once it does",
+			slog.String("region", region.String()), slog.Any("error", err))
 	}
 	dbpool.Register(providerPoolName, db)
 	p.db = db
 	return p
 }
 
+// mysekaiStartupPingTimeout bounds the startup reachability check so an
+// unroutable database host does not stall provider construction.
+const mysekaiStartupPingTimeout = 5 * time.Second
+
+func pingMySekaiDatabase(db *sql.DB) error {
+	ctx, cancel := context.WithTimeout(context.Background(), mysekaiStartupPingTimeout)
+	defer cancel()
+	return db.PingContext(ctx)
+}
+
 func (p *dbMySekaiProvider) Configured() bool {
 	return p != nil && (p.db != nil || p.local != nil && p.local.Configured())
 }
 
-// DatabaseConfigured reports whether a database connection backs the store,
-// whatever the local fallback.
+// DatabaseConfigured reports whether a database handle backs the store,
+// whatever the local fallback. It stays true while the database is
+// unreachable, so consumers keep asking and recover when it answers.
 func (p *dbMySekaiProvider) DatabaseConfigured() bool {
 	return p != nil && p.db != nil
 }

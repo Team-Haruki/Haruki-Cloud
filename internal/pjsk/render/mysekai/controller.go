@@ -95,7 +95,9 @@ func (r *masterdataResolver) Resolve(region renderregion.Value) masterdataSource
 // ResolveContext returns the region's source bound to ctx. Building a
 // source does no I/O (the database rows come from the render provider,
 // which owns the connection), so each region is built once and cached,
-// including a region with no source at all.
+// including a region with no source at all. Whether a region has a database
+// is static configuration: a row store whose database is down at startup
+// still reports one and recovers on its own once the database answers.
 func (r *masterdataResolver) ResolveContext(ctx context.Context, region renderregion.Value) masterdataSource {
 	if r == nil {
 		return nil

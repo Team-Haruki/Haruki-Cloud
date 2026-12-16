@@ -71,7 +71,8 @@ func TestDBMySekaiProviderDatabaseAndFallbackPaths(t *testing.T) {
 	}
 
 	missingFile := newDBMySekaiProvider(base.client, renderregion.JP, databaseProviderConfig{sekaiDBType: "sqlite3", sekaiDSN: filepath.Join(t.TempDir(), "missing", "db.sqlite") + "?mode=rw"})
-	testutil.RequireArgs(t, !(missingFile.db != nil), "failed SQLite ping should leave MySekai DB unset")
+	t.Cleanup(func() { _ = missingFile.Close() })
+	testutil.RequireArgs(t, missingFile.DatabaseConfigured(), "a failed startup ping must keep the MySekai DB handle so it can recover")
 
 	p := newDBMySekaiProvider(base.client, renderregion.JP, databaseProviderConfig{sekaiDBType: " sqlite3 ", sekaiDSN: " " + dsn + " "})
 	{

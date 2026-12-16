@@ -37,10 +37,6 @@ func TestAliasServiceClearCache(t *testing.T) {
 }
 
 func TestPublicChunithmCacheKeysIgnoreQueryNoise(t *testing.T) {
-	original := config.Cfg
-	config.Cfg.Backend.APICacheTTL = 2 * time.Minute
-	t.Cleanup(func() { config.Cfg = original })
-
 	ctx := context.Background()
 	mainClient := openChunithmMainTestClient(t)
 	musicClient := openChunithmMusicTestClient(t)
@@ -59,7 +55,7 @@ func TestPublicChunithmCacheKeysIgnoreQueryNoise(t *testing.T) {
 	redisClient := redis.NewClient(&redis.Options{Addr: mini.Addr()})
 	t.Cleanup(func() { _ = redisClient.Close() })
 	app := fiber.New()
-	RegisterChunithmRoutes(app, mainClient, musicClient, redisClient)
+	RegisterChunithmRoutes(app, mainClient, musicClient, redisClient, CacheConfig{TTL: 2 * time.Minute})
 
 	get := func(path string) apiEnvelope {
 		t.Helper()
@@ -121,7 +117,9 @@ func TestPublicChunithmCacheKeysIgnoreQueryNoise(t *testing.T) {
 	if ttl := mini.TTL(emptyKey); ttl != 2*time.Minute {
 		t.Fatalf("empty alias TTL = %v, want 2m", ttl)
 	}
-	config.Cfg.Backend.APICacheTTL = time.Hour
+	// A longer injected api_cache_ttl is capped for the empty answer.
+	app = fiber.New()
+	RegisterChunithmRoutes(app, mainClient, musicClient, redisClient, CacheConfig{TTL: time.Hour})
 	mini.Del(emptyKey)
 	get("/api/v2/public/chunithm/alias/4242")
 	if ttl := mini.TTL(emptyKey); ttl != config.MaxAPINegativeCacheTTL {

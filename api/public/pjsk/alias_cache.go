@@ -6,7 +6,6 @@ import (
 	"strconv"
 
 	"haruki-cloud/api"
-	"haruki-cloud/config"
 	pjskalias "haruki-cloud/internal/pjsk/alias"
 
 	"github.com/redis/go-redis/v9"
@@ -26,10 +25,10 @@ const (
 	aliasByIDRoute    = publicPJSKPrefix + aliasGroupPath + aliasByIDPath
 )
 
-func aliasCacheOptions(keyParams url.Values) api.CacheOptions {
+func aliasCacheOptions(cache AliasCacheConfig, keyParams url.Values) api.CacheOptions {
 	return api.CacheOptions{
-		TTL:         config.Cfg.Backend.AliasAPICacheTTL,
-		NotFoundTTL: config.Cfg.Backend.AliasAPINotFoundCacheTTL,
+		TTL:         cache.TTL,
+		NotFoundTTL: cache.NotFoundTTL,
 		KeyParams:   keyParams,
 	}
 }

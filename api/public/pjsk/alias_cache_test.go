@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"haruki-cloud/config"
 	pjskalias "haruki-cloud/internal/pjsk/alias"
 
 	"github.com/alicebob/miniredis/v2"
@@ -16,12 +15,6 @@ import (
 )
 
 func TestPublicAliasCacheNotFoundAndInvalidation(t *testing.T) {
-	original := config.Cfg
-	config.Cfg.Backend.APICacheTTL = time.Minute
-	config.Cfg.Backend.AliasAPICacheTTL = 12 * time.Hour
-	config.Cfg.Backend.AliasAPINotFoundCacheTTL = 5 * time.Minute
-	t.Cleanup(func() { config.Cfg = original })
-
 	ctx := context.Background()
 	client := openPJSKTestClient(t)
 	defer func() { _ = client.Close() }()
@@ -33,7 +26,7 @@ func TestPublicAliasCacheNotFoundAndInvalidation(t *testing.T) {
 	defer func() { _ = redisClient.Close() }()
 
 	app := fiber.New()
-	RegisterPJSKRoutes(app, client, redisClient)
+	RegisterPJSKRoutes(app, client, redisClient, AliasCacheConfig{TTL: 12 * time.Hour, NotFoundTTL: 5 * time.Minute})
 
 	const alias = "a+b c&d"
 	byIDPath := "/api/v2/public/pjsk/alias/music/4001"

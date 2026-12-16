@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"haruki-cloud/config"
 	pjskdb "haruki-cloud/database/pjsk"
 	pjskenttest "haruki-cloud/database/pjsk/enttest"
 	"haruki-cloud/internal/testutil"
@@ -260,17 +259,12 @@ func TestBirthdayEventMissingAndAckFailure(t *testing.T) {
 }
 
 func TestCloseBirthdayMonitorConnection(t *testing.T) {
-	originalConfig := config.Cfg
-	originalClient := hmesCloseHTTPClient
-	t.Cleanup(func() {
-		config.Cfg = originalConfig
-		hmesCloseHTTPClient = originalClient
-	})
 	service := &Service{}
-
-	config.Cfg.HMES.InternalBaseURL = ""
 	if err := service.closeBirthdayMonitorConnection(context.Background(), 1, "version"); err != nil {
 		t.Fatalf("disabled close request: %v", err)
+	}
+	if NewHMESClient(HMESConfig{InternalBaseURL: " "}) != nil {
+		t.Fatal("empty base URL built an HMES client")
 	}
 
 	var gotAuthorization, gotUserAgent, gotQuery string
@@ -285,10 +279,10 @@ func TestCloseBirthdayMonitorConnection(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer server.Close()
-	config.Cfg.HMES.InternalBaseURL = server.URL + "/"
-	config.Cfg.HMES.InternalToken = "internal-token"
-	config.Cfg.HMES.UserAgent = "birthday-test"
-	hmesCloseHTTPClient = server.Client()
+	service.SetHMESClient(NewHMESClient(HMESConfig{
+		InternalBaseURL: server.URL + "/", InternalToken: "internal-token", UserAgent: "birthday-test",
+		Transport: server.Client().Transport,
+	}))
 	if err := service.closeBirthdayMonitorConnection(context.Background(), 7, " version-7 "); err != nil {
 		t.Fatalf("close monitor connection: %v", err)
 	}
@@ -296,41 +290,36 @@ func TestCloseBirthdayMonitorConnection(t *testing.T) {
 		t.Fatalf("close headers/query = (%q, %q, %q)", gotAuthorization, gotUserAgent, gotQuery)
 	}
 
-	failingServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	failingServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		gotAuthorization = request.Header.Get("Authorization")
+		gotUserAgent = request.Header.Get("User-Agent")
 		http.Error(w, "no", http.StatusBadGateway)
 	}))
 	defer failingServer.Close()
-	config.Cfg.HMES.InternalBaseURL = failingServer.URL
-	config.Cfg.HMES.InternalToken = ""
-	config.Cfg.HMES.UserAgent = ""
-	hmesCloseHTTPClient = failingServer.Client()
+	service.SetHMESClient(NewHMESClient(HMESConfig{InternalBaseURL: failingServer.URL, Transport: failingServer.Client().Transport}))
 	if err := service.closeBirthdayMonitorConnection(context.Background(), 7, "version-7"); err == nil || !strings.Contains(testutil.ErrorDetail(err), "status 502") {
 		t.Fatalf("non-success close error = %v", err)
+	}
+	if gotAuthorization != "" || gotUserAgent != "Haruki-Cloud" {
+		t.Fatalf("default close headers = (%q, %q)", gotAuthorization, gotUserAgent)
 	}
 }
 
 func TestCloseBirthdayMonitorConnectionInputAndTransportErrors(t *testing.T) {
-	originalConfig := config.Cfg
-	originalClient := hmesCloseHTTPClient
-	t.Cleanup(func() {
-		config.Cfg = originalConfig
-		hmesCloseHTTPClient = originalClient
-	})
 	service := &Service{}
-
-	config.Cfg.HMES.InternalBaseURL = "http://localhost"
+	service.SetHMESClient(NewHMESClient(HMESConfig{InternalBaseURL: "http://localhost"}))
 	if err := service.closeBirthdayMonitorConnection(context.Background(), 0, "version"); err != nil {
 		t.Fatalf("zero subscription close: %v", err)
 	}
 	if err := service.closeBirthdayMonitorConnection(context.Background(), 1, " "); err != nil {
 		t.Fatalf("empty version close: %v", err)
 	}
-	config.Cfg.HMES.InternalBaseURL = "%"
+	service.SetHMESClient(NewHMESClient(HMESConfig{InternalBaseURL: "%"}))
 	if err := service.closeBirthdayMonitorConnection(context.Background(), 1, "version"); err == nil {
 		t.Fatal("invalid close URL was accepted")
 	}
 
-	config.Cfg.HMES.InternalBaseURL = "http://localhost"
+	service.SetHMESClient(NewHMESClient(HMESConfig{InternalBaseURL: "http://localhost"}))
 	var nilContext context.Context
 	if err := service.closeBirthdayMonitorConnection(nilContext, 1, "version"); err == nil {
 		t.Fatal("nil close context was accepted")
@@ -339,12 +328,16 @@ func TestCloseBirthdayMonitorConnectionInputAndTransportErrors(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
-	config.Cfg.HMES.InternalBaseURL = server.URL
-	hmesCloseHTTPClient = server.Client()
+	service.SetHMESClient(NewHMESClient(HMESConfig{InternalBaseURL: server.URL, Transport: server.Client().Transport}))
 	server.Close()
 	if err := service.closeBirthdayMonitorConnection(context.Background(), 1, "version"); err == nil {
 		t.Fatal("closed HMES connection succeeded")
 	}
+	var nilService *Service
+	if err := nilService.closeBirthdayMonitorConnection(context.Background(), 1, "version"); err != nil {
+		t.Fatalf("nil service close: %v", err)
+	}
+	nilService.SetHMESClient(nil)
 }
 
 func TestBirthdayMaterialHelpers(t *testing.T) {

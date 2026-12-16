@@ -2,7 +2,6 @@ package chunithm
 
 import (
 	"haruki-cloud/api"
-	"haruki-cloud/config"
 	"haruki-cloud/database/chunithm/maindb"
 	"haruki-cloud/database/chunithm/maindb/chunithmmusicalias"
 
@@ -18,7 +17,7 @@ func (h *AliasHandler) GetMusicIDByAlias(c fiber.Ctx) error {
 	if !api.ValidateAlias(aliasStr) {
 		return api.JSONResponse(c, fiber.StatusBadRequest, "invalid alias")
 	}
-	opts := api.CacheOptions{KeyParams: aliasByAliasKeyParams(aliasStr)}
+	opts := api.CacheOptions{TTL: h.svc.cache.TTL, KeyParams: aliasByAliasKeyParams(aliasStr)}
 	return api.WithCacheOptions(c, h.svc.redisClient, CacheNSAlias, opts, func(_ string) (any, error) {
 		rows, err := h.svc.client.ChunithmMusicAlias.
 			Query().
@@ -41,7 +40,8 @@ func (h *AliasHandler) GetAliasesByMusicID(c fiber.Ctx) error {
 		return api.JSONResponse(c, fiber.StatusBadRequest, "invalid music_id")
 	}
 	opts := api.CacheOptions{
-		NotFoundTTL: config.Cfg.Backend.APICacheTTL,
+		TTL:         h.svc.cache.TTL,
+		NotFoundTTL: h.svc.cache.TTL,
 		KeyParams:   aliasByMusicIDKeyParams(musicID),
 	}
 	return api.WithCacheOptions(c, h.svc.redisClient, CacheNSAlias, opts, func(_ string) (any, error) {
@@ -62,8 +62,9 @@ func (h *AliasHandler) GetAliasesByMusicID(c fiber.Ctx) error {
 	})
 }
 
-func registerAliasRoutes(router fiber.Router, client *maindb.Client, redisClient *redis.Client) {
+func registerAliasRoutes(router fiber.Router, client *maindb.Client, redisClient *redis.Client, cache CacheConfig) {
 	svc := NewAliasService(client, redisClient)
+	svc.cache = cache
 	h := NewAliasHandler(svc)
 	r := router.Group(aliasGroupPath)
 

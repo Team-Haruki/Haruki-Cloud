@@ -29,6 +29,7 @@ import (
 	"haruki-cloud/internal/pjsk/drawing"
 	"haruki-cloud/internal/pjsk/meta"
 	sekaiAPI "haruki-cloud/internal/pjsk/sekai"
+	"haruki-cloud/internal/pjsk/subscription"
 	"haruki-cloud/internal/realtime"
 	"haruki-cloud/internal/storage"
 	storages3 "haruki-cloud/internal/storage/s3"
@@ -315,6 +316,11 @@ func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logge
 		Bindings:      sekaiServices.bindings,
 		BanChecker:    sekaiServices.banChecker,
 		EventStreams:  deps.eventStreams,
+		HMES: subscription.HMESConfig{
+			InternalBaseURL: harukiConfig.Cfg.HMES.InternalBaseURL,
+			InternalToken:   harukiConfig.Cfg.HMES.InternalToken,
+			UserAgent:       harukiConfig.Cfg.HMES.UserAgent,
+		},
 	})
 
 	if err := renderInitFailure(mainLogger, runtime, harukiConfig.Cfg.PJSKRender.ImageCache.RenderIndex.RequirePG); err != nil {

@@ -11,7 +11,7 @@ import (
 
 func (h *AliasHandler) GetGlobalAliasToID(c fiber.Ctx) error {
 	params := getAliasParams(c)
-	opts := aliasCacheOptions(aliasByAliasKeyParams(params.AliasType, params.AliasStr))
+	opts := aliasCacheOptions(h.svc.cache, aliasByAliasKeyParams(params.AliasType, params.AliasStr))
 	return api.WithCacheOptions(c, h.svc.redisClient, CacheNSAlias, opts, func(_ string) (any, error) {
 		rows, err := h.svc.client.Alias.Query().
 			Where(
@@ -32,7 +32,7 @@ func (h *AliasHandler) GetGlobalAliasToID(c fiber.Ctx) error {
 
 func (h *AliasHandler) GetGlobalAliasesByID(c fiber.Ctx) error {
 	params := getAliasParams(c)
-	opts := aliasCacheOptions(aliasByIDKeyParams(params.AliasType, params.AliasTypeID))
+	opts := aliasCacheOptions(h.svc.cache, aliasByIDKeyParams(params.AliasType, params.AliasTypeID))
 	return api.WithCacheOptions(c, h.svc.redisClient, CacheNSAlias, opts, func(_ string) (any, error) {
 		rows, err := h.svc.client.Alias.Query().
 			Where(
@@ -51,8 +51,9 @@ func (h *AliasHandler) GetGlobalAliasesByID(c fiber.Ctx) error {
 	})
 }
 
-func registerAliasRoutes(router fiber.Router, client *pjsk.Client, redisClient *redis.Client) {
+func registerAliasRoutes(router fiber.Router, client *pjsk.Client, redisClient *redis.Client, cache AliasCacheConfig) {
 	svc := NewAliasService(client, redisClient)
+	svc.cache = cache
 	h := NewAliasHandler(svc)
 	r := router.Group(aliasGroupPath)
 

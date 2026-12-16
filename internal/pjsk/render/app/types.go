@@ -37,6 +37,7 @@ import (
 	"haruki-cloud/internal/pjsk/render/stamp"
 	"haruki-cloud/internal/pjsk/render/vlive"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
+	"haruki-cloud/internal/pjsk/subscription"
 	"haruki-cloud/internal/realtime"
 	"haruki-cloud/internal/storage"
 	"haruki-cloud/utils/censor"
@@ -148,6 +149,9 @@ type Config struct {
 	// EventStreams closes the realtime streams of a replaced or cancelled
 	// birthday subscription; nil when no events role is configured.
 	EventStreams realtime.Closer
+	// HMES locates the legacy HMES close endpoint; New builds App.HMES
+	// from it (no internal base URL -> no client).
+	HMES subscription.HMESConfig
 }
 
 const defaultMusicMetaRefreshInterval = 30 * time.Minute
@@ -246,7 +250,9 @@ type App struct {
 	Toolbox       *sekaiapi.HarukiToolboxClient
 	// EventStreams closes the realtime streams of a replaced or cancelled
 	// birthday subscription; nil when no events role is configured.
-	EventStreams    realtime.Closer
+	EventStreams realtime.Closer
+	// HMES closes legacy HMES birthday streams; nil when not configured.
+	HMES            *subscription.HMESClient
 	Tracker         *sekaiapi.TrackerClient
 	Stores          storage.Set
 	ImageHosts      *urlhost.Set

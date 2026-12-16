@@ -35,6 +35,7 @@ type AliasParams struct {
 type AliasService struct {
 	client      *pjsk.Client
 	redisClient *redis.Client
+	cache       AliasCacheConfig
 }
 
 // ================= Handler Structs =================

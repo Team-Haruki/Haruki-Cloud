@@ -39,6 +39,7 @@ import (
 	"haruki-cloud/internal/pjsk/render/stamp"
 	"haruki-cloud/internal/pjsk/render/vlive"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
+	"haruki-cloud/internal/pjsk/subscription"
 	"haruki-cloud/internal/storage"
 	"haruki-cloud/utils/imagecache"
 	"haruki-cloud/utils/logger"
@@ -173,6 +174,7 @@ func New(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Client, cfg Config) *Ap
 		PrivateDataCache:   accounts.privateDataCache,
 		BuiltSnapshotCache: accounts.builtSnapshotCache,
 		EventStreams:       cfg.EventStreams,
+		HMES:               subscription.NewHMESClient(cfg.HMES),
 		ImageCache:         newAppImageCache(initCtx, cfg, imgStore),
 		ImageIndex:         imgStore,
 		Censor:             cfg.CensorService,

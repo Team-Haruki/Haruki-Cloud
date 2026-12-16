@@ -81,11 +81,13 @@ const (
 type AliasService struct {
 	client      *entchuniMain.Client
 	redisClient *redis.Client
+	cache       CacheConfig
 }
 
 type MusicService struct {
 	client      *entchuniMusic.Client
 	redisClient *redis.Client
+	cache       CacheConfig
 }
 
 // ================= Handler Structs =================

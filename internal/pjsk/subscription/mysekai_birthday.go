@@ -6,14 +6,11 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	"haruki-cloud/config"
 	pjskdb "haruki-cloud/database/pjsk"
 	"haruki-cloud/database/pjsk/mysekaibirthdaysubscription"
 	"haruki-cloud/database/pjsk/mysekaibirthdaysubscriptionevent"
@@ -86,8 +83,6 @@ var materialByName = func() map[string]BirthdayMaterial {
 	}
 	return result
 }()
-
-var hmesCloseHTTPClient = &http.Client{Timeout: 5 * time.Second}
 
 type BirthdayMonitorAction struct {
 	Type           string `json:"type" msgpack:"type"`
@@ -176,6 +171,7 @@ type Service struct {
 	toolbox      *sekaiapi.HarukiToolboxClient
 	streams      realtime.Closer
 	regionPolicy RegionPolicy
+	hmes         *HMESClient
 	readOnly     bool
 }
 
@@ -192,6 +188,15 @@ func (s *Service) SetReadOnly(readOnly bool) {
 		return
 	}
 	s.readOnly = readOnly
+}
+
+// SetHMESClient sets the client that closes legacy HMES streams of a
+// replaced or cancelled subscription (nil: none are closed).
+func (s *Service) SetHMESClient(client *HMESClient) {
+	if s == nil {
+		return
+	}
+	s.hmes = client
 }
 
 // SetRegionPolicy sets the policy CreateOrUpdate applies to the resolved
@@ -518,42 +523,10 @@ func (s *Service) retireStreams(ctx context.Context, subscriptionID int, oldVers
 }
 
 func (s *Service) closeBirthdayMonitorConnection(ctx context.Context, subscriptionID int, version string) error {
-	base := strings.TrimRight(strings.TrimSpace(config.Cfg.HMES.InternalBaseURL), "/")
-	version = strings.TrimSpace(version)
-	if base == "" || subscriptionID <= 0 || version == "" {
+	if s == nil {
 		return nil
 	}
-	u, err := url.Parse(fmt.Sprintf("%s/internal/subscriptions/%d/close", base, subscriptionID))
-	if err != nil {
-		return err
-	}
-	query := u.Query()
-	query.Set("subscription_version", version)
-	u.RawQuery = query.Encode()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), nil)
-	if err != nil {
-		return err
-	}
-	if token := strings.TrimSpace(config.Cfg.HMES.InternalToken); token != "" {
-		req.Header.Set("Authorization", token)
-	}
-	if userAgent := strings.TrimSpace(config.Cfg.HMES.UserAgent); userAgent != "" {
-		req.Header.Set("User-Agent", userAgent)
-	} else {
-		req.Header.Set("User-Agent", "Haruki-Cloud")
-	}
-	finishHTTP := commandtrace.MeasureOperation(ctx, "hmes.http")
-	resp, err := hmesCloseHTTPClient.Do(req)
-	finishHTTP()
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("hmes close returned status %d", resp.StatusCode)
-	}
-	return nil
+	return s.hmes.CloseSubscription(ctx, subscriptionID, version)
 }
 
 func (s *Service) StoreEvent(ctx context.Context, payload BirthdayEventPayload) (*StoredBirthdayEvent, error) {

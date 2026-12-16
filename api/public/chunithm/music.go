@@ -2,7 +2,6 @@ package chunithm
 
 import (
 	"haruki-cloud/api"
-	"haruki-cloud/config"
 	"haruki-cloud/internal/observability/commandtrace"
 	"sort"
 	"time"
@@ -24,7 +23,7 @@ const errInvalidMusicID = "invalid music_id"
 
 func (h *MusicHandler) GetAllMusic(c fiber.Ctx) error {
 	now := time.Now()
-	return api.WithCache(c, h.svc.redisClient, CacheNSMusic, func(_ string) (any, error) {
+	return api.WithCacheOptions(c, h.svc.redisClient, CacheNSMusic, api.CacheOptions{TTL: h.svc.cache.TTL}, func(_ string) (any, error) {
 		rows, err := h.svc.client.ChunithmMusic.
 			Query().
 			Where(
@@ -87,7 +86,7 @@ func (h *MusicHandler) GetDifficultyInfo(c fiber.Ctx) error {
 			Diff3:   record.Diff3Const,
 			Diff4:   record.Diff4Const,
 		}
-		return api.CachedJSONResponse(ctx, c, h.svc.redisClient, config.Cfg.Backend.APICacheTTL, key, fiber.StatusOK, api.ResponseOK, payload)
+		return api.CachedJSONResponse(ctx, c, h.svc.redisClient, h.svc.cache.TTL, key, fiber.StatusOK, api.ResponseOK, payload)
 	}
 	if !entchuniMusic.IsNotFound(err) {
 		return api.InternalError(c)
@@ -117,7 +116,7 @@ func (h *MusicHandler) GetDifficultyInfo(c fiber.Ctx) error {
 			Diff3:   latest.Diff3Const,
 			Diff4:   latest.Diff4Const,
 		}
-		return api.CachedJSONResponse(ctx, c, h.svc.redisClient, config.Cfg.Backend.APICacheTTL, key, fiber.StatusOK, api.ResponseOK, payload)
+		return api.CachedJSONResponse(ctx, c, h.svc.redisClient, h.svc.cache.TTL, key, fiber.StatusOK, api.ResponseOK, payload)
 	}
 	if entchuniMusic.IsNotFound(err) {
 		return api.JSONResponse(c, fiber.StatusNotFound, "No difficulty data")
@@ -148,7 +147,7 @@ func (h *MusicHandler) GetBasicInfo(c fiber.Ctx) error {
 	if err != nil {
 		return api.InternalError(c)
 	}
-	return api.CachedJSONResponse(ctx, c, h.svc.redisClient, config.Cfg.Backend.APICacheTTL, key, fiber.StatusOK, api.ResponseOK, MusicInfoSchema{
+	return api.CachedJSONResponse(ctx, c, h.svc.redisClient, h.svc.cache.TTL, key, fiber.StatusOK, api.ResponseOK, MusicInfoSchema{
 		MusicID:        row.MusicID,
 		Title:          row.Title,
 		Artist:         row.Artist,
@@ -197,7 +196,7 @@ func (h *MusicHandler) GetChartData(c fiber.Ctx) error {
 			TotalCount: r.TotalCount,
 		}
 	}
-	return api.CachedJSONResponse(ctx, c, h.svc.redisClient, config.Cfg.Backend.APICacheTTL, key, fiber.StatusOK, api.ResponseOK, result)
+	return api.CachedJSONResponse(ctx, c, h.svc.redisClient, h.svc.cache.TTL, key, fiber.StatusOK, api.ResponseOK, result)
 }
 
 func (h *MusicHandler) QueryBatch(c fiber.Ctx) error {
@@ -292,8 +291,9 @@ func (h *MusicHandler) QueryBatch(c fiber.Ctx) error {
 	return api.JSONResponse(c, fiber.StatusOK, "success", result)
 }
 
-func registerMusicRoutes(r fiber.Router, client *entchuniMusic.Client, redisClient *redis.Client) {
+func registerMusicRoutes(r fiber.Router, client *entchuniMusic.Client, redisClient *redis.Client, cache CacheConfig) {
 	svc := NewMusicService(client, redisClient)
+	svc.cache = cache
 	h := NewMusicHandler(svc)
 	apiGroup := r.Group("/music")
 

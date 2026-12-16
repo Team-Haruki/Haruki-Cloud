@@ -12,6 +12,7 @@ import (
 	sekaienttest "haruki-cloud/database/sekai/enttest"
 	"haruki-cloud/internal/pjsk/meta"
 	renderregion "haruki-cloud/internal/pjsk/region"
+	"haruki-cloud/internal/pjsk/subscription"
 
 	_ "github.com/mattn/go-sqlite3"
 )
@@ -41,6 +42,9 @@ func TestNewBuildsNilDatabaseRuntime(t *testing.T) {
 	}
 	if runtime.SekaiProfiles.TTL() != time.Minute {
 		t.Fatalf("sekai profile cache TTL = %v, want the configured 1m", runtime.SekaiProfiles.TTL())
+	}
+	if runtime.HMES != nil {
+		t.Fatal("HMES client built without an internal base URL")
 	}
 	if runtime.Config.DefaultRegion != renderregion.JP {
 		t.Fatalf("default region = %s", runtime.Config.DefaultRegion)
@@ -148,5 +152,21 @@ func TestFallbackFeatureGates(t *testing.T) {
 		if shouldEnableLocalSnapshotFallback(cfg) {
 			t.Fatalf("invalid snapshot fallback was enabled: %#v", cfg.UserSnapshot)
 		}
+	}
+}
+
+func TestNewBuildsHMESClientFromConfig(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	runtime := New(nil, nil, Config{
+		InitContext:     ctx,
+		MetaLoader:      meta.NewLoader(nil),
+		AssetPrimaryDir: t.TempDir(),
+		DrawingBaseURL:  "http://127.0.0.1:1",
+		HMES:            subscription.HMESConfig{InternalBaseURL: "http://hmes.invalid"},
+	})
+	t.Cleanup(func() { _ = runtime.Close() })
+	if runtime.HMES == nil {
+		t.Fatal("HMES client not built from the configured internal base URL")
 	}
 }

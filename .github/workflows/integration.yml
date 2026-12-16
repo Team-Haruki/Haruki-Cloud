@@ -18,14 +18,14 @@ concurrency:
 jobs:
   integration:
     name: Integration
-    uses: seiunx-dev/ci-templates/.github/workflows/go-ci.yml@v1
+    uses: seiunx-dev/ci-templates/.github/workflows/go-ci.yml@6d865959d262b6d00eded0bd32f64ac22fcd2497
     with:
       staticcheck: "off"
       tidy-check: false
       test-packages: ./integration/...
       test-args: -count=1 -timeout=10m
-      postgres-image: postgres:18.3
-      redis-image: redis:7
+      postgres-image: docker.io/library/postgres:18.3
+      redis-image: docker.io/library/redis:7
       # HARUKI_TEST_DB_URL / HARUKI_TEST_REDIS_URL carried over from the old integration.yml
       # (no Go code reads them today).
       env: |
@@ -33,3 +33,5 @@ jobs:
         HARUKI_IMAGECACHE_TEST_DSN=postgres://postgres:postgres@127.0.0.1:5432/test?sslmode=disable
         HARUKI_TEST_DB_URL=host=localhost port=5432 user=postgres password=postgres dbname=test sslmode=disable
         HARUKI_TEST_REDIS_URL=localhost:6379
+    secrets:
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}

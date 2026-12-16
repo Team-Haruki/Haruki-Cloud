@@ -103,8 +103,8 @@ func hasRenderMasterdataFiles(dir string) bool {
 
 func hasRenderMasterdataRegionDirs(dir string) bool {
 	found := 0
-	for _, region := range []string{"jp", "cn", "tw", "kr", "en"} {
-		info, err := os.Stat(filepath.Join(dir, region))
+	for _, region := range renderregion.GameRegions() {
+		info, err := os.Stat(filepath.Join(dir, region.String()))
 		if err == nil && info.IsDir() {
 			found++
 		}
@@ -113,14 +113,8 @@ func hasRenderMasterdataRegionDirs(dir string) bool {
 }
 
 func hasRenderMasterdataRepoDirs(dir string) bool {
-	for _, repoDir := range []string{
-		"haruki-sekai-master",
-		"haruki-sekai-sc-master",
-		"haruki-sekai-tc-master",
-		"haruki-sekai-kr-master",
-		"haruki-sekai-en-master",
-	} {
-		if hasRenderMasterdataFiles(filepath.Join(dir, repoDir, "master")) {
+	for _, region := range renderregion.GameRegions() {
+		if hasRenderMasterdataFiles(filepath.Join(dir, renderregion.MasterdataRepoDir(region), "master")) {
 			return true
 		}
 	}
@@ -130,8 +124,7 @@ func hasRenderMasterdataRepoDirs(dir string) bool {
 func regionParentDir(path string) (string, bool) {
 	cleaned := filepath.Clean(strings.TrimSpace(path))
 	base := strings.ToLower(filepath.Base(cleaned))
-	switch renderregion.Value(base) {
-	case renderregion.JP, renderregion.CN, renderregion.TW, renderregion.KR, renderregion.EN:
+	if renderregion.Value(base).IsGame() {
 		parent := filepath.Dir(cleaned)
 		if parent != "" && parent != "." && parent != cleaned {
 			return parent, true

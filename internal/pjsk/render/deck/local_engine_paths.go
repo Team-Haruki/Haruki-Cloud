@@ -7,23 +7,8 @@ import (
 	"strings"
 
 	json "haruki-cloud/internal/jsonutil"
+	renderregion "haruki-cloud/internal/pjsk/region"
 )
-
-var deckMasterdataRegions = map[string]struct{}{
-	"jp": {},
-	"cn": {},
-	"tw": {},
-	"kr": {},
-	"en": {},
-}
-
-var deckMasterdataRepoDirs = map[string]string{
-	"jp": "haruki-sekai-master",
-	"cn": "haruki-sekai-sc-master",
-	"tw": "haruki-sekai-tc-master",
-	"kr": "haruki-sekai-kr-master",
-	"en": "haruki-sekai-en-master",
-}
 
 func resolveDeckMasterdataDir(configured, region string) (string, error) {
 	configured = strings.TrimSpace(configured)
@@ -62,7 +47,7 @@ func resolveDeckRemoteMasterdataDir(configured string) string {
 
 	root := filepath.Clean(configured)
 	base := strings.ToLower(filepath.Base(root))
-	if _, ok := deckMasterdataRegions[base]; ok {
+	if renderregion.Value(base).IsGame() {
 		parent := filepath.Dir(root)
 		if parent != "" && parent != "." && parent != root {
 			return parent
@@ -88,7 +73,7 @@ func resolveDeckMasterdataContentDir(configured, region string) (string, bool) {
 		root,
 		filepath.Join(root, "master"),
 	}
-	if repoDir := deckMasterdataRepoDirs[region]; repoDir != "" {
+	if repoDir := renderregion.MasterdataRepoDir(renderregion.Value(region)); repoDir != "" {
 		candidates = append(candidates,
 			filepath.Join(root, repoDir),
 			filepath.Join(root, repoDir, "master"),
@@ -143,7 +128,7 @@ func resolveDeckMasterdataEventsFile(configured, region string) (string, bool) {
 		filepath.Join(root, region, eventsFileName),
 		filepath.Join(root, eventsFileName),
 	}
-	if repoDir := deckMasterdataRepoDirs[region]; repoDir != "" {
+	if repoDir := renderregion.MasterdataRepoDir(renderregion.Value(region)); repoDir != "" {
 		candidates = append(candidates,
 			filepath.Join(root, repoDir, "master", eventsFileName),
 			filepath.Join(root, "master", eventsFileName),
@@ -158,8 +143,8 @@ func resolveDeckMasterdataEventsFile(configured, region string) (string, bool) {
 }
 
 func hasDeckRegionSubdirs(root string) bool {
-	for region := range deckMasterdataRegions {
-		if dirExists(filepath.Join(root, region)) {
+	for _, region := range renderregion.GameRegions() {
+		if dirExists(filepath.Join(root, region.String())) {
 			return true
 		}
 	}

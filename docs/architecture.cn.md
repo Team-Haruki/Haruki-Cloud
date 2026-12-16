@@ -114,7 +114,7 @@ Haruki-Cloud/
 │       ├── handler/              #     PJSK 命令表（Commands()）、端点归属、执行桥接
 │       ├── meta/                 #     元数据工具
 │       ├── parser/               #     指令解析与提取能力
-│       ├── region/               #     区服类型定义；Parse 只接受 jp/en/tw/kr/cn；CutCommandPrefix 是唯一的 /<区服> 前缀解析
+│       ├── region/               #     区服类型定义；Parse 只接受 jp/en/tw/kr/cn；CutCommandPrefix 是唯一的 /<区服> 前缀解析；MasterdataRepoDir 是唯一的区服 -> masterdata 仓库目录映射
 │       ├── requestbuilder/       #     请求构建器
 │       ├── sekai/                #     上游 Sekai/Toolbox HTTP 客户端
 │       ├── subscription/         #     订阅推送（MySekai 生日等）

@@ -190,14 +190,6 @@ func (p *DatabaseProvider) Close() error {
 	return p.mysekai.Close()
 }
 
-var localMasterdataRepoDirs = map[renderregion.Value]string{
-	renderregion.JP: "haruki-sekai-master",
-	renderregion.CN: "haruki-sekai-sc-master",
-	renderregion.TW: "haruki-sekai-tc-master",
-	renderregion.KR: "haruki-sekai-kr-master",
-	renderregion.EN: "haruki-sekai-en-master",
-}
-
 func localMasterdataCandidateDirs(root string, region renderregion.Value) []string {
 	root = filepath.Clean(strings.TrimSpace(root))
 	if root == "" {
@@ -206,7 +198,7 @@ func localMasterdataCandidateDirs(root string, region renderregion.Value) []stri
 
 	region = renderregion.WithDefault(region)
 	targetRegion := region.String()
-	repoDir := localMasterdataRepoDirs[region]
+	repoDir := renderregion.MasterdataRepoDir(region)
 
 	result := make([]string, 0, 12)
 	seen := make(map[string]struct{}, 12)
@@ -265,27 +257,10 @@ func inferLocalMasterdataDirRegion(dir string) (renderregion.Value, bool) {
 }
 
 func parseMasterdataRegion(value string) (renderregion.Value, bool) {
-	switch renderregion.Normalize(value) {
-	case renderregion.JP:
-		return renderregion.JP, true
-	case renderregion.CN:
-		return renderregion.CN, true
-	case renderregion.TW:
-		return renderregion.TW, true
-	case renderregion.KR:
-		return renderregion.KR, true
-	case renderregion.EN:
-		return renderregion.EN, true
-	default:
-		return renderregion.Unknown, false
-	}
+	region, err := renderregion.Parse(value)
+	return region, err == nil
 }
 
 func regionForLocalMasterdataRepo(name string) (renderregion.Value, bool) {
-	for region, repoDir := range localMasterdataRepoDirs {
-		if strings.EqualFold(strings.TrimSpace(name), repoDir) {
-			return region, true
-		}
-	}
-	return renderregion.Unknown, false
+	return renderregion.ForMasterdataRepoDir(name)
 }

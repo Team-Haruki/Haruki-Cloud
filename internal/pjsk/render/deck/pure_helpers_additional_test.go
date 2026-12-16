@@ -249,7 +249,7 @@ func assertMasterdataContentHelpers(t *testing.T, root, jp string) {
 		t.Fatalf("content dir = %q,%v", got, ok)
 	}
 	repoRoot := t.TempDir()
-	repoMaster := filepath.Join(repoRoot, deckMasterdataRepoDirs["cn"], "master")
+	repoMaster := filepath.Join(repoRoot, renderregion.MasterdataRepoDir(renderregion.CN), "master")
 	if err := os.MkdirAll(repoMaster, 0o755); err != nil {
 		t.Fatal(err)
 	}

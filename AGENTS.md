@@ -118,7 +118,7 @@ Haruki-Cloud/
 | `handler/`        | Bot command parsing + execution dispatch (NOT the upstream client)  |
 | `meta/`           | Static meta tables                                                  |
 | `parser/`         | Free-text command parsers (card parser lives in `render/card`)      |
-| `region/`         | Region normalisation; `CutCommandPrefix` is the only "/<region>" parser |
+| `region/`         | Region normalisation; `CutCommandPrefix` is the only "/<region>" parser; `MasterdataRepoDir` is the only region -> masterdata repo dir table |
 | `render/`         | Render runtime (controllers, providers, snapshots)                  |
 | `requestbuilder/` | Internal request builders for the render layer                      |
 | `sekai/`          | **Upstream Sekai HTTP client** — always import as alias `sekaiapi`  |

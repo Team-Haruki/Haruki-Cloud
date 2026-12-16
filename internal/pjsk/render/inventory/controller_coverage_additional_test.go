@@ -105,20 +105,6 @@ func TestInventoryCategoryAndAssetHelperBranches(t *testing.T) {
 }
 
 func TestInventoryRegionAndSectionHelperBranches(t *testing.T) {
-	for region, want := range map[renderregion.Value]string{
-		renderregion.JP: "haruki-sekai-master",
-		renderregion.CN: "haruki-sekai-sc-master",
-		renderregion.TW: "haruki-sekai-tc-master",
-		renderregion.KR: "haruki-sekai-kr-master",
-		renderregion.EN: "haruki-sekai-en-master",
-	} {
-		if got := masterdataRepoName(region); got != want {
-			t.Errorf("masterdataRepoName(%s) = %q", region, got)
-		}
-	}
-	if masterdataRepoName(renderregion.Value("xx")) != "" {
-		t.Fatal("unknown region returned a repository")
-	}
 	sections := buildInventorySections([]drawing.InventoryItem{
 		{ID: 2, Name: "B", Category: "", Quantity: 1, Seq: 2},
 		{ID: 1, Name: "A", Category: "other", Quantity: 1, Seq: 1},

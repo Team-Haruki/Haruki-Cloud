@@ -11,7 +11,7 @@ import (
 
 func TestLocalMasterdataDirSignatureFindsContentAndHashesJSONFiles(t *testing.T) {
 	root := t.TempDir()
-	content := filepath.Join(root, localMasterdataRepoDirs[renderregion.JP], "master")
+	content := filepath.Join(root, renderregion.MasterdataRepoDir(renderregion.JP), "master")
 	if err := os.MkdirAll(filepath.Join(content, "nested"), 0o755); err != nil {
 		t.Fatalf("create content directory: %v", err)
 	}

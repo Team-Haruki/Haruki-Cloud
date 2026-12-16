@@ -4,25 +4,13 @@ import (
 	"context"
 	"path/filepath"
 	"strings"
-	"time"
 
-	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/assets"
 	"haruki-cloud/internal/pjsk/render/snapshot"
 	"haruki-cloud/internal/storage"
 )
-
-const mysekaiMasterdataResolveTimeout = 10 * time.Second
-
-type masterdataResolveFlightToken byte
-
-type masterdataResolveFlightResult struct {
-	source     masterdataSource
-	operations []commandtrace.Stats
-	leader     *masterdataResolveFlightToken
-}
 
 var (
 	mysekaiMapSiteOrder   = []int{5, 6, 7, 8}
@@ -73,12 +61,23 @@ var (
 func newMasterdataResolver(opts MasterdataOptions) *masterdataResolver {
 	return &masterdataResolver{
 		registryURL:   strings.TrimSpace(opts.RegistryURL),
-		dsn:           strings.TrimSpace(opts.SekaiDSN),
-		pool:          opts.SekaiPool,
+		databases:     databasesByRegion(opts.Databases),
 		localDir:      cleanMasterdataDir(opts.LocalDir),
 		allowFallback: opts.AllowFallback,
 		cache:         make(map[string]masterdataSource),
 	}
+}
+
+// databasesByRegion copies the per-region row stores keyed by the resolved
+// region, dropping nil entries.
+func databasesByRegion(databases map[renderregion.Value]DatabaseMasterdata) map[renderregion.Value]DatabaseMasterdata {
+	result := make(map[renderregion.Value]DatabaseMasterdata, len(databases))
+	for region, rows := range databases {
+		if rows != nil {
+			result[renderregion.WithDefault(region)] = rows
+		}
+	}
+	return result
 }
 
 func cleanMasterdataDir(dir string) string {
@@ -93,6 +92,10 @@ func (r *masterdataResolver) Resolve(region renderregion.Value) masterdataSource
 	return r.ResolveContext(context.Background(), region)
 }
 
+// ResolveContext returns the region's source bound to ctx. Building a
+// source does no I/O (the database rows come from the render provider,
+// which owns the connection), so each region is built once and cached,
+// including a region with no source at all.
 func (r *masterdataResolver) ResolveContext(ctx context.Context, region renderregion.Value) masterdataSource {
 	if r == nil {
 		return nil
@@ -105,83 +108,31 @@ func (r *masterdataResolver) ResolveContext(ctx context.Context, region renderre
 	key := resolved.String()
 
 	r.mu.RLock()
-	if cached, ok := r.cache[key]; ok {
-		r.mu.RUnlock()
+	cached, ok := r.cache[key]
+	r.mu.RUnlock()
+	if ok {
 		return bindMasterdataContext(cached, ctx)
 	}
-	r.mu.RUnlock()
 
-	callerToken := new(masterdataResolveFlightToken)
-	resultCh := r.loads.DoChan(key, func() (any, error) {
-		sharedBase, cancel := context.WithTimeout(context.Background(), mysekaiMasterdataResolveTimeout)
-		defer cancel()
-		sharedCtx, trace := commandtrace.WithNewTrace(sharedBase)
-		complete := func(source masterdataSource) masterdataResolveFlightResult {
-			return masterdataResolveFlightResult{
-				source:     source,
-				operations: trace.Snapshot().Operations,
-				leader:     callerToken,
-			}
-		}
-
-		r.mu.RLock()
-		cached, ok := r.cache[key]
-		r.mu.RUnlock()
-		if ok {
-			return complete(cached), nil
-		}
-
-		store := r.build(sharedCtx, resolved)
-		if store == nil {
-			return complete(nil), nil
-		}
-		// The resolver is process-scoped; never retain a request context in its
-		// regional cache. Request clones below still carry the active command ctx.
-		cached = bindMasterdataContext(store, context.Background())
-		r.mu.Lock()
-		if existing, exists := r.cache[key]; exists {
-			cached = existing
-		} else {
-			r.cache[key] = cached
-		}
-		r.mu.Unlock()
-		return complete(cached), nil
-	})
-
-	finishWait := commandtrace.MeasureOperation(ctx, "mysekai.masterdata_resolve_wait")
-	var result masterdataResolveFlightResult
-	select {
-	case <-ctx.Done():
-		finishWait()
-		return nil
-	case outcome := <-resultCh:
-		finishWait()
-		if outcome.Err != nil {
-			return nil
-		}
-		var ok bool
-		result, ok = outcome.Val.(masterdataResolveFlightResult)
-		if !ok {
-			return nil
-		}
+	r.mu.Lock()
+	if existing, exists := r.cache[key]; exists {
+		cached = existing
+	} else {
+		cached = r.build(resolved)
+		r.cache[key] = cached
 	}
-	commandtrace.MergeOperations(ctx, result.operations)
-	if result.leader != callerToken {
-		commandtrace.RecordOperation(ctx, "mysekai.masterdata_resolve_shared", 0)
-	}
-	return bindMasterdataContext(result.source, ctx)
+	r.mu.Unlock()
+	return bindMasterdataContext(cached, ctx)
 }
 
-func (r *masterdataResolver) build(ctx context.Context, region renderregion.Value) masterdataSource {
+func (r *masterdataResolver) build(region renderregion.Value) masterdataSource {
 	if r == nil {
 		return nil
 	}
 
 	var primary masterdataSource
-	if r.dsn != "" {
-		if store := newDBMasterdataStore(ctx, r.dsn, region.String(), r.pool); store != nil && store.Configured() {
-			primary = store
-		}
+	if source := newDatabaseMasterdataSource(r.databases[region]); source != nil {
+		primary = source
 	}
 
 	var fallback masterdataSource
@@ -209,8 +160,9 @@ func (r *masterdataResolver) build(ctx context.Context, region renderregion.Valu
 	return newRegistryMasterdataStore(r.registryURL, region.String(), source)
 }
 
-// NewController creates a mysekai Controller. If SekaiDSN is non-empty the
-// controller queries the sekai database for masterdata. AllowFallback is a
+// NewController creates a mysekai Controller. A region with an entry in
+// Databases reads its master tables from the sekai database through that
+// row store (the render provider's). AllowFallback is a
 // legacy/dev escape hatch for reading JSON files from LocalDir; production
 // should keep it disabled so DB gaps are visible instead of hidden by files.
 func NewController(drawingClient *drawing.HarukiDrawingClient, snapshot snapshot.Snapshot, defaultRegion renderregion.Value, assetHelper *assets.AssetHelper, mdOpts MasterdataOptions) *Controller {
@@ -362,9 +314,9 @@ func (c *Controller) Close() {
 	c.resolver.Close()
 }
 
-// ResetMasterdataCache invalidates every cached MySekai masterdata table for
-// every resolved region. Existing database connections remain open so active
-// requests are not interrupted; the next lookup reloads the full table.
+// ResetMasterdataCache invalidates the registry and local file tables cached
+// for every resolved region; the next lookup reloads them. The database rows
+// belong to the render provider, which the same refresh resets first.
 func (c *Controller) ResetMasterdataCache() {
 	if c == nil || c.resolver == nil {
 		return

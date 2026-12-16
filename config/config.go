@@ -431,7 +431,6 @@ func ApplyEnvOverrides(cfg *Config) error {
 	envStr("HARUKI_SEKAI_DB_URL", &cfg.Sekai.DBURL)
 	envBool("HARUKI_SEKAI_AUTO_MIGRATE", &cfg.Sekai.AutoMigrate)
 	envPool("HARUKI_SEKAI_DB", &cfg.Sekai.Pool)
-	envPool("HARUKI_SEKAI_MYSEKAI_DB", &cfg.Sekai.MySekaiPool)
 	envPool("HARUKI_SEKAI_PROVIDER_DB", &cfg.Sekai.ProviderPool)
 	envBool("HARUKI_SEKAI_DB_SYNC_ENABLED", &cfg.Sekai.RemoteSync.Enabled)
 	envStr("HARUKI_SEKAI_DB_SYNC_SOURCE_DB_TYPE", &cfg.Sekai.RemoteSync.SourceDBType)
@@ -752,9 +751,8 @@ type SekaiConfig struct {
 	// Pool bounds the main ent client (default 16: master loads hold a
 	// connection for up to ~2 s, so a small cap would queue command queries).
 	Pool dbpool.Config `yaml:"pool"`
-	// MySekaiPool bounds each region's MySekai masterdata store (default 3).
-	MySekaiPool dbpool.Config `yaml:"mysekai_pool"`
-	// ProviderPool bounds each region's render provider raw-row pool (default 1).
+	// ProviderPool bounds each region's render provider raw-row pool, which
+	// also serves the MySekai master tables (default 3).
 	ProviderPool dbpool.Config         `yaml:"provider_pool"`
 	AutoMigrate  bool                  `yaml:"auto_migrate"`
 	RemoteSync   SekaiRemoteSyncConfig `yaml:"remote_sync"`

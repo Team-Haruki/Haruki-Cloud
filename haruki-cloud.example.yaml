@@ -91,8 +91,7 @@ sekai:
   db_type: "postgres"
   db_url: "host=localhost port=5432 user=haruki password=changeme dbname=haruki_sekai sslmode=disable"
   pool: {max_open: 16}          # main ent client; master loads hold a connection for up to ~2 s (env HARUKI_SEKAI_DB_MAX_OPEN, ...)
-  mysekai_pool: {max_open: 3}   # per region: MySekai masterdata store (env HARUKI_SEKAI_MYSEKAI_DB_MAX_OPEN, ...)
-  provider_pool: {max_open: 1}  # per region: render provider raw rows (env HARUKI_SEKAI_PROVIDER_DB_MAX_OPEN, ...)
+  provider_pool: {max_open: 3}  # per region: render provider raw rows, incl. MySekai tables (env HARUKI_SEKAI_PROVIDER_DB_MAX_OPEN, ...)
   auto_migrate: false # SekaiAPI owns masterdata DB schema; enable only for local/dev bootstrap
   remote_sync:
     enabled: false

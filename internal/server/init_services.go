@@ -233,7 +233,6 @@ func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logge
 		},
 		SekaiDBType:       harukiConfig.Cfg.Sekai.DBType,
 		SekaiDSN:          harukiConfig.Cfg.Sekai.DBURL,
-		SekaiMySekaiPool:  harukiConfig.Cfg.Sekai.MySekaiDBPool(),
 		SekaiProviderPool: harukiConfig.Cfg.Sekai.ProviderDBPool(),
 		UserSnapshot: renderapp.UserSnapshotConfig{
 			Provider:      harukiConfig.Cfg.PJSKRender.UserSnapshot.Provider,

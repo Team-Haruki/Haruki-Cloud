@@ -40,8 +40,7 @@ func TestConvertRecipeRegistryAndDatabaseAcrossRegions(t *testing.T) {
 	resolver := &masterdataResolver{cache: make(map[string]masterdataSource)}
 	defer resolver.Close()
 	for i, region := range []string{"jp", "en"} {
-		store := newTestDBMasterdataStore(t)
-		store.region = region
+		store := newTestProviderRows(t, renderregion.Normalize(region))
 		_, err := store.db.Exec(`CREATE TABLE resourceboxes (
 			id INTEGER PRIMARY KEY AUTOINCREMENT, game_id INTEGER, server_region TEXT,
 			resource_box_purpose TEXT, details TEXT
@@ -59,7 +58,7 @@ func TestConvertRecipeRegistryAndDatabaseAcrossRegions(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		resolver.cache[region] = newRegistryMasterdataStore(server.URL, region, store)
+		resolver.cache[region] = newRegistryMasterdataStore(server.URL, region, store.source())
 	}
 	controller := (&Controller{resolver: resolver, defaultRegion: renderregion.JP}).WithContext(context.Background())
 	for i, region := range []string{"jp", "en", "jp"} {

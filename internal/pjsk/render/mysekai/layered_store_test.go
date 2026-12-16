@@ -118,11 +118,11 @@ func TestLayeredMasterdataSourceQueriesPrimaryOnceOnMiss(t *testing.T) {
 func TestResolverBuildsLayeredSourceOnlyWithFallbackFlag(t *testing.T) {
 	root := t.TempDir()
 	withFlag := newMasterdataResolver(MasterdataOptions{LocalDir: root, AllowFallback: true})
-	if _, ok := withFlag.build(context.Background(), "jp").(*localMasterdataStore); !ok {
-		t.Fatalf("no DSN with fallback should build a local store")
+	if _, ok := withFlag.build("jp").(*localMasterdataStore); !ok {
+		t.Fatalf("no database with fallback should build a local store")
 	}
 	withoutFlag := newMasterdataResolver(MasterdataOptions{LocalDir: root})
-	if got := withoutFlag.build(context.Background(), "jp"); got != nil {
-		t.Fatalf("no DSN without fallback must build nothing, got %T", got)
+	if got := withoutFlag.build("jp"); got != nil {
+		t.Fatalf("no database without fallback must build nothing, got %T", got)
 	}
 }

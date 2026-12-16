@@ -195,7 +195,7 @@ redis:                     # Redis 连接
 
 pjsk:                      # PJSK 数据库
   db_url: "..."
-  pool: {}                 # 连接池（每个 ent 客户端和 sekai 原生池都有）：max_open / max_idle（缺省等于 max_open）/ conn_max_lifetime 30m / conn_max_idle_time 5m；默认 max_open：pjsk 10、users 8、bot 10、censor 4、chunithm 各 4、sekai 16（另有每区服 mysekai_pool 3、provider_pool 1）。五区服时单进程最多 84 个连接（含 image_cache 索引池 8，由 `pjsk_render.image_cache.pg_max_open` 设定，其余参数同样取上述缺省值，统计项名为 `image_cache`），远低于与 tracker 共用的 PG max_connections 200；统计见诊断监听 /debug/vars 的 db_pools
+  pool: {}                 # 连接池（每个 ent 客户端和 sekai 原生池都有）：max_open / max_idle（缺省等于 max_open）/ conn_max_lifetime 30m / conn_max_idle_time 5m；默认 max_open：pjsk 10、users 8、bot 10、censor 4、chunithm 各 4、sekai 16（另有每区服 provider_pool 3）。五区服时单进程最多 79 个连接（含 image_cache 索引池 8，由 `pjsk_render.image_cache.pg_max_open` 设定，其余参数同样取上述缺省值，统计项名为 `image_cache`），远低于与 tracker 共用的 PG max_connections 200；统计见诊断监听 /debug/vars 的 db_pools
 pjsk_render:               # 渲染引擎配置
   drawing:
     base_url: ""           # Drawing API 地址
@@ -210,7 +210,7 @@ pjsk_render:               # 渲染引擎配置
 
 sekai:                     # Sekai Masterdata 数据库
   db_url: "..."
-  pool: {}                 # 主 ent 客户端（默认 16）；mysekai_pool / provider_pool 为每区服的原生池
+  pool: {}                 # 主 ent 客户端（默认 16）；provider_pool 为每区服 render provider 原始行存储的原生池，MySekai master 表也经它读取
   remote_sync: {}          # 可选：从远程维护的 PostgreSQL masterdata DB 定期同步到本地库（pg_dump + 单事务 pg_restore）；后台每次同步成功后重置 render 全部区服的 masterdata 缓存并后台重新加载索引，失败时保留缓存
 
 chunithm:                  # CHUNITHM（两个独立数据库）
@@ -570,7 +570,7 @@ Bot 的 `phase_stats` 表示互不重叠的顶层阶段，可与 `server_duratio
 | 请求与指令解析 | `request.*`、`command.context_build`、`command.match`、`command.parse` |
 | 运行时与绑定 | `runtime.*`、`binding.*`、`target.resolve` |
 | 用户快照 | `snapshot.*`、`toolbox.http`、`toolbox.decompress`、`mysekai.snapshot_*` |
-| 数据库与主数据等待 | `db.query`、`db.mutate`、`masterdata.cachefill_*`、`mysekai.provider_*` |
+| 数据库与主数据等待 | `db.query`、`db.mutate`、`masterdata.cachefill_*`、`mysekai.provider_*`、`mysekai.masterdata_unavailable`（MySekai 某张 DB 表本次请求未能读到） |
 | 卡组与歌曲数据准备 | `deck.userdata_*`、`deck.music_meta_lookup`、`music.achievement_*` |
 | 资源读取 | `asset.store_get`、`asset.read_file`、`asset.store_stat`、`asset.stat`、`asset.store_directory_wait` |
 | 绘图与图片结果 | `drawing.*`、`image.result_url`、`image.result_bytes`、`image.*` |
@@ -677,7 +677,7 @@ Toolbox 在内容变化时推进 `upload_time`，Cloud 沿用该值标识版本�
 
 registry 轮询循环每轮先读 sekai 库的 `master_ingest_version`（ingest 服务写入，状态为 ok 的 contentHash）：第一次观察到的 hash 记为缓存当前所持版本（第一次观察时 hash 未知，例如 Cloud 在 ingest 进行中启动，则记为未知，之后第一次读到 hash 即重置）；此后 hash 变化即重置该区服（`ingest_changed`）。registry 指针变化触发的立即重置和 settle 跟进重置在执行前都比较该 hash，与缓存所持版本相同则跳过（日志 `masterdata cache reset skipped`）；hash 未知（无原始连接池、表不存在、ingest 非 ok 状态）时按原逻辑重置。每次重置后会在后台异步重新加载该区服的索引。
 
-`sekai.remote_sync` 的后台循环在 render runtime 构建之后启动（初始同步仍在 Sekai 客户端初始化之前执行），每次 pg_restore 成功后调用 `App.ResetMasterdataCaches`：无条件重置每个区服的 provider 缓存以及 MySekai、库存控制器的整表缓存（日志 reason 为 `remote_sync`），并在后台重新加载索引；registry 轮询循环运行时，该次重置读到的 ingest hash 会记为缓存所持版本，轮询不会对同一变化再重置一次。未配置 registry URL 的节点也依靠这条路径刷新缓存。
+`sekai.remote_sync` 的后台循环在 render runtime 构建之后启动（初始同步仍在 Sekai 客户端初始化之前执行），每次 pg_restore 成功后调用 `App.ResetMasterdataCaches`：无条件重置每个区服的 provider 缓存（含 MySekai 经 provider 读取的 DB 表）以及 MySekai 的 registry/本地文件缓存、库存控制器的整表缓存（日志 reason 为 `remote_sync`），并在后台重新加载索引；registry 轮询循环运行时，该次重置读到的 ingest hash 会记为缓存所持版本，轮询不会对同一变化再重置一次。未配置 registry URL 的节点也依靠这条路径刷新缓存。
 
 HTTP 监听建立后（fiber OnListen 钩子），各区服的卡牌索引和相关小表在后台预热，预热不阻塞就绪，并发上限为 2 个区服，与重置后的重新加载共用同一个名额。
 

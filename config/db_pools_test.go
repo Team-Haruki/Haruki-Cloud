@@ -17,7 +17,6 @@ func TestDBPoolDefaults(t *testing.T) {
 		want int
 	}{
 		{"sekai", cfg.Sekai.DBPool(), DefaultSekaiPoolMaxOpen},
-		{"mysekai", cfg.Sekai.MySekaiDBPool(), DefaultSekaiMySekaiPoolMaxOpen},
 		{"provider", cfg.Sekai.ProviderDBPool(), DefaultSekaiProviderPoolMaxOpen},
 		{"pjsk", cfg.PJSK.DBPool(), DefaultPJSKPoolMaxOpen},
 		{"users", cfg.UsersDB.DBPool(), DefaultUsersPoolMaxOpen},
@@ -35,8 +34,8 @@ func TestDBPoolDefaults(t *testing.T) {
 	}
 	// Keep the documented worst case (five regions, image cache index 8)
 	// well under the shared PostgreSQL max_connections of 200.
-	worst := total + 4*(DefaultSekaiMySekaiPoolMaxOpen+DefaultSekaiProviderPoolMaxOpen) + 8
-	if worst != 84 {
+	worst := total + 4*DefaultSekaiProviderPoolMaxOpen + 8
+	if worst != 79 {
 		t.Fatalf("documented pool total changed: %d (update db_pools.go and the example config)", worst)
 	}
 }
@@ -47,7 +46,7 @@ func TestDBPoolFromYAMLAndEnv(t *testing.T) {
   pool:
     max_open: 20
     conn_max_idle_time: 2m
-  mysekai_pool:
+  provider_pool:
     max_open: 2
 pjsk:
   pool:
@@ -73,10 +72,7 @@ chunithm:
 	if got := cfg.Sekai.DBPool(); got.MaxOpen != 20 || got.MaxIdle != 20 || got.ConnMaxIdleTime != 2*time.Minute || got.ConnMaxLifetime != dbpool.DefaultConnMaxLifetime {
 		t.Fatalf("sekai pool = %+v", got)
 	}
-	if got := cfg.Sekai.MySekaiDBPool(); got.MaxOpen != 2 {
-		t.Fatalf("mysekai pool = %+v", got)
-	}
-	if got := cfg.Sekai.ProviderDBPool(); got.MaxIdle != -1 || got.MaxOpen != DefaultSekaiProviderPoolMaxOpen {
+	if got := cfg.Sekai.ProviderDBPool(); got.MaxIdle != -1 || got.MaxOpen != 2 {
 		t.Fatalf("provider pool = %+v", got)
 	}
 	if got := cfg.PJSK.DBPool(); got.MaxOpen != 6 || got.MaxIdle != 3 {

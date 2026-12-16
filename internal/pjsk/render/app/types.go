@@ -84,10 +84,9 @@ type Config struct {
 	LocalMasterdata           LocalMasterdataConfig
 	MasterdataRegistry        MasterdataRegistryConfig
 	SekaiDBType               string
-	SekaiDSN                  string // sekai DB DSN — when set, mysekai reads masterdata from DB instead of local files
-	// SekaiMySekaiPool and SekaiProviderPool bound the per-region raw sekai
-	// pools opened from SekaiDSN (mysekai masterdata store, render provider).
-	SekaiMySekaiPool         dbpool.Config
+	SekaiDSN                  string // sekai DB DSN for the render provider's raw-row store (MySekai tables, forwarded rows)
+	// SekaiProviderPool bounds the per-region raw sekai pool the render
+	// provider opens from SekaiDSN; the MySekai controller reads through it.
 	SekaiProviderPool        dbpool.Config
 	UserSnapshot             UserSnapshotConfig
 	MusicMetaRefreshInterval time.Duration

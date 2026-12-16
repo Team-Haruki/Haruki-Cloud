@@ -1,17 +1,11 @@
-//lint:file-ignore SA1012 Coverage tests intentionally exercise nil-context fallback behavior.
-
 package mysekai
 
 import (
-	"context"
-	"database/sql"
 	stdjson "encoding/json"
-	"haruki-cloud/internal/core/dbpool"
-	"haruki-cloud/internal/i18n"
 	"reflect"
 	"testing"
 
-	_ "github.com/mattn/go-sqlite3"
+	"haruki-cloud/internal/i18n"
 )
 
 func TestConversionHelpersCoverSupportedRepresentations(t *testing.T) {
@@ -224,104 +218,5 @@ func testFixtureGroupingAndAvailabilityHelpers(t *testing.T) {
 	}
 	if !isMusicAvailableNow([]map[string]any{{"startAt": 10, "endAt": 20}}, 15) || isMusicAvailableNow([]map[string]any{{"startAt": 10, "endAt": 20}}, 21) {
 		t.Fatal("music availability mismatch")
-	}
-}
-
-func TestDBMasterdataStoreDefensiveAndConversionBranches(t *testing.T) {
-	testNilAndConfiguredDBMasterdataStore(t)
-	testBrokenDBMasterdataStore(t)
-	testDBMasterdataConversionHelpers(t)
-}
-
-func testNilAndConfiguredDBMasterdataStore(t *testing.T) {
-	t.Helper()
-	testNilDBMasterdataStore(t)
-	testConfiguredDBMasterdataStore(t)
-}
-
-func testNilDBMasterdataStore(t *testing.T) {
-	t.Helper()
-	var nilStore *dbMasterdataStore
-	if nilStore.Configured() || nilStore.WithContext(context.Background()) != nil || nilStore.contextOrBackground() == nil {
-		t.Fatal("nil db store defensive behavior mismatch")
-	}
-	nilStore.resetCache()
-	nilStore.Close()
-	if nilStore.loadList("musics.json") != nil || len(nilStore.loadMapByID("musics.json")) != 0 || nilStore.loadObject("x", nil) {
-		t.Fatal("nil db store load behavior mismatch")
-	}
-	if newDBMasterdataStore(context.Background(), " ", "jp", dbpool.Config{}) != nil {
-		t.Fatal("blank DSN should not configure a DB store")
-	}
-}
-
-func testConfiguredDBMasterdataStore(t *testing.T) {
-	t.Helper()
-	store := newTestDBMasterdataStore(t)
-	if !store.Configured() || store.WithContext(nil) == nil || store.contextOrBackground() == nil {
-		t.Fatal("configured DB store behavior mismatch")
-	}
-	if store.loadList("unknown.json") != nil {
-		t.Fatal("unknown masterdata filename should not query a table")
-	}
-	if got := store.loadList("musics.json"); len(got) != 1 {
-		t.Fatalf("cold load = %+v", got)
-	}
-	if got := store.loadList("musics.json"); len(got) != 1 {
-		t.Fatalf("cached load = %+v", got)
-	}
-	if got := store.loadMapByID("musics.json"); len(got) != 1 || stringValue(got[1]["title"]) != "Test Song" {
-		t.Fatalf("cold map = %+v", got)
-	}
-	if got := store.loadMapByID("musics.json"); len(got) != 1 {
-		t.Fatalf("cached map = %+v", got)
-	}
-
-	withoutCache := *store
-	withoutCache.cache = nil
-	if withoutCache.loadList("musics.json") != nil || len(withoutCache.loadMapByID("musics.json")) != 0 {
-		t.Fatal("store without cache should not load data")
-	}
-	withoutDB := *store
-	withoutDB.db = nil
-	if withoutDB.Configured() || withoutDB.loadList("musics.json") != nil || len(withoutDB.loadMapByID("musics.json")) != 0 {
-		t.Fatal("store without DB should not load data")
-	}
-}
-
-func testBrokenDBMasterdataStore(t *testing.T) {
-	t.Helper()
-	brokenDB, err := sql.Open("sqlite3", ":memory:")
-	if err != nil {
-		t.Fatalf("open broken DB: %v", err)
-	}
-	broken := &dbMasterdataStore{db: brokenDB, region: "jp", cache: &dbMasterdataCache{lists: map[string][]map[string]any{}, mapsByID: map[string]map[int]map[string]any{}}}
-	if got := broken.loadList("musics.json"); got != nil {
-		t.Fatalf("querying a missing table = %+v", got)
-	}
-	broken.Close()
-}
-
-func testDBMasterdataConversionHelpers(t *testing.T) {
-	t.Helper()
-	if mapColumnName("id") != "" || mapColumnName("game_id") != "id" || mapColumnName("server_region") != "" || mapColumnName("my_field_name") != "myFieldName" {
-		t.Fatal("mapColumnName mismatch")
-	}
-	if snakeToCamel("") != "" || snakeToCamel("already") != "already" || snakeToCamel("my__field") != "myField" {
-		t.Fatal("snakeToCamel mismatch")
-	}
-	if got := normalizeValue([]byte(`{"id":9007199254740993}`), nil, 0); got == nil {
-		t.Fatal("normalizeValue valid JSON returned nil")
-	}
-	if got := normalizeValue([]byte("plain text"), nil, 0); got != "plain text" {
-		t.Fatalf("normalizeValue text = %#v", got)
-	}
-	if got := normalizeValue(int64(7), nil, 0); got != int64(7) {
-		t.Fatalf("normalizeValue integer = %#v", got)
-	}
-	type marker struct{ Value int }
-	m := marker{Value: 1}
-	if got := normalizeValue(m, nil, 0); got != m {
-		t.Fatalf("normalizeValue default = %#v", got)
 	}
 }

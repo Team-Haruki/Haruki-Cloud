@@ -61,19 +61,6 @@ func New(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Client, cfg Config) *Ap
 	localMasterdataFallback := dependencies.localMasterdataFallback
 	localMasterdataDir := dependencies.localMasterdataDir
 	inventoryMasterdataDir := dependencies.inventoryMasterdataDir
-	mysekaiController := mysekai.NewController(drawingClient, snapshotService, cfg.DefaultRegion, assetHelper, mysekai.MasterdataOptions{
-		RegistryURL:                       resolveMasterdataRegistryURL(cfg),
-		SekaiDSN:                          cfg.SekaiDSN,
-		SekaiPool:                         cfg.SekaiMySekaiPool,
-		LocalDir:                          localMasterdataDir,
-		AllowFallback:                     localMasterdataFallback && cfg.LocalMasterdata.AllowFallback,
-		AssetReader:                       dependencies.assetReader,
-		AssetHosts:                        cfg.AssetHosts,
-		HousingCompetitionStatsCachePath:  cfg.MySekaiHousingCompetitionCachePath,
-		HousingCompetitionCacheStore:      cfg.MySekaiHousingCompetitionCacheStore,
-		HousingCompetitionStatsCacheKey:   cfg.MySekaiHousingCompetitionCacheKey,
-		HousingCompetitionRefreshInterval: cfg.MySekaiHousingCompetitionRefreshInterval,
-	})
 	inventoryController := inventory.NewController(drawingClient, assetHelper, snapshotService, cfg.DefaultRegion, inventory.MasterdataOptions{
 		Sekai:    sekaiClient,
 		LocalDir: inventoryMasterdataDir,
@@ -106,6 +93,18 @@ func New(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Client, cfg Config) *Ap
 	vliveController := databaseControllers.virtual
 	masterProvider := databaseControllers.provider
 	providersByRegion := databaseControllers.providers
+	mysekaiController := mysekai.NewController(drawingClient, snapshotService, cfg.DefaultRegion, assetHelper, mysekai.MasterdataOptions{
+		RegistryURL:                       resolveMasterdataRegistryURL(cfg),
+		Databases:                         mysekaiDatabases(providersByRegion),
+		LocalDir:                          localMasterdataDir,
+		AllowFallback:                     localMasterdataFallback && cfg.LocalMasterdata.AllowFallback,
+		AssetReader:                       dependencies.assetReader,
+		AssetHosts:                        cfg.AssetHosts,
+		HousingCompetitionStatsCachePath:  cfg.MySekaiHousingCompetitionCachePath,
+		HousingCompetitionCacheStore:      cfg.MySekaiHousingCompetitionCacheStore,
+		HousingCompetitionStatsCacheKey:   cfg.MySekaiHousingCompetitionCacheKey,
+		HousingCompetitionRefreshInterval: cfg.MySekaiHousingCompetitionRefreshInterval,
+	})
 
 	aliasService := cfg.Aliases
 	if aliasService == nil {
@@ -342,6 +341,25 @@ func (c *appDatabaseControllers) configureRegionProvider(sekaiClient *sekaiDB.Cl
 	skController.RegisterEventSource(eventAdapter)
 	c.stamps.RegisterSource(stamp.NewProviderAdapter(regionProvider))
 	c.virtual.RegisterSource(vlive.NewProviderAdapter(regionProvider))
+}
+
+// mysekaiDatabases hands each region's provider row store to the MySekai
+// controller, so MySekai reads its master tables through the same
+// connection, shared fills and ingest reset as the other row consumers.
+// Regions whose provider has no database are left out.
+func mysekaiDatabases(providers map[renderregion.Value]provider.MasterDataProvider) map[renderregion.Value]mysekai.DatabaseMasterdata {
+	databases := make(map[renderregion.Value]mysekai.DatabaseMasterdata, len(providers))
+	for region, src := range providers {
+		if src == nil {
+			continue
+		}
+		rows, ok := src.MySekai().(mysekai.DatabaseMasterdata)
+		if !ok || rows == nil || !rows.DatabaseConfigured() {
+			continue
+		}
+		databases[renderregion.WithDefault(region)] = rows
+	}
+	return databases
 }
 
 func newAppDeckController(cardProvider deck.CardSource, eventProvider deck.EventSource, drawingClient *drawing.HarukiDrawingClient, assetHelper *assets.AssetHelper, snapshotService snapshot.Snapshot, cfg Config) *deck.Controller {

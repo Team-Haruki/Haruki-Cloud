@@ -202,15 +202,16 @@ func TestBirthdayPartyCharacterNameJoinsLatinNames(t *testing.T) {
 	}
 }
 
-func TestDBMasterdataStoreServesBirthdayPartyTables(t *testing.T) {
-	store := newTestDBMasterdataStore(t)
+func TestDatabaseSourceServesBirthdayPartyTables(t *testing.T) {
+	rows := newTestProviderRows(t, renderregion.JP)
+	store := rows.source()
 	for _, stmt := range []string{
 		`CREATE TABLE birthdayparties (id INTEGER PRIMARY KEY AUTOINCREMENT, game_id INTEGER, server_region TEXT, game_character_unit_id INTEGER, start_at INTEGER, birthday_start_at INTEGER, closed_at INTEGER)`,
 		`INSERT INTO birthdayparties (game_id, server_region, game_character_unit_id, start_at, birthday_start_at, closed_at) VALUES (1, 'jp', 6, 1759330800000, 1759590000000, 1759849199000), (1, 'cn', 6, 1, 2, 3)`,
 		`CREATE TABLE birthdaypartydeliverytotalrewards (id INTEGER PRIMARY KEY AUTOINCREMENT, game_id INTEGER, server_region TEXT, birthday_party_id INTEGER, requirement INTEGER)`,
 		`INSERT INTO birthdaypartydeliverytotalrewards (game_id, server_region, birthday_party_id, requirement) VALUES (45, 'jp', 1, 380), (46, 'jp', 1, 400)`,
 	} {
-		if _, err := store.db.ExecContext(context.Background(), stmt); err != nil {
+		if _, err := rows.db.ExecContext(context.Background(), stmt); err != nil {
 			t.Fatalf("%s: %v", stmt, err)
 		}
 	}

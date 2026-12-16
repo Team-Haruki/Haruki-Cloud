@@ -6,6 +6,7 @@ import (
 
 	"haruki-cloud/api"
 	"haruki-cloud/config"
+	ent "haruki-cloud/database/bot"
 	"haruki-cloud/database/bot/user"
 	"haruki-cloud/internal/i18n"
 
@@ -21,6 +22,26 @@ type authResponseError struct {
 	// replay marks a consumed nonce, reported as a replay rather than a
 	// failed login.
 	replay bool
+	// reason is the internal cause reported to security events when it is
+	// more specific than the client-facing message (for example which
+	// credential check failed, which the response deliberately hides).
+	reason string
+}
+
+// eventReason is the security-event reason of a rejection.
+func (e *authResponseError) eventReason() string {
+	if e.reason != "" {
+		return e.reason
+	}
+	return e.message
+}
+
+// credentialRejected is the uniform reply to every credential failure: an
+// unknown bot, a malformed or forged credential token, a token issued to
+// another bot and a wrong credential all look the same to the client, so the
+// response does not reveal which bot ids exist.
+func credentialRejected(reason string) *authResponseError {
+	return &authResponseError{status: fiber.StatusBadRequest, message: ErrAuthFailed, reason: reason}
 }
 
 type authenticatedBot struct {
@@ -44,23 +65,26 @@ func (h *UserHandler) authenticateBot(ctx context.Context, botID int, botIDStrin
 		Where(user.BotIDEQ(botID)).
 		Only(ctx)
 	if err != nil {
-		return authenticatedBot{}, &authResponseError{status: fiber.StatusBadRequest, message: ErrAuthFailed}
+		if !ent.IsNotFound(err) {
+			return authenticatedBot{}, &authResponseError{status: fiber.StatusInternalServerError}
+		}
+		return authenticatedBot{}, credentialRejected("unknown bot")
 	}
 	decoded, err := parseCredentialJWT(credential, config.Cfg.HarukiBotDB.CredentialSignToken)
 	if err != nil || !decoded.Valid {
-		return authenticatedBot{}, &authResponseError{status: fiber.StatusBadRequest, message: ErrInvalidCredential}
+		return authenticatedBot{}, credentialRejected("invalid credential token")
 	}
 	claims, ok := decoded.Claims.(jwt.MapClaims)
 	if !ok {
-		return authenticatedBot{}, &authResponseError{status: fiber.StatusBadRequest, message: ErrInvalidCredential}
+		return authenticatedBot{}, credentialRejected("invalid credential claims")
 	}
 	tokenBotID, _ := claims["bot_id"].(string)
 	tokenCredential, _ := claims["credential"].(string)
 	if tokenBotID != botIDString {
-		return authenticatedBot{}, &authResponseError{status: fiber.StatusBadRequest, message: ErrBotIDMismatch}
+		return authenticatedBot{}, credentialRejected("credential issued to another bot")
 	}
 	if !verifyCredential(u.Credential, tokenCredential) {
-		return authenticatedBot{}, &authResponseError{status: fiber.StatusBadRequest, message: ErrAuthFailed}
+		return authenticatedBot{}, credentialRejected("credential mismatch")
 	}
 	banned, err := ownerIsGloballyBanned(ctx, h.svc.globalBanChecker, u.OwnerUserID)
 	if err != nil {

@@ -46,8 +46,10 @@ func (h *UserHandler) AuthV3(c fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).SendString(ErrSecureChannelMissing)
 	}
 
-	// 速率限制：每 bot_id 每分钟最多 RateLimitAuth 次。
-	allowed, rlErr := h.svc.checkRateLimit(ctx, "auth", botIDStr, RateLimitAuth, RateLimitAuthTTL)
+	// 速率限制：每个来源 IP 对每个 bot_id 每分钟最多 RateLimitAuth 次。按 (IP, bot_id)
+	// 计数，其他来源的垃圾登录不会耗尽这个 bot 自己的配额；单个来源的反复失败
+	// 由登录 IP 封禁兜底。
+	allowed, rlErr := h.svc.checkRateLimit(ctx, "auth", authRateLimitIdentifier(c.IP(), botIDStr), RateLimitAuth, RateLimitAuthTTL)
 	if rlErr != nil {
 		return c.SendStatus(fiber.StatusInternalServerError)
 	}
@@ -70,7 +72,7 @@ func (h *UserHandler) AuthV3(c fiber.Ctx) error {
 	if authErr != nil {
 		h.reportSecurity(ctx, secevent.Event{
 			Kind: secevent.KindAuthFailed, BotID: botIDStr, BuildID: payload.BuildID,
-			ClientVersion: payload.ClientVersion, SourceIP: c.IP(), Reason: authErr.message, Enforced: true,
+			ClientVersion: payload.ClientVersion, SourceIP: c.IP(), Reason: authErr.eventReason(), Enforced: true,
 		})
 		markLoginFailure(c, authErr, authban.ReasonAuthFailed)
 		return sendAuthResponseError(c, authErr)
@@ -139,7 +141,18 @@ func authFailureEvent(botID, sourceIP string, authErr *authResponseError) seceve
 	if authErr.replay {
 		kind = secevent.KindReplayDetected
 	}
-	return secevent.Event{Kind: kind, BotID: botID, SourceIP: sourceIP, Reason: authErr.message, Enforced: true}
+	return secevent.Event{Kind: kind, BotID: botID, SourceIP: sourceIP, Reason: authErr.eventReason(), Enforced: true}
+}
+
+// authRateLimitIdentifier keys the login rate limit on the source address and
+// the bot id together. Keying on the bot id alone let any client that knows
+// the server public key lock a bot out of its own re-login. Without a source
+// address (never the case behind Fiber) the bot id alone is used.
+func authRateLimitIdentifier(sourceIP, botID string) string {
+	if sourceIP == "" {
+		return botID
+	}
+	return sourceIP + ":" + botID
 }
 
 // markLoginFailure reports a rejection to the login IP ban. Only rejections
@@ -249,6 +262,11 @@ func (h *UserHandler) decodeAuthPayloadV3(ctx context.Context, c fiber.Ctx, botI
 	return payload, nil
 }
 
+// authV3NonceTTL 是已消费 nonce 的保留时长。时间戳可在 now±MaxAuthTimestampAge
+// 内被接受，一条时间戳偏向未来的请求最晚在首次消费后 2×MaxAuthTimestampAge 时仍然
+// 新鲜，因此 nonce 至少要保留这么久，否则过期后可以原样重放。
+const authV3NonceTTL = 2 * MaxAuthTimestampAge * time.Second
+
 // consumeNonceV3 以 bot_id + nonce 为键做一次性消费。使用 INCR 判定首次出现，
 // 判定与写入是同一条原子操作，并发重放不会同时通过。
 func (s *UserService) consumeNonceV3(ctx context.Context, botID string, nonceHex string) (bool, error) {
@@ -260,7 +278,7 @@ func (s *UserService) consumeNonceV3(ctx context.Context, botID string, nonceHex
 	if count != 1 {
 		return false, nil
 	}
-	if err := s.redisStore.Expire(ctx, key, MaxAuthTimestampAge*time.Second); err != nil {
+	if err := s.redisStore.Expire(ctx, key, authV3NonceTTL); err != nil {
 		// 没有 TTL 的 nonce 会永久占位；清掉它让客户端下次重试能通过。
 		_ = s.redisStore.Del(ctx, key)
 		return false, fmt.Errorf("set nonce expiry: %w", err)

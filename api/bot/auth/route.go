@@ -40,7 +40,7 @@ func RegisterBotRoutesWithBanChecker(app *fiber.App, dbClient *ent.Client, redis
 // set of collaborators.
 func RegisterBotRoutesWithOptions(app *fiber.App, dbClient *ent.Client, redisClient *redis.Client, opts BotAuthOptions) {
 	registerUserRoutes(app, dbClient, redisClient, opts)
-	registerInternalRoutes(app, dbClient, redisClient, opts.BanChecker)
+	registerInternalRoutes(app, dbClient, redisClient, opts)
 	registerIPBanAdminRoutes(app, opts.IPBan)
 	registerStatisticsRoutes(app, dbClient)
 }

@@ -107,6 +107,15 @@ func VerifyBotSessionTokenWithPolicy(ctx context.Context, redisClient *redis.Cli
 	return checkSessionPolicy(ctx, policy, reporter, claims)
 }
 
+// CheckBotSessionPolicy re-checks the build identity pinned in an already
+// verified session token (`bid`, `cv` claims) against the policy revocations.
+// Every session check (command routes, manifest, internal verify-session)
+// shares it so a revoked bot, version or build is refused everywhere. A nil
+// policy or an unavailable policy passes.
+func CheckBotSessionPolicy(ctx context.Context, policy SessionPolicy, reporter secevent.Reporter, botID, clientVersion, buildID string) *BotSessionFailure {
+	return checkSessionPolicy(ctx, policy, reporter, botSessionClaims{botID: botID, clientVersion: clientVersion, buildID: buildID})
+}
+
 func checkSessionPolicy(ctx context.Context, policy SessionPolicy, reporter secevent.Reporter, claims botSessionClaims) *BotSessionFailure {
 	finish := commandtrace.MeasureOperation(ctx, "session.policy_check")
 	defer finish()

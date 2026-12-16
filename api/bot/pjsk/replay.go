@@ -15,8 +15,8 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// defaultReplayWindow is the accepted timestamp skew and single-use nonce TTL
-// when no window is configured.
+// defaultReplayWindow is the accepted timestamp skew when no window is
+// configured; consumed nonces are kept for twice the window (see nonceTTL).
 const defaultReplayWindow = 5 * time.Minute
 
 var replayGuardLogger = logger.NewLoggerFromGlobal("ReplayGuard")
@@ -90,6 +90,13 @@ func (g *replayGuard) allowIfPresent(ctx context.Context, botID string, timestam
 	return g.check(ctx, botID, timestamp, nonce, false)
 }
 
+// nonceTTL is how long a consumed nonce is remembered. A timestamp is fresh
+// within now±window, so a future-dated request is still fresh up to 2×window
+// after its first use; forgetting the nonce sooner would let it be replayed.
+func (g *replayGuard) nonceTTL() time.Duration {
+	return 2 * g.window
+}
+
 func (g *replayGuard) check(ctx context.Context, botID string, timestamp int64, nonce string, requireNonce bool) bool {
 	finish := commandtrace.MeasureOperation(ctx, "request.replay_check")
 	defer finish()
@@ -123,7 +130,7 @@ func (g *replayGuard) check(ctx context.Context, botID string, timestamp int64, 
 
 	sum := sha256.Sum256([]byte(nonce))
 	key := "haruki:bot:nonce:" + hex.EncodeToString(sum[:])
-	stored, err := g.nonces.storeNonce(ctx, key, g.window)
+	stored, err := g.nonces.storeNonce(ctx, key, g.nonceTTL())
 	if err != nil {
 		return true // fail open on store error
 	}

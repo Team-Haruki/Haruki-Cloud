@@ -109,10 +109,11 @@ func TestReplayGuardNonceIsSingleUse(t *testing.T) {
 	if guard.allow(context.Background(), "", request) {
 		t.Fatal("second use of the same nonce must be rejected as a replay")
 	}
-	// The stored nonce carries the window as its TTL, so by the time it
-	// expires the timestamp check rejects the request instead.
-	if ttl := server.TTL("haruki:bot:nonce:" + noncesKeyHashForTest(request.Nonce)); ttl <= 0 || ttl > defaultReplayWindow {
-		t.Fatalf("nonce TTL = %v, want (0, %v]", ttl, defaultReplayWindow)
+	// The stored nonce lives for twice the window, so by the time it expires
+	// the timestamp check rejects the request instead, even for a request
+	// stamped up to one window in the future.
+	if ttl := server.TTL("haruki:bot:nonce:" + noncesKeyHashForTest(request.Nonce)); ttl <= 0 || ttl > 2*defaultReplayWindow {
+		t.Fatalf("nonce TTL = %v, want (0, %v]", ttl, 2*defaultReplayWindow)
 	}
 }
 
@@ -142,5 +143,37 @@ func TestReplayGuardAllowIfPresentChecksOnlySuppliedFields(t *testing.T) {
 	var nilGuard *replayGuard
 	if !nilGuard.allowIfPresent(ctx, "bot", now.Unix(), "push-nonce") {
 		t.Fatal("nil guard must allow everything")
+	}
+}
+
+// A future-dated request stays fresh until timestamp+window, which can be up
+// to 2×window after its first use. The nonce must be remembered that long.
+func TestReplayGuardRemembersFutureDatedNonceForWholeFreshness(t *testing.T) {
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+
+	start := time.Unix(1_700_000_000, 0)
+	current := start
+	guard := newReplayGuard(client, defaultReplayWindow, true, nil)
+	guard.now = func() time.Time { return current }
+	ctx := context.Background()
+
+	// Client clock runs ahead by almost the full window.
+	request := replayTestRequest("future-dated-nonce-0123456789", start.Add(defaultReplayWindow-time.Second).Unix())
+	if !guard.allow(ctx, "bot", request) {
+		t.Fatal("fresh future-dated request rejected")
+	}
+	key := "haruki:bot:nonce:" + noncesKeyHashForTest(request.Nonce)
+	if ttl := server.TTL(key); ttl < 2*defaultReplayWindow {
+		t.Fatalf("nonce TTL = %v, want at least %v", ttl, 2*defaultReplayWindow)
+	}
+
+	// Just past the old nonce lifetime the timestamp is still inside the window.
+	elapsed := defaultReplayWindow + time.Second
+	server.FastForward(elapsed)
+	current = start.Add(elapsed)
+	if guard.allow(ctx, "bot", request) {
+		t.Fatal("future-dated request replayed after the nonce would have expired")
 	}
 }

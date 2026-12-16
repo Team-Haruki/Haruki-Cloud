@@ -8,6 +8,7 @@ import (
 	"haruki-cloud/internal/core/secevent"
 	"time"
 
+	"haruki-cloud/api"
 	ent "haruki-cloud/database/bot"
 
 	"github.com/redis/go-redis/v9"
@@ -111,6 +112,17 @@ func (s *UserService) WithSecurityReporter(reporter secevent.Reporter) *UserServ
 func (s *InternalService) WithGlobalBanChecker(checker GlobalBanChecker) *InternalService {
 	if s != nil {
 		s.globalBanChecker = checker
+	}
+	return s
+}
+
+// WithSessionPolicy makes verify-session refuse sessions whose bot, client
+// version or build the build policy has revoked, and report them. A nil
+// policy (or a nil *buildpolicy.Store) disables the check.
+func (s *InternalService) WithSessionPolicy(policy api.SessionPolicy, reporter secevent.Reporter) *InternalService {
+	if s != nil {
+		s.sessionPolicy = policy
+		s.security = reporter
 	}
 	return s
 }

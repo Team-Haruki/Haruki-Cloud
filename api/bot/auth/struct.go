@@ -87,7 +87,7 @@ const (
 	MaxAuthV3SessionTTL = 30 * 24 * time.Hour
 
 	// Rate limit settings
-	RateLimitAuth    = 10 // 每 bot_id 每分钟最多认证 10 次
+	RateLimitAuth    = 10 // 每个来源 IP 对每个 bot_id 每分钟最多认证 10 次
 	RateLimitAuthTTL = 1  // 分钟
 )
 
@@ -95,7 +95,6 @@ const (
 
 // Messages returned to the bot program (catalog account.api.*).
 var (
-	ErrInvalidCredential    = i18n.T("account.api.credential_invalid")
 	ErrInvalidEncryptedData = i18n.T("account.api.payload_invalid")
 	ErrAuthTimestampExpired = i18n.T("account.api.auth_expired")
 	ErrBotIDMismatch        = i18n.T("account.api.bot_id_mismatch")
@@ -140,6 +139,10 @@ type InternalService struct {
 	dbClient         *ent.Client
 	redisStore       RedisKVStore
 	globalBanChecker GlobalBanChecker
+	// sessionPolicy re-checks verified sessions against build-policy
+	// revocations, like the command and manifest routes; nil = no policy.
+	sessionPolicy api.SessionPolicy
+	security      secevent.Reporter
 }
 
 type StatisticsService struct {

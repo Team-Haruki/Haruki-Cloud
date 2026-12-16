@@ -335,7 +335,7 @@ AuthV3 契约（请求体 Noise NK Message 1，响应体 Message 2，payload 均
 | 方向 | 字段 | 说明 |
 |------|------|------|
 | 请求 | `bot_id`, `credential`, `timestamp` | 与 V2 相同；timestamp 窗口 ±300s |
-| 请求 | `nonce` | 16 字节随机数的 hex（32 字符），按 bot_id + nonce 一次性消费 |
+| 请求 | `nonce` | 16 字节随机数的 hex（32 字符），按 bot_id + nonce 一次性消费；已消费的 nonce 保留 600s（2 倍窗口），时间戳偏向未来的请求在整个有效期内都无法重放 |
 | 请求 | `method`, `path` | 必须等于实际 HTTP 方法与路径，防止密文搬到其他接口 |
 | 请求 | `client_version`, `build_id` | 按构建许可策略判定，未放行或已撤销的构建会被拒绝登录（log-only 模式只记录）；已签发会话在中间件中复查撤销，见 [build-policy.cn.md](build-policy.cn.md) |
 | 请求 | `noise_key_id` | 握手所用服务端公钥 ID；为空不校验，非空必须与实际匹配 |
@@ -344,7 +344,10 @@ AuthV3 契约（请求体 Noise NK Message 1，响应体 Message 2，payload 均
 
 服务端可配置多把 Noise 静态密钥（`noise_private_key` + `noise_keys`），每把有 key_id。
 客户端可通过 `X-Haruki-Noise-Key-Id` 请求头提示所用公钥；缺省时服务端依次尝试全部密钥。
-响应头 `X-Haruki-Noise-Key-Id` 回传实际匹配的 key_id。auth 限流为每 bot_id 每分钟 10 次。
+响应头 `X-Haruki-Noise-Key-Id` 回传实际匹配的 key_id。auth 限流为每个来源 IP 对每个 bot_id
+每分钟 10 次（按 IP + bot_id 计数，其他地址的垃圾登录不会耗尽 bot 自己的配额）。bot 不存在、
+credential 无效、credential 属于其他 bot、credential 不匹配一律返回同一条 400 `认证失败`，
+不暴露 bot_id 是否存在；具体原因只记在安全事件的 `reason` 里。
 开启 `security.auth_ip_ban.enabled` 后（默认关闭），同一来源地址登录失败过多会被自动禁止登录（默认 10 分钟内 10 次封 6 小时），被封地址在
 Noise 握手之前收到明文 429 和 `Retry-After`，见 [build-policy.cn.md](build-policy.cn.md)
 “登录失败自动封禁”。
@@ -409,7 +412,7 @@ domain ∈ { "haruki-cloud/keyset/v1", "haruki-cloud/manifest/v1", "haruki-cloud
      重复投递（同时间 → 拒绝）与用户重发（更新时间 → 新选举）；未带该字段的请求
      沿用旧的 3s 宽限
    - `timestamp` / `nonce`：Noise 通道的按次投递重放保护（窗口校验 + SET NX
-     单次 nonce）；默认强制，仅 `haruki_bot.allow_requests_without_nonce=true` 时放宽
+     单次 nonce，nonce 保留 2 倍窗口）；默认强制，仅 `haruki_bot.allow_requests_without_nonce=true` 时放宽
 6. 生日监听的三个路由（`mysekai/birthday-monitor` 订阅/取消、`/render`、`/ack`）不走
    指令注册表，由各自的 handler 补齐与注册表指令相同的守卫：
    - 重放保护：订阅/取消与普通指令一致（`replayGuard.allow`，受
@@ -473,7 +476,7 @@ domain ∈ { "haruki-cloud/keyset/v1", "haruki-cloud/manifest/v1", "haruki-cloud
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| POST | `/internal/bot/verify-session` | 验证 bot_id + session_token |
+| POST | `/internal/bot/verify-session` | 验证 bot_id + session_token（同样复查构建策略的会话内撤销，被撤销时返回 `valid: false`） |
 | POST | `/internal/bot/statistics/record/:botID` | 统计数据上报 |
 | GET | `/internal/bot/auth-bans` | 登录失败自动封禁：当前封禁；`?ip=` 查看单个地址（见 `docs/build-policy.cn.md`） |
 | DELETE | `/internal/bot/auth-bans?ip=<地址>` | 解封并清空该地址的计数 |

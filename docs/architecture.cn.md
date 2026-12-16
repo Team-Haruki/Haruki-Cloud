@@ -806,7 +806,7 @@ internal/pjsk/handler/            # PJSK 功能命令（已扁平化，无子包
 ```
 internal/pjsk/render/
 ├── app/app.go            # App 结构体：组合根，包含所有 Controller 字段
-├── source/               # 数据源注册中心
+├── source/               # 数据源注册中心；BindContext / BindContextAs 是 Controller.WithContext 的逐请求克隆
 ├── masterdata/           # Masterdata 类型定义
 ├── snapshot/             # 用户游戏快照（live + local fallback）
 ├── provider/             # 大型 Masterdata 数据 Provider（DB/local 双源）

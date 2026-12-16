@@ -1,6 +1,7 @@
 package source
 
 import (
+	"context"
 	"reflect"
 
 	renderregion "haruki-cloud/internal/pjsk/region"
@@ -107,6 +108,47 @@ func (r *Registry[T]) orderedSources() []T {
 		return nil
 	}
 	return out
+}
+
+// Map returns a new registry with r's resolved default region that holds
+// fn(src) for every source of r, registered in r's order. A source fn maps
+// to nil is dropped. A nil registry maps to nil.
+func (r *Registry[T]) Map(fn func(T) T) *Registry[T] {
+	if r == nil {
+		return nil
+	}
+	out := NewRegistry[T](r.ResolveRegion(renderregion.Unknown))
+	for _, src := range r.orderedSources() {
+		out.RegisterSource(fn(src))
+	}
+	return out
+}
+
+// BindContext returns a copy of r in which every source that has a
+// WithContext(context.Context) T method is replaced by the clone it returns
+// for ctx; other sources are kept as they are. It is the per-request clone
+// step of a controller's WithContext. A nil registry yields nil.
+func BindContext[T Regioned](r *Registry[T], ctx context.Context) *Registry[T] {
+	return BindContextAs[T, T](r, ctx)
+}
+
+// BindContextAs is BindContext for sources whose WithContext returns a wider
+// type U than the registry holds, such as a deck CardSource backed by a card
+// DataSource. The bound value is used when it is a T; otherwise the source
+// is kept unbound.
+func BindContextAs[T Regioned, U any](r *Registry[T], ctx context.Context) *Registry[T] {
+	return r.Map(func(src T) T {
+		binder, ok := any(src).(interface {
+			WithContext(context.Context) U
+		})
+		if !ok {
+			return src
+		}
+		if bound, ok := any(binder.WithContext(ctx)).(T); ok {
+			return bound
+		}
+		return src
+	})
 }
 
 func isNilValue(value any) bool {

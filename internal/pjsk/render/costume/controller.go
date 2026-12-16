@@ -70,14 +70,7 @@ func (c *Controller) WithContext(ctx context.Context) *Controller {
 	clone.assets = c.assets.WithContext(ctx)
 	clone.preview3D = c.preview3D
 	clone.ctx = ctx
-	clone.sources = regionsource.NewRegistry[DataSource](c.sources.ResolveRegion(renderregion.Unknown))
-	for _, source := range c.sources.OrderedSources() {
-		if contextual, ok := any(source).(contextualDataSource); ok {
-			clone.sources.RegisterSource(contextual.WithContext(ctx))
-			continue
-		}
-		clone.sources.RegisterSource(source)
-	}
+	clone.sources = regionsource.BindContext(c.sources, ctx)
 	return &clone
 }
 

@@ -6,7 +6,6 @@ import (
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	renderassets "haruki-cloud/internal/pjsk/render/assets"
-	renderevent "haruki-cloud/internal/pjsk/render/event"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	renderprofile "haruki-cloud/internal/pjsk/render/profile"
 	regionsource "haruki-cloud/internal/pjsk/render/source"
@@ -87,10 +86,6 @@ type EventSource interface {
 	DefaultRegion() renderregion.Value
 	GetEventByID(id int) (*masterdata.Event, error)
 	GetEvents() []*masterdata.Event
-}
-
-type contextualEventSource interface {
-	WithContext(ctx context.Context) renderevent.DataSource
 }
 
 type WorldBloomChapterSource interface {

@@ -21,10 +21,6 @@ type DataSource interface {
 	GetGachaCeilItemAssetbundleName(id int) (string, error)
 }
 
-type contextualDataSource interface {
-	WithContext(ctx context.Context) DataSource
-}
-
 // ── Controller & builder ────────────────────────────────────────────────────
 
 type Controller struct {

@@ -420,7 +420,13 @@ func TestProviderAdapterBaseRemainingBranches(t *testing.T) {
 	cloned = base.CloneWithContext(nil)
 	{
 		testutil.Require(t, !(cloned.P != p), "nil-context provider adapter clone = %+v", cloned)
-		testutil.Require(t, !(cloned.Ctx == nil), "nil-context provider adapter clone = %+v", cloned)
+		testutil.Require(t, cloned.Ctx == nil, "nil-context clone should stay unbound: %+v", cloned)
+		testutil.Require(t, cloned.Context() == context.Background(), "unbound clone should run detached: %+v", cloned)
 	}
+	testutil.Require(t, NewProviderAdapterBase(p).Ctx == nil, "new provider adapter base should be unbound")
+
+	type ctxKey struct{}
+	bound := base.CloneWithContext(context.WithValue(t.Context(), ctxKey{}, "request"))
+	testutil.Require(t, bound.Context().Value(ctxKey{}) == "request", "bound adapter lost its request context")
 
 }

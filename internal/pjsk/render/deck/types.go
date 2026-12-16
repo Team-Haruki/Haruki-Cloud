@@ -12,10 +12,7 @@ import (
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/assets"
-	rendercard "haruki-cloud/internal/pjsk/render/card"
-	renderevent "haruki-cloud/internal/pjsk/render/event"
 	"haruki-cloud/internal/pjsk/render/masterdata"
-	rendermusic "haruki-cloud/internal/pjsk/render/music"
 	"haruki-cloud/internal/pjsk/render/snapshot"
 	regionsource "haruki-cloud/internal/pjsk/render/source"
 	"haruki-cloud/internal/pjsk/sekai"
@@ -40,18 +37,6 @@ type EventSource interface {
 type MusicSource interface {
 	DefaultRegion() renderregion.Value
 	GetMusicByID(id int) (*masterdata.Music, error)
-}
-
-type contextualCardSource interface {
-	WithContext(ctx context.Context) rendercard.DataSource
-}
-
-type contextualEventSource interface {
-	WithContext(ctx context.Context) renderevent.DataSource
-}
-
-type contextualMusicSource interface {
-	WithContext(ctx context.Context) rendermusic.DataSource
 }
 
 type allCardSource interface {

@@ -97,22 +97,8 @@ func (c *Controller) WithContext(ctx context.Context) *Controller {
 	clone.ctx = ctx
 	clone.drawing = c.drawing.WithContext(ctx)
 	clone.assets = c.assets.WithContext(ctx)
-	clone.sources = regionsource.NewRegistry[DataSource](c.sources.ResolveRegion(renderregion.Unknown))
-	for _, source := range c.sources.OrderedSources() {
-		if contextual, ok := any(source).(contextualDataSource); ok {
-			clone.sources.RegisterSource(contextual.WithContext(ctx))
-			continue
-		}
-		clone.sources.RegisterSource(source)
-	}
-	clone.events = regionsource.NewRegistry[event.DataSource](c.events.ResolveRegion(renderregion.Unknown))
-	for _, source := range c.events.OrderedSources() {
-		if contextual, ok := any(source).(contextualEventSource); ok {
-			clone.events.RegisterSource(contextual.WithContext(ctx))
-			continue
-		}
-		clone.events.RegisterSource(source)
-	}
+	clone.sources = regionsource.BindContext(c.sources, ctx)
+	clone.events = regionsource.BindContext(c.events, ctx)
 	return &clone
 }
 

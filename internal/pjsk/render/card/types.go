@@ -29,14 +29,6 @@ type DataSource interface {
 	GetCostume3dsByCardID(cardID int) ([]*masterdata.Costume3d, error)
 }
 
-type contextualDataSource interface {
-	WithContext(ctx context.Context) DataSource
-}
-
-type contextualEventSource interface {
-	WithContext(ctx context.Context) event.DataSource
-}
-
 // ── Controller & builder ────────────────────────────────────────────────────
 
 const (

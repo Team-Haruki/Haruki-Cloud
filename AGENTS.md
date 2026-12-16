@@ -152,7 +152,7 @@ render/
 ├── score/       # score board
 ├── sk/          # SK ranking / forecast / trace
 ├── snapshot/    # **Snapshot** abstraction (was render/userdata)
-├── source/      # request-scoped sources
+├── source/      # per-region source registry; BindContext(As) is the per-request WithContext clone
 ├── stamp/       # stamp lookup
 └── vlive/       # virtual live
 ```

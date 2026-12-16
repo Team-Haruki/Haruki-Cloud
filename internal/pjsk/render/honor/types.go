@@ -21,10 +21,6 @@ type DataSource interface {
 	GetGameCharacterUnitByID(id int) (*masterdata.GameCharacterUnit, bool)
 }
 
-type contextualDataSource interface {
-	WithContext(ctx context.Context) DataSource
-}
-
 // ── Controller & builder ────────────────────────────────────────────────────
 
 type Controller struct {

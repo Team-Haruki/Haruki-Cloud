@@ -33,10 +33,6 @@ type DataSource interface {
 	GetLimitedTimeMusics(musicID int) []*masterdata.LimitedTimeMusic
 }
 
-type contextualDataSource interface {
-	WithContext(ctx context.Context) DataSource
-}
-
 type musicAliasResolver interface {
 	TryResolveMusicID(ctx context.Context, token string) (int, bool, error)
 	TryResolveMusicTitleOrAliasID(ctx context.Context, token string) (int, bool, error)

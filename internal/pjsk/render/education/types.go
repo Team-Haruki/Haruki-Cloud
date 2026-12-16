@@ -36,10 +36,6 @@ type DataSource interface {
 	GetShopItems() []*ShopItem
 }
 
-type contextualDataSource interface {
-	WithContext(ctx context.Context) DataSource
-}
-
 // ── Data structs ────────────────────────────────────────────────────────────
 
 type ChallengeReward struct {

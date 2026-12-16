@@ -16,10 +16,6 @@ type DataSource interface {
 	GetStamps() ([]masterdata.Stamp, error)
 }
 
-type contextualDataSource interface {
-	WithContext(ctx context.Context) DataSource
-}
-
 type Controller struct {
 	sources    *regionsource.Registry[DataSource]
 	drawing    *drawing.HarukiDrawingClient

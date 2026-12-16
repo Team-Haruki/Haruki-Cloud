@@ -1,7 +1,6 @@
 package costume
 
 import (
-	"context"
 	"fmt"
 
 	"haruki-cloud/internal/i18n"
@@ -22,10 +21,6 @@ type DataSource interface {
 	GetCostumeVariants(groupID int, partType string, characterID int) ([]*masterdata.Costume3d, error)
 	GetCostumeSourceCardIDs(costumeIDs []int) (map[int][]int, error)
 	GetCharacterByID(id int) (*masterdata.Character, error)
-}
-
-type contextualDataSource interface {
-	WithContext(ctx context.Context) DataSource
 }
 
 type Query struct {

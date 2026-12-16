@@ -123,6 +123,22 @@ type Config struct {
 	SekaiAPI *sekaiapi.HarukiSekaiAPIClient
 	Toolbox  *sekaiapi.HarukiToolboxClient
 	Tracker  *sekaiapi.TrackerClient
+
+	// Process-wide services the composition root builds before New, so New
+	// wires one instance into every consumer instead of the caller assigning
+	// App fields afterwards.
+	//
+	// Aliases is the single alias service of the process (identity resolver,
+	// read-only flag and change listeners already set). Nil makes New build
+	// one from the database clients, without an identity resolver.
+	Aliases *pjskalias.Service
+	// Bindings, when set, backs the Toolbox snapshot and MySekai payload
+	// providers New builds in front of the local static snapshot.
+	Bindings   *accountdata.BindingService
+	BanChecker *accountdata.BanService
+	// EventStreams closes the realtime streams of a replaced or cancelled
+	// birthday subscription; nil when no events role is configured.
+	EventStreams realtime.Closer
 }
 
 const defaultMusicMetaRefreshInterval = 30 * time.Minute
@@ -230,7 +246,10 @@ type App struct {
 	// masterdataRefresh is the registry poll loop's reset state, nil when
 	// the loop does not run; ResetMasterdataCaches records through it.
 	masterdataRefresh *registryMasterdataRefreshState
-	Config            Config
+	// cardNicknames reloads the approved character aliases into the card
+	// controller's nicknames; it also runs on masterdata cache resets.
+	cardNicknames *cardNicknameRefresher
+	Config        Config
 
 	// initErr records a non-fatal initialisation failure (today: the image
 	// cache index) for startup to classify.

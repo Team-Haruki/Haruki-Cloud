@@ -23,7 +23,6 @@ import (
 	"haruki-cloud/internal/core/dbpool"
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/accountdata"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect"
@@ -235,15 +234,6 @@ func migratePJSKData(ctx context.Context, logger *harukiLogger.Logger, drv *ents
 		logger.Info("dropped the legacy user_bindings.visible column", "flags_backfilled", backfilled)
 	}
 	return nil
-}
-
-// wireAliasCacheInvalidation clears cached public alias responses whenever
-// the bot approves or deletes an alias.
-func wireAliasCacheInvalidation(renderRuntime *renderapp.App, redisClient *redis.Client) {
-	if renderRuntime == nil || renderRuntime.Aliases == nil {
-		return
-	}
-	renderRuntime.Aliases.SetChangeListener(publicPJSK.AliasCacheInvalidator(redisClient))
 }
 
 func initSekaiIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logger) *sekaiDB.Client {

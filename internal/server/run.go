@@ -54,13 +54,16 @@ func Run(ctx context.Context) {
 	remoteSync := initSekaiDBRemoteSync(ctx, mainLogger)
 	sekaiClient := initSekaiIfEnabled(ctx, mainLogger)
 	timer.phase("sekai_db")
-	renderRuntime := initPJSKRenderIfEnabled(ctx, mainLogger, sekaiClient, pjskClient)
-	timer.phase("render_runtime")
-	censorService := initCensorIfEnabled(ctx, mainLogger, renderRuntime)
+	censorService := initCensorIfEnabled(ctx, mainLogger)
 	timer.phase("censor_db")
-	configureSekaiRuntime(mainLogger, renderRuntime, pjskClient, usersClient, banChecker, censorService)
-	wireEventStreams(renderRuntime, eventStreamCloser(embeddedEvents))
-	wireAliasCacheInvalidation(renderRuntime, redisClient)
+	renderRuntime := initPJSKRenderIfEnabled(ctx, mainLogger, sekaiClient, pjskClient, renderRuntimeServices{
+		users:        usersClient,
+		banChecker:   banChecker,
+		censor:       censorService,
+		redis:        redisClient,
+		eventStreams: eventStreamCloser(embeddedEvents),
+	})
+	timer.phase("render_runtime")
 	startRenderHostProbers(ctx, renderRuntime)
 	startMasterdataWarmup(ctx, app, renderRuntime)
 	remoteSync.start(ctx, renderMasterdataResetHook(renderRuntime))

@@ -2,6 +2,7 @@ package alias
 
 import (
 	"context"
+	"sync"
 
 	pjskdb "haruki-cloud/database/pjsk"
 	sekaiDB "haruki-cloud/database/sekai"
@@ -100,7 +101,9 @@ type Service struct {
 	pjsk     *pjskdb.Client
 	identity IdentityResolver
 	readOnly bool
-	onChange ChangeListener
+
+	listenersMu sync.RWMutex
+	onChange    []ChangeListener
 }
 
 // AliasChange names one approved alias that was created or deleted.

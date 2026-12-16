@@ -432,9 +432,6 @@ func executeMusic(rc *RequestContext) (message onebot11.Message, err error) {
 		return nil, usererror.Misconfigured(errors.New("music service unavailable: music controller is not configured"))
 	}
 	musicCtrl := rc.App.Music.WithContext(rc.Ctx)
-	if rc.App.Aliases != nil {
-		musicCtrl.SetAliasResolver(rc.App.Aliases)
-	}
 	switch rc.Cmd.Mode {
 	case musicDetailCommand:
 		return executeMusicDetail(rc, musicCtrl)
@@ -817,9 +814,6 @@ func formatMusicBPM(value float64) string {
 
 func renderMusicRewards(rc *RequestContext) (onebot11.Message, error) {
 	musicCtrl := rc.App.Music.WithContext(rc.Ctx)
-	if rc.App.Aliases != nil {
-		musicCtrl.SetAliasResolver(rc.App.Aliases)
-	}
 	rc.warmSuiteAndPublicProfile(false)
 	binding, snapshot, err := rc.requireVisibleSuiteSnapshot()
 	if err != nil {

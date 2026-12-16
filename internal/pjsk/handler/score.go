@@ -157,9 +157,6 @@ func scoreControllers(rc *RequestContext) (*renderscore.Controller, *rendermusic
 	var musicCtrl *rendermusic.Controller
 	if rc.App != nil && rc.App.Music != nil {
 		musicCtrl = rc.App.Music.WithContext(rc.Ctx)
-		if rc.App.Aliases != nil {
-			musicCtrl.SetAliasResolver(rc.App.Aliases)
-		}
 	}
 	return scoreCtrl, musicCtrl
 }

@@ -107,23 +107,21 @@ func New(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Client, cfg Config) *Ap
 	masterProvider := databaseControllers.provider
 	providersByRegion := databaseControllers.providers
 
-	aliasService := pjskalias.NewService(sekaiClient, pjskClient, nil)
-	if aliasService != nil {
+	aliasService := cfg.Aliases
+	if aliasService == nil {
+		aliasService = pjskalias.NewService(sekaiClient, pjskClient, nil)
 		aliasService.SetReadOnly(cfg.ReadOnly)
 	}
 	if musicController != nil {
-		musicController.SetAliasResolver(aliasService)
+		if aliasService != nil {
+			musicController.SetAliasResolver(aliasService)
+		}
 		musicController.SetBPMIndexSource(dependencies.assetIndex, cfg.Stores.Assets)
 	}
-	if cardController != nil && aliasService != nil {
-		if nicknames, err := aliasService.ListApprovedCharacterAliasMap(initCtx); err != nil {
-			logger.WarnContext(initCtx, "approved character aliases load failed",
-				"consumer", "card_controller",
-				"error_type", fmt.Sprintf("%T", err),
-			)
-		} else {
-			cardController.MergeNicknames(nicknames)
-		}
+	cardNicknames := newCardNicknameRefresher(initCtx, cardController, aliasService)
+	if cardNicknames != nil {
+		cardNicknames.refresh(initCtx, "startup")
+		aliasService.AddChangeListener(cardNicknames.onAliasChange)
 	}
 
 	if cfg.CensorService != nil {
@@ -132,6 +130,7 @@ func New(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Client, cfg Config) *Ap
 			profileController.SetCensor(cfg.CensorService)
 		}
 	}
+	accounts := newAppAccountServices(sekaiClient, assetHelper, staticSnapshotProvider, cfg)
 
 	configureAppCachePersistence(initCtx, cfg.CachePersistenceNamespace, map[string]func(context.Context, string) error{
 		"sk":      skController.ConfigureCachePersistence,
@@ -140,48 +139,55 @@ func New(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Client, cfg Config) *Ap
 	skController.StartDefaultPredictWarmupContext(initCtx)
 
 	runtime := &App{
-		Sekai:            sekaiClient,
-		PJSK:             pjskClient,
-		Drawing:          drawingClient,
-		Assets:           assetHelper,
-		MetaLoader:       cfg.MetaLoader,
-		Provider:         masterProvider,
-		Providers:        providersByRegion,
-		Cards:            cardController,
-		Costumes:         costumeController,
-		Decks:            deckController,
-		Edu:              educationController,
-		Events:           eventController,
-		Gachas:           gachaController,
-		Honors:           honorController,
-		Inventory:        inventoryController,
-		Misc:             miscController,
-		MySekai:          mysekaiController,
-		Music:            musicController,
-		Aliases:          aliasService,
-		Profiles:         profileController,
-		FrameOverrides:   playerframe.NewOverrides(cfg.PlayerFrameOverrides),
-		FramePreferences: framePreferences,
-		Score:            scoreController,
-		SK:               skController,
-		Stamps:           stampController,
-		VLive:            vliveController,
-		Snapshots:        staticSnapshotProvider,
-		ImageCache:       newAppImageCache(initCtx, cfg, imgStore),
-		ImageIndex:       imgStore,
-		Censor:           cfg.CensorService,
-		SekaiAPI:         cfg.SekaiAPI,
-		Toolbox:          cfg.Toolbox,
-		Tracker:          cfg.Tracker,
-		Stores:           cfg.Stores,
-		ImageHosts:       cfg.ImageHosts,
-		AssetHosts:       cfg.AssetHosts,
-		AssetReader:      dependencies.assetReader,
-		AssetIndex:       dependencies.assetIndex,
-		lifecycleCancel:  lifecycleCancel,
-		masterdataWarm:   newMasterdataWarmup(),
-		Config:           cfg,
-		initErr:          dependencies.initErr,
+		Sekai:              sekaiClient,
+		PJSK:               pjskClient,
+		Drawing:            drawingClient,
+		Assets:             assetHelper,
+		MetaLoader:         cfg.MetaLoader,
+		Provider:           masterProvider,
+		Providers:          providersByRegion,
+		Cards:              cardController,
+		Costumes:           costumeController,
+		Decks:              deckController,
+		Edu:                educationController,
+		Events:             eventController,
+		Gachas:             gachaController,
+		Honors:             honorController,
+		Inventory:          inventoryController,
+		Misc:               miscController,
+		MySekai:            mysekaiController,
+		Music:              musicController,
+		Aliases:            aliasService,
+		Profiles:           profileController,
+		FrameOverrides:     playerframe.NewOverrides(cfg.PlayerFrameOverrides),
+		FramePreferences:   framePreferences,
+		Score:              scoreController,
+		SK:                 skController,
+		Stamps:             stampController,
+		VLive:              vliveController,
+		Bindings:           cfg.Bindings,
+		BanChecker:         cfg.BanChecker,
+		Snapshots:          accounts.snapshots,
+		MySekaiPayloads:    accounts.mySekaiPayloads,
+		PrivateDataCache:   accounts.privateDataCache,
+		BuiltSnapshotCache: accounts.builtSnapshotCache,
+		EventStreams:       cfg.EventStreams,
+		ImageCache:         newAppImageCache(initCtx, cfg, imgStore),
+		ImageIndex:         imgStore,
+		Censor:             cfg.CensorService,
+		SekaiAPI:           cfg.SekaiAPI,
+		Toolbox:            cfg.Toolbox,
+		Tracker:            cfg.Tracker,
+		Stores:             cfg.Stores,
+		ImageHosts:         cfg.ImageHosts,
+		AssetHosts:         cfg.AssetHosts,
+		AssetReader:        dependencies.assetReader,
+		AssetIndex:         dependencies.assetIndex,
+		lifecycleCancel:    lifecycleCancel,
+		masterdataWarm:     newMasterdataWarmup(),
+		cardNicknames:      cardNicknames,
+		Config:             cfg,
+		initErr:            dependencies.initErr,
 	}
 	if localMasterdataFallback {
 		runtime.startLocalMasterdataRefresh(initCtx, localMasterdataDir, cfg.LocalMasterdata.RefreshInterval)

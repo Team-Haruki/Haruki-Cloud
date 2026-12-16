@@ -20,9 +20,7 @@ func TestProfileBGStorageFromUserUploadSlot(t *testing.T) {
 	if err := memory.Put(ctx, imgPath, []byte("jpeg"), storage.PutOptions{}); err != nil {
 		t.Fatalf("seed profile background: %v", err)
 	}
-	runtime := &renderapp.App{Stores: storage.Set{UserUpload: memory}}
-
-	bgStore := profileBGStorageFor(runtime)
+	bgStore := profileBGStorageFor(storage.Set{UserUpload: memory})
 	path := imgPath
 	if err := bgStore.DeleteProfileBackground(ctx, &drawing.ProfileBgSettings{ImgPath: &path}); err != nil {
 		t.Fatalf("DeleteProfileBackground: %v", err)
@@ -46,9 +44,7 @@ func TestNoWritesUnderWorkingDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildRenderStores: %v", err)
 	}
-	runtime := &renderapp.App{Stores: stores}
-
-	_, err = profileBGStorageFor(runtime).SaveProfileBackground(context.Background(), "jp", "1", "https://images.example/bg.png")
+	_, err = profileBGStorageFor(stores).SaveProfileBackground(context.Background(), "jp", "1", "https://images.example/bg.png")
 	if !errors.Is(err, storage.ErrNotConfigured) {
 		t.Fatalf("SaveProfileBackground error = %v, want storage.ErrNotConfigured", err)
 	}

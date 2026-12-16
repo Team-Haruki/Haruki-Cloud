@@ -19,7 +19,6 @@ import (
 	"haruki-cloud/api"
 	harukiConfig "haruki-cloud/config"
 	pjskenttest "haruki-cloud/database/pjsk/enttest"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/realtime"
 	harukiLogger "haruki-cloud/utils/logger"
 
@@ -77,12 +76,6 @@ func TestEventStreamCloserSelection(t *testing.T) {
 		t.Fatalf("user agent = %q", got)
 	}
 
-	runtime := &renderapp.App{}
-	wireEventStreams(runtime, embedded)
-	wireEventStreams(nil, embedded)
-	if runtime.EventStreams != embedded {
-		t.Fatal("event streams not wired into the render runtime")
-	}
 }
 
 func TestEventsListenAddrAndApp(t *testing.T) {

@@ -159,12 +159,15 @@ func (a *App) ResetMasterdataCaches(ctx context.Context, reason string) int {
 }
 
 func (a *App) masterdataAdditionalResetters() []masterdataCacheResetter {
-	resetters := make([]masterdataCacheResetter, 0, 2)
+	resetters := make([]masterdataCacheResetter, 0, 3)
 	if a.MySekai != nil {
 		resetters = append(resetters, a.MySekai)
 	}
 	if a.Inventory != nil {
 		resetters = append(resetters, a.Inventory)
+	}
+	if a.cardNicknames != nil {
+		resetters = append(resetters, a.cardNicknames)
 	}
 	return resetters
 }

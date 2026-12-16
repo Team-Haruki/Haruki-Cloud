@@ -170,7 +170,7 @@ func TestFormatQuerySummaryFallbacks(t *testing.T) {
 }
 
 func TestQueryUsesMultiCardSelection(t *testing.T) {
-	customController := &Controller{nicknames: map[string]int{"hero": 99}}
+	customController := &Controller{nicknames: newNicknameTable(map[string]int{"hero": 99})}
 	var nilController *Controller
 
 	tests := []struct {
@@ -201,7 +201,7 @@ func TestQueryUsesMultiCardSelection(t *testing.T) {
 }
 
 func TestDescribeQueryParts(t *testing.T) {
-	customController := &Controller{nicknames: map[string]int{"hero": 99}}
+	customController := &Controller{nicknames: newNicknameTable(map[string]int{"hero": 99})}
 	var nilController *Controller
 
 	tests := []struct {

@@ -168,6 +168,14 @@ Redis client, and runtime config.
 - `internal/server/init_services.go` translates each `config.Cfg.*` section into
   a `renderapp.Config` and constructs the `App` via
   `renderapp.New(sekaiClient, pjskClient, renderapp.Config{...})`.
+- The `App` is built once. Services the server builds first (censor, the
+  process's single `alias.Service` with its identity resolver and change
+  listeners, the binding service, ban checker, event stream closer) go in
+  through `renderapp.Config`; `New` wires them into every consumer (music
+  alias resolver, Toolbox snapshot providers, card nicknames). Do not assign
+  `App` fields or call setters on its controllers after `New` returns, and do
+  not rebind dependencies per request (`NewRequestContext` only rebinds the
+  request context).
 - Handlers receive an `*App` (typically as `rc.App`) and must access shared
   dependencies via fields on it. **Do not introduce package-level singletons.**
 - Tests can construct `&renderapp.App{...}` literals and only set the fields

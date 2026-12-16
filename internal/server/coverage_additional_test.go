@@ -26,6 +26,7 @@ import (
 	sekaiDB "haruki-cloud/database/sekai"
 	usersDB "haruki-cloud/database/users"
 	"haruki-cloud/internal/pjsk/accountdata"
+	"haruki-cloud/internal/realtime"
 	harukiLogger "haruki-cloud/utils/logger"
 
 	"github.com/alicebob/miniredis/v2"
@@ -142,17 +143,17 @@ func TestCensorInitializationSuccessDisabledAndOpenFailure(t *testing.T) {
 	harukiConfig.Cfg = harukiConfig.Config{}
 	var output bytes.Buffer
 	mainLogger := startupTestLogger(&output)
-	if got := initCensorIfEnabled(nil, mainLogger, nil); got != nil {
+	if got := initCensorIfEnabled(nil, mainLogger); got != nil {
 		t.Fatal("empty censor configuration should be disabled")
 	}
 	harukiConfig.Cfg.Censor.CensorDBType = "missing-driver"
 	harukiConfig.Cfg.Censor.CensorDBURL = "dsn"
-	if got := initCensorIfEnabled(nil, mainLogger, nil); got != nil {
+	if got := initCensorIfEnabled(nil, mainLogger); got != nil {
 		t.Fatal("invalid censor driver should fail without a service")
 	}
 	harukiConfig.Cfg.Censor.CensorDBType = "sqlite3"
 	harukiConfig.Cfg.Censor.CensorDBURL = serverCoverageSQLiteDSN(t, "censor")
-	service := initCensorIfEnabled(nil, mainLogger, nil)
+	service := initCensorIfEnabled(nil, mainLogger)
 	if service == nil {
 		t.Fatalf("configured censor service was not initialized: %s", output.String())
 	}
@@ -203,26 +204,45 @@ func TestConfigureSekaiRuntimeAndRenderInitialization(t *testing.T) {
 	harukiConfig.Cfg.PJSKRender.AssetDirs.AssetsBaseURL = "https://assets.example"
 	harukiConfig.Cfg.Sekai.DBType = "sqlite3"
 	harukiConfig.Cfg.Sekai.DBURL = sekaiDSN
-	runtime := initPJSKRenderIfEnabled(ctx, mainLogger, sekaiClient, pjskClient)
-	if runtime == nil {
-		t.Fatal("enabled render runtime was not initialized")
-	}
-	defer runtime.Close()
-
-	configureSekaiRuntime(mainLogger, nil, pjskClient, usersClient, nil, nil)
-	configureSekaiRuntime(mainLogger, runtime, nil, usersClient, nil, nil)
-
 	harukiConfig.Cfg.Censor.CensorDBType = "sqlite3"
 	harukiConfig.Cfg.Censor.CensorDBURL = serverCoverageSQLiteDSN(t, "render-censor")
-	censorService := initCensorIfEnabled(ctx, mainLogger, runtime)
+	censorService := initCensorIfEnabled(ctx, mainLogger)
 	if censorService == nil {
 		t.Fatal("render censor service was not initialized")
 	}
 	defer censorService.Close()
 	banChecker := accountdata.NewBanService(usersClient)
-	configureSekaiRuntime(mainLogger, runtime, pjskClient, usersClient, banChecker, censorService)
-	if runtime.Bindings == nil || runtime.Aliases == nil || runtime.PrivateDataCache == nil || runtime.BuiltSnapshotCache == nil || runtime.BanChecker != banChecker {
+	streams := realtime.NewService(nil, harukiConfig.EventsConfig{}, realtime.Options{Logger: startupTestLogger(io.Discard)})
+
+	runtime := initPJSKRenderIfEnabled(ctx, mainLogger, sekaiClient, pjskClient, renderRuntimeServices{
+		users:        usersClient,
+		banChecker:   banChecker,
+		censor:       censorService,
+		eventStreams: streams,
+	})
+	if runtime == nil {
+		t.Fatal("enabled render runtime was not initialized")
+	}
+	defer runtime.Close()
+	if runtime.Bindings == nil || runtime.Aliases == nil || runtime.PrivateDataCache == nil || runtime.BuiltSnapshotCache == nil ||
+		runtime.MySekaiPayloads == nil || runtime.Snapshots == nil || runtime.BanChecker != banChecker {
 		t.Fatal("Sekai runtime services were not fully configured")
+	}
+	if runtime.Censor != censorService || runtime.EventStreams != streams {
+		t.Fatal("censor service and event streams must reach the runtime through renderapp.New")
+	}
+
+	// Without the users database there is no binding service, but the alias
+	// service still exists; without the PJSK database there is neither.
+	withoutUsers := initPJSKRenderIfEnabled(ctx, mainLogger, sekaiClient, pjskClient, renderRuntimeServices{banChecker: banChecker})
+	defer withoutUsers.Close()
+	if withoutUsers.Bindings != nil || withoutUsers.BanChecker != nil || withoutUsers.Aliases == nil || withoutUsers.MySekaiPayloads != nil {
+		t.Fatal("runtime without the users database should only carry the alias service")
+	}
+	withoutPJSK := initPJSKRenderIfEnabled(ctx, mainLogger, sekaiClient, nil, renderRuntimeServices{users: usersClient})
+	defer withoutPJSK.Close()
+	if withoutPJSK.Bindings != nil || withoutPJSK.Aliases != nil {
+		t.Fatal("runtime without the PJSK database should carry no account or alias services")
 	}
 }
 

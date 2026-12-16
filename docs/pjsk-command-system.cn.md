@@ -496,6 +496,8 @@ internal/pjsk/handler/alias.go
 2. `executeAlias(...)` 把 `ModuleAlias` 交给 `alias.ExecuteCommand(...)` 文本执行器（别名查询在可渲染时改为图片）
 3. `alias.Service` 负责歌曲/角色解析、冲突检查、审核权限和数据库写入
 
+全进程只有一个 `alias.Service`：`internal/server/init_services.go` 先建好 identity resolver，再构造带 resolver 的实例，通过 `renderapp.Config.Aliases` 传入 `renderapp.New`。handler 的别名命令与角色解析、music controller 的歌曲解析用的都是这一个实例。每次已提交的批准或删除都会依次通知它的变更监听器：一个清理公开接口的 `hdb:pjsk:alias` 缓存，另一个重新加载已审核角色别名并替换卡面检索的角色昵称（默认昵称优先），所以新批准的角色别名不用重启就能用于卡面检索，删除后也会立即失效。不处理别名命令的节点（例如只读节点）会在每次 masterdata 缓存重置时重新加载。
+
 ### 12.3 目标定位规则
 
 不同类型的目标按各自顺序解析：

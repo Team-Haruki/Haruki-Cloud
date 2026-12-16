@@ -13,7 +13,6 @@ import (
 	harukiConfig "haruki-cloud/config"
 	pjskDB "haruki-cloud/database/pjsk"
 	"haruki-cloud/internal/cluster"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/realtime"
 	harukiLogger "haruki-cloud/utils/logger"
 
@@ -187,10 +186,4 @@ func internalCallerUserAgent() string {
 		return ua
 	}
 	return "Haruki-Cloud"
-}
-
-func wireEventStreams(renderRuntime *renderapp.App, closer realtime.Closer) {
-	if renderRuntime != nil {
-		renderRuntime.EventStreams = closer
-	}
 }

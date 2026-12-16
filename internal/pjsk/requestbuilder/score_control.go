@@ -50,9 +50,6 @@ func BuildScoreControlRequest(ctx context.Context, r *CommandInput, app *rendera
 		ctx = context.TODO()
 	}
 	musicCtrl := app.Music.WithContext(ctx)
-	if app.Aliases != nil {
-		musicCtrl.SetAliasResolver(app.Aliases)
-	}
 
 	params, err := resolveScoreControlSelection(r)
 	if err != nil {

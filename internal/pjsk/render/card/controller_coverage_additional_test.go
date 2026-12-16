@@ -31,6 +31,7 @@ func (s *controllerCoverageContextSource) WithContext(ctx context.Context) DataS
 func TestControllerMergeNicknamesBranches(t *testing.T) {
 	var nilController *Controller
 	nilController.MergeNicknames(map[string]int{"new": 1})
+	nilController.ReplaceApprovedNicknames(map[string]int{"new": 1})
 
 	controller := NewController(&lookupTestSource{}, nil, nil, nil)
 	controller.MergeNicknames(nil)
@@ -41,14 +42,49 @@ func TestControllerMergeNicknamesBranches(t *testing.T) {
 		"invalid":            0,
 	})
 	key := normalizeNicknameQuery("coverage alias")
-	if controller.nicknames[key] != 5 {
-		t.Fatalf("merged nicknames = %+v", controller.nicknames)
+	if controller.nicknameMap()[key] != 5 {
+		t.Fatalf("merged nicknames = %+v", controller.nicknameMap())
 	}
 	controller.MergeNicknames(map[string]int{"coverage alias": 6})
-	if controller.nicknames[key] != 5 {
-		t.Fatalf("conflicting nickname overwrote existing value: %+v", controller.nicknames)
+	if controller.nicknameMap()[key] != 5 {
+		t.Fatalf("conflicting nickname overwrote existing value: %+v", controller.nicknameMap())
 	}
 	controller.MergeNicknames(map[string]int{"coverage alias": 5})
+}
+
+func TestControllerReplaceApprovedNicknamesReachesClones(t *testing.T) {
+	controller := NewController(&lookupTestSource{}, nil, nil, nil)
+	controller.MergeNicknames(map[string]int{"old alias": 5})
+	clone := controller.WithContext(context.Background())
+	held := clone.nicknameMap()
+
+	controller.ReplaceApprovedNicknames(map[string]int{"new alias": 6})
+
+	if _, ok := clone.nicknameMap()[normalizeNicknameQuery("old alias")]; ok {
+		t.Fatal("replaced nickname set still holds an alias it no longer lists")
+	}
+	if got := clone.nicknameMap()[normalizeNicknameQuery("new alias")]; got != 6 {
+		t.Fatalf("clone nickname = %d, want 6: an existing request clone must see the refresh", got)
+	}
+	for nickname, characterID := range defaultNicknames {
+		if got := clone.nicknameMap()[nickname]; got != characterID {
+			t.Fatalf("default nickname %q = %d, want %d", nickname, got, characterID)
+		}
+	}
+	if id, ok := clone.ResolveCharacterNickname("  New Alias "); !ok || id != 6 {
+		t.Fatalf("ResolveCharacterNickname = %d, %t", id, ok)
+	}
+	if _, ok := clone.ResolveCharacterNickname("  "); ok {
+		t.Fatal("a blank nickname should not resolve")
+	}
+	if got := held[normalizeNicknameQuery("old alias")]; got != 5 {
+		t.Fatalf("a loaded map changed under its reader: %d", got)
+	}
+	controller.nicknames = nil
+	controller.ReplaceApprovedNicknames(nil)
+	if len(controller.nicknameMap()) != len(defaultNicknames) {
+		t.Fatal("replace on a controller without a table should start from the defaults")
+	}
 }
 
 func TestControllerWithContextClonesContextualAndPlainSources(t *testing.T) {

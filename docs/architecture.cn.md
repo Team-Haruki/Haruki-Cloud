@@ -168,7 +168,9 @@ Haruki-Cloud/
 profile: "dev"             # 部署环境: production / beta / temp / dev
                            # 影响 log_level / api_cache_ttl 默认值、recover stack trace 可见性
                            # production 强制关闭 allow_insecure_internal_api
-                           # 可通过 HARUKI_PROFILE 环境变量覆盖
+                           # 可通过 HARUKI_PROFILE 环境变量覆盖；值非法时启动失败
+                           # 加载顺序：YAML → 确定 profile（HARUKI_PROFILE 优先）→ 填 profile 默认值
+                           #   → 其余 env 覆盖 → 最后执行 production 强制项
 
 node:                      # 集群节点身份
   name: ""
@@ -180,7 +182,7 @@ backend:                   # 服务基础配置
   port: 6666
   accept_authorization: "" # 内部 API 鉴权令牌
   accept_user_agent: ""    # 内部 API User-Agent 过滤
-  allow_insecure_internal_api: false # 仅 dev/beta 时可开启；production 下强制关闭
+  allow_insecure_internal_api: false # 仅 dev/beta 时可开启；production 下强制关闭（env 也无法重新打开）
   access_log_probes: false           # true 时成功的 /readyz 探测也写访问日志；失败的探测总会记录
   alias_api_cache_ttl: "12h"         # 公开别名查询缓存（高于约 6h 的爬取间隔）；审核通过/删除别名时立即清除对应 key
   alias_api_not_found_cache_ttl: "1h" # 公开别名查询 404 的缓存时间；负值不缓存

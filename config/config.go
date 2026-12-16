@@ -381,11 +381,12 @@ func isNoiseKeyListSeparator(r rune) bool {
 // ApplyEnvOverrides replaces key config fields with environment variables when set.
 // Env var names follow the pattern HARUKI_<SECTION>_<FIELD> (all upper-snake).
 func ApplyEnvOverrides(cfg *Config) error {
-	// Profile (env override parsed into typed field)
-	if v := os.Getenv("HARUKI_PROFILE"); v != "" {
-		if p, err := ParseProfile(v); err == nil {
-			cfg.Profile = p
-		}
+	// Profile (env override parsed into typed field). An unknown value is an
+	// error rather than silently keeping the YAML profile.
+	if p, ok, err := envProfile(); err != nil {
+		return err
+	} else if ok {
+		cfg.Profile = p
 	}
 
 	// Node
@@ -1488,9 +1489,46 @@ const (
 	DefaultAliasAPINotFoundCacheTTL = time.Hour
 )
 
+// profileEnvVar selects the deployment profile and overrides the YAML profile.
+const profileEnvVar = "HARUKI_PROFILE"
+
+// envProfile parses HARUKI_PROFILE. ok is false when the variable is unset or
+// blank; an unknown value returns an error.
+func envProfile() (Profile, bool, error) {
+	v := os.Getenv(profileEnvVar)
+	if strings.TrimSpace(v) == "" {
+		return "", false, nil
+	}
+	p, err := ParseProfile(v)
+	if err != nil {
+		return "", false, fmt.Errorf("%s: %w", profileEnvVar, err)
+	}
+	return p, true, nil
+}
+
+// resolveProfile settles the effective profile before any profile-dependent
+// defaults run: the YAML value first, then HARUKI_PROFILE on top.
+func resolveProfile(cfg *Config) error {
+	p, err := ParseProfile(string(cfg.Profile))
+	if err != nil {
+		return fmt.Errorf("invalid profile in config: %w", err)
+	}
+	envP, ok, err := envProfile()
+	if err != nil {
+		return fmt.Errorf("invalid environment override: %w", err)
+	}
+	if ok {
+		p = envP
+	}
+	cfg.Profile = p
+	return nil
+}
+
 // ApplyProfileDefaults fills in zero-value fields with profile-aware defaults.
-// Called after YAML parse but before env overrides, so explicit YAML values and
-// env vars always take precedence.
+// ReadConfig resolves the final profile (YAML, then HARUKI_PROFILE) before
+// calling it and applies env overrides afterwards, so explicit YAML values and
+// env vars always take precedence. Production safety rules are not defaults:
+// they live in enforceProfilePolicy, which runs after env overrides.
 func ApplyProfileDefaults(cfg *Config) {
 	p := cfg.Profile
 
@@ -1530,10 +1568,18 @@ func ApplyProfileDefaults(cfg *Config) {
 		cfg.PJSKRender.DrawingArtifact.NoStorePaths = DefaultDrawingArtifactNoStorePaths()
 	}
 
-	// Production safety: force-disable insecure internal API regardless of YAML.
-	if p.IsProduction() {
+}
+
+// enforceProfilePolicy applies the profile's non-negotiable safety rules. It
+// runs last, after env overrides, so neither YAML nor env can re-enable a flag
+// the profile forbids. It returns the names of the settings it forced off.
+func enforceProfilePolicy(cfg *Config) []string {
+	var forced []string
+	if cfg.Profile.IsProduction() && cfg.Backend.AllowInsecureInternalAPI {
 		cfg.Backend.AllowInsecureInternalAPI = false
+		forced = append(forced, "backend.allow_insecure_internal_api")
 	}
+	return forced
 }
 
 func ReadConfig(path string) (Config, error) {
@@ -1552,16 +1598,21 @@ func ReadConfig(path string) (Config, error) {
 		return Config{}, err
 	}
 
-	// Normalise profile from YAML (may be empty → defaults to "dev").
-	p, pErr := ParseProfile(string(cfg.Profile))
-	if pErr != nil {
-		return Config{}, fmt.Errorf("invalid profile in config: %w", pErr)
+	// Order matters: the profile (YAML, then HARUKI_PROFILE) must be final
+	// before its defaults are filled in, env overrides then win over those
+	// defaults, and the profile's safety policy runs last so env cannot undo it.
+	if err := resolveProfile(&cfg); err != nil {
+		return Config{}, err
 	}
-	cfg.Profile = p
-
 	ApplyProfileDefaults(&cfg)
 	if err := ApplyEnvOverrides(&cfg); err != nil {
 		return Config{}, fmt.Errorf("invalid environment override: %w", err)
+	}
+	for _, setting := range enforceProfilePolicy(&cfg) {
+		logger.NewLoggerFromGlobal("Config").Warn("setting forced off by profile policy",
+			"profile", string(cfg.Profile),
+			"setting", setting,
+		)
 	}
 	if err := cfg.Toolbox.ValidateSuiteProfile(); err != nil {
 		return Config{}, err

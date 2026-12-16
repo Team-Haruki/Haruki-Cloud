@@ -93,22 +93,112 @@ func TestApplyProfileDefaultsDoesNotOverrideExplicit(t *testing.T) {
 
 }
 
-func TestApplyProfileDefaultsProductionForcesInsecureOff(t *testing.T) {
+func TestEnforceProfilePolicyProductionForcesInsecureOff(t *testing.T) {
 	cfg := &Config{
 		Profile: ProfileProduction,
 		Backend: BackendConfig{AllowInsecureInternalAPI: true},
 	}
-	ApplyProfileDefaults(cfg)
+	forced := enforceProfilePolicy(cfg)
 	testutil.CheckArgs(t, !(cfg.Backend.AllowInsecureInternalAPI), "production must force AllowInsecureInternalAPI = false even if YAML says true")
+	testutil.Check(t, slices.Equal(forced, []string{"backend.allow_insecure_internal_api"}), "forced = %v", forced)
+}
 
+func TestEnforceProfilePolicyNonProductionKeepsInsecure(t *testing.T) {
+	cfg := &Config{
+		Profile: ProfileDev,
+		Backend: BackendConfig{AllowInsecureInternalAPI: true},
+	}
+	forced := enforceProfilePolicy(cfg)
+	testutil.Check(t, cfg.Backend.AllowInsecureInternalAPI, "dev must keep AllowInsecureInternalAPI")
+	testutil.Check(t, len(forced) == 0, "forced = %v, want none", forced)
 }
 
 func TestEnvOverrideProfile(t *testing.T) {
 	t.Setenv("HARUKI_PROFILE", "production")
 	cfg := &Config{}
-	ApplyEnvOverrides(cfg)
+	err := ApplyEnvOverrides(cfg)
+	testutil.Require(t, err == nil, "ApplyEnvOverrides() error = %v", err)
 	testutil.Check(t, !(cfg.Profile != ProfileProduction), "HARUKI_PROFILE override = %q, want production", cfg.Profile)
 
+}
+
+func TestEnvOverrideProfileRejectsUnknown(t *testing.T) {
+	t.Setenv("HARUKI_PROFILE", "prodution")
+	cfg := &Config{Profile: ProfileDev}
+	err := ApplyEnvOverrides(cfg)
+	testutil.Require(t, err != nil, "expected unknown HARUKI_PROFILE to be rejected")
+	testutil.Check(t, strings.Contains(err.Error(), "HARUKI_PROFILE"), "error should name HARUKI_PROFILE, got %q", err.Error())
+}
+
+func writeProfileTestConfig(t *testing.T, yamlText string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "haruki-cloud.yaml")
+	err := os.WriteFile(path, []byte(yamlText), 0o600)
+	testutil.Require(t, err == nil, "write config: %v", err)
+	return path
+}
+
+func TestReadConfigEnvProfileGetsProductionDefaults(t *testing.T) {
+	// A YAML copied from the example (profile: dev) deployed with
+	// HARUKI_PROFILE=production must get production defaults, not dev ones.
+	t.Setenv("HARUKI_PROFILE", "production")
+	cfg, err := ReadConfig(writeProfileTestConfig(t, "profile: dev\n"))
+	testutil.Require(t, err == nil, "ReadConfig() error = %v", err)
+	testutil.Check(t, cfg.Profile == ProfileProduction, "profile = %q, want production", cfg.Profile)
+	testutil.Check(t, cfg.Backend.LogLevel == LogLevelWarn, "log_level = %q, want WARN", cfg.Backend.LogLevel)
+	testutil.Check(t, cfg.Backend.APICacheTTL == 120*time.Second, "api_cache_ttl = %v, want 120s", cfg.Backend.APICacheTTL)
+}
+
+func TestReadConfigEnvProfileEnforcesProductionPolicy(t *testing.T) {
+	t.Setenv("HARUKI_PROFILE", "production")
+	cfg, err := ReadConfig(writeProfileTestConfig(t, "profile: dev\nbackend:\n  allow_insecure_internal_api: true\n"))
+	testutil.Require(t, err == nil, "ReadConfig() error = %v", err)
+	testutil.Check(t, !cfg.Backend.AllowInsecureInternalAPI, "env-selected production must force allow_insecure_internal_api off")
+}
+
+func TestReadConfigEnvCannotReenableInsecureInProduction(t *testing.T) {
+	t.Setenv("HARUKI_BACKEND_ALLOW_INSECURE_INTERNAL_API", "true")
+	cfg, err := ReadConfig(writeProfileTestConfig(t, "profile: production\n"))
+	testutil.Require(t, err == nil, "ReadConfig() error = %v", err)
+	testutil.Check(t, !cfg.Backend.AllowInsecureInternalAPI, "env must not re-enable allow_insecure_internal_api in production")
+}
+
+func TestReadConfigRejectsUnknownEnvProfile(t *testing.T) {
+	t.Setenv("HARUKI_PROFILE", "prodution")
+	_, err := ReadConfig(writeProfileTestConfig(t, "profile: production\n"))
+	testutil.Require(t, err != nil, "expected unknown HARUKI_PROFILE to fail startup")
+	testutil.Check(t, strings.Contains(err.Error(), "HARUKI_PROFILE"), "error should name HARUKI_PROFILE, got %q", err.Error())
+}
+
+func TestReadConfigRejectsUnknownYAMLProfile(t *testing.T) {
+	_, err := ReadConfig(writeProfileTestConfig(t, "profile: prodution\n"))
+	testutil.Require(t, err != nil, "expected unknown YAML profile to fail startup")
+}
+
+func TestReadConfigBlankEnvProfileKeepsYAMLProfile(t *testing.T) {
+	t.Setenv("HARUKI_PROFILE", "  ")
+	cfg, err := ReadConfig(writeProfileTestConfig(t, "profile: production\n"))
+	testutil.Require(t, err == nil, "ReadConfig() error = %v", err)
+	testutil.Check(t, cfg.Profile == ProfileProduction, "profile = %q, want production", cfg.Profile)
+	testutil.Check(t, cfg.Backend.LogLevel == LogLevelWarn, "log_level = %q, want WARN", cfg.Backend.LogLevel)
+}
+
+func TestReadConfigEnvProfileDowngradeUsesDevDefaults(t *testing.T) {
+	t.Setenv("HARUKI_PROFILE", "dev")
+	cfg, err := ReadConfig(writeProfileTestConfig(t, "profile: production\nbackend:\n  allow_insecure_internal_api: true\n"))
+	testutil.Require(t, err == nil, "ReadConfig() error = %v", err)
+	testutil.Check(t, cfg.Profile == ProfileDev, "profile = %q, want dev", cfg.Profile)
+	testutil.Check(t, cfg.Backend.APICacheTTL == 10*time.Second, "api_cache_ttl = %v, want 10s", cfg.Backend.APICacheTTL)
+	testutil.Check(t, cfg.Backend.AllowInsecureInternalAPI, "dev profile keeps allow_insecure_internal_api")
+}
+
+func TestReadConfigExplicitValuesBeatProfileDefaults(t *testing.T) {
+	t.Setenv("HARUKI_PROFILE", "production")
+	t.Setenv("HARUKI_BACKEND_LOG_LEVEL", "INFO")
+	cfg, err := ReadConfig(writeProfileTestConfig(t, "profile: dev\nbackend:\n  api_cache_ttl: 5m\n"))
+	testutil.Require(t, err == nil, "ReadConfig() error = %v", err)
+	testutil.Check(t, cfg.Backend.APICacheTTL == 5*time.Minute, "YAML api_cache_ttl = %v, want 5m", cfg.Backend.APICacheTTL)
+	testutil.Check(t, cfg.Backend.LogLevel == "INFO", "env log_level = %q, want INFO", cfg.Backend.LogLevel)
 }
 
 func TestApplyEnvOverridesModerationAdminQQIDs(t *testing.T) {

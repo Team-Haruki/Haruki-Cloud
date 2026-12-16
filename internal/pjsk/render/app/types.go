@@ -227,7 +227,10 @@ type App struct {
 	AssetIndex      *assetindex.Manager
 	lifecycleCancel context.CancelFunc
 	masterdataWarm  *masterdataWarmup
-	Config          Config
+	// masterdataRefresh is the registry poll loop's reset state, nil when
+	// the loop does not run; ResetMasterdataCaches records through it.
+	masterdataRefresh *registryMasterdataRefreshState
+	Config            Config
 
 	// initErr records a non-fatal initialisation failure (today: the image
 	// cache index) for startup to classify.

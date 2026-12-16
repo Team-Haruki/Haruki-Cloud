@@ -51,7 +51,7 @@ func Run(ctx context.Context) {
 	pjskClient := initPJSKIfEnabled(ctx, mainLogger, app, redisClient)
 	timer.phase("pjsk_db")
 	embeddedEvents := initEmbeddedEvents(ctx, mainLogger, app, pjskClient)
-	startSekaiDBRemoteSync(ctx, mainLogger)
+	remoteSync := initSekaiDBRemoteSync(ctx, mainLogger)
 	sekaiClient := initSekaiIfEnabled(ctx, mainLogger)
 	timer.phase("sekai_db")
 	renderRuntime := initPJSKRenderIfEnabled(ctx, mainLogger, sekaiClient, pjskClient)
@@ -63,6 +63,7 @@ func Run(ctx context.Context) {
 	wireAliasCacheInvalidation(renderRuntime, redisClient)
 	startRenderHostProbers(ctx, renderRuntime)
 	startMasterdataWarmup(ctx, app, renderRuntime)
+	remoteSync.start(ctx, renderMasterdataResetHook(renderRuntime))
 	startStorageDiagnostics(ctx, renderRuntime, mainLogger)
 	if renderRuntime != nil && renderRuntime.Bindings != nil && !harukiConfig.Cfg.Node.ReadOnly {
 		go renderRuntime.Bindings.RunProfileBGCleanup(ctx)

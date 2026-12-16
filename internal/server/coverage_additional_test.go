@@ -349,26 +349,43 @@ func TestSekaiRemoteSyncInitialAndBackgroundBranches(t *testing.T) {
 	base()
 	harukiConfig.Cfg.Sekai.RemoteSync.Initial = true
 	harukiConfig.Cfg.Sekai.RemoteSync.Interval = -1
-	startSekaiDBRemoteSync(nil, mainLogger)
+	if loop := initSekaiDBRemoteSync(nil, mainLogger); loop != nil {
+		t.Fatalf("negative interval must not return a background loop: %+v", loop)
+	}
 
 	if _, err := os.Stat(falsePath); err == nil {
 		base()
 		harukiConfig.Cfg.Sekai.RemoteSync.Initial = true
 		harukiConfig.Cfg.Sekai.RemoteSync.Interval = -1
 		harukiConfig.Cfg.Sekai.RemoteSync.PgDumpPath = falsePath
-		startSekaiDBRemoteSync(context.Background(), mainLogger)
+		initSekaiDBRemoteSync(context.Background(), mainLogger)
 	}
 
 	base()
 	harukiConfig.Cfg.Sekai.RemoteSync.Interval = 5 * time.Millisecond
 	backgroundCtx, cancel := context.WithCancel(context.Background())
-	startSekaiDBRemoteSync(backgroundCtx, mainLogger)
-	time.Sleep(25 * time.Millisecond)
+	loop := initSekaiDBRemoteSync(backgroundCtx, mainLogger)
+	if loop == nil {
+		t.Fatal("positive interval must return a background loop")
+	}
+	synced := make(chan struct{}, 16)
+	loop.start(backgroundCtx, func(context.Context) {
+		select {
+		case synced <- struct{}{}:
+		default:
+		}
+	})
+	select {
+	case <-synced:
+	case <-time.After(3 * time.Second):
+		t.Fatal("background sync success did not run the masterdata reset hook")
+	}
 	cancel()
 	time.Sleep(10 * time.Millisecond)
 	if !strings.Contains(output.String(), "remote sync") {
 		t.Fatalf("missing remote sync logs: %s", output.String())
 	}
+	(*sekaiDBRemoteSync)(nil).start(backgroundCtx, nil)
 }
 
 func TestRunMinimalServerLifecycle(t *testing.T) {

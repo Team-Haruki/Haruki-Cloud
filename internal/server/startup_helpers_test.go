@@ -494,9 +494,9 @@ func TestSekaiRemoteSyncValidationAndHelpers(t *testing.T) {
 	preserveServerConfig(t)
 	var output bytes.Buffer
 	logger := startupTestLogger(&output)
-	startSekaiDBRemoteSync(nil, logger)
+	initSekaiDBRemoteSync(nil, logger)
 	harukiConfig.Cfg.Sekai.Enabled = true
-	startSekaiDBRemoteSync(nil, logger)
+	initSekaiDBRemoteSync(nil, logger)
 
 	tests := []struct {
 		name       string

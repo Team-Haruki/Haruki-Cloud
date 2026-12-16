@@ -211,7 +211,7 @@ pjsk_render:               # 渲染引擎配置
 sekai:                     # Sekai Masterdata 数据库
   db_url: "..."
   pool: {}                 # 主 ent 客户端（默认 16）；mysekai_pool / provider_pool 为每区服的原生池
-  remote_sync: {}          # 可选：从远程维护的 PostgreSQL masterdata DB 定期同步到本地库
+  remote_sync: {}          # 可选：从远程维护的 PostgreSQL masterdata DB 定期同步到本地库（pg_dump + 单事务 pg_restore）；后台每次同步成功后重置 render 全部区服的 masterdata 缓存并后台重新加载索引，失败时保留缓存
 
 chunithm:                  # CHUNITHM（两个独立数据库）
   music_db_url: "..."
@@ -671,9 +671,11 @@ Toolbox 在内容变化时推进 `upload_time`，Cloud 沿用该值标识版本�
 
 数据库卡牌 provider 按区服持有一份内存卡牌索引（全集，按 release_at、game_id 排序，只保留每种参数类型的最大值），所有卡牌查询都由它回答：`Filter` 的事件卡、角色、稀有度、属性、发布年份条件在内存中按原 SQL 谓词的语义过滤，团体、技能、供给类型条件照旧在内存判断；`GetByID` 在索引已加载时直接给出肯定或否定答案；`GetByCharacterAndSeq` 在索引中按角色取第 seq 张。事件卡、卡牌供给、角色、技能等筛选所依赖的小表也各自整表加载一次。索引冷加载通过 singleflight 合并，同时填充单卡缓存，对外返回模型副本。
 
-数据库 provider 的所有整表索引（卡牌、技能、卡牌剧情、供给、事件卡、曲目难度、曲目分类、限时曲目、虚拟演唱会等）没有时间 TTL：加载后一直服务，只在主数据变化时失效（ResetMasterdataCache，由 registry 轮询和 ingest 版本驱动）；generation 检查阻止重置前的旧加载覆盖新缓存。
+数据库 provider 的所有整表索引（卡牌、技能、卡牌剧情、供给、事件卡、曲目难度、曲目分类、限时曲目、虚拟演唱会等）没有时间 TTL：加载后一直服务，只在主数据变化时失效（ResetMasterdataCache，由 registry 轮询、ingest 版本和 `sekai.remote_sync` 同步成功驱动）；generation 检查阻止重置前的旧加载覆盖新缓存。
 
 registry 轮询循环每轮先读 sekai 库的 `master_ingest_version`（ingest 服务写入，状态为 ok 的 contentHash）：第一次观察到的 hash 记为缓存当前所持版本（第一次观察时 hash 未知，例如 Cloud 在 ingest 进行中启动，则记为未知，之后第一次读到 hash 即重置）；此后 hash 变化即重置该区服（`ingest_changed`）。registry 指针变化触发的立即重置和 settle 跟进重置在执行前都比较该 hash，与缓存所持版本相同则跳过（日志 `masterdata cache reset skipped`）；hash 未知（无原始连接池、表不存在、ingest 非 ok 状态）时按原逻辑重置。每次重置后会在后台异步重新加载该区服的索引。
+
+`sekai.remote_sync` 的后台循环在 render runtime 构建之后启动（初始同步仍在 Sekai 客户端初始化之前执行），每次 pg_restore 成功后调用 `App.ResetMasterdataCaches`：无条件重置每个区服的 provider 缓存以及 MySekai、库存控制器的整表缓存（日志 reason 为 `remote_sync`），并在后台重新加载索引；registry 轮询循环运行时，该次重置读到的 ingest hash 会记为缓存所持版本，轮询不会对同一变化再重置一次。未配置 registry URL 的节点也依靠这条路径刷新缓存。
 
 HTTP 监听建立后（fiber OnListen 钩子），各区服的卡牌索引和相关小表在后台预热，预热不阻塞就绪，并发上限为 2 个区服，与重置后的重新加载共用同一个名额。
 

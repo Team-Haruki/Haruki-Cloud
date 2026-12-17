@@ -86,6 +86,9 @@ type ProfileCache struct {
 	bytes       int64
 	nextCleanup atomic.Int64
 	flight      singleflight.Group
+	// stale remembers recent successful fetches past their cache entry, to
+	// measure stale-while-revalidate potential (sekai.profile_stale_*).
+	stale *profileStaleShadow
 }
 
 // profileCacheEntry is a cached profile (raw) or a cached failure (err).
@@ -151,6 +154,7 @@ func NewProfileCache(cfg ProfileCacheConfig) *ProfileCache {
 		now:          time.Now,
 		entries:      make(map[string]*list.Element),
 		lru:          list.New(),
+		stale:        newProfileStaleShadow(),
 	}
 }
 
@@ -228,6 +232,9 @@ func (c *ProfileCache) GetUserProfile(ctx context.Context, client *HarukiSekaiAP
 		}
 		return resp, nil
 	}
+	if age, stale := c.stale.age(key, c.now()); stale {
+		commandtrace.RecordOperation(ctx, profileStaleOperation(age), 0)
+	}
 
 	callerToken := new(profileFlightToken)
 	resultCh := c.flight.DoChan(key, func() (any, error) {
@@ -288,6 +295,7 @@ func (c *ProfileCache) runFlight(
 	}
 	storedAt := c.now()
 	c.store(key, raw, storedAt.Add(ttl), storedAt, ttl)
+	c.stale.record(key, storedAt)
 	result.raw = raw
 	return complete(result)
 }

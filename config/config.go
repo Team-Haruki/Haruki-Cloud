@@ -507,6 +507,11 @@ func ApplyEnvOverrides(cfg *Config) error {
 	envStr("HARUKI_DIAGNOSTICS_LISTEN_ADDR", &cfg.Diagnostics.ListenAddr)
 	envBool("HARUKI_DIAGNOSTICS_ALLOW_NON_LOOPBACK", &cfg.Diagnostics.AllowNonLoopback)
 	envDuration("HARUKI_BOT_RESPONSE_ELECTION_WINDOW", &cfg.HarukiBotDB.ResponseElectionWindow)
+	envInt("HARUKI_BOT_COMMAND_LOG_RETENTION_DAYS", &cfg.HarukiBotDB.CommandLogRetention.Days)
+	envInt("HARUKI_BOT_COMMAND_LOG_RETENTION_BATCH", &cfg.HarukiBotDB.CommandLogRetention.Batch)
+	envDuration("HARUKI_BOT_COMMAND_LOG_RETENTION_BATCH_PAUSE", &cfg.HarukiBotDB.CommandLogRetention.BatchPause)
+	envDuration("HARUKI_BOT_COMMAND_LOG_RETENTION_INTERVAL", &cfg.HarukiBotDB.CommandLogRetention.Interval)
+	envDuration("HARUKI_BOT_COMMAND_LOG_RETENTION_INITIAL_DELAY", &cfg.HarukiBotDB.CommandLogRetention.InitialDelay)
 	envBool("HARUKI_BOT_RESPONSE_ELECTION_ROSTER", &cfg.HarukiBotDB.ResponseElectionRoster)
 	envBool("HARUKI_BOT_ALLOW_REQUESTS_WITHOUT_NONCE", &cfg.HarukiBotDB.AllowRequestsWithoutNonce)
 	envDuration("HARUKI_BOT_REQUEST_NONCE_WINDOW", &cfg.HarukiBotDB.RequestNonceWindow)
@@ -1332,6 +1337,26 @@ type HarukiBotDBConfig struct {
 	// a release key the root delegated through the keyset at TrustKeysetPath.
 	// Without it the file is trusted as-is (host filesystem integrity only).
 	BuildPolicyRootPublicKey string `yaml:"build_policy_root_public_key"`
+	// CommandLogRetention prunes old command_logs rows on writable API nodes.
+	CommandLogRetention CommandLogRetentionConfig `yaml:"command_log_retention"`
+}
+
+// CommandLogRetentionConfig is haruki_bot.command_log_retention. The job
+// deletes command_logs rows older than Days in batches, once per Interval,
+// on writable API nodes only (never on node.read_only).
+type CommandLogRetentionConfig struct {
+	// Days keeps this many days of command logs. 0 = default (180);
+	// negative disables the job.
+	Days int `yaml:"days"`
+	// Batch is the row count of one DELETE. 0 = default (5000), max 10000.
+	Batch int `yaml:"batch"`
+	// BatchPause is the sleep between batches. 0 = default (1s).
+	BatchPause time.Duration `yaml:"batch_pause"`
+	// Interval is the time between runs. 0 = default (24h).
+	Interval time.Duration `yaml:"interval"`
+	// InitialDelay is the wait before the first run after startup.
+	// 0 = default (10m).
+	InitialDelay time.Duration `yaml:"initial_delay"`
 }
 
 // SecurityConfig tunes security event alerting (login failures, replays,

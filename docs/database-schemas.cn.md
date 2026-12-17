@@ -124,7 +124,9 @@ Bot 命令调用记录，由 `api/bot/auth/telemetry.go` 的 `RecordCommandLog` 
 | `command` | string(128) | default "" | 命中的命令 |
 | `created_at` | time | immutable | 记录时间 |
 
-索引：`platform`、`pid`、`gid`、`uid`、`command`、`created_at`（各自单列）
+索引：`pid`、`gid`、`uid`、`created_at`（各自单列）。`platform`、`command` 两个单列索引没有读者，已从 schema 移除；ent 自动迁移不会删索引，已有库需手动执行：PostgreSQL（生产）用 `DROP INDEX CONCURRENTLY IF EXISTS commandlog_platform;` 与 `DROP INDEX CONCURRENTLY IF EXISTS commandlog_command;`，MySQL 用 `DROP INDEX commandlog_platform ON command_logs;` 与 `DROP INDEX commandlog_command ON command_logs;`（Cloud 与 Toolbox 的 `ent/bot/schema/commandlog.go` 必须同时去掉这两个索引后再执行，否则另一方的 `Schema.Create` 会重新建回来）。
+
+保留期：API 角色的可写节点每天运行一次 `internal/bot/commandlogs.Retention`，按 `created_at` 从旧到新分批删除早于 `haruki_bot.command_log_retention.days`（默认 180 天，负数关闭）的行，每批 `batch`（默认 5000）行、批间暂停 `batch_pause`（默认 1s）；`node.read_only` 节点不运行。每次运行写一行汇总日志，累计计数见诊断监听 `/debug/vars` 的 `command_log_retention`。
 
 ---
 

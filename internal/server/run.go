@@ -101,6 +101,7 @@ func Run(ctx context.Context) {
 		AuthV3SessionTTL:    harukiConfig.Cfg.HarukiBotDB.AuthV3SessionTTL,
 	})
 	timer.phase("bot_db")
+	startCommandLogRetention(ctx, harukiConfig.Cfg.HarukiBotDB.CommandLogRetention, nodeReadOnly(), botDBClient, mainLogger)
 	botRouteDispatchers := botPJSK.RegisterPJSKBotRoutesWithOptions(ctx, app, newBotRouteDeps(renderRuntime), redisClient, botDBClient, botPJSK.BotRouteOptions{
 		NoiseKeys:      noiseKeys,
 		ManifestSigner: manifestSigner,

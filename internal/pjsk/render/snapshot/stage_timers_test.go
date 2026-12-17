@@ -40,7 +40,7 @@ func TestPrivateDataTimersDistinguish200304AndBypass(t *testing.T) {
 		unchanged bool
 		want      map[string]int
 	}{
-		{"cold", cache, false, map[string]int{"snapshot.raw_cache_lookup": 1, "snapshot.raw_cache_miss": 1, "snapshot.payload_stamp": 1}},
+		{"cold", cache, false, map[string]int{"snapshot.raw_cache_lookup": 1, "toolbox.cache_miss_new": 1, "snapshot.raw_cache_miss": 1, "snapshot.payload_stamp": 1}},
 		{"validated", cache, true, map[string]int{"snapshot.raw_cache_lookup": 1, "snapshot.raw_cache_hit": 1}},
 		{"changed", cache, false, map[string]int{"snapshot.raw_cache_lookup": 1, "snapshot.raw_cache_miss": 1, "snapshot.payload_stamp": 1}},
 		{"bypass", nil, false, map[string]int{"snapshot.raw_cache_bypass": 1, "snapshot.payload_stamp": 1}},

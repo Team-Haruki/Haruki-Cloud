@@ -192,6 +192,10 @@ type UserSnapshotConfig struct {
 	UserJSON      string
 	MusicMetaJSON string
 	MySekaiJSON   string
+	// PrivateDataCache and BuiltCache bound the process-wide snapshot
+	// caches; zero fields select the defaults.
+	PrivateDataCache snapshot.CacheLimits
+	BuiltCache       snapshot.CacheLimits
 }
 
 type DeckRecommendConfig struct {

@@ -46,6 +46,7 @@ import (
 	rendercostume "haruki-cloud/internal/pjsk/render/costume"
 	rendermysekai "haruki-cloud/internal/pjsk/render/mysekai"
 	rendersk "haruki-cloud/internal/pjsk/render/sk"
+	rendersnapshot "haruki-cloud/internal/pjsk/render/snapshot"
 )
 
 // renderRuntimeServices are the services built before the render runtime
@@ -106,6 +107,12 @@ func newSekaiRuntimeServices(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Cli
 // profileBGStorageFor builds the profile background store on the user_upload
 // slot (E1), never on the asset primary root. An unset slot is Disabled and
 // reports "profile background storage is not configured".
+// snapshotCacheLimits carries one snapshot cache's configured bounds; zero
+// fields keep the cache defaults.
+func snapshotCacheLimits(c harukiConfig.SnapshotCacheConfig) rendersnapshot.CacheLimits {
+	return rendersnapshot.CacheLimits{MaxBytes: c.MaxBytes, MaxEntries: c.MaxEntries, IdleTTL: c.IdleTTL}
+}
+
 func profileBGStorageFor(stores storage.Set) *accountdata.ProfileBGStore {
 	return accountdata.NewProfileBGStore(stores.Normalized().UserUpload)
 }
@@ -250,11 +257,13 @@ func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logge
 		SekaiDSN:          harukiConfig.Cfg.Sekai.DBURL,
 		SekaiProviderPool: harukiConfig.Cfg.Sekai.ProviderDBPool(),
 		UserSnapshot: renderapp.UserSnapshotConfig{
-			Provider:      harukiConfig.Cfg.PJSKRender.UserSnapshot.Provider,
-			AllowFallback: harukiConfig.Cfg.PJSKRender.UserSnapshot.AllowFallback,
-			UserJSON:      harukiConfig.Cfg.PJSKRender.UserSnapshot.UserJSON,
-			MusicMetaJSON: harukiConfig.Cfg.PJSKRender.UserSnapshot.MusicMetaJSON,
-			MySekaiJSON:   harukiConfig.Cfg.PJSKRender.UserSnapshot.MySekaiJSON,
+			Provider:         harukiConfig.Cfg.PJSKRender.UserSnapshot.Provider,
+			AllowFallback:    harukiConfig.Cfg.PJSKRender.UserSnapshot.AllowFallback,
+			UserJSON:         harukiConfig.Cfg.PJSKRender.UserSnapshot.UserJSON,
+			MusicMetaJSON:    harukiConfig.Cfg.PJSKRender.UserSnapshot.MusicMetaJSON,
+			MySekaiJSON:      harukiConfig.Cfg.PJSKRender.UserSnapshot.MySekaiJSON,
+			PrivateDataCache: snapshotCacheLimits(harukiConfig.Cfg.PJSKRender.UserSnapshot.PrivateDataCache),
+			BuiltCache:       snapshotCacheLimits(harukiConfig.Cfg.PJSKRender.UserSnapshot.BuiltCache),
 		},
 		MusicMetaOutputDir: metaOutputDir,
 		MusicMetaStore:     cacheTargets.musicMeta,

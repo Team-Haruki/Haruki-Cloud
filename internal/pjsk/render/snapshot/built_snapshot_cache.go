@@ -33,6 +33,7 @@ type BuiltSnapshotCache struct {
 	maxBytes   int64
 	curBytes   int64
 	ttl        time.Duration
+	now        func() time.Time
 
 	// latest maps an account and field set to the newest stored key, so a
 	// raw-cache miss can still revalidate a built snapshot (see latestKey).
@@ -64,10 +65,12 @@ func (k builtSnapshotKey) identity() builtSnapshotIdentity {
 	return builtSnapshotIdentity{Region: k.Region, UID: k.UID, SuiteProjection: k.SuiteProjection, SuiteProfile: k.SuiteProfile, NeedMySekai: k.NeedMySekai}
 }
 
+// builtSnapshotEntry is replaced on Put; only lastUsed changes in place, and
+// only under the cache lock.
 type builtSnapshotEntry struct {
 	key         builtSnapshotKey
 	snapshot    Snapshot
-	storedAt    time.Time
+	lastUsed    time.Time
 	approxBytes int64
 }
 
@@ -75,31 +78,45 @@ const (
 	// Built snapshots retain both the parsed model and the raw JSON, so they are
 	// larger per entry than raw payloads; keep the population bound conservative
 	// and rely on the raw-bytes cache + factory.Build for the long tail.
-	defaultBuiltSnapshotCacheMaxEntries = 2048
-	defaultBuiltSnapshotCacheTTL        = 30 * time.Minute
-	// defaultBuiltSnapshotCacheMaxBytes bounds the estimated retained memory.
+	DefaultBuiltSnapshotCacheMaxEntries = 2048
+	// DefaultBuiltSnapshotCacheIdleTTL drops an entry this long after its
+	// last store or hit.
+	DefaultBuiltSnapshotCacheIdleTTL = 6 * time.Hour
+	// DefaultBuiltSnapshotCacheMaxBytes bounds the estimated retained memory.
 	// Keys embed upload_time, so once an account uploads new data the old
 	// entry is never queried again and Get's lazy TTL check never fires for
 	// it — without a byte bound and the Put-time tail sweep, 2048 multi-MB
 	// churned entries could pin >20GiB. With the old 3x estimate the 1GiB
 	// budget really held about 400MiB; 512MiB at the measured 1.3x keeps about
 	// the same number of entries and actual memory.
-	defaultBuiltSnapshotCacheMaxBytes = 512 << 20 // 512MiB estimated
+	DefaultBuiltSnapshotCacheMaxBytes = 512 << 20 // 512MiB estimated
 	// builtSnapshotSizePercent scales source payload size to an estimate of a
-	// built entry's footprint. The entry pins the source JSON (shared with the
-	// raw private-data cache, or a private merged buffer) plus a typed model of
-	// about 0.1-0.3x the payload; measured retention is 1.1-1.3x.
+	// built entry's footprint. The entry pins the decoded source JSON (the
+	// private-data cache keeps zstd bodies compressed, so this is usually the
+	// only decoded copy) plus a typed model of about 0.1-0.3x the payload;
+	// measured retention is 1.1-1.3x.
 	builtSnapshotSizePercent = 130
 )
 
 // NewBuiltSnapshotCache builds a cache with default bounds. Bounds govern only
 // memory retention; correctness never depends on retention.
 func NewBuiltSnapshotCache() *BuiltSnapshotCache {
-	return NewBuiltSnapshotCacheWithLimits(
-		defaultBuiltSnapshotCacheMaxEntries,
-		defaultBuiltSnapshotCacheMaxBytes,
-		defaultBuiltSnapshotCacheTTL,
-	)
+	return NewBuiltSnapshotCacheFromLimits(CacheLimits{})
+}
+
+// NewBuiltSnapshotCacheFromLimits builds a cache from configured bounds; zero
+// or negative fields select the defaults.
+func NewBuiltSnapshotCacheFromLimits(limits CacheLimits) *BuiltSnapshotCache {
+	if limits.MaxEntries <= 0 {
+		limits.MaxEntries = DefaultBuiltSnapshotCacheMaxEntries
+	}
+	if limits.MaxBytes <= 0 {
+		limits.MaxBytes = DefaultBuiltSnapshotCacheMaxBytes
+	}
+	if limits.IdleTTL <= 0 {
+		limits.IdleTTL = DefaultBuiltSnapshotCacheIdleTTL
+	}
+	return NewBuiltSnapshotCacheWithLimits(limits.MaxEntries, limits.MaxBytes, limits.IdleTTL)
 }
 
 // NewBuiltSnapshotCacheWithLimits builds a cache with explicit bounds. A
@@ -113,11 +130,13 @@ func NewBuiltSnapshotCacheWithLimits(maxEntries int, maxBytes int64, ttl time.Du
 		maxEntries: maxEntries,
 		maxBytes:   maxBytes,
 		ttl:        ttl,
+		now:        time.Now,
 	}
 }
 
-// Get returns the memoized snapshot for key, or nil on miss / expiry. A nil
-// receiver always misses, so the cache is an optional dependency.
+// Get returns the memoized snapshot for key, or nil on miss / expiry. A hit
+// refreshes the entry's idle TTL. A nil receiver always misses, so the cache
+// is an optional dependency.
 func (c *BuiltSnapshotCache) Get(key builtSnapshotKey) Snapshot {
 	if c == nil {
 		return nil
@@ -129,10 +148,12 @@ func (c *BuiltSnapshotCache) Get(key builtSnapshotKey) Snapshot {
 		return nil
 	}
 	entry := el.Value.(*builtSnapshotEntry)
-	if c.ttl > 0 && time.Since(entry.storedAt) > c.ttl {
+	now := c.now()
+	if c.ttl > 0 && now.Sub(entry.lastUsed) > c.ttl {
 		c.removeElementLocked(el)
 		return nil
 	}
+	entry.lastUsed = now
 	c.ll.MoveToFront(el)
 	return entry.snapshot
 }
@@ -155,7 +176,7 @@ func (c *BuiltSnapshotCache) latestKey(id builtSnapshotIdentity) (builtSnapshotK
 	if !ok {
 		return builtSnapshotKey{}, false
 	}
-	if c.ttl > 0 && time.Since(el.Value.(*builtSnapshotEntry).storedAt) > c.ttl {
+	if c.ttl > 0 && c.now().Sub(el.Value.(*builtSnapshotEntry).lastUsed) > c.ttl {
 		return builtSnapshotKey{}, false
 	}
 	return key, true
@@ -173,16 +194,16 @@ func (c *BuiltSnapshotCache) Put(key builtSnapshotKey, snapshot Snapshot, payloa
 	if approx < 0 {
 		approx = 0
 	}
-	now := time.Now()
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	now := c.now()
 	c.sweepExpiredTailLocked(now)
 	if el, ok := c.items[key]; ok {
 		c.curBytes += approx - el.Value.(*builtSnapshotEntry).approxBytes
-		el.Value = &builtSnapshotEntry{key: key, snapshot: snapshot, storedAt: now, approxBytes: approx}
+		el.Value = &builtSnapshotEntry{key: key, snapshot: snapshot, lastUsed: now, approxBytes: approx}
 		c.ll.MoveToFront(el)
 	} else {
-		el = c.ll.PushFront(&builtSnapshotEntry{key: key, snapshot: snapshot, storedAt: now, approxBytes: approx})
+		el = c.ll.PushFront(&builtSnapshotEntry{key: key, snapshot: snapshot, lastUsed: now, approxBytes: approx})
 		c.items[key] = el
 		c.curBytes += approx
 	}
@@ -198,8 +219,9 @@ func (c *BuiltSnapshotCache) Put(key builtSnapshotKey, snapshot Snapshot, payloa
 
 // sweepExpiredTailLocked drops expired entries from the LRU tail. Entries
 // whose key was churned by a new upload are never Get-ed again, so Get's lazy
-// expiry cannot reclaim them; they sink to the tail as live entries stay hot,
-// which makes a stop-at-first-fresh tail walk an amortized-O(1) reclaim.
+// expiry cannot reclaim them; they sink to the tail as live entries stay hot.
+// Recency order matches lastUsed order (Get and Put move both), which makes a
+// stop-at-first-fresh tail walk an amortized-O(1) reclaim.
 func (c *BuiltSnapshotCache) sweepExpiredTailLocked(now time.Time) {
 	if c.ttl <= 0 {
 		return
@@ -210,7 +232,7 @@ func (c *BuiltSnapshotCache) sweepExpiredTailLocked(now time.Time) {
 			return
 		}
 		entry := back.Value.(*builtSnapshotEntry)
-		if now.Sub(entry.storedAt) <= c.ttl {
+		if now.Sub(entry.lastUsed) <= c.ttl {
 			return
 		}
 		c.removeElementLocked(back)

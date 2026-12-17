@@ -91,6 +91,14 @@ func envInt64(name string, dst *int64) {
 	}
 }
 
+// envSnapshotCache applies the <prefix>_MAX_BYTES / _MAX_ENTRIES / _IDLE_TTL
+// overrides of one snapshot cache.
+func envSnapshotCache(prefix string, dst *SnapshotCacheConfig) {
+	envInt64(prefix+"_MAX_BYTES", &dst.MaxBytes)
+	envInt(prefix+"_MAX_ENTRIES", &dst.MaxEntries)
+	envDuration(prefix+"_IDLE_TTL", &dst.IdleTTL)
+}
+
 // envFloat overrides dst with the float value of the named env var if set and valid.
 func envFloat(name string, dst *float64) {
 	if v := os.Getenv(name); v != "" {
@@ -634,6 +642,8 @@ func ApplyEnvOverrides(cfg *Config) error {
 	envDuration("HARUKI_PJSK_RENDER_ASSET_PROBE_REQUEST_BUDGET", &cfg.PJSKRender.AssetProbe.RequestBudget)
 	envInt("HARUKI_PJSK_RENDER_ASSET_PROBE_REQUEST_MAX_STORE_CALLS", &cfg.PJSKRender.AssetProbe.RequestMaxStoreCalls)
 	envInt("HARUKI_PJSK_RENDER_ASSET_PROBE_REQUEST_CONCURRENCY", &cfg.PJSKRender.AssetProbe.RequestConcurrency)
+	envSnapshotCache("HARUKI_PJSK_RENDER_USER_SNAPSHOT_PRIVATE_DATA_CACHE", &cfg.PJSKRender.UserSnapshot.PrivateDataCache)
+	envSnapshotCache("HARUKI_PJSK_RENDER_USER_SNAPSHOT_BUILT_CACHE", &cfg.PJSKRender.UserSnapshot.BuiltCache)
 	envDuration("HARUKI_PJSK_RENDER_MUSIC_META_REFRESH_INTERVAL", &cfg.PJSKRender.MusicMeta.RefreshInterval)
 	envStr("HARUKI_PJSK_RENDER_MUSIC_META_OUTPUT_DIR", &cfg.PJSKRender.MusicMeta.OutputDir)
 	envStr("HARUKI_PJSK_RENDER_MUSIC_META_SOURCE", &cfg.PJSKRender.MusicMeta.Source)
@@ -867,6 +877,18 @@ type UserSnapshotConfig struct {
 	UserJSON      string `yaml:"user_json"`
 	MusicMetaJSON string `yaml:"music_meta_json"`
 	MySekaiJSON   string `yaml:"mysekai_json"`
+	// PrivateDataCache bounds the process-wide Toolbox private-data cache
+	// (compressed bodies); BuiltCache bounds the built-snapshot memo.
+	PrivateDataCache SnapshotCacheConfig `yaml:"private_data_cache"`
+	BuiltCache       SnapshotCacheConfig `yaml:"built_cache"`
+}
+
+// SnapshotCacheConfig bounds one process-wide snapshot cache. Zero or
+// negative fields select the cache's defaults.
+type SnapshotCacheConfig struct {
+	MaxBytes   int64         `yaml:"max_bytes"`
+	MaxEntries int           `yaml:"max_entries"`
+	IdleTTL    time.Duration `yaml:"idle_ttl"` // dropped this long after the last store or use
 }
 
 type DeckRecommendConfig struct {

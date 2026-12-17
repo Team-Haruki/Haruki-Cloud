@@ -75,7 +75,7 @@ func TestRequestCacheContextAndFetchBranches(t *testing.T) {
 	if err != nil || hit || string(data.data) != "cached" {
 		t.Fatalf("first cached fetch = %v,%v hit=%v", data, err, hit)
 	}
-	owned := data.cloneBytes()
+	owned, _ := data.ownedBytes(ctx)
 	owned[0] = 'X'
 	data, err, hit = cachedPrivateData(ctx, key, func() (privateDataPayload, error) {
 		t.Fatal("cached fetch function called twice")

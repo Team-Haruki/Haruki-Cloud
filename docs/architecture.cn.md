@@ -655,7 +655,7 @@ Bot 的 `phase_stats` 表示互不重叠的顶层阶段，可与 `server_duratio
 |---|---|
 | 请求与指令解析 | `request.*`、`command.context_build`、`command.match`、`command.parse` |
 | 运行时与绑定 | `runtime.*`、`binding.*`、`target.resolve` |
-| 用户快照 | `snapshot.*`、`toolbox.http`、`toolbox.decompress`、`mysekai.snapshot_*` |
+| 用户快照 | `snapshot.*`、`toolbox.http`、`toolbox.decompress`、`toolbox.cache_miss_*`、`mysekai.snapshot_*` |
 | 数据库与主数据等待 | `db.query`、`db.mutate`、`masterdata.cachefill_*`、`mysekai.provider_*`、`mysekai.masterdata_unavailable`（MySekai 某张 DB 表本次请求未能读到） |
 | 卡组与歌曲数据准备 | `deck.userdata_*`、`deck.music_meta_lookup`、`music.achievement_*` |
 | 资源读取 | `asset.store_get`、`asset.read_file`、`asset.store_stat`、`asset.stat`、`asset.store_directory_wait` |
@@ -751,9 +751,11 @@ BPM 查询优先读发布端生成的区域索引，不在线下载整批 SUS。
 
 Toolbox 在内容变化时推进 `upload_time`，Cloud 沿用该值标识版本。原始数据缓存按区服、数据类型、游戏账号和 Suite 字段集共享；每个独立请求仍携带自己的平台身份向 Toolbox 发起条件读取，只有鉴权成功并确认版本未变后才复用数据。读取失败不会返回缓存中的私有数据。
 
-原始 JSON 在接收时复制为内部不可变 payload，并保存一次解析的 `upload_time`。请求缓存和构建缓存查询共享该 payload，热命中不再复制完整 JSON 或重新扫描时间戳。对外返回可修改字节的接口仍返回独立副本；Snapshot 工厂将输入 JSON 视为只读，现有模型访问器的复制约定保持不变。
+原始 JSON 在接收时成为内部不可变 payload，并保存一次解析的 `upload_time`。Toolbox 以 zstd 返回的响应体，原始数据缓存保存收到的压缩字节（`sekaiapi.PrivateDataBody.Packed`，约为解码后大小的 1/8～1/10），不再保存解码后的 JSON；未压缩的响应体按原样保存。命中压缩条目时只在真正需要 JSON 时解码（已构建 Snapshot 命中时不解码），同一 payload 在一条命令内最多解码一次，trace 记 `snapshot.raw_cache_decompress`；解码失败的条目被移除。请求缓存和构建缓存查询共享该 payload，热命中不再复制完整 JSON 或重新扫描时间戳。对外返回可修改字节的接口仍返回独立副本；Snapshot 工厂将输入 JSON 视为只读，现有模型访问器的复制约定保持不变。
 
-构建缓存按区服、游戏账号、Suite 字段集与版本以及是否需要 MySekai 和其版本保存 Snapshot。同一键的并发构建通过 singleflight 合并，合并范围不包括绑定查询和 Toolbox 鉴权。等待者可独立取消；共享构建使用独立的 30 秒超时上下文，构建错误不进入缓存。需要 music meta 或缺少有效源版本时仍直接构建。原始数据和已构建 Snapshot 的容量、TTL 与淘汰边界保持原有配置。
+构建缓存按区服、游戏账号、Suite 字段集与版本以及是否需要 MySekai 和其版本保存 Snapshot。同一键的并发构建通过 singleflight 合并，合并范围不包括绑定查询和 Toolbox 鉴权。等待者可独立取消；共享构建使用独立的 30 秒超时上下文，构建错误不进入缓存。需要 music meta 或缺少有效源版本时仍直接构建。
+
+两层缓存都按空闲 TTL 保留：原始数据条目在写入和经 Toolbox 确认未变（304）后被使用时刷新，构建缓存在写入和 `Get` 命中时刷新；读取失败不刷新。每次使用都经过条件读取校验，TTL 与容量只影响内存。边界由 `pjsk_render.user_snapshot.private_data_cache` 与 `built_cache` 配置（`max_bytes` / `max_entries` / `idle_ttl`，零或负值取默认；env `HARUKI_PJSK_RENDER_USER_SNAPSHOT_{PRIVATE_DATA,BUILT}_CACHE_{MAX_BYTES,MAX_ENTRIES,IDLE_TTL}`）：原始数据默认 384 MiB（按保存的压缩字节计）/ 50 000 条 / 6 小时，构建缓存默认 512 MiB（按源 JSON 1.3 倍估算）/ 2048 条 / 6 小时。原始数据缓存未命中时 trace 记录原因：`toolbox.cache_miss_new`（从未缓存或原因已遗忘）、`toolbox.cache_miss_expired`（空闲过期）、`toolbox.cache_miss_evicted`（容量淘汰），原因按键记忆，上限同 `max_entries`；每次写入在 debug 日志 `toolbox private data cached` 中带 `cache_entries` / `cache_bytes` / `cache_decoded_bytes`。
 
 已构建的 Snapshot 在多个请求间共享，派生视图只计算一次：`RawValue` 第一次调用时扫描一遍原始 JSON，建立顶层字段到原字节片段的索引（不复制、不解码），之后按 key 直接取值并只复制该字段。只读取不修改的调用方（MySekai 时间检查与解码、曲目成就的嵌套回退、Deck 上传）通过 `snapshot.RawBytesView` 借用共享字节，不再复制整份文档；需要可修改副本时仍用 `RawBytes`。养成"队长次数"的调试摘要只在 debug 日志开启时才读取原始 JSON。
 

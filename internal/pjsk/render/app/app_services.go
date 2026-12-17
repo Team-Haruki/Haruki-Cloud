@@ -116,8 +116,8 @@ func newAppAccountServices(sekaiClient *sekaiDB.Client, assetHelper *assets.Asse
 	if cfg.Bindings == nil {
 		return appAccountServices{snapshots: static}
 	}
-	privateData := snapshot.NewPrivateDataCache()
-	built := snapshot.NewBuiltSnapshotCache()
+	privateData := snapshot.NewPrivateDataCacheWithLimits(cfg.UserSnapshot.PrivateDataCache)
+	built := snapshot.NewBuiltSnapshotCacheFromLimits(cfg.UserSnapshot.BuiltCache)
 	return appAccountServices{
 		snapshots: snapshot.NewFallbackSnapshotProvider(
 			cfg.UserSnapshot.AllowFallback,

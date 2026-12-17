@@ -9,6 +9,7 @@ import (
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/accountdata"
 	renderregion "haruki-cloud/internal/pjsk/region"
+	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 )
 
 type MySekaiPayloadProvider interface {
@@ -65,24 +66,25 @@ func (p *ToolboxMySekaiPayloadProvider) Resolve(ctx context.Context, selector Se
 	}
 
 	finishFetch := commandtrace.MeasureOperation(ctx, "snapshot.private_data")
-	payload, _, err := p.privateCache.fetchPayloadContext(
+	payload, _, err := p.privateCache.fetchPayloadWithFallback(
 		ctx,
 		PrivateDataKey{Server: binding.Server, DataType: "mysekai", UID: uid},
-		func(knownUploadTime int64) ([]byte, bool, error) {
-			return p.client.GetMySekaiDataConditionalContext(ctx, binding.Server, uid, platform, imUserID, knownUploadTime)
+		0,
+		func(knownUploadTime int64) (sekaiapi.PrivateDataBody, bool, error) {
+			return p.client.GetMySekaiDataBodyConditionalContext(ctx, binding.Server, uid, platform, imUserID, knownUploadTime)
 		},
 	)
 	finishFetch()
 	if err != nil {
 		return nil, err
 	}
-	if len(payload.data) == 0 {
+	if payload.size() == 0 {
 		return nil, ErrSnapshotUnavailable
 	}
 	finishCopy := commandtrace.MeasureOperation(ctx, "snapshot.payload_copy")
-	data := payload.cloneBytes()
+	data, err := payload.ownedBytes(ctx)
 	finishCopy()
-	return data, nil
+	return data, err
 }
 
 type FallbackMySekaiPayloadProvider struct {

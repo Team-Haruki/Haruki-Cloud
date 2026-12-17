@@ -12,6 +12,7 @@ import (
 	"haruki-cloud/internal/pjsk/accountdata"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/assets"
+	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/utils/logger"
 )
 
@@ -24,22 +25,23 @@ type bindingLookup interface {
 // contract: a positive knownUploadTime lets upstream answer notModified=true
 // instead of resending an unchanged payload (see
 // sekai.GetPrivateDataConditionalContext, which also emulates the contract for
-// Toolbox deployments without conditional read support).
+// Toolbox deployments without conditional read support). Each body carries
+// its compressed form as received, which the private-data cache retains.
 //
-// GetSuiteDataConditionalContext reads the whole Suite in the client's Suite
-// profile, which SuiteProfile reports so the caches can key on it.
+// GetSuiteDataBodyConditionalContext reads the whole Suite in the client's
+// Suite profile, which SuiteProfile reports so the caches can key on it.
 type privateDataClient interface {
 	SuiteProfile() string
-	GetSuiteDataConditionalContext(ctx context.Context, server string, userID int64, platform, platformUserID string, knownUploadTime int64) ([]byte, bool, error)
-	GetSuiteDataFieldsConditionalContext(ctx context.Context, server string, userID int64, platform, platformUserID string, knownUploadTime int64, fields []string) ([]byte, bool, error)
-	GetMySekaiDataConditionalContext(ctx context.Context, server string, userID int64, platform, platformUserID string, knownUploadTime int64) ([]byte, bool, error)
+	GetSuiteDataBodyConditionalContext(ctx context.Context, server string, userID int64, platform, platformUserID string, knownUploadTime int64) (sekaiapi.PrivateDataBody, bool, error)
+	GetSuiteDataFieldsBodyConditionalContext(ctx context.Context, server string, userID int64, platform, platformUserID string, knownUploadTime int64, fields []string) (sekaiapi.PrivateDataBody, bool, error)
+	GetMySekaiDataBodyConditionalContext(ctx context.Context, server string, userID int64, platform, platformUserID string, knownUploadTime int64) (sekaiapi.PrivateDataBody, bool, error)
 }
 
 type musicMetaSource interface {
 	Get(region string) []byte
 }
 
-type conditionalPrivateDataFetcher func(knownUploadTime int64) ([]byte, bool, error)
+type conditionalPrivateDataFetcher func(knownUploadTime int64) (sekaiapi.PrivateDataBody, bool, error)
 
 type toolboxPrivateDataResult struct {
 	privateDataPayload
@@ -133,11 +135,11 @@ func (p *ToolboxSnapshotProvider) Resolve(ctx context.Context, selector Selector
 
 	snapshotRegion := snapshotRegionForBinding(region, binding.Server)
 	built, hasBuilt := p.revalidationCandidate(snapshotRegion, uid, projection, suiteProfile, opts)
-	fetchSuite := func(knownUploadTime int64) ([]byte, bool, error) {
+	fetchSuite := func(knownUploadTime int64) (sekaiapi.PrivateDataBody, bool, error) {
 		if len(fields) > 0 {
-			return p.client.GetSuiteDataFieldsConditionalContext(ctx, binding.Server, uid, platform, imUserID, knownUploadTime, fields)
+			return p.client.GetSuiteDataFieldsBodyConditionalContext(ctx, binding.Server, uid, platform, imUserID, knownUploadTime, fields)
 		}
-		return p.client.GetSuiteDataConditionalContext(ctx, binding.Server, uid, platform, imUserID, knownUploadTime)
+		return p.client.GetSuiteDataBodyConditionalContext(ctx, binding.Server, uid, platform, imUserID, knownUploadTime)
 	}
 	suiteRequest := privateDataRequest{server: binding.Server, dataType: "suite", uid: uid, platform: platform, imUserID: imUserID, projection: projection, profile: suiteProfile}
 	if hasBuilt {
@@ -147,7 +149,7 @@ func (p *ToolboxSnapshotProvider) Resolve(ctx context.Context, selector Selector
 	if err != nil {
 		return nil, err
 	}
-	if len(suiteResult.data) == 0 && !suiteResult.versionOnly {
+	if suiteResult.size() == 0 && !suiteResult.versionOnly {
 		p.logEmptyPrivateData(ctx, binding.Server, "suite")
 		return nil, fmt.Errorf("snapshot: suite snapshot is empty")
 	}
@@ -217,7 +219,7 @@ func (p *ToolboxSnapshotProvider) refetchVersionOnly(
 		if suite, err = p.refetchPrivateData(ctx, suiteRequest, fetchSuite); err != nil {
 			return suite, mysekai, err
 		}
-		if len(suite.data) == 0 {
+		if suite.size() == 0 {
 			p.logEmptyPrivateData(ctx, suiteRequest.server, "suite")
 			return suite, mysekai, fmt.Errorf("snapshot: suite snapshot is empty")
 		}
@@ -348,7 +350,7 @@ func (p *ToolboxSnapshotProvider) fetchPrivateDataMode(ctx context.Context, requ
 		"cache_hit", result.requestCacheHit,
 		"cross_request_cache_hit", result.crossRequestCacheHit,
 		"duration_ms", commandtrace.Milliseconds(result.elapsed),
-		"response_bytes", len(result.data),
+		"response_bytes", result.size(),
 	)
 	return result, nil
 }
@@ -377,8 +379,8 @@ func (p *ToolboxSnapshotProvider) refetchMySekaiData(ctx context.Context, server
 }
 
 func (p *ToolboxSnapshotProvider) mySekaiFetcher(ctx context.Context, server string, uid int64, platform, imUserID string) conditionalPrivateDataFetcher {
-	return func(knownUploadTime int64) ([]byte, bool, error) {
-		return p.client.GetMySekaiDataConditionalContext(ctx, server, uid, platform, imUserID, knownUploadTime)
+	return func(knownUploadTime int64) (sekaiapi.PrivateDataBody, bool, error) {
+		return p.client.GetMySekaiDataBodyConditionalContext(ctx, server, uid, platform, imUserID, knownUploadTime)
 	}
 }
 
@@ -412,11 +414,19 @@ func (p *ToolboxSnapshotProvider) resolveBuiltSnapshot(
 	memoizable := !opts.NeedMusicMeta && suite.uploadTime > 0 && (!opts.NeedMySekai || mysekai.uploadTime > 0)
 	memoKey := newBuiltSnapshotKey(region, uid, suite, mysekai, suiteProfile, opts)
 	build := func(buildCtx context.Context) (Snapshot, error) {
+		suiteJSON, err := suite.bytes(buildCtx)
+		if err != nil {
+			return nil, err
+		}
+		mysekaiJSON, err := mysekai.bytes(buildCtx)
+		if err != nil {
+			return nil, err
+		}
 		return p.factory.Build(buildCtx, BuildInput{
 			Region:        region,
 			Source:        "toolbox_live",
-			SuiteJSON:     suite.data,
-			MySekaiJSON:   mysekai.data,
+			SuiteJSON:     suiteJSON,
+			MySekaiJSON:   mysekaiJSON,
 			MusicMetaJSON: musicMetaJSON,
 			// Private-data payloads are immutable once ingested, so the built
 			// snapshot shares the cached bytes instead of holding a second copy.
@@ -429,7 +439,7 @@ func (p *ToolboxSnapshotProvider) resolveBuiltSnapshot(
 		cacheHit bool
 	)
 	if memoizable {
-		snapshot, cacheHit, err = p.builtCache.getOrBuild(ctx, memoKey, int64(len(suite.data)+len(mysekai.data)), build)
+		snapshot, cacheHit, err = p.builtCache.getOrBuild(ctx, memoKey, int64(suite.size()+mysekai.size()), build)
 	} else {
 		commandtrace.RecordOperation(ctx, "snapshot.built_cache_bypass", 0)
 		snapshot, err = build(ctx)
@@ -438,8 +448,8 @@ func (p *ToolboxSnapshotProvider) resolveBuiltSnapshot(
 		p.logger.WarnContext(ctx, "toolbox snapshot build failed",
 			"upstream", "toolbox",
 			"region", region.String(),
-			"suite_bytes", len(suite.data),
-			"mysekai_bytes", len(mysekai.data),
+			"suite_bytes", suite.size(),
+			"mysekai_bytes", mysekai.size(),
 			"error_type", fmt.Sprintf("%T", err),
 		)
 		return nil, err

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	botelection "haruki-cloud/internal/bot/election"
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/notfound"
@@ -174,7 +175,7 @@ func TestSucceededSharedBotCommandKeepsBothVariants(t *testing.T) {
 			"UserAlias": i18n.UserText(paramEchoSecret),
 		})},
 	})
-	result := succeededSharedBotCommand(context.Background(), onebot11.Message{onebot11.LocalizedText(submitted)}, sharedCommandMetadata{Outcome: "ok"}, false)
+	result := succeededSharedBotCommand(context.Background(), onebot11.Message{onebot11.LocalizedText(submitted)}, botelection.Metadata{Outcome: "ok"}, false)
 	for _, body := range [][]byte{result.Response.JSONBody, result.Response.MsgPackBody} {
 		if strings.Contains(string(body), paramEchoSecret) {
 			t.Fatalf("default reply repeats the unreviewed alias: %s", body)
@@ -188,11 +189,11 @@ func TestSucceededSharedBotCommandKeepsBothVariants(t *testing.T) {
 			t.Fatalf("echo reply lost the alias: %s", body)
 		}
 	}
-	if echo := result.responseFor(BotCommandRequest{EnableParamEcho: true}); !strings.Contains(string(echo.JSONBody), paramEchoSecret) {
+	if echo := responseFor(result, BotCommandRequest{EnableParamEcho: true}); !strings.Contains(string(echo.JSONBody), paramEchoSecret) {
 		t.Fatalf("echo client got %s", echo.JSONBody)
 	}
 
-	plain := succeededSharedBotCommand(context.Background(), onebot11.Message{onebot11.Text("已绑定")}, sharedCommandMetadata{Outcome: "ok"}, false)
+	plain := succeededSharedBotCommand(context.Background(), onebot11.Message{onebot11.Text("已绑定")}, botelection.Metadata{Outcome: "ok"}, false)
 	if len(plain.EchoResponse.JSONBody) != 0 {
 		t.Fatalf("a reply without user input needs no echo variant: %s", plain.EchoResponse.JSONBody)
 	}
@@ -207,7 +208,7 @@ func TestAdminAliasReviewReplyShowsTextWithoutEcho(t *testing.T) {
 			"ReviewID": 12, "Kind": i18n.M("alias.kind.music"), "Name": "Tell Your World", "EntityID": 74, "Alias": paramEchoSecret,
 		})},
 	})
-	result := succeededSharedBotCommand(context.Background(), onebot11.Message{onebot11.LocalizedText(list)}, sharedCommandMetadata{Outcome: "ok"}, false)
+	result := succeededSharedBotCommand(context.Background(), onebot11.Message{onebot11.LocalizedText(list)}, botelection.Metadata{Outcome: "ok"}, false)
 	if !strings.Contains(string(result.Response.JSONBody), paramEchoSecret) {
 		t.Fatalf("admin reply without echo hides the alias: %s", result.Response.JSONBody)
 	}

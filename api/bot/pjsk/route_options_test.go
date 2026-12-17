@@ -6,6 +6,7 @@ import (
 	"time"
 
 	harukiConfig "haruki-cloud/config"
+	botelection "haruki-cloud/internal/bot/election"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
@@ -46,30 +47,35 @@ func TestBotCommandElectionUsesRouteOptions(t *testing.T) {
 	harukiConfig.Cfg.HarukiBotDB.ResponseElectionWindow = -1
 	t.Cleanup(func() { harukiConfig.Cfg.HarukiBotDB = original })
 	client := routeOptionsTestRedis(t)
-	guard := NewRequestGuard(client)
+	guard := botelection.NewGuard(client)
 	t.Cleanup(guard.Close)
 
-	election, command := newBotCommandElection(context.Background(), client, guard, 250*time.Millisecond, true, true)
-	if election == nil || command == nil {
+	coordinator, command := newBotCommandElection(context.Background(), client, guard, 250*time.Millisecond, true, true)
+	if coordinator == nil || command == nil {
 		t.Fatal("a positive window must enable the election despite the global config")
 	}
-	t.Cleanup(election.Close)
-	if election.window != 250*time.Millisecond || election.roster == nil {
-		t.Fatalf("election window=%s roster=%v, want 250ms with a roster", election.window, election.roster != nil)
+	t.Cleanup(coordinator.Close)
+	if coordinator.Window() != 250*time.Millisecond || !coordinator.RosterEnabled() {
+		t.Fatalf("election window=%s roster=%v, want 250ms with a roster", coordinator.Window(), coordinator.RosterEnabled())
 	}
-	if !election.logPanicStack {
-		t.Fatal("the election must carry the route's panic stack setting")
+	if opts := coordinator.Options(); !opts.LogPanicStack || opts.PanicResult == nil {
+		t.Fatal("the election must carry the route's panic stack setting and the panic envelope")
 	}
 
-	election, command = newBotCommandElection(context.Background(), client, guard, -1, false, true)
-	if election != nil {
+	coordinator, command = newBotCommandElection(context.Background(), client, guard, -1, false, true)
+	if coordinator != nil {
 		t.Fatal("a negative window must disable the election")
 	}
-	fallback, ok := command.(*requestGuardResponseElection)
+	fallback, ok := command.(*botelection.GuardElection)
 	if !ok {
 		t.Fatalf("disabled election fallback = %T, want the request guard", command)
 	}
-	if !fallback.logPanicStack {
-		t.Fatal("the request guard fallback must carry the route's panic stack setting")
+	if opts := fallback.Options(); !opts.LogPanicStack || opts.PanicResult == nil {
+		t.Fatal("the request guard fallback must carry the route's panic stack setting and the panic envelope")
+	}
+
+	coordinator, command = newBotCommandElection(context.Background(), nil, nil, 0, true, true)
+	if coordinator != nil || command != nil {
+		t.Fatalf("no Redis must build no election, got %v / %T", coordinator, command)
 	}
 }

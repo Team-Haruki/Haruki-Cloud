@@ -21,6 +21,7 @@ import (
 	botrequestsranking "haruki-cloud/database/bot/requestsranking"
 	pjskenttest "haruki-cloud/database/pjsk/enttest"
 	usersenttest "haruki-cloud/database/users/enttest"
+	botelection "haruki-cloud/internal/bot/election"
 	noiseCrypto "haruki-cloud/internal/core/crypto"
 	"haruki-cloud/internal/core/trustsign"
 	"haruki-cloud/internal/identity"
@@ -1163,16 +1164,16 @@ func TestBotEndpointEchoesUserInputWhenEnabled(t *testing.T) {
 }
 
 func TestSharedCommandResultResponseFor(t *testing.T) {
-	plain := encodedBotResponse{HTTPStatus: 200, JSONBody: []byte("plain")}
-	echo := encodedBotResponse{HTTPStatus: 200, JSONBody: []byte("echo")}
-	withEcho := sharedCommandResult{Response: plain, EchoResponse: echo}
-	if got := withEcho.responseFor(BotCommandRequest{}); string(got.JSONBody) != "plain" {
+	plain := botelection.EncodedResponse{HTTPStatus: 200, JSONBody: []byte("plain")}
+	echo := botelection.EncodedResponse{HTTPStatus: 200, JSONBody: []byte("echo")}
+	withEcho := botelection.Result{Response: plain, EchoResponse: echo}
+	if got := responseFor(withEcho, BotCommandRequest{}); string(got.JSONBody) != "plain" {
 		t.Fatalf("default client got %q", got.JSONBody)
 	}
-	if got := withEcho.responseFor(BotCommandRequest{EnableParamEcho: true}); string(got.JSONBody) != "echo" {
+	if got := responseFor(withEcho, BotCommandRequest{EnableParamEcho: true}); string(got.JSONBody) != "echo" {
 		t.Fatalf("echo client got %q", got.JSONBody)
 	}
-	if got := (sharedCommandResult{Response: plain}).responseFor(BotCommandRequest{EnableParamEcho: true}); string(got.JSONBody) != "plain" {
+	if got := responseFor(botelection.Result{Response: plain}, BotCommandRequest{EnableParamEcho: true}); string(got.JSONBody) != "plain" {
 		t.Fatalf("echo client without an echo variant got %q", got.JSONBody)
 	}
 }
@@ -1183,14 +1184,14 @@ func TestSharedCommandResultResponseFor(t *testing.T) {
 func TestFailedSharedBotCommandKeepsBothVariants(t *testing.T) {
 	const secret = "superSECRETparam"
 	err := usererror.BadParam(secret, i18n.M("common.param.uid_digits"))
-	result := failedSharedBotCommand(context.Background(), err, "profile/bind", "/绑定", "/绑定", sharedCommandMetadata{}, false, "execution")
+	result := failedSharedBotCommand(context.Background(), err, "profile/bind", "/绑定", "/绑定", botelection.Metadata{}, false, "execution")
 	if strings.Contains(string(result.Response.JSONBody), secret) || strings.Contains(string(result.Response.MsgPackBody), secret) {
 		t.Fatalf("default reply echoes the parameter: %s", result.Response.JSONBody)
 	}
 	if !strings.Contains(string(result.EchoResponse.JSONBody), secret) || !strings.Contains(string(result.EchoResponse.MsgPackBody), secret) {
 		t.Fatalf("echo reply lost the parameter: %s", result.EchoResponse.JSONBody)
 	}
-	same := failedSharedBotCommand(context.Background(), usererror.ReadOnly(), "profile/bind", "/绑定", "/绑定", sharedCommandMetadata{}, false, "execution")
+	same := failedSharedBotCommand(context.Background(), usererror.ReadOnly(), "profile/bind", "/绑定", "/绑定", botelection.Metadata{}, false, "execution")
 	if len(same.EchoResponse.JSONBody) != 0 {
 		t.Fatalf("a reply without user input needs no echo variant: %s", same.EchoResponse.JSONBody)
 	}

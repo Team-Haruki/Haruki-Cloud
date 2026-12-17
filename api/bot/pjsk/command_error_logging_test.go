@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	botelection "haruki-cloud/internal/bot/election"
 	"haruki-cloud/internal/pjsk/notfound"
 	"haruki-cloud/internal/testutil"
 	"haruki-cloud/utils/logger"
@@ -27,7 +28,7 @@ func TestFailedSharedBotCommandLogsRedactedErrorMessage(t *testing.T) {
 	cause := errors.New(`Get "http://192.0.2.10:8080/api/private/game-data/cn/suite/7487590788965145370": connection reset by peer`)
 	err := fmt.Errorf("query deck event 181 failed: %w", cause)
 	result := failedSharedBotCommand(context.Background(), err, "deck/event", "/组卡", "/组卡",
-		sharedCommandMetadata{Outcome: "error", Region: "cn"}, false, "execution")
+		botelection.Metadata{Outcome: "error", Region: "cn"}, false, "execution")
 
 	wantMessage := `query deck event 181 failed: Get "<url>": connection reset by peer`
 	testutil.Require(t, result.Metadata.ErrorMessage == wantMessage, "metadata error message = %q", result.Metadata.ErrorMessage)
@@ -55,7 +56,7 @@ func TestFailedSharedBotCommandKeepsRejectionsOutOfErrorLog(t *testing.T) {
 	defer logger.SetGlobalFileWriter(os.Stdout)
 
 	result := failedSharedBotCommand(context.Background(), notfound.Card("12345678"), "card/detail", "/card", "/card",
-		sharedCommandMetadata{Outcome: "error"}, false, "execution")
+		botelection.Metadata{Outcome: "error"}, false, "execution")
 
 	testutil.Require(t, result.Metadata.Outcome == "rejected", "outcome = %q", result.Metadata.Outcome)
 	testutil.Require(t, result.Metadata.ErrorMessage == "", "rejection carries error message %q", result.Metadata.ErrorMessage)
@@ -86,7 +87,7 @@ func TestCommandTraceSummaryCarriesErrorMessage(t *testing.T) {
 	app := fiber.New()
 	app.Use(requestid.New())
 	app.Post("/api/v2/bot/:botId/pjsk/test", newCommandTraceMiddleware(true), func(c fiber.Ctx) error {
-		applySharedBotCommandMetadata(c, sharedCommandMetadata{
+		applySharedBotCommandMetadata(c, botelection.Metadata{
 			Command:      "/组卡",
 			CommandPath:  "deck/event",
 			Region:       "cn",
@@ -118,7 +119,7 @@ func TestSharedCommandMetadataErrorMessageIsWireCompatible(t *testing.T) {
 		ErrorType     string `msgpack:"error_type"`
 		ExecutorBotID string `msgpack:"executor_bot_id"`
 	}
-	current := sharedCommandMetadata{CommandPath: "deck/event", Outcome: "error", ErrorType: "*errors.errorString", ErrorMessage: "boom"}
+	current := botelection.Metadata{CommandPath: "deck/event", Outcome: "error", ErrorType: "*errors.errorString", ErrorMessage: "boom"}
 	encoded, err := msgpack.Marshal(current)
 	testutil.Require(t, err == nil, "marshal: %v", err)
 	var legacy legacyMetadata
@@ -127,7 +128,7 @@ func TestSharedCommandMetadataErrorMessageIsWireCompatible(t *testing.T) {
 
 	encoded, err = msgpack.Marshal(legacyMetadata{CommandPath: "card/box", Outcome: "ok"})
 	testutil.Require(t, err == nil, "marshal legacy: %v", err)
-	var decoded sharedCommandMetadata
+	var decoded botelection.Metadata
 	testutil.Require(t, msgpack.Unmarshal(encoded, &decoded) == nil, "current decode failed")
 	testutil.Require(t, decoded.CommandPath == "card/box" && decoded.ErrorMessage == "", "decoded = %+v", decoded)
 }
@@ -140,9 +141,13 @@ func TestCommandPanicStackIsLoggedOnlyWhenEnabled(t *testing.T) {
 		app.Post("/api/v2/bot/:botId/pjsk/test", newCommandTraceMiddleware(logStack), func(fiber.Ctx) error { panic("boom") })
 		_, err := app.Test(httptest.NewRequest("POST", "/api/v2/bot/66666666/pjsk/test", strings.NewReader("{}")))
 		testutil.Require(t, err == nil, "request failed: %v", err)
-		result := executeSharedCommandSafely(context.Background(), func(context.Context) sharedCommandResult { panic("boom") }, logStack)
+		// A guard election without a guard executes directly with the
+		// options newBotCommandElection gives it.
+		fallback := botelection.NewGuardElection(nil, botelection.Options{LogPanicStack: logStack, PanicResult: sharedCommandPanicResult})
+		decision := fallback.Coordinate(context.Background(), botelection.Request{}, func(context.Context) botelection.Result { panic("boom") })
+		result := decision.Result()
 		logger.SetGlobalFileWriter(os.Stdout)
-		testutil.Require(t, result.Metadata.ErrorType == "panic", "shared panic result = %+v", result)
+		testutil.Require(t, result.Metadata.ErrorType == "panic" && result.Response.HTTPStatus == 500 && len(result.Response.JSONBody) > 0 && len(result.Response.MsgPackBody) > 0, "shared panic result = %+v", result)
 
 		logged := output.String()
 		for _, msg := range []string{"bot command panic recovered", "shared command execution panicked"} {

@@ -68,7 +68,8 @@ Haruki-Cloud/
 │   └── trust/              # GET /api/v3/trust/keyset (serves the offline-signed keyset)
 │
 ├── internal/
-│   ├── archtest/           # layering guard test over the `go list` import graph + pinned import aliases + handler wiring (§3 Layering rules)
+│   ├── archtest/           # layering guard test over the `go list` import graph + pinned import aliases + handler wiring + election placement (§3 Layering rules)
+│   ├── bot/election/       # bot response election + request guard (Redis scripts, keys, roster); frozen dual-run contract, see ContractParts
 │   ├── cachepersist/       # bounded background writer for rebuildable cache snapshots
 │   ├── cluster/            # read-only write guard (EnsureWritable/ErrReadOnly); node.read_only is read once in internal/server and injected
 │   ├── commandregistry/    # command trie + bot routes as a Registry value (no package-level state)
@@ -261,6 +262,14 @@ and inside `wire.go` a `renderapp`-qualified identifier may appear only in
 `NewRuntime`'s parameter list and its local expressions, never in a struct
 field, a result type, a func literal signature, a package-level declaration
 or another function.
+
+`election_test.go` keeps the bot response election in `internal/bot/election`:
+no file under `api/**` (production or test) may reference go-redis
+`NewScript` or keep a package-level `*redis.Script`, and `api/bot/pjsk` may
+declare no struct type whose name contains `election` or `requestguard`
+(case-insensitive; interfaces are allowed). The transport maps
+`BotCommandRequest` onto `election.Request` and injects its 500 panic
+envelope through `election.Options.PanicResult`.
 
 ### Sekai / Toolbox / Tracker clients
 

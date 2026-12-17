@@ -1,4 +1,4 @@
-package pjsk
+package election
 
 import (
 	"context"
@@ -21,8 +21,8 @@ const (
 )
 
 var (
-	requestGuardLogger        = logger.NewLoggerFromGlobal("RequestGuard")
-	requestGuardFailureLogger = logger.NewLoggerWithCommandWriter("RequestGuard", "WARN")
+	requestGuardLogger        = logger.NewLoggerFromGlobal("Guard")
+	requestGuardFailureLogger = logger.NewLoggerWithCommandWriter("Guard", "WARN")
 )
 
 type requestGuardCleanupJob struct {
@@ -194,7 +194,7 @@ func (d *requestGuardCleanupDispatcher) CloseContext(ctx context.Context) error 
 	}
 }
 
-func (g *RequestGuard) Close() {
+func (g *Guard) Close() {
 	if g == nil || g.cleanup == nil {
 		return
 	}

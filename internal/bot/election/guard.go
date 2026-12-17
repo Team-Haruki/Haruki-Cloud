@@ -1,4 +1,4 @@
-package pjsk
+package election
 
 import (
 	"context"
@@ -43,7 +43,7 @@ end
 return 0
 `)
 
-// RequestGuard provides per-event deduplication and per-user rate limiting
+// Guard provides per-event deduplication and per-user rate limiting
 // backed by Redis. A nil Guard is safe to use — all checks are skipped.
 //
 // Flow for each incoming request:
@@ -54,29 +54,34 @@ return 0
 //  3. Process the request normally.
 //  4. Call MarkComplete to release the event lock and arm the per-user rate
 //     limit for the next 3 s.
-type RequestGuard struct {
+type Guard struct {
 	redis   *redis.Client
 	cleanup *requestGuardCleanupDispatcher
 }
 
-type requestGuardLease struct {
-	proceed bool
+// Lease is the outcome of Guard.Acquire. Proceed reports whether the caller
+// should process the request; the owner token releases the event lock in
+// MarkComplete.
+type Lease struct {
+	Proceed bool
 	token   string
 	lockKey string
 	rateKey string
 }
 
-type commandRequestGuard interface {
-	Acquire(ctx context.Context, req BotCommandRequest) requestGuardLease
-	MarkComplete(ctx context.Context, req BotCommandRequest, lease requestGuardLease)
+// RequestGuard is the admission check of the guard election and of routes
+// outside the command registry (the birthday monitor). *Guard implements it.
+type RequestGuard interface {
+	Acquire(ctx context.Context, req Request) Lease
+	MarkComplete(ctx context.Context, req Request, lease Lease)
 }
 
-// NewRequestGuard returns a new RequestGuard. Returns nil if rc is nil.
-func NewRequestGuard(rc *redis.Client) *RequestGuard {
+// NewGuard returns a new Guard. Returns nil if rc is nil.
+func NewGuard(rc *redis.Client) *Guard {
 	if rc == nil {
 		return nil
 	}
-	guard := &RequestGuard{redis: rc}
+	guard := &Guard{redis: rc}
 	guard.cleanup = newRequestGuardCleanupDispatcher(
 		requestGuardCleanupQueueCapacity,
 		requestGuardCleanupWorkerCount,
@@ -90,19 +95,19 @@ func NewRequestGuard(rc *redis.Client) *RequestGuard {
 // Returns false when the request should be silently dropped — respond with
 // an empty segment list and do NOT call MarkComplete.
 // On Redis errors the guard fails open (returns true) to avoid blocking traffic.
-func (g *RequestGuard) Acquire(ctx context.Context, req BotCommandRequest) requestGuardLease {
+func (g *Guard) Acquire(ctx context.Context, req Request) Lease {
 	if g == nil {
-		return requestGuardLease{proceed: true}
+		return Lease{Proceed: true}
 	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if ctx.Err() != nil {
-		return requestGuardLease{}
+		return Lease{}
 	}
 	token, err := newRequestGuardToken()
 	if err != nil {
-		return requestGuardLease{proceed: true}
+		return Lease{Proceed: true}
 	}
 
 	rlKey := rateLimitKey(req)
@@ -116,17 +121,17 @@ func (g *RequestGuard) Acquire(ctx context.Context, req BotCommandRequest) reque
 	).Int64()
 	if err != nil {
 		if ctx.Err() != nil {
-			return requestGuardLease{}
+			return Lease{}
 		}
 		// Fail open without an owner token. Completion must not release a lock
 		// that may have been acquired by another request while Redis recovered.
-		return requestGuardLease{proceed: true}
+		return Lease{Proceed: true}
 	}
 	if result != 1 {
-		return requestGuardLease{}
+		return Lease{}
 	}
-	return requestGuardLease{
-		proceed: true,
+	return Lease{
+		Proceed: true,
 		token:   token,
 		lockKey: lockKey,
 		rateKey: rlKey,
@@ -136,7 +141,7 @@ func (g *RequestGuard) Acquire(ctx context.Context, req BotCommandRequest) reque
 // MarkComplete arms the per-user rate limit key. Call this after any request
 // where a response (success or user-visible error) was sent to the user.
 // Do NOT call it when Acquire returned false.
-func (g *RequestGuard) MarkComplete(_ context.Context, _ BotCommandRequest, lease requestGuardLease) {
+func (g *Guard) MarkComplete(_ context.Context, _ Request, lease Lease) {
 	if g == nil || lease.token == "" || lease.lockKey == "" || lease.rateKey == "" {
 		return
 	}
@@ -181,7 +186,7 @@ func (g *RequestGuard) MarkComplete(_ context.Context, _ BotCommandRequest, leas
 	requestGuardLogger.Info("request guard cleanup queue saturated", attrs...)
 }
 
-func (g *RequestGuard) complete(ctx context.Context, job requestGuardCleanupJob) (bool, error) {
+func (g *Guard) complete(ctx context.Context, job requestGuardCleanupJob) (bool, error) {
 	result, err := completeRequestGuardScript.Run(
 		ctx,
 		g.redis,
@@ -192,15 +197,18 @@ func (g *RequestGuard) complete(ctx context.Context, job requestGuardCleanupJob)
 	return result == 1, err
 }
 
-func acquireRequestGuard(ctx context.Context, guard commandRequestGuard, req BotCommandRequest) requestGuardLease {
+// AcquireGuard acquires guard for req; a nil guard admits every request.
+func AcquireGuard(ctx context.Context, guard RequestGuard, req Request) Lease {
 	if guard == nil {
-		return requestGuardLease{proceed: true}
+		return Lease{Proceed: true}
 	}
 	return guard.Acquire(ctx, req)
 }
 
-func markRequestGuardComplete(ctx context.Context, guard commandRequestGuard, req BotCommandRequest, lease requestGuardLease) {
-	if guard == nil || !lease.proceed {
+// MarkGuardComplete completes an admitted lease; it is a no-op for a nil guard
+// or a rejected lease.
+func MarkGuardComplete(ctx context.Context, guard RequestGuard, req Request, lease Lease) {
+	if guard == nil || !lease.Proceed {
 		return
 	}
 	guard.MarkComplete(ctx, req, lease)
@@ -216,12 +224,12 @@ func newRequestGuardToken() (string, error) {
 
 // dedupKey uses the same transport-independent command identity as response
 // election so both layers agree on which requests are duplicates.
-func dedupKey(req BotCommandRequest) string {
+func dedupKey(req Request) string {
 	return "haruki:bot:dedup:" + responseElectionIdentity(req)
 }
 
 // rateLimitKey returns the Redis key for per-user rate limiting.
-func rateLimitKey(req BotCommandRequest) string {
+func rateLimitKey(req Request) string {
 	h := sha256.New()
 	fmt.Fprintf(h, "%s|%s", req.Platform, req.PlatformUserID)
 	return "haruki:bot:ratelimit:" + hex.EncodeToString(h.Sum(nil))

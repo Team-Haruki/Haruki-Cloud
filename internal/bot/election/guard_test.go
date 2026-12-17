@@ -1,4 +1,4 @@
-package pjsk
+package election
 
 import (
 	"context"
@@ -15,21 +15,21 @@ var errTransientCleanup = errors.New("transient cleanup failure")
 func TestRequestGuardRejectsCanceledContextWithoutFailingOpen(t *testing.T) {
 	client := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1"})
 	defer client.Close()
-	guard := NewRequestGuard(client)
+	guard := NewGuard(client)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	if guard.Acquire(ctx, BotCommandRequest{}).proceed {
+	if guard.Acquire(ctx, Request{}).Proceed {
 		t.Fatal("canceled request must not proceed when Redis returns context.Canceled")
 	}
 }
 
 func TestRequestGuardFailOpenLeaseCannotCompleteAnotherOwner(t *testing.T) {
-	lease := requestGuardLease{proceed: true}
+	lease := Lease{Proceed: true}
 	if lease.token != "" {
 		t.Fatalf("fail-open lease unexpectedly owns a lock: %+v", lease)
 	}
-	if !lease.proceed {
+	if !lease.Proceed {
 		t.Fatal("fail-open lease must allow the command to proceed")
 	}
 }
@@ -98,10 +98,10 @@ func TestRequestGuardMarkCompleteIsNonBlockingAndQueueIsBounded(t *testing.T) {
 		}
 		return true, nil
 	})
-	guard := &RequestGuard{cleanup: dispatcher}
-	req := BotCommandRequest{Platform: "qq", PlatformUserID: "1", MatchedCommand: "/card"}
-	lease := requestGuardLease{
-		proceed: true,
+	guard := &Guard{cleanup: dispatcher}
+	req := Request{Platform: "qq", PlatformUserID: "1", MatchedCommand: "/card"}
+	lease := Lease{
+		Proceed: true,
 		token:   "owner-a",
 		lockKey: "haruki:bot:dedup:test",
 		rateKey: "haruki:bot:ratelimit:test",

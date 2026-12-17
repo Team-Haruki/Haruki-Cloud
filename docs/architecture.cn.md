@@ -990,9 +990,7 @@ go test ./internal/pjsk/render/...          # 渲染子系统
 | 文件 | 职责 | 关联路由 |
 |------|------|----------|
 | `handler.go` | `makeBotHandler`、MsgPack/JSON 请求解码、handler registry 派生路由注册、manifest 端点 | `/api/v2/bot/:botId/pjsk/*`, `/api/v2/bot/:botId/command/manifests` |
-| `dedup.go` / `dedup_cleanup.go` | 事件级去重（event_time/event_id） | — |
 | `replay.go` | Noise 通道重放保护（timestamp/nonce 窗口 + SET NX） | — |
-| `response_election*.go` | 多 bot 响应选举（窗口、key、roster、生成） | — |
 | `bot_response_envelope.go` | 响应封装 | — |
 | `command_trace.go` | 命令执行追踪接入 | — |
 | `error_reply.go` / `param_guidance.go` | 错误回复（带类型错误、上游分类、按路由的参数引导、按 `enableParamEcho` 决定是否回显用户输入、最终脱敏） | — |
@@ -1000,6 +998,8 @@ go test ./internal/pjsk/render/...          # 渲染子系统
 | `birthday_monitor.go` | MySekai 生日订阅推送（使用 `BotRouteDeps.Birthday` 中共享的订阅服务，地图渲染走 `Runtime.RenderMySekaiMap`） | — |
 | `seed.go` | 从 handler registry 同步 command manifest 到 bot DB | — |
 | `struct.go` | `BotCommandRequest`、`ManifestEntry`、`ManifestResponse` | — |
+
+多 bot 响应选举与请求守卫在 `internal/bot/election`（package election）：`election.go`（Redis 选举协调、执行/发布/判定、`GuardElection` 回退）、`roster.go`（群成员 roster）、`key.go`（与传输无关的命令身份与 Redis key）、`guard.go` / `guard_cleanup.go`（事件级去重锁与按用户限速，生日订阅路由也用它）、`types.go`（`Request`、共享结果 `Result` 及其 msgpack 编码）、`contract.go`（`ContractParts`，双跑期间冻结的脚本/key/TTL）。`api/bot/pjsk` 只把 `BotCommandRequest` 映射成 `election.Request`、编码响应信封，并经 `election.Options.PanicResult` 注入 500 panic 信封；`redis_contract_test.go` 合并 replay 部分后校验契约指纹。
 
 ---
 

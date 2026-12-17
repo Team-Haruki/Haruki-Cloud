@@ -1,4 +1,4 @@
-package pjsk
+package election
 
 import (
 	"context"
@@ -16,7 +16,7 @@ func consumeGenerationElection(
 	t *testing.T,
 	server *miniredis.Miniredis,
 	base time.Time,
-	c *ResponseElectionCoordinator,
+	c *Coordinator,
 	lease responseElectionLease,
 ) {
 	t.Helper()
@@ -33,13 +33,13 @@ func consumeGenerationElection(
 	}
 }
 
-func newGenerationTestRig(t *testing.T) (*miniredis.Miniredis, *redis.Client, *ResponseElectionCoordinator, time.Time) {
+func newGenerationTestRig(t *testing.T) (*miniredis.Miniredis, *redis.Client, *Coordinator, time.Time) {
 	t.Helper()
 	server := miniredis.RunT(t)
 	base := time.Now().Truncate(time.Second)
 	server.SetTime(base)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-	coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Millisecond, true)
+	coordinator := NewCoordinator(context.Background(), client, time.Millisecond, testOptions())
 	t.Cleanup(func() {
 		coordinator.Close()
 		_ = client.Close()
@@ -52,7 +52,7 @@ func TestResponseElectionEventTimeExtendsDedupBeyondLegacyWindow(t *testing.T) {
 	request := responseElectionTestRequest("event-time-dedup")
 	request.EventTime = time.Now().Unix() - 30
 
-	lease, err := coordinator.join(context.Background(), responseElectionRequest{Request: request, BotID: "bot-a"})
+	lease, err := coordinator.join(context.Background(), withBotID(request, "bot-a"))
 	if err != nil || lease.role != responseElectionExecutor {
 		t.Fatalf("creator join role = %d (%v), want executor", lease.role, err)
 	}
@@ -67,12 +67,12 @@ func TestResponseElectionEventTimeExtendsDedupBeyondLegacyWindow(t *testing.T) {
 	// grace — the exact failure mode behind cross-bot double responses — must
 	// still be rejected.
 	server.FastForward(10 * time.Second)
-	late, err := coordinator.join(context.Background(), responseElectionRequest{Request: request, BotID: "bot-b"})
+	late, err := coordinator.join(context.Background(), withBotID(request, "bot-b"))
 	if err != nil || late.role != responseElectionRejected {
 		t.Fatalf("late duplicate role = %d (%v), want rejected", late.role, err)
 	}
 	server.FastForward(60 * time.Second)
-	later, err := coordinator.join(context.Background(), responseElectionRequest{Request: request, BotID: "bot-b"})
+	later, err := coordinator.join(context.Background(), withBotID(request, "bot-b"))
 	if err != nil || later.role != responseElectionRejected {
 		t.Fatalf("70s duplicate role = %d (%v), want rejected", later.role, err)
 	}
@@ -83,7 +83,7 @@ func TestResponseElectionNewerEventTimeStartsNewElection(t *testing.T) {
 	request := responseElectionTestRequest("event-time-resend")
 	request.EventTime = time.Now().Unix() - 30
 
-	lease, err := coordinator.join(context.Background(), responseElectionRequest{Request: request, BotID: "bot-a"})
+	lease, err := coordinator.join(context.Background(), withBotID(request, "bot-a"))
 	if err != nil || lease.role != responseElectionExecutor {
 		t.Fatalf("creator join role = %d (%v), want executor", lease.role, err)
 	}
@@ -93,7 +93,7 @@ func TestResponseElectionNewerEventTimeStartsNewElection(t *testing.T) {
 	// and the rejected attempt must NOT tear down the old dedup state.
 	resend := request
 	resend.EventTime = request.EventTime + 5
-	blocked, err := coordinator.join(context.Background(), responseElectionRequest{Request: resend, BotID: "bot-a"})
+	blocked, err := coordinator.join(context.Background(), withBotID(resend, "bot-a"))
 	if err != nil || blocked.role != responseElectionRejected {
 		t.Fatalf("cooldown re-send role = %d (%v), want rejected", blocked.role, err)
 	}
@@ -103,7 +103,7 @@ func TestResponseElectionNewerEventTimeStartsNewElection(t *testing.T) {
 
 	// Past the cooldown the newer generation replaces the consumed election.
 	server.FastForward(4 * time.Second)
-	renewed, err := coordinator.join(context.Background(), responseElectionRequest{Request: resend, BotID: "bot-a"})
+	renewed, err := coordinator.join(context.Background(), withBotID(resend, "bot-a"))
 	if err != nil || renewed.role != responseElectionExecutor {
 		t.Fatalf("re-send join role = %d (%v), want executor", renewed.role, err)
 	}
@@ -117,7 +117,7 @@ func TestResponseElectionLegacyRequestsKeepShortRetention(t *testing.T) {
 	server, client, coordinator, base := newGenerationTestRig(t)
 	request := responseElectionTestRequest("legacy-retention")
 
-	lease, err := coordinator.join(context.Background(), responseElectionRequest{Request: request, BotID: "bot-a"})
+	lease, err := coordinator.join(context.Background(), withBotID(request, "bot-a"))
 	if err != nil || lease.role != responseElectionExecutor {
 		t.Fatalf("creator join role = %d (%v), want executor", lease.role, err)
 	}
@@ -130,12 +130,12 @@ func TestResponseElectionLegacyRequestsKeepShortRetention(t *testing.T) {
 
 	// Within the grace a duplicate is rejected; once the state expires the
 	// next delivery starts fresh — exactly the pre-generation behavior.
-	quick, err := coordinator.join(context.Background(), responseElectionRequest{Request: request, BotID: "bot-b"})
+	quick, err := coordinator.join(context.Background(), withBotID(request, "bot-b"))
 	if err != nil || quick.role != responseElectionRejected {
 		t.Fatalf("in-grace duplicate role = %d (%v), want rejected", quick.role, err)
 	}
 	server.FastForward(4 * time.Second)
-	fresh, err := coordinator.join(context.Background(), responseElectionRequest{Request: request, BotID: "bot-b"})
+	fresh, err := coordinator.join(context.Background(), withBotID(request, "bot-b"))
 	if err != nil || fresh.role != responseElectionExecutor {
 		t.Fatalf("post-grace join role = %d (%v), want executor", fresh.role, err)
 	}
@@ -146,21 +146,21 @@ func TestResponseElectionAdoptsFollowerEventTime(t *testing.T) {
 	base := time.Now().Truncate(time.Second)
 	server.SetTime(base)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-	coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second, true)
+	coordinator := NewCoordinator(context.Background(), client, time.Second, testOptions())
 	t.Cleanup(func() {
 		coordinator.Close()
 		_ = client.Close()
 	})
 
 	legacy := responseElectionTestRequest("mixed-adoption")
-	lease, err := coordinator.join(context.Background(), responseElectionRequest{Request: legacy, BotID: "bot-old"})
+	lease, err := coordinator.join(context.Background(), withBotID(legacy, "bot-old"))
 	if err != nil || lease.role != responseElectionExecutor {
 		t.Fatalf("creator join role = %d (%v), want executor", lease.role, err)
 	}
 
 	updated := legacy
 	updated.EventTime = time.Now().Unix() - 5
-	follower, err := coordinator.join(context.Background(), responseElectionRequest{Request: updated, BotID: "bot-new"})
+	follower, err := coordinator.join(context.Background(), withBotID(updated, "bot-new"))
 	if err != nil || follower.role != responseElectionFollower {
 		t.Fatalf("follower join role = %d (%v), want follower", follower.role, err)
 	}

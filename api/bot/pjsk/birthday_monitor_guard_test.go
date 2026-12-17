@@ -15,6 +15,7 @@ import (
 	usersdb "haruki-cloud/database/users"
 	usersenttest "haruki-cloud/database/users/enttest"
 	"haruki-cloud/database/users/user"
+	botelection "haruki-cloud/internal/bot/election"
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/identity"
 	"haruki-cloud/internal/onebot11"
@@ -151,7 +152,7 @@ func TestBirthdayMonitorHandlerDropsReplayedRequest(t *testing.T) {
 	testutil.Require(t, guard.acquired == 1, "dropped requests reached the dedup guard: acquired = %d", guard.acquired)
 }
 
-func birthdayMonitorTestAppWithReplay(t *testing.T, guard commandRequestGuard, replay *replayGuard) *fiber.App {
+func birthdayMonitorTestAppWithReplay(t *testing.T, guard botelection.RequestGuard, replay *replayGuard) *fiber.App {
 	t.Helper()
 	app := fiber.New()
 	pjsk := app.Group(botRouteBase + "/:botId").Group("/pjsk")

@@ -1,4 +1,4 @@
-package pjsk
+package election
 
 import (
 	"context"
@@ -10,12 +10,12 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-func newRosterForTest(t *testing.T) (*responseElectionRoster, *redis.Client, *miniredis.Miniredis) {
+func newRosterForTest(t *testing.T) (*Roster, *redis.Client, *miniredis.Miniredis) {
 	t.Helper()
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
 	t.Cleanup(func() { _ = client.Close() })
-	roster := newResponseElectionRoster(client)
+	roster := NewRoster(client)
 	return roster, client, server
 }
 
@@ -52,7 +52,7 @@ func TestRosterUnknownGroupReturnsZero(t *testing.T) {
 }
 
 func TestRosterNilReceiverIsUnknown(t *testing.T) {
-	var roster *responseElectionRoster
+	var roster *Roster
 	if got := roster.expectedCandidates(context.Background(), "qq", "group-x", "bot-a"); got != 0 {
 		t.Fatalf("nil roster expected candidates = %d, want 0", got)
 	}
@@ -202,8 +202,8 @@ func TestRosterRecordJoinBypassesDedupForUnknownMember(t *testing.T) {
 func TestJoinWindowSkippedOnlyForZeroWindowCreator(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-	coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second, true).
-		WithRoster(newResponseElectionRoster(client))
+	coordinator := NewCoordinator(context.Background(), client, time.Second, testOptions()).
+		WithRoster(NewRoster(client))
 	t.Cleanup(func() {
 		coordinator.Close()
 		_ = client.Close()
@@ -236,7 +236,7 @@ func TestJoinWindowSkippedOnlyForZeroWindowCreator(t *testing.T) {
 	}
 	coordinator.roster.refresh(context.Background(), rosterHash)
 
-	lease, err := coordinator.join(context.Background(), responseElectionRequest{Request: request, BotID: "bot-b"})
+	lease, err := coordinator.join(context.Background(), withBotID(request, "bot-b"))
 	if err != nil {
 		t.Fatalf("follower join: %v", err)
 	}
@@ -303,8 +303,8 @@ func TestJoinScriptZeroesWindowForSingleExpectedCandidate(t *testing.T) {
 func TestCoordinateSkipsWindowForSingleBotGroup(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-	coordinator := NewResponseElectionCoordinator(context.Background(), client, 30*time.Second, true).
-		WithRoster(newResponseElectionRoster(client))
+	coordinator := NewCoordinator(context.Background(), client, 30*time.Second, testOptions()).
+		WithRoster(NewRoster(client))
 	t.Cleanup(func() {
 		coordinator.Close()
 		_ = client.Close()
@@ -319,12 +319,12 @@ func TestCoordinateSkipsWindowForSingleBotGroup(t *testing.T) {
 
 	// The 30s election window would dwarf the test timeout; with the roster
 	// fast path the single expected candidate must respond immediately.
-	done := make(chan responseElectionDecision, 1)
+	done := make(chan Decision, 1)
 	go func() {
 		done <- coordinator.Coordinate(
 			context.Background(),
-			responseElectionRequest{Request: request, BotID: "bot-a"},
-			func(context.Context) sharedCommandResult {
+			withBotID(request, "bot-a"),
+			func(context.Context) Result {
 				return responseElectionTestResult("fast", "bot-a", false)
 			},
 		)
@@ -345,8 +345,8 @@ func TestCoordinateSkipsWindowForSingleBotGroup(t *testing.T) {
 func TestCoordinateKeepsFullWindowForMultiBotGroup(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-	coordinator := NewResponseElectionCoordinator(context.Background(), client, 150*time.Millisecond, true).
-		WithRoster(newResponseElectionRoster(client))
+	coordinator := NewCoordinator(context.Background(), client, 150*time.Millisecond, testOptions()).
+		WithRoster(NewRoster(client))
 	t.Cleanup(func() {
 		coordinator.Close()
 		_ = client.Close()
@@ -362,8 +362,8 @@ func TestCoordinateKeepsFullWindowForMultiBotGroup(t *testing.T) {
 
 	decision := coordinator.Coordinate(
 		context.Background(),
-		responseElectionRequest{Request: request, BotID: "bot-a"},
-		func(context.Context) sharedCommandResult {
+		withBotID(request, "bot-a"),
+		func(context.Context) Result {
 			return responseElectionTestResult("full-window", "bot-a", false)
 		},
 	)

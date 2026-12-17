@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	botelection "haruki-cloud/internal/bot/election"
 	"haruki-cloud/internal/onebot11"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/subscription"
@@ -113,7 +114,7 @@ func TestBirthdayMonitorHandlerMarksGuardCompleteAfterVisibleResponse(t *testing
 	}
 }
 
-func birthdayMonitorTestApp(t *testing.T, guard commandRequestGuard) *fiber.App {
+func birthdayMonitorTestApp(t *testing.T, guard botelection.RequestGuard) *fiber.App {
 	t.Helper()
 	app := fiber.New()
 	bot := app.Group(botRouteBase + "/:botId")
@@ -127,16 +128,16 @@ type birthdayMonitorTestGuard struct {
 	allow     bool
 	acquired  int
 	completed int
-	request   BotCommandRequest
+	request   botelection.Request
 }
 
-func (g *birthdayMonitorTestGuard) Acquire(_ context.Context, req BotCommandRequest) requestGuardLease {
+func (g *birthdayMonitorTestGuard) Acquire(_ context.Context, req botelection.Request) botelection.Lease {
 	g.acquired++
 	g.request = req
-	return requestGuardLease{proceed: g.allow, token: "test-owner"}
+	return botelection.Lease{Proceed: g.allow}
 }
 
-func (g *birthdayMonitorTestGuard) MarkComplete(_ context.Context, _ BotCommandRequest, _ requestGuardLease) {
+func (g *birthdayMonitorTestGuard) MarkComplete(_ context.Context, _ botelection.Request, _ botelection.Lease) {
 	g.completed++
 }
 

@@ -1,4 +1,4 @@
-package pjsk
+package election
 
 import (
 	"context"
@@ -25,7 +25,7 @@ func TestResponseElectionCoordinatesAcrossInstancesAndWaitsForWindow(t *testing.
 	request := responseElectionTestRequest("fast-command")
 	results := make(chan responseElectionTestOutcome, 3)
 	var executions atomic.Int32
-	execute := func(context.Context) sharedCommandResult {
+	execute := func(context.Context) Result {
 		executions.Add(1)
 		return responseElectionTestResult("fast-result", "", false)
 	}
@@ -79,7 +79,7 @@ func TestResponseElectionSlowCommandReturnsWhenReadyAfterWindow(t *testing.T) {
 	var releaseOnce sync.Once
 	var executions atomic.Int32
 	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
-	execute := func(ctx context.Context) sharedCommandResult {
+	execute := func(ctx context.Context) Result {
 		executions.Add(1)
 		startedOnce.Do(func() { close(started) })
 		select {
@@ -130,7 +130,7 @@ func TestResponseElectionRejectsLateDuplicatesWithoutExecuting(t *testing.T) {
 	var executions atomic.Int32
 	var lateExecutions atomic.Int32
 	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
-	execute := func(ctx context.Context) sharedCommandResult {
+	execute := func(ctx context.Context) Result {
 		executions.Add(1)
 		startedOnce.Do(func() { close(started) })
 		select {
@@ -139,7 +139,7 @@ func TestResponseElectionRejectsLateDuplicatesWithoutExecuting(t *testing.T) {
 		}
 		return responseElectionTestResult("original-result", "", false)
 	}
-	lateExecute := func(context.Context) sharedCommandResult {
+	lateExecute := func(context.Context) Result {
 		lateExecutions.Add(1)
 		return responseElectionTestResult("late-result", "", false)
 	}
@@ -169,7 +169,7 @@ func TestResponseElectionRejectsLateDuplicatesWithoutExecuting(t *testing.T) {
 
 	postDelivery := rig.coordinators[0].Coordinate(
 		context.Background(),
-		responseElectionRequest{Request: request, BotID: "bot-after-delivery"},
+		withBotID(request, "bot-after-delivery"),
 		lateExecute,
 	)
 	{
@@ -200,7 +200,7 @@ func TestResponseElectionForceExecutorSelectsOwner(t *testing.T) {
 	var releaseOnce sync.Once
 	var executions atomic.Int32
 	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
-	execute := func(ctx context.Context) sharedCommandResult {
+	execute := func(ctx context.Context) Result {
 		executions.Add(1)
 		startedOnce.Do(func() { close(started) })
 		select {
@@ -297,17 +297,17 @@ func TestResponseElectionJoinIsIdempotentAfterAmbiguousRedisReply(t *testing.T) 
 func TestResponseElectionAdmitsOnlyOneRequestPerBot(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-	coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second, true)
+	coordinator := NewCoordinator(context.Background(), client, time.Second, testOptions())
 	t.Cleanup(func() {
 		coordinator.Close()
 		_ = client.Close()
 	})
 
 	request := responseElectionTestRequest("same-bot")
-	first, err := coordinator.join(context.Background(), responseElectionRequest{Request: request, BotID: "bot-a"})
+	first, err := coordinator.join(context.Background(), withBotID(request, "bot-a"))
 	testutil.Require(t, !(err != nil), "first join: %v", err)
 
-	second, err := coordinator.join(context.Background(), responseElectionRequest{Request: request, BotID: "bot-a"})
+	second, err := coordinator.join(context.Background(), withBotID(request, "bot-a"))
 	testutil.Require(t, !(err != nil), "duplicate join: %v", err)
 	{
 		testutil.Require(t, !(first.role != responseElectionExecutor), "first/second roles = %d/%d, want executor/rejected", first.role, second.role)
@@ -326,7 +326,7 @@ func TestResponseElectionInteroperatesWithLegacyRequestGuard(t *testing.T) {
 	t.Run("legacy owner excludes election", func(t *testing.T) {
 		server := miniredis.RunT(t)
 		client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-		coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second, true)
+		coordinator := NewCoordinator(context.Background(), client, time.Second, testOptions())
 		t.Cleanup(func() {
 			coordinator.Close()
 			_ = client.Close()
@@ -338,7 +338,7 @@ func TestResponseElectionInteroperatesWithLegacyRequestGuard(t *testing.T) {
 			testutil.Require(t, !(err != nil), "seed legacy lock: %v", err)
 		}
 
-		lease, err := coordinator.join(context.Background(), responseElectionRequest{Request: request, BotID: "bot-new"})
+		lease, err := coordinator.join(context.Background(), withBotID(request, "bot-new"))
 		testutil.Require(t, !(err != nil), "join: %v", err)
 		testutil.Require(t, !(lease.role != responseElectionRejected), "election role = %d, want rejected", lease.role)
 		{
@@ -357,8 +357,8 @@ func TestResponseElectionInteroperatesWithLegacyRequestGuard(t *testing.T) {
 		baseTime := time.Date(2026, time.July, 15, 17, 0, 0, 0, time.UTC)
 		server.SetTime(baseTime)
 		client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-		coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second, true)
-		legacyGuard := NewRequestGuard(client)
+		coordinator := NewCoordinator(context.Background(), client, time.Second, testOptions())
+		legacyGuard := NewGuard(client)
 		t.Cleanup(func() {
 			coordinator.Close()
 			legacyGuard.Close()
@@ -366,7 +366,7 @@ func TestResponseElectionInteroperatesWithLegacyRequestGuard(t *testing.T) {
 		})
 
 		request := responseElectionTestRequest("election-owner")
-		lease, err := coordinator.join(context.Background(), responseElectionRequest{Request: request, BotID: "bot-new"})
+		lease, err := coordinator.join(context.Background(), withBotID(request, "bot-new"))
 		testutil.Require(t, !(err != nil), "join: %v", err)
 		testutil.Require(t, !(lease.role != responseElectionExecutor), "election role = %d, want executor", lease.role)
 		{
@@ -380,7 +380,7 @@ func TestResponseElectionInteroperatesWithLegacyRequestGuard(t *testing.T) {
 		{
 
 			legacyLease := legacyGuard.Acquire(context.Background(), request)
-			testutil.RequireArgs(t, !(legacyLease.proceed), "legacy guard acquired an event owned by response election")
+			testutil.RequireArgs(t, !(legacyLease.Proceed), "legacy guard acquired an event owned by response election")
 		}
 		{
 
@@ -424,14 +424,14 @@ func TestResponseElectionPublishAndConsumeAreIdempotent(t *testing.T) {
 	baseTime := time.Date(2026, time.July, 15, 15, 0, 0, 0, time.UTC)
 	server.SetTime(baseTime)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-	coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second, true)
+	coordinator := NewCoordinator(context.Background(), client, time.Second, testOptions())
 	t.Cleanup(func() {
 		coordinator.Close()
 		_ = client.Close()
 	})
 
 	request := responseElectionTestRequest("idempotent-result")
-	lease, err := coordinator.join(context.Background(), responseElectionRequest{Request: request, BotID: "bot-owner"})
+	lease, err := coordinator.join(context.Background(), withBotID(request, "bot-owner"))
 	testutil.Require(t, !(err != nil), "join: %v", err)
 	testutil.Require(t, !(lease.role != responseElectionExecutor), "join role = %d, want executor", lease.role)
 
@@ -476,17 +476,17 @@ func TestResponseElectionPublishAndConsumeAreIdempotent(t *testing.T) {
 func TestResponseElectionFailedPublishAbortsFollowers(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-	coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second, true)
+	coordinator := NewCoordinator(context.Background(), client, time.Second, testOptions())
 	t.Cleanup(func() {
 		coordinator.Close()
 		_ = client.Close()
 	})
 
 	request := responseElectionTestRequest("publish-abort")
-	owner, err := coordinator.join(context.Background(), responseElectionRequest{Request: request, BotID: "bot-owner"})
+	owner, err := coordinator.join(context.Background(), withBotID(request, "bot-owner"))
 	testutil.Require(t, !(err != nil), "join owner: %v", err)
 
-	follower, err := coordinator.join(context.Background(), responseElectionRequest{Request: request, BotID: "bot-follower"})
+	follower, err := coordinator.join(context.Background(), withBotID(request, "bot-follower"))
 	testutil.Require(t, !(err != nil), "join follower: %v", err)
 
 	publishErr := errors.New("publish failed")
@@ -527,7 +527,7 @@ func TestResponseElectionFailedPublishAbortsFollowers(t *testing.T) {
 func TestResponseElectionOnlyFailsOpenAfterConfirmedAbort(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-	coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second, true)
+	coordinator := NewCoordinator(context.Background(), client, time.Second, testOptions())
 	t.Cleanup(func() {
 		coordinator.Close()
 		_ = client.Close()
@@ -558,14 +558,14 @@ func TestResponseElectionTTLAlwaysOutlivesConfiguredWindow(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
 	window := 2 * responseElectionResultTTL
-	coordinator := NewResponseElectionCoordinator(context.Background(), client, window, true)
+	coordinator := NewCoordinator(context.Background(), client, window, testOptions())
 	t.Cleanup(func() {
 		coordinator.Close()
 		_ = client.Close()
 	})
 
 	request := responseElectionTestRequest("long-window")
-	lease, err := coordinator.join(context.Background(), responseElectionRequest{Request: request, BotID: "bot-owner"})
+	lease, err := coordinator.join(context.Background(), withBotID(request, "bot-owner"))
 	testutil.Require(t, !(err != nil), "join: %v", err)
 
 	assertTTLExceedsResponseElectionWindow(t, client, lease.stateKey, window)
@@ -596,21 +596,21 @@ func TestResponseElectionReelectsWhenSelectedCandidateDisappears(t *testing.T) {
 	baseTime := time.Date(2026, time.July, 15, 16, 0, 0, 0, time.UTC)
 	server.SetTime(baseTime)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-	coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second, true)
+	coordinator := NewCoordinator(context.Background(), client, time.Second, testOptions())
 	t.Cleanup(func() {
 		coordinator.Close()
 		_ = client.Close()
 	})
 
 	request := responseElectionTestRequest("stale-winner")
-	executorLease, err := coordinator.join(context.Background(), responseElectionRequest{Request: request, BotID: "bot-executor"})
+	executorLease, err := coordinator.join(context.Background(), withBotID(request, "bot-executor"))
 	testutil.Require(t, !(err != nil), "join executor: %v", err)
 
 	seed, err := client.HGet(context.Background(), executorLease.stateKey, "seed").Result()
 	testutil.Require(t, !(err != nil), "read election seed: %v", err)
 
 	ghostBotID := responseElectionFollowerWithLowerScore(t, seed, executorLease.botID)
-	ghostLease, err := coordinator.join(context.Background(), responseElectionRequest{Request: request, BotID: ghostBotID})
+	ghostLease, err := coordinator.join(context.Background(), withBotID(request, ghostBotID))
 	testutil.Require(t, !(err != nil), "join disappearing candidate: %v", err)
 	testutil.Require(t, !(ghostLease.role != responseElectionFollower), "disappearing candidate role = %d, want follower", ghostLease.role)
 	{
@@ -657,7 +657,7 @@ func TestResponseElectionReelectsWhenSelectedCandidateDisappears(t *testing.T) {
 type responseElectionTestRig struct {
 	server       *miniredis.Miniredis
 	clients      []*redis.Client
-	coordinators []*ResponseElectionCoordinator
+	coordinators []*Coordinator
 	baseTime     time.Time
 	window       time.Duration
 	windowReady  chan time.Time
@@ -666,7 +666,7 @@ type responseElectionTestRig struct {
 
 type responseElectionTestOutcome struct {
 	botID    string
-	decision responseElectionDecision
+	decision Decision
 	trace    commandtrace.Snapshot
 }
 
@@ -683,7 +683,7 @@ func newResponseElectionTestRig(t *testing.T, coordinatorCount int, window time.
 	}
 	for range coordinatorCount {
 		client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-		coordinator := NewResponseElectionCoordinator(context.Background(), client, window, true)
+		coordinator := NewCoordinator(context.Background(), client, window, testOptions())
 		coordinator.now = func() time.Time { return baseTime }
 		coordinator.after = func(time.Duration) <-chan time.Time { return rig.windowReady }
 		coordinator.pollInterval = time.Millisecond
@@ -705,15 +705,15 @@ func newResponseElectionTestRig(t *testing.T, coordinatorCount int, window time.
 func (r *responseElectionTestRig) start(
 	results chan<- responseElectionTestOutcome,
 	coordinatorIndex int,
-	request BotCommandRequest,
+	request Request,
 	botID string,
-	execute func(context.Context) sharedCommandResult,
+	execute func(context.Context) Result,
 ) {
 	go func() {
 		ctx, trace := commandtrace.WithTrace(context.Background())
 		decision := r.coordinators[coordinatorIndex].Coordinate(
 			ctx,
-			responseElectionRequest{Request: request, BotID: botID},
+			withBotID(request, botID),
 			execute,
 		)
 		results <- responseElectionTestOutcome{botID: botID, decision: decision, trace: trace.Snapshot()}
@@ -730,7 +730,7 @@ func assertResponseElectionTraceOperation(t *testing.T, snapshot commandtrace.Sn
 	t.Fatalf("trace operation %q missing from %+v", name, snapshot.Operations)
 }
 
-func hasResponseElectionSharedOperation(operations []sharedCommandOperation, name string) bool {
+func hasResponseElectionSharedOperation(operations []Operation, name string) bool {
 	for _, operation := range operations {
 		if operation.Name == name && operation.Count > 0 {
 			return true
@@ -744,7 +744,7 @@ func (r *responseElectionTestRig) advancePastWindow() {
 	r.windowOnce.Do(func() { close(r.windowReady) })
 }
 
-func (r *responseElectionTestRig) waitForCandidateCount(t *testing.T, request BotCommandRequest, want int64) {
+func (r *responseElectionTestRig) waitForCandidateCount(t *testing.T, request Request, want int64) {
 	t.Helper()
 	key := responseElectionCandidatesKey(responseElectionIdentity(request))
 	waitForResponseElectionCondition(t, fmt.Sprintf("%d response candidates", want), func() bool {
@@ -753,14 +753,14 @@ func (r *responseElectionTestRig) waitForCandidateCount(t *testing.T, request Bo
 	})
 }
 
-func (r *responseElectionTestRig) waitForStateField(t *testing.T, request BotCommandRequest, field, want string) {
+func (r *responseElectionTestRig) waitForStateField(t *testing.T, request Request, field, want string) {
 	t.Helper()
 	waitForResponseElectionCondition(t, fmt.Sprintf("state field %s=%s", field, want), func() bool {
 		return r.stateFieldValue(request, field) == want
 	})
 }
 
-func (r *responseElectionTestRig) stateField(t *testing.T, request BotCommandRequest, field string) string {
+func (r *responseElectionTestRig) stateField(t *testing.T, request Request, field string) string {
 	t.Helper()
 	var value string
 	waitForResponseElectionCondition(t, "state field "+field, func() bool {
@@ -770,26 +770,26 @@ func (r *responseElectionTestRig) stateField(t *testing.T, request BotCommandReq
 	return value
 }
 
-func (r *responseElectionTestRig) stateFieldValue(request BotCommandRequest, field string) string {
+func (r *responseElectionTestRig) stateFieldValue(request Request, field string) string {
 	key := responseElectionStateKey(responseElectionIdentity(request))
 	value, _ := r.clients[0].HGet(context.Background(), key, field).Result()
 	return value
 }
 
-func responseElectionTestRequest(eventID string) BotCommandRequest {
+func responseElectionTestRequest(eventID string) Request {
 	request := responseElectionIdentityTestRequest()
 	request.Message = onebot11.Message{onebot11.Text("/test " + eventID)}
 	return request
 }
 
-func responseElectionTestResult(marker, executorBotID string, forceExecutor bool) sharedCommandResult {
-	return sharedCommandResult{
-		Response: encodedBotResponse{
+func responseElectionTestResult(marker, executorBotID string, forceExecutor bool) Result {
+	return Result{
+		Response: EncodedResponse{
 			HTTPStatus:  200,
 			JSONBody:    []byte(marker),
 			MsgPackBody: []byte(marker),
 		},
-		Metadata: sharedCommandMetadata{
+		Metadata: Metadata{
 			Outcome:       "success",
 			ExecutorBotID: executorBotID,
 		},

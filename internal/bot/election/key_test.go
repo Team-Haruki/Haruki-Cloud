@@ -1,4 +1,4 @@
-package pjsk
+package election
 
 import (
 	"encoding/hex"
@@ -16,13 +16,13 @@ func TestResponseElectionIdentityIncludesRequestSemantics(t *testing.T) {
 	baseIdentity := responseElectionIdentity(base)
 	tests := []struct {
 		name   string
-		mutate func(*BotCommandRequest)
+		mutate func(*Request)
 	}{
-		{name: "platform", mutate: func(req *BotCommandRequest) { req.Platform = "discord" }},
-		{name: "group", mutate: func(req *BotCommandRequest) { req.PlatformGroupID = "group-2" }},
-		{name: "user", mutate: func(req *BotCommandRequest) { req.PlatformUserID = "user-2" }},
-		{name: "matched command", mutate: func(req *BotCommandRequest) { req.MatchedCommand = "/另一条指令" }},
-		{name: "arguments", mutate: func(req *BotCommandRequest) { req.Message[0] = onebot11.Text("/查卡 1002") }},
+		{name: "platform", mutate: func(req *Request) { req.Platform = "discord" }},
+		{name: "group", mutate: func(req *Request) { req.PlatformGroupID = "group-2" }},
+		{name: "user", mutate: func(req *Request) { req.PlatformUserID = "user-2" }},
+		{name: "matched command", mutate: func(req *Request) { req.MatchedCommand = "/另一条指令" }},
+		{name: "arguments", mutate: func(req *Request) { req.Message[0] = onebot11.Text("/查卡 1002") }},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -35,45 +35,23 @@ func TestResponseElectionIdentityIncludesRequestSemantics(t *testing.T) {
 	}
 }
 
-func TestResponseElectionIdentityExcludesBotSpecificSelfID(t *testing.T) {
+func TestResponseElectionIdentityExcludesBotAndEventTime(t *testing.T) {
 	first := responseElectionIdentityTestRequest()
-	first.SelfID = "bot-self-a"
+	first.BotID = "bot-a"
+	first.EventTime = 1700000000
 	second := responseElectionIdentityTestRequest()
-	second.SelfID = "bot-self-b"
+	second.BotID = "bot-b"
+	second.EventTime = 1700000001
 
 	if got, want := responseElectionIdentity(second), responseElectionIdentity(first); got != want {
-		t.Fatalf("SelfID changed event identity: got %s, want %s", got, want)
-	}
-}
-
-func TestResponseElectionIdentityExcludesNormalCommandNotifyPreference(t *testing.T) {
-	first := responseElectionIdentityTestRequest()
-	first.NotifyEmpty = false
-	second := responseElectionIdentityTestRequest()
-	second.NotifyEmpty = true
-
-	if got, want := responseElectionIdentity(second), responseElectionIdentity(first); got != want {
-		t.Fatalf("unused notify preference changed event identity: got %s, want %s", got, want)
-	}
-}
-
-func TestResponseElectionIdentityExcludesClientConfiguration(t *testing.T) {
-	first := responseElectionIdentityTestRequest()
-	second := responseElectionIdentityTestRequest()
-	second.Server = "cn"
-	second.NotifyEmpty = !first.NotifyEmpty
-
-	if got, want := responseElectionIdentity(second), responseElectionIdentity(first); got != want {
-		t.Fatalf("client configuration changed event identity: got %s, want %s", got, want)
+		t.Fatalf("bot or event time changed event identity: got %s, want %s", got, want)
 	}
 }
 
 func TestResponseElectionIdentityIgnoresNonTextAdapterSegments(t *testing.T) {
 	first := responseElectionIdentityTestRequest()
-	first.SelfID = "bot-self-a"
-	first.Message = onebot11.Message{onebot11.At(first.SelfID), onebot11.Text("/查卡 1001")}
+	first.Message = onebot11.Message{onebot11.At("bot-self-a"), onebot11.Text("/查卡 1001")}
 	second := responseElectionIdentityTestRequest()
-	second.SelfID = "bot-self-b"
 	second.Message = onebot11.Message{onebot11.Image("adapter.png", ""), onebot11.Text("/查卡 1001"), onebot11.At("different-user")}
 
 	if got, want := responseElectionIdentity(second), responseElectionIdentity(first); got != want {
@@ -108,21 +86,25 @@ func TestResponseElectionIdentityIsJSONMsgPackEquivalent(t *testing.T) {
 		},
 	})
 
-	jsonPayload, err := json.Marshal(original)
+	// The transport decodes Message from JSON or MsgPack; segment data then
+	// differs in its dynamic types but must yield the same identity.
+	jsonPayload, err := json.Marshal(original.Message)
 	if err != nil {
 		t.Fatalf("json marshal: %v", err)
 	}
-	var fromJSON BotCommandRequest
-	if err := json.Unmarshal(jsonPayload, &fromJSON); err != nil {
+	fromJSON := original
+	fromJSON.Message = nil
+	if err := json.Unmarshal(jsonPayload, &fromJSON.Message); err != nil {
 		t.Fatalf("json unmarshal: %v", err)
 	}
 
-	msgpackPayload, err := msgpack.Marshal(original)
+	msgpackPayload, err := msgpack.Marshal(original.Message)
 	if err != nil {
 		t.Fatalf("msgpack marshal: %v", err)
 	}
-	var fromMsgPack BotCommandRequest
-	if err := msgpack.Unmarshal(msgpackPayload, &fromMsgPack); err != nil {
+	fromMsgPack := original
+	fromMsgPack.Message = nil
+	if err := msgpack.Unmarshal(msgpackPayload, &fromMsgPack.Message); err != nil {
 		t.Fatalf("msgpack unmarshal: %v", err)
 	}
 
@@ -173,14 +155,11 @@ func TestResponseElectionIdentityAndRedisKeys(t *testing.T) {
 
 const sha256HexLength = 64
 
-func responseElectionIdentityTestRequest() BotCommandRequest {
-	return BotCommandRequest{
+func responseElectionIdentityTestRequest() Request {
+	return Request{
 		Platform:        "qq",
 		PlatformUserID:  "user-1",
 		PlatformGroupID: "group-1",
-		SelfID:          "bot-self",
-		Server:          "jp",
-		NotifyEmpty:     true,
 		MatchedCommand:  "/查卡",
 		Message: onebot11.Message{
 			onebot11.Text("/查卡 1001"),

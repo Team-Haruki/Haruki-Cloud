@@ -3,6 +3,7 @@
 // imports across a forbidden layer boundary, a test that pins the local
 // import alias of selected packages (internal/pjsk/sekai must be imported as
 // sekaiapi), and the handler wiring guard (only handler/wire.go may import
-// the render composition root, and only NewRuntime may take it). It has no
-// non-test code.
+// the render composition root, and only NewRuntime may take it), and the
+// election placement guard (no Redis scripts under api, no election or
+// request guard struct types in api/bot/pjsk). It has no non-test code.
 package archtest

@@ -1,4 +1,4 @@
-package pjsk
+package election
 
 import (
 	"container/list"
@@ -14,7 +14,7 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// responseElectionRoster learns which bots serve which (platform, group) and
+// Roster learns which bots serve which (platform, group) and
 // lets the election creator size the candidate window accordingly:
 //
 //   - expected == 1 (only the creator is known): the join script sets a zero
@@ -36,7 +36,7 @@ import (
 // full-window elections is dropped without waiting for the 7-day TTL. A join
 // observed for a bot the local view does not list (fresh demotion or first
 // sighting) re-registers it immediately, bypassing the write dedup.
-type responseElectionRoster struct {
+type Roster struct {
 	redis *redis.Client
 	now   func() time.Time
 
@@ -68,11 +68,12 @@ const (
 	rosterMissFieldPrefix  = "miss:"
 )
 
-func newResponseElectionRoster(client *redis.Client) *responseElectionRoster {
+// NewRoster returns the roster for client, or nil when client is nil.
+func NewRoster(client *redis.Client) *Roster {
 	if client == nil {
 		return nil
 	}
-	return &responseElectionRoster{
+	return &Roster{
 		redis: client,
 		now:   time.Now,
 		cache: make(map[string]*rosterCacheState),
@@ -93,7 +94,7 @@ func rosterKey(platform, group string) string {
 // expectedCandidates returns how many bots are expected to observe a command
 // event in this group, or 0 when unknown. DMs are always 1: a direct message
 // is only ever delivered to the receiving bot.
-func (r *responseElectionRoster) expectedCandidates(ctx context.Context, platform, group, botID string) int {
+func (r *Roster) expectedCandidates(ctx context.Context, platform, group, botID string) int {
 	if r == nil {
 		return 0
 	}
@@ -131,7 +132,7 @@ func (r *responseElectionRoster) expectedCandidates(ctx context.Context, platfor
 // recordJoin registers a bot as a live member of the group roster. It is
 // called for every join attempt — including rejected late joins, so a newly
 // added bot is counted from its first observed delivery onward.
-func (r *responseElectionRoster) recordJoin(ctx context.Context, platform, group, botID string) {
+func (r *Roster) recordJoin(ctx context.Context, platform, group, botID string) {
 	if r == nil || botID == "" {
 		return
 	}
@@ -184,7 +185,7 @@ func (r *responseElectionRoster) recordJoin(ctx context.Context, platform, group
 // the reconciling bot itself). Members absent from the election accrue misses
 // and are demoted at the threshold; the fetched member set also refreshes the
 // local cache.
-func (r *responseElectionRoster) reconcile(ctx context.Context, platform, group string, joinedBots []string, selfBot string) {
+func (r *Roster) reconcile(ctx context.Context, platform, group string, joinedBots []string, selfBot string) {
 	if r == nil {
 		return
 	}
@@ -210,7 +211,7 @@ func normalizeJoinedRosterBots(joinedBots []string, selfBot string) map[string]s
 	return joined
 }
 
-func (r *responseElectionRoster) reconcileRoster(ctx context.Context, key string, joined map[string]struct{}) {
+func (r *Roster) reconcileRoster(ctx context.Context, key string, joined map[string]struct{}) {
 	opCtx, cancel := context.WithTimeout(ctx, responseElectionRedisTimeout)
 	defer cancel()
 	rosterFields, err := r.redis.HGetAll(opCtx, key).Result()
@@ -242,7 +243,7 @@ func parseRosterFields(fields map[string]string) (map[string]struct{}, map[strin
 	return members, misses
 }
 
-func (r *responseElectionRoster) applyRosterReconciliation(ctx context.Context, key string, members map[string]struct{}, misses map[string]int, joined map[string]struct{}) ([]string, error) {
+func (r *Roster) applyRosterReconciliation(ctx context.Context, key string, members map[string]struct{}, misses map[string]int, joined map[string]struct{}) ([]string, error) {
 	pipeline := r.redis.Pipeline()
 	demoted := make([]string, 0, 2)
 	mutations := 0
@@ -283,7 +284,7 @@ func logDemotedRosterMembers(demoted []string, remaining int) {
 }
 
 // refresh loads the roster member set from Redis into the local cache.
-func (r *responseElectionRoster) refresh(ctx context.Context, key string) {
+func (r *Roster) refresh(ctx context.Context, key string) {
 	opCtx, cancel := context.WithTimeout(ctx, responseElectionRedisTimeout)
 	defer cancel()
 	fields, err := r.redis.HGetAll(opCtx, key).Result()
@@ -305,7 +306,7 @@ func (r *responseElectionRoster) refresh(ctx context.Context, key string) {
 	r.storeMembers(key, members)
 }
 
-func (r *responseElectionRoster) storeMembers(key string, members map[string]struct{}) {
+func (r *Roster) storeMembers(key string, members map[string]struct{}) {
 	now := r.now()
 	r.mu.Lock()
 	state := r.cacheStateLocked(key)
@@ -317,7 +318,7 @@ func (r *responseElectionRoster) storeMembers(key string, members map[string]str
 
 // cacheStateLocked returns (creating if needed) the cache entry for key and
 // bounds the cache population LRU-style. Callers must hold r.mu.
-func (r *responseElectionRoster) cacheStateLocked(key string) *rosterCacheState {
+func (r *Roster) cacheStateLocked(key string) *rosterCacheState {
 	if state, ok := r.cache[key]; ok {
 		r.order.MoveToFront(state.element)
 		return state

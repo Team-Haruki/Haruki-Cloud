@@ -1,4 +1,4 @@
-package pjsk
+package election
 
 import (
 	"context"
@@ -17,13 +17,13 @@ func TestRequestGuardRedisLeaseLifecycle(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
 	t.Cleanup(func() { _ = client.Close() })
-	guard := NewRequestGuard(client)
+	guard := NewGuard(client)
 	t.Cleanup(guard.Close)
 	req := requestGuardCoverageRequest()
 
 	lease := guard.Acquire(context.Background(), req)
 	assertOwnedRequestGuardLease(t, lease)
-	if second := guard.Acquire(context.Background(), req); second.proceed {
+	if second := guard.Acquire(context.Background(), req); second.Proceed {
 		t.Fatal("duplicate request acquired an existing owner lock")
 	}
 
@@ -35,7 +35,7 @@ func TestRequestGuardRedisLeaseLifecycle(t *testing.T) {
 	if err != nil || !matched {
 		t.Fatalf("complete() = (%v, %v), want (true, nil)", matched, err)
 	}
-	if limited := guard.Acquire(context.Background(), req); limited.proceed {
+	if limited := guard.Acquire(context.Background(), req); limited.Proceed {
 		t.Fatal("completed request bypassed the rate limit")
 	}
 
@@ -47,7 +47,7 @@ func TestRequestGuardCompletionPreservesDifferentOwner(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
 	t.Cleanup(func() { _ = client.Close() })
-	guard := NewRequestGuard(client)
+	guard := NewGuard(client)
 	t.Cleanup(guard.Close)
 	lease := guard.Acquire(context.Background(), requestGuardCoverageRequest())
 	assertOwnedRequestGuardLease(t, lease)
@@ -73,48 +73,48 @@ func TestRequestGuardFailsOpenWhenRedisIsUnavailable(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
 	t.Cleanup(func() { _ = client.Close() })
-	guard := NewRequestGuard(client)
+	guard := NewGuard(client)
 	t.Cleanup(guard.Close)
 	server.Close()
 
 	lease := guard.Acquire(context.Background(), requestGuardCoverageRequest())
-	if !lease.proceed || lease.token != "" || lease.lockKey != "" || lease.rateKey != "" {
+	if !lease.Proceed || lease.token != "" || lease.lockKey != "" || lease.rateKey != "" {
 		t.Fatalf("unavailable Redis lease = %+v, want ownerless fail-open lease", lease)
 	}
 }
 
 func TestRequestGuardNilAndHelperPaths(t *testing.T) {
-	if NewRequestGuard(nil) != nil {
-		t.Fatal("NewRequestGuard(nil) returned a guard")
+	if NewGuard(nil) != nil {
+		t.Fatal("NewGuard(nil) returned a guard")
 	}
-	var nilGuard *RequestGuard
-	if lease := nilGuard.Acquire(context.Background(), BotCommandRequest{}); !lease.proceed {
+	var nilGuard *Guard
+	if lease := nilGuard.Acquire(context.Background(), Request{}); !lease.Proceed {
 		t.Fatal("nil request guard did not fail open")
 	}
-	if lease := acquireRequestGuard(context.Background(), nil, BotCommandRequest{}); !lease.proceed {
+	if lease := AcquireGuard(context.Background(), nil, Request{}); !lease.Proceed {
 		t.Fatal("nil command guard did not fail open")
 	}
 
-	recorder := &recordingCommandRequestGuard{lease: requestGuardLease{proceed: true, token: "owner"}}
-	lease := acquireRequestGuard(context.Background(), recorder, BotCommandRequest{})
+	recorder := &recordingCommandRequestGuard{lease: Lease{Proceed: true, token: "owner"}}
+	lease := AcquireGuard(context.Background(), recorder, Request{})
 	if !recorder.acquired || lease.token != "owner" {
 		t.Fatalf("acquire helper did not delegate: acquired=%v lease=%+v", recorder.acquired, lease)
 	}
-	markRequestGuardComplete(context.Background(), recorder, BotCommandRequest{}, requestGuardLease{})
-	markRequestGuardComplete(context.Background(), nil, BotCommandRequest{}, lease)
+	MarkGuardComplete(context.Background(), recorder, Request{}, Lease{})
+	MarkGuardComplete(context.Background(), nil, Request{}, lease)
 	if recorder.completed {
 		t.Fatal("completion helper delegated a rejected lease")
 	}
-	markRequestGuardComplete(context.Background(), recorder, BotCommandRequest{}, lease)
+	MarkGuardComplete(context.Background(), recorder, Request{}, lease)
 	if !recorder.completed {
 		t.Fatal("completion helper did not delegate an accepted lease")
 	}
 }
 
 func TestRequestGuardMarkCompleteFallbackPaths(t *testing.T) {
-	lease := requestGuardLease{proceed: true, token: "owner", lockKey: "lock", rateKey: "rate"}
-	(&RequestGuard{}).MarkComplete(context.Background(), BotCommandRequest{}, lease)
-	(&RequestGuard{}).MarkComplete(context.Background(), BotCommandRequest{}, requestGuardLease{proceed: true})
+	lease := Lease{Proceed: true, token: "owner", lockKey: "lock", rateKey: "rate"}
+	(&Guard{}).MarkComplete(context.Background(), Request{}, lease)
+	(&Guard{}).MarkComplete(context.Background(), Request{}, Lease{Proceed: true})
 
 	t.Run("success", func(t *testing.T) {
 		called := false
@@ -122,7 +122,7 @@ func TestRequestGuardMarkCompleteFallbackPaths(t *testing.T) {
 			called = job.lockKey == lease.lockKey && job.rateKey == lease.rateKey && job.owner == lease.token
 			return true, nil
 		})
-		guard.MarkComplete(context.Background(), BotCommandRequest{}, lease)
+		guard.MarkComplete(context.Background(), Request{}, lease)
 		if !called {
 			t.Fatal("fallback cleanup did not receive the owned lease")
 		}
@@ -133,7 +133,7 @@ func TestRequestGuardMarkCompleteFallbackPaths(t *testing.T) {
 		guard := requestGuardWithClosedDispatcher(t, func(context.Context, requestGuardCleanupJob) (bool, error) {
 			return false, wantErr
 		})
-		guard.MarkComplete(context.Background(), BotCommandRequest{}, lease)
+		guard.MarkComplete(context.Background(), Request{}, lease)
 	})
 }
 
@@ -160,7 +160,7 @@ func TestRequestGuardTokenAndMessageExtraction(t *testing.T) {
 	}
 }
 
-func requestGuardWithClosedDispatcher(t *testing.T, complete requestGuardCleanupFunc) *RequestGuard {
+func requestGuardWithClosedDispatcher(t *testing.T, complete requestGuardCleanupFunc) *Guard {
 	t.Helper()
 	dispatcher := newRequestGuardCleanupDispatcher(1, 1, complete)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -168,11 +168,11 @@ func requestGuardWithClosedDispatcher(t *testing.T, complete requestGuardCleanup
 	if err := dispatcher.CloseContext(ctx); err != nil {
 		t.Fatalf("CloseContext() error = %v", err)
 	}
-	return &RequestGuard{cleanup: dispatcher}
+	return &Guard{cleanup: dispatcher}
 }
 
-func requestGuardCoverageRequest() BotCommandRequest {
-	return BotCommandRequest{
+func requestGuardCoverageRequest() Request {
+	return Request{
 		Platform:        "qq",
 		PlatformUserID:  "10001",
 		PlatformGroupID: "20001",
@@ -182,24 +182,24 @@ func requestGuardCoverageRequest() BotCommandRequest {
 	}
 }
 
-func assertOwnedRequestGuardLease(t *testing.T, lease requestGuardLease) {
+func assertOwnedRequestGuardLease(t *testing.T, lease Lease) {
 	t.Helper()
-	if !lease.proceed || lease.token == "" || lease.lockKey == "" || lease.rateKey == "" {
+	if !lease.Proceed || lease.token == "" || lease.lockKey == "" || lease.rateKey == "" {
 		t.Fatalf("lease = %+v, want an owned lease", lease)
 	}
 }
 
 type recordingCommandRequestGuard struct {
-	lease     requestGuardLease
+	lease     Lease
 	acquired  bool
 	completed bool
 }
 
-func (g *recordingCommandRequestGuard) Acquire(context.Context, BotCommandRequest) requestGuardLease {
+func (g *recordingCommandRequestGuard) Acquire(context.Context, Request) Lease {
 	g.acquired = true
 	return g.lease
 }
 
-func (g *recordingCommandRequestGuard) MarkComplete(context.Context, BotCommandRequest, requestGuardLease) {
+func (g *recordingCommandRequestGuard) MarkComplete(context.Context, Request, Lease) {
 	g.completed = true
 }

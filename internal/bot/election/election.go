@@ -1,4 +1,4 @@
-package pjsk
+package election
 
 import (
 	"context"
@@ -11,11 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"haruki-cloud/api"
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/utils/logger"
 
-	"github.com/gofiber/fiber/v3"
 	"github.com/redis/go-redis/v9"
 	"github.com/shamaton/msgpack/v3"
 )
@@ -335,105 +333,62 @@ type responseElectionLease struct {
 	windowSkipped      bool
 }
 
-type sharedCommandMetadata struct {
-	Command       string `msgpack:"command"`
-	CommandPath   string `msgpack:"command_path"`
-	Module        string `msgpack:"module"`
-	Mode          string `msgpack:"mode"`
-	Region        string `msgpack:"region"`
-	Outcome       string `msgpack:"outcome"`
-	ErrorType     string `msgpack:"error_type"`
-	ExecutorBotID string `msgpack:"executor_bot_id"`
-	// ErrorMessage is the redacted, bounded err.Error() of a failed command
-	// (usererror.RedactForLog); empty for successes and rejections.
-	ErrorMessage string `msgpack:"error_message,omitempty"`
-}
-
-type sharedCommandOperation struct {
-	Name       string `msgpack:"name"`
-	Count      int    `msgpack:"count"`
-	TotalNanos int64  `msgpack:"total_nanos"`
-	MaxNanos   int64  `msgpack:"max_nanos"`
-}
-
-type sharedCommandResult struct {
-	// Response is the reply without parameter echo. EchoResponse, set only
-	// for an error reply that differs with echo, is the reply for a client
-	// that enabled EnableParamEcho. Both are kept because the bot that
-	// delivers a shared result may not be the one that executed it.
-	Response      encodedBotResponse       `msgpack:"response"`
-	EchoResponse  encodedBotResponse       `msgpack:"echo_response,omitempty"`
-	Metadata      sharedCommandMetadata    `msgpack:"metadata"`
-	Operations    []sharedCommandOperation `msgpack:"operations,omitempty"`
-	ForceExecutor bool                     `msgpack:"force_executor"`
-}
-
-type responseElectionDecision struct {
-	visible bool
-	result  sharedCommandResult
-	reason  string
-	// expectedCandidates / windowSkipped surface the roster fast path in the
-	// election completion log; both stay zero when the roster is disabled.
-	expectedCandidates int
-	windowSkipped      bool
-	// joinedBots is the candidate set snapshot taken atomically inside the
-	// decide script at consumption time; only the selected participant
-	// receives it, for roster reconciliation.
-	joinedBots []string
-}
-
-type responseElectionRequest struct {
-	Request BotCommandRequest
-	BotID   string
-}
-
-type commandResponseElection interface {
-	Coordinate(
-		ctx context.Context,
-		request responseElectionRequest,
-		execute func(context.Context) sharedCommandResult,
-	) responseElectionDecision
-	Close()
-}
-
-// requestGuardResponseElection preserves the existing first-arrival behavior
+// GuardElection preserves the existing first-arrival behavior
 // when response election is explicitly disabled. The legacy guard still owns
 // event deduplication and the post-response cooldown in that mode.
-type requestGuardResponseElection struct {
-	guard commandRequestGuard
-	// logPanicStack adds the goroutine stack to the log line of a recovered
-	// command panic (off in production).
-	logPanicStack bool
+type GuardElection struct {
+	guard RequestGuard
+	opts  Options
 }
 
-func (e *requestGuardResponseElection) Coordinate(
+// NewGuardElection returns the election used when response election is
+// disabled: the request guard admits the first arrival, which executes
+// directly.
+func NewGuardElection(guard RequestGuard, opts Options) *GuardElection {
+	return &GuardElection{guard: guard, opts: opts}
+}
+
+// Options returns the execution options the election was built with.
+func (e *GuardElection) Options() Options {
+	if e == nil {
+		return Options{}
+	}
+	return e.opts
+}
+
+// Coordinate executes request when the guard admits it.
+func (e *GuardElection) Coordinate(
 	ctx context.Context,
-	request responseElectionRequest,
-	execute func(context.Context) sharedCommandResult,
-) responseElectionDecision {
+	request Request,
+	execute func(context.Context) Result,
+) Decision {
 	if execute == nil {
-		return responseElectionDecision{reason: "missing_executor"}
+		return Decision{reason: "missing_executor"}
 	}
-	lease := acquireRequestGuard(ctx, e.guard, request.Request)
-	if !lease.proceed {
-		return responseElectionDecision{reason: "guard_rejected"}
+	lease := AcquireGuard(ctx, e.guard, request)
+	if !lease.Proceed {
+		return Decision{reason: "guard_rejected"}
 	}
-	defer markRequestGuardComplete(ctx, e.guard, request.Request, lease)
-	return responseElectionDecision{
+	defer MarkGuardComplete(ctx, e.guard, request, lease)
+	return Decision{
 		visible: true,
-		result:  executeSharedCommandWithTrace(ctx, execute, time.Now, e.logPanicStack),
+		result:  executeSharedCommandWithTrace(ctx, execute, time.Now, e.opts),
 		reason:  "guard_selected",
 	}
 }
 
-func (*requestGuardResponseElection) Close() {
+// Close is a no-op.
+func (*GuardElection) Close() {
 	// The legacy request guard owns no background workers or other resources.
 }
 
-type ResponseElectionCoordinator struct {
+// Coordinator is the Redis-backed response election: every bot that observes
+// the same command delivery joins one election, one candidate executes, and
+// exactly one candidate answers the user.
+type Coordinator struct {
 	redis        *redis.Client
 	window       time.Duration
-	roster       *responseElectionRoster
+	roster       *Roster
 	worker       context.Context
 	cancel       context.CancelFunc
 	workers      sync.WaitGroup
@@ -444,16 +399,14 @@ type ResponseElectionCoordinator struct {
 	now          func() time.Time
 	after        func(time.Duration) <-chan time.Time
 	pollInterval time.Duration
-	// logPanicStack adds the goroutine stack to the log line of a recovered
-	// command panic (off in production).
-	logPanicStack bool
+	opts         Options
 }
 
-// NewResponseElectionCoordinator returns the Redis-backed response election,
-// or nil when client is nil or window < 0 (election disabled). logPanicStack
-// adds the goroutine stack to the log line of a recovered command panic; the
-// composition root enables it outside the production profile.
-func NewResponseElectionCoordinator(parent context.Context, client *redis.Client, window time.Duration, logPanicStack bool) *ResponseElectionCoordinator {
+// NewCoordinator returns the Redis-backed response election, or nil when
+// client is nil or window < 0 (election disabled). opts configures command
+// execution: the composition root enables LogPanicStack outside the
+// production profile and supplies the transport's panic envelope.
+func NewCoordinator(parent context.Context, client *redis.Client, window time.Duration, opts Options) *Coordinator {
 	if client == nil || window < 0 {
 		return nil
 	}
@@ -467,22 +420,22 @@ func NewResponseElectionCoordinator(parent context.Context, client *redis.Client
 		window = time.Millisecond
 	}
 	worker, cancel := context.WithCancel(parent)
-	return &ResponseElectionCoordinator{
-		redis:         client,
-		window:        window,
-		worker:        worker,
-		cancel:        cancel,
-		shutdownDone:  make(chan struct{}),
-		now:           time.Now,
-		after:         time.After,
-		pollInterval:  responseElectionPollInterval,
-		logPanicStack: logPanicStack,
+	return &Coordinator{
+		redis:        client,
+		window:       window,
+		worker:       worker,
+		cancel:       cancel,
+		shutdownDone: make(chan struct{}),
+		now:          time.Now,
+		after:        time.After,
+		pollInterval: responseElectionPollInterval,
+		opts:         opts,
 	}
 }
 
 // WithRoster enables the learned per-group roster fast path. Nil-safe on both
 // sides so the roster remains an optional, config-gated dependency.
-func (c *ResponseElectionCoordinator) WithRoster(roster *responseElectionRoster) *ResponseElectionCoordinator {
+func (c *Coordinator) WithRoster(roster *Roster) *Coordinator {
 	if c == nil {
 		return nil
 	}
@@ -490,72 +443,97 @@ func (c *ResponseElectionCoordinator) WithRoster(roster *responseElectionRoster)
 	return c
 }
 
-func coordinateCommandResponse(
+// Window is the candidate window of the election.
+func (c *Coordinator) Window() time.Duration {
+	if c == nil {
+		return 0
+	}
+	return c.window
+}
+
+// RosterEnabled reports whether the learned per-group roster is in use.
+func (c *Coordinator) RosterEnabled() bool {
+	return c != nil && c.roster != nil
+}
+
+// Options returns the execution options the coordinator was built with.
+func (c *Coordinator) Options() Options {
+	if c == nil {
+		return Options{}
+	}
+	return c.opts
+}
+
+// Coordinate runs execute through coordinator, or directly when coordinator
+// is nil (no Redis: unit tests). direct configures that direct execution;
+// callers leave its LogPanicStack unset, so the panic log omits the stack.
+func Coordinate(
 	ctx context.Context,
-	coordinator commandResponseElection,
-	request responseElectionRequest,
-	execute func(context.Context) sharedCommandResult,
-) responseElectionDecision {
+	coordinator Election,
+	request Request,
+	execute func(context.Context) Result,
+	direct Options,
+) Decision {
 	if execute == nil {
-		return responseElectionDecision{reason: "missing_executor"}
+		return Decision{reason: "missing_executor"}
 	}
 	if coordinator == nil {
-		// Without Redis there is no election and no guard (unit tests); the
-		// panic log then omits the stack.
-		return responseElectionDecision{
+		return Decision{
 			visible: true,
-			result:  executeSharedCommandWithTrace(ctx, execute, time.Now, false),
+			result:  executeSharedCommandWithTrace(ctx, execute, time.Now, direct),
 			reason:  "direct",
 		}
 	}
 	return coordinator.Coordinate(ctx, request, execute)
 }
 
-func (c *ResponseElectionCoordinator) Coordinate(
+// Coordinate joins the election for request and returns whether this
+// delivery answers the user. It runs execute only on the executor.
+func (c *Coordinator) Coordinate(
 	ctx context.Context,
-	request responseElectionRequest,
-	execute func(context.Context) sharedCommandResult,
-) responseElectionDecision {
+	request Request,
+	execute func(context.Context) Result,
+) Decision {
 	if execute == nil {
-		return responseElectionDecision{reason: "missing_executor"}
+		return Decision{reason: "missing_executor"}
 	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if c == nil || c.redis == nil {
-		return responseElectionDecision{
+		return Decision{
 			visible: true,
-			result:  executeSharedCommandWithTrace(ctx, execute, time.Now, c != nil && c.logPanicStack),
+			result:  executeSharedCommandWithTrace(ctx, execute, time.Now, c.Options()),
 			reason:  "direct",
 		}
 	}
 	if ctx.Err() != nil || c.worker.Err() != nil {
-		return responseElectionDecision{reason: "canceled"}
+		return Decision{reason: "canceled"}
 	}
 
 	lease, err := c.join(ctx, request)
 	if err != nil {
 		if ctx.Err() != nil || c.worker.Err() != nil {
-			return responseElectionDecision{reason: "canceled"}
+			return Decision{reason: "canceled"}
 		}
 		responseElectionFailureLogger.Warn("response election admission failed open",
 			"event", "response_election_join",
 			"outcome", "error",
 			"error_type", fmt.Sprintf("%T", err),
 		)
-		return responseElectionDecision{
+		return Decision{
 			visible: true,
-			result:  executeSharedCommandWithTrace(ctx, execute, c.now, c.logPanicStack),
+			result:  executeSharedCommandWithTrace(ctx, execute, c.now, c.opts),
 			reason:  "admission_fail_open",
 		}
 	}
 	if lease.role == responseElectionRejected {
-		return responseElectionDecision{reason: "rejected"}
+		return Decision{reason: "rejected"}
 	}
 	if lease.role == responseElectionDirect {
-		return responseElectionDecision{
+		return Decision{
 			visible: true,
-			result:  executeSharedCommandWithTrace(ctx, execute, c.now, c.logPanicStack),
+			result:  executeSharedCommandWithTrace(ctx, execute, c.now, c.opts),
 			reason:  "direct",
 		}
 	}
@@ -579,8 +557,8 @@ func (c *ResponseElectionCoordinator) Coordinate(
 		// a replay whose reconciliation evidence is unreliable.
 		c.roster.reconcile(
 			c.worker,
-			request.Request.Platform,
-			request.Request.PlatformGroupID,
+			request.Platform,
+			request.PlatformGroupID,
 			decision.joinedBots,
 			lease.botID,
 		)
@@ -589,7 +567,7 @@ func (c *ResponseElectionCoordinator) Coordinate(
 }
 
 type responseElectionExecutorResult struct {
-	result sharedCommandResult
+	result Result
 	err    error
 }
 
@@ -597,10 +575,10 @@ type responseElectionExecutorResult struct {
 // published: some commands mutate bindings or settings, so replaying after an
 // executor crash would trade a bounded lease wait for duplicate side effects.
 // Only response consumption is re-elected because it is read-only.
-func (c *ResponseElectionCoordinator) startExecutor(
+func (c *Coordinator) startExecutor(
 	parent context.Context,
 	lease responseElectionLease,
-	execute func(context.Context) sharedCommandResult,
+	execute func(context.Context) Result,
 ) <-chan responseElectionExecutorResult {
 	completed := make(chan responseElectionExecutorResult, 1)
 	c.workersMu.Lock()
@@ -621,7 +599,7 @@ func (c *ResponseElectionCoordinator) startExecutor(
 			stopWorkerCancel()
 			cancel()
 		}()
-		result := executeSharedCommandWithTrace(executionCtx, execute, c.now, c.logPanicStack)
+		result := executeSharedCommandWithTrace(executionCtx, execute, c.now, c.opts)
 		publishCtx, cancelPublish := context.WithTimeout(detached, responseElectionPublishBudget)
 		stopPublishOnShutdown := context.AfterFunc(c.worker, cancelPublish)
 		err := c.publish(publishCtx, lease, result)
@@ -639,19 +617,19 @@ func (c *ResponseElectionCoordinator) startExecutor(
 // command runs synchronously inside the response_election phase.
 func executeSharedCommandWithTrace(
 	ctx context.Context,
-	execute func(context.Context) sharedCommandResult,
+	execute func(context.Context) Result,
 	now func() time.Time,
-	logPanicStack bool,
-) sharedCommandResult {
+	opts Options,
+) Result {
 	if now == nil {
 		now = time.Now
 	}
 	startedAt := now()
 	executionCtx, trace := commandtrace.WithNewTrace(ctx)
-	result := executeSharedCommandSafely(executionCtx, execute, logPanicStack)
+	result := executeSharedCommandSafely(executionCtx, execute, opts)
 	result.Operations = append(result.Operations, sharedCommandTraceOperations(trace.Snapshot())...)
 	total := now().Sub(startedAt)
-	result.Operations = append(result.Operations, sharedCommandOperation{
+	result.Operations = append(result.Operations, Operation{
 		Name:       "command.shared_total",
 		Count:      1,
 		TotalNanos: total.Nanoseconds(),
@@ -660,7 +638,7 @@ func executeSharedCommandWithTrace(
 	return result
 }
 
-func executeSharedCommandSafely(ctx context.Context, execute func(context.Context) sharedCommandResult, logPanicStack bool) (result sharedCommandResult) {
+func executeSharedCommandSafely(ctx context.Context, execute func(context.Context) Result, opts Options) (result Result) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			commandtrace.SetErrorType(ctx, "panic")
@@ -669,38 +647,21 @@ func executeSharedCommandSafely(ctx context.Context, execute func(context.Contex
 				"outcome", "panic",
 				"panic_type", fmt.Sprintf("%T", recovered),
 			}
-			if logPanicStack {
+			if opts.LogPanicStack {
 				attrs = append(attrs, "stack", string(debug.Stack()))
 			}
 			logger.ErrorContext(ctx, "shared command execution panicked", attrs...)
-			result = sharedCommandPanicResult(ctx)
+			result = opts.panicResult(ctx)
 		}
 	}()
 	return execute(ctx)
 }
 
-func sharedCommandPanicResult(ctx context.Context) sharedCommandResult {
-	finishEncode := commandtrace.MeasureOperation(ctx, "response_payload_encode")
-	defer finishEncode()
-	envelope := newBotResponseEnvelope(fiber.StatusInternalServerError, api.ErrInternalServer)
-	encoded, err := encodeBotResponseEnvelopeContext(ctx, envelope)
-	if err != nil {
-		return sharedCommandResult{Metadata: sharedCommandMetadata{Outcome: "error", ErrorType: "panic"}}
-	}
-	return sharedCommandResult{
-		Response: encoded,
-		Metadata: sharedCommandMetadata{
-			Outcome:   "error",
-			ErrorType: "panic",
-		},
-	}
-}
-
-func sharedCommandTraceOperations(snapshot commandtrace.Snapshot) []sharedCommandOperation {
-	operations := make([]sharedCommandOperation, 0, len(snapshot.Phases)+len(snapshot.Operations))
+func sharedCommandTraceOperations(snapshot commandtrace.Snapshot) []Operation {
+	operations := make([]Operation, 0, len(snapshot.Phases)+len(snapshot.Operations))
 	appendStats := func(prefix string, stats []commandtrace.Stats) {
 		for _, stat := range stats {
-			operations = append(operations, sharedCommandOperation{
+			operations = append(operations, Operation{
 				Name:       prefix + stat.Name,
 				Count:      stat.Count,
 				TotalNanos: stat.Total.Nanoseconds(),
@@ -713,7 +674,9 @@ func sharedCommandTraceOperations(snapshot commandtrace.Snapshot) []sharedComman
 	return operations
 }
 
-func mergeSharedCommandOperations(ctx context.Context, operations []sharedCommandOperation) {
+// MergeOperations merges the shared execution statistics of a result into
+// the request trace of ctx.
+func MergeOperations(ctx context.Context, operations []Operation) {
 	stats := make([]commandtrace.Stats, 0, len(operations))
 	for _, operation := range operations {
 		stats = append(stats, commandtrace.Stats{
@@ -726,7 +689,7 @@ func mergeSharedCommandOperations(ctx context.Context, operations []sharedComman
 	commandtrace.MergeOperations(ctx, stats)
 }
 
-func (c *ResponseElectionCoordinator) join(ctx context.Context, request responseElectionRequest) (responseElectionLease, error) {
+func (c *Coordinator) join(ctx context.Context, request Request) (responseElectionLease, error) {
 	botID := strings.TrimSpace(request.BotID)
 	if botID == "" {
 		return responseElectionLease{role: responseElectionDirect}, nil
@@ -735,12 +698,12 @@ func (c *ResponseElectionCoordinator) join(ctx context.Context, request response
 	if err != nil {
 		return responseElectionLease{role: responseElectionDirect}, nil
 	}
-	identity := responseElectionIdentity(request.Request)
+	identity := responseElectionIdentity(request)
 	stateKey := responseElectionStateKey(identity)
 	candidatesKey := responseElectionCandidatesKey(identity)
-	rateKey := rateLimitKey(request.Request)
-	legacyLockKey := dedupKey(request.Request)
-	expected := c.roster.expectedCandidates(c.worker, request.Request.Platform, request.Request.PlatformGroupID, botID)
+	rateKey := rateLimitKey(request)
+	legacyLockKey := dedupKey(request)
+	expected := c.roster.expectedCandidates(c.worker, request.Platform, request.PlatformGroupID, botID)
 
 	operationCtx, cancel := context.WithTimeout(ctx, responseElectionRedisTimeout)
 	finishJoin := commandtrace.MeasureOperation(ctx, "response_election.redis_join")
@@ -753,7 +716,7 @@ func (c *ResponseElectionCoordinator) join(ctx context.Context, request response
 		c.window.Milliseconds(),
 		c.inFlightTTL().Milliseconds(),
 		expected,
-		sanitizeEventTime(request.Request.EventTime, c.now()),
+		sanitizeEventTime(request.EventTime, c.now()),
 		rateLimitTTL.Milliseconds(),
 	).Slice()
 	finishJoin()
@@ -764,7 +727,7 @@ func (c *ResponseElectionCoordinator) join(ctx context.Context, request response
 	// Every observed delivery proves this bot serves the group, including
 	// late joins the election rejected — recording those is how a newly added
 	// bot becomes part of the expected candidate set.
-	c.roster.recordJoin(c.worker, request.Request.Platform, request.Request.PlatformGroupID, botID)
+	c.roster.recordJoin(c.worker, request.Platform, request.PlatformGroupID, botID)
 	if len(result) < 2 {
 		return responseElectionLease{}, fmt.Errorf("unexpected response election join result")
 	}
@@ -802,7 +765,7 @@ func (c *ResponseElectionCoordinator) join(ctx context.Context, request response
 	return lease, nil
 }
 
-func (c *ResponseElectionCoordinator) publish(ctx context.Context, lease responseElectionLease, result sharedCommandResult) error {
+func (c *Coordinator) publish(ctx context.Context, lease responseElectionLease, result Result) error {
 	serializeStartedAt := time.Now()
 	payload, err := msgpack.Marshal(result)
 	serializeDuration := time.Since(serializeStartedAt)
@@ -873,7 +836,7 @@ publishAttempts:
 	return c.reconcileFailedPublish(lease, lastErr)
 }
 
-func (c *ResponseElectionCoordinator) reconcileFailedPublish(lease responseElectionLease, publishErr error) error {
+func (c *Coordinator) reconcileFailedPublish(lease responseElectionLease, publishErr error) error {
 	ctx, cancel := context.WithTimeout(context.Background(), responseElectionRedisTimeout)
 	status, err := abortResponseElectionScript.Run(
 		ctx,
@@ -905,16 +868,16 @@ func (c *ResponseElectionCoordinator) reconcileFailedPublish(lease responseElect
 	return errors.Join(errResponseElectionUnknown, publishErr)
 }
 
-func (c *ResponseElectionCoordinator) await(
+func (c *Coordinator) await(
 	ctx context.Context,
 	lease responseElectionLease,
 	executorResult <-chan responseElectionExecutorResult,
-) responseElectionDecision {
+) Decision {
 	waitCtx, cancel := context.WithTimeout(ctx, c.inFlightTTL())
 	defer cancel()
 
 	if wait := lease.deadline.Sub(c.now()); wait > 0 {
-		var decision responseElectionDecision
+		var decision Decision
 		var done bool
 		executorResult, decision, done = c.waitForElectionWindow(waitCtx, wait, executorResult)
 		if done {
@@ -924,36 +887,36 @@ func (c *ResponseElectionCoordinator) await(
 	return c.pollElectionDecision(waitCtx, lease, executorResult)
 }
 
-func (c *ResponseElectionCoordinator) waitForElectionWindow(
+func (c *Coordinator) waitForElectionWindow(
 	ctx context.Context,
 	wait time.Duration,
 	executorResult <-chan responseElectionExecutorResult,
-) (<-chan responseElectionExecutorResult, responseElectionDecision, bool) {
+) (<-chan responseElectionExecutorResult, Decision, bool) {
 	finishWindowWait := commandtrace.MeasureOperation(ctx, "response_election.window_wait")
 	defer finishWindowWait()
 	windowReady := c.after(wait)
 	for {
 		select {
 		case <-windowReady:
-			return executorResult, responseElectionDecision{}, false
+			return executorResult, Decision{}, false
 		case outcome, ok := <-executorResult:
 			if ok && outcome.err != nil {
 				return nil, c.executorPublishFailureDecision(outcome), true
 			}
 			executorResult = nil
 		case <-ctx.Done():
-			return nil, responseElectionDecision{reason: "canceled"}, true
+			return nil, Decision{reason: "canceled"}, true
 		case <-c.worker.Done():
-			return nil, responseElectionDecision{reason: "shutdown"}, true
+			return nil, Decision{reason: "shutdown"}, true
 		}
 	}
 }
 
-func (c *ResponseElectionCoordinator) pollElectionDecision(
+func (c *Coordinator) pollElectionDecision(
 	ctx context.Context,
 	lease responseElectionLease,
 	executorResult <-chan responseElectionExecutorResult,
-) responseElectionDecision {
+) Decision {
 	finishResultWait := commandtrace.MeasureOperation(ctx, "response_election.result_wait")
 	defer finishResultWait()
 	ticker := time.NewTicker(c.pollInterval)
@@ -978,24 +941,24 @@ func (c *ResponseElectionCoordinator) pollElectionDecision(
 			executorResult = nil
 		case <-ticker.C:
 		case <-ctx.Done():
-			return responseElectionDecision{reason: "canceled"}
+			return Decision{reason: "canceled"}
 		case <-c.worker.Done():
-			return responseElectionDecision{reason: "shutdown"}
+			return Decision{reason: "shutdown"}
 		}
 	}
 }
 
-func (c *ResponseElectionCoordinator) executorPublishFailureDecision(outcome responseElectionExecutorResult) responseElectionDecision {
+func (c *Coordinator) executorPublishFailureDecision(outcome responseElectionExecutorResult) Decision {
 	if c.worker.Err() != nil || errors.Is(outcome.err, context.Canceled) {
-		return responseElectionDecision{result: outcome.result, reason: "shutdown"}
+		return Decision{result: outcome.result, reason: "shutdown"}
 	}
 	if errors.Is(outcome.err, errResponseElectionAborted) {
-		return responseElectionDecision{visible: true, result: outcome.result, reason: "publish_fail_open"}
+		return Decision{visible: true, result: outcome.result, reason: "publish_fail_open"}
 	}
-	return responseElectionDecision{result: outcome.result, reason: "publish_unknown"}
+	return Decision{result: outcome.result, reason: "publish_unknown"}
 }
 
-func (c *ResponseElectionCoordinator) decide(ctx context.Context, lease responseElectionLease) (responseElectionDecision, bool, error) {
+func (c *Coordinator) decide(ctx context.Context, lease responseElectionLease) (Decision, bool, error) {
 	operationCtx, cancel := context.WithTimeout(ctx, responseElectionRedisTimeout)
 	finishDecide := commandtrace.MeasureOperation(ctx, "response_election.redis_decide")
 	result, err := decideResponseElectionScript.Run(
@@ -1012,37 +975,37 @@ func (c *ResponseElectionCoordinator) decide(ctx context.Context, lease response
 	finishDecide()
 	cancel()
 	if err != nil {
-		return responseElectionDecision{}, true, err
+		return Decision{}, true, err
 	}
 	if len(result) == 0 {
-		return responseElectionDecision{}, true, fmt.Errorf("empty response election decision")
+		return Decision{}, true, fmt.Errorf("empty response election decision")
 	}
 	status, err := responseElectionInt64(result[0])
 	if err != nil {
-		return responseElectionDecision{}, true, err
+		return Decision{}, true, err
 	}
 	switch status {
 	case 1:
 		if len(result) < 2 {
-			return responseElectionDecision{}, true, fmt.Errorf("response election winner result missing payload")
+			return Decision{}, true, fmt.Errorf("response election winner result missing payload")
 		}
 		payload, err := responseElectionBytes(result[1])
 		if err != nil {
-			return responseElectionDecision{}, true, err
+			return Decision{}, true, err
 		}
-		var shared sharedCommandResult
+		var shared Result
 		finishDeserialize := commandtrace.MeasureOperation(ctx, "response_election.result_deserialize")
 		err = msgpack.Unmarshal(payload, &shared)
 		finishDeserialize()
 		if err != nil {
-			return responseElectionDecision{}, true, err
+			return Decision{}, true, err
 		}
 		if len(result) >= 3 {
 			serializeNanos, err := responseElectionInt64(result[2])
 			if err != nil {
-				return responseElectionDecision{}, true, err
+				return Decision{}, true, err
 			}
-			shared.Operations = append(shared.Operations, sharedCommandOperation{
+			shared.Operations = append(shared.Operations, Operation{
 				Name:       "response_election.result_serialize",
 				Count:      1,
 				TotalNanos: serializeNanos,
@@ -1055,15 +1018,15 @@ func (c *ResponseElectionCoordinator) decide(ctx context.Context, lease response
 				joinedBots = strings.Split(string(joined), ",")
 			}
 		}
-		return responseElectionDecision{visible: true, result: shared, reason: "selected", joinedBots: joinedBots}, false, nil
+		return Decision{visible: true, result: shared, reason: "selected", joinedBots: joinedBots}, false, nil
 	case 0, -1:
-		return responseElectionDecision{reason: "not_selected"}, false, nil
+		return Decision{reason: "not_selected"}, false, nil
 	default:
-		return responseElectionDecision{}, true, nil
+		return Decision{}, true, nil
 	}
 }
 
-func (c *ResponseElectionCoordinator) inFlightTTL() time.Duration {
+func (c *Coordinator) inFlightTTL() time.Duration {
 	return responseElectionTTL(
 		responseElectionStateTTL,
 		c.window,
@@ -1071,7 +1034,7 @@ func (c *ResponseElectionCoordinator) inFlightTTL() time.Duration {
 	)
 }
 
-func (c *ResponseElectionCoordinator) readyTTL() time.Duration {
+func (c *Coordinator) readyTTL() time.Duration {
 	return responseElectionTTL(
 		responseElectionResultTTL,
 		c.window,
@@ -1087,7 +1050,7 @@ func responseElectionTTL(base, window, margin time.Duration) time.Duration {
 	return max(base, window+margin)
 }
 
-func (c *ResponseElectionCoordinator) leave(lease responseElectionLease) {
+func (c *Coordinator) leave(lease responseElectionLease) {
 	if c == nil || c.redis == nil || lease.token == "" || lease.botID == "" {
 		return
 	}
@@ -1150,7 +1113,9 @@ func responseElectionBytes(value any) ([]byte, error) {
 	}
 }
 
-func (c *ResponseElectionCoordinator) Close() {
+// Close cancels the election workers and waits, bounded, for in-flight
+// executors to finish publishing.
+func (c *Coordinator) Close() {
 	if c == nil {
 		return
 	}
@@ -1174,7 +1139,8 @@ func (c *ResponseElectionCoordinator) Close() {
 	}
 }
 
-func logResponseElectionDecision(ctx context.Context, request responseElectionRequest, decision responseElectionDecision) {
+// LogDecision logs the completion of one election for request.
+func LogDecision(ctx context.Context, request Request, decision Decision) {
 	attrs := []any{
 		"event", "response_election",
 		"outcome", decision.reason,

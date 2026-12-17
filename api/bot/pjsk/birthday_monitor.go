@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"haruki-cloud/api"
+	botelection "haruki-cloud/internal/bot/election"
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/onebot11"
 	pjskhandler "haruki-cloud/internal/pjsk/handler"
@@ -95,7 +96,7 @@ var birthdayMonitorManifestCommandPrefixes = buildBirthdayMonitorManifestCommand
 // sit outside the command registry, so each handler applies the guards that
 // makeBotHandler and command execution apply to registry commands: the Noise
 // replay guard, the requester ban check and the CN MySekai region policy.
-func registerBirthdayMonitorRoutes(pjsk fiber.Router, app *fiber.App, deps BotRouteDeps, guard commandRequestGuard, replay *replayGuard) {
+func registerBirthdayMonitorRoutes(pjsk fiber.Router, app *fiber.App, deps BotRouteDeps, guard botelection.RequestGuard, replay *replayGuard) {
 	if deps.Commands == nil {
 		return
 	}
@@ -109,7 +110,7 @@ func registerBirthdayMonitorRoutes(pjsk fiber.Router, app *fiber.App, deps BotRo
 	internal.Post("/subscription-events/mysekai-birthday", makeBirthdayMonitorEventWriteHandler(deps))
 }
 
-func makeBirthdayMonitorHandler(deps BotRouteDeps, guard commandRequestGuard, replay *replayGuard) fiber.Handler {
+func makeBirthdayMonitorHandler(deps BotRouteDeps, guard botelection.RequestGuard, replay *replayGuard) fiber.Handler {
 	rt := deps.Commands
 	service := deps.Birthday.Subscriptions
 	return func(c fiber.Ctx) error {
@@ -133,15 +134,16 @@ func makeBirthdayMonitorHandler(deps BotRouteDeps, guard commandRequestGuard, re
 		}
 
 		finishGuard := commandtrace.MeasurePhase(requestCtx, "request_guard")
-		guardLease := acquireRequestGuard(requestCtx, guard, req)
+		guardRequest := electionRequest(req)
+		guardLease := botelection.AcquireGuard(requestCtx, guard, guardRequest)
 		finishGuard()
-		if !guardLease.proceed {
+		if !guardLease.Proceed {
 			setCommandTraceOutcome(c, "deduplicated", nil)
 			return botResponse(c, fiber.StatusOK, api.ResponseOK, make(onebot11.Message, 0))
 		}
 		defer func() {
 			finishGuardComplete := commandtrace.MeasurePhase(requestCtx, "guard_complete")
-			markRequestGuardComplete(requestCtx, guard, req, guardLease)
+			botelection.MarkGuardComplete(requestCtx, guard, guardRequest, guardLease)
 			finishGuardComplete()
 		}()
 

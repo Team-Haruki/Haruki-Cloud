@@ -1,4 +1,4 @@
-package pjsk
+package election
 
 import (
 	"crypto/sha256"
@@ -13,7 +13,7 @@ const responseElectionRedisKeyPrefix = "haruki:bot:response-election:"
 // command request. Bot-specific fields, client configuration and OneBot
 // segment representation are intentionally excluded so different adapters
 // observing the same user command join the same election.
-func responseElectionIdentity(req BotCommandRequest) string {
+func responseElectionIdentity(req Request) string {
 	h := sha256.New()
 	writeResponseElectionHashField(h, []byte("v2"))
 	writeResponseElectionHashField(h, []byte(strings.ToLower(strings.TrimSpace(req.Platform))))
@@ -28,7 +28,7 @@ func normalizeCommandIdentityPart(value string) string {
 	return strings.ToLower(strings.Join(strings.Fields(value), " "))
 }
 
-func normalizedCommandArguments(req BotCommandRequest) string {
+func normalizedCommandArguments(req Request) string {
 	text := strings.Join(strings.Fields(extractMessageText(req.Message)), " ")
 	command := strings.Join(strings.Fields(req.MatchedCommand), " ")
 	if command == "" || len(text) < len(command) || !strings.EqualFold(text[:len(command)], command) {

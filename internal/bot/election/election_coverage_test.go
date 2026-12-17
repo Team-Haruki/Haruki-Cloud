@@ -1,6 +1,6 @@
 //lint:file-ignore SA1012 Coverage tests intentionally exercise nil-context fallback behavior.
 
-package pjsk
+package election
 
 import (
 	"context"
@@ -17,12 +17,12 @@ import (
 )
 
 type responseElectionCoverageStub struct {
-	decision responseElectionDecision
+	decision Decision
 	called   int
 	closed   int
 }
 
-func (s *responseElectionCoverageStub) Coordinate(context.Context, responseElectionRequest, func(context.Context) sharedCommandResult) responseElectionDecision {
+func (s *responseElectionCoverageStub) Coordinate(context.Context, Request, func(context.Context) Result) Decision {
 	s.called++
 	return s.decision
 }
@@ -30,11 +30,11 @@ func (s *responseElectionCoverageStub) Coordinate(context.Context, responseElect
 func (s *responseElectionCoverageStub) Close() { s.closed++ }
 
 func TestResponseElectionDirectGuardAndConstructorBranches(t *testing.T) {
-	request := responseElectionRequest{Request: responseElectionTestRequest("coverage"), BotID: "bot"}
-	execute := func(context.Context) sharedCommandResult { return responseElectionTestResult("result", "bot", false) }
+	request := withBotID(responseElectionTestRequest("coverage"), "bot")
+	execute := func(context.Context) Result { return responseElectionTestResult("result", "bot", false) }
 
-	guard := &birthdayMonitorTestGuard{allow: false}
-	legacy := &requestGuardResponseElection{guard: guard}
+	guard := &testGuard{allow: false}
+	legacy := &GuardElection{guard: guard}
 	{
 		decision := legacy.Coordinate(context.Background(), request, nil)
 		testutil.Require(t, !(decision.reason != "missing_executor"), "missing legacy executor decision = %+v", decision)
@@ -61,21 +61,21 @@ func TestResponseElectionDirectGuardAndConstructorBranches(t *testing.T) {
 	legacy.Close()
 	{
 
-		decision := coordinateCommandResponse(context.Background(), nil, request, nil)
+		decision := Coordinate(context.Background(), nil, request, nil, Options{})
 		testutil.Require(t, !(decision.reason != "missing_executor"), "missing direct executor decision = %+v", decision)
 	}
 	{
 
-		decision := coordinateCommandResponse(context.Background(), nil, request, execute)
+		decision := Coordinate(context.Background(), nil, request, execute, Options{})
 		{
 			testutil.Require(t, !(decision.reason != "direct"), "direct decision = %+v", decision)
 			testutil.Require(t, decision.visible, "direct decision = %+v", decision)
 		}
 	}
 
-	stub := &responseElectionCoverageStub{decision: responseElectionDecision{reason: "stub"}}
+	stub := &responseElectionCoverageStub{decision: Decision{reason: "stub"}}
 	{
-		decision := coordinateCommandResponse(context.Background(), stub, request, execute)
+		decision := Coordinate(context.Background(), stub, request, execute, Options{})
 		{
 			testutil.Require(t, !(decision.reason != "stub"), "stub decision = %+v, calls=%d", decision, stub.called)
 			testutil.Require(t, !(stub.called != 1), "stub decision = %+v, calls=%d", decision, stub.called)
@@ -84,24 +84,24 @@ func TestResponseElectionDirectGuardAndConstructorBranches(t *testing.T) {
 
 	stub.Close()
 	testutil.Require(t, !(stub.closed != 1), "stub close count = %d", stub.closed)
-	testutil.RequireArgs(t, !(NewResponseElectionCoordinator(context.Background(), nil, time.Second, true) != nil), "nil Redis client produced a coordinator")
+	testutil.RequireArgs(t, !(NewCoordinator(context.Background(), nil, time.Second, testOptions()) != nil), "nil Redis client produced a coordinator")
 
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
 	t.Cleanup(func() { _ = client.Close() })
-	testutil.RequireArgs(t, !(NewResponseElectionCoordinator(context.Background(), client, -time.Second, true) != nil), "negative election window produced a coordinator")
+	testutil.RequireArgs(t, !(NewCoordinator(context.Background(), client, -time.Second, testOptions()) != nil), "negative election window produced a coordinator")
 
-	defaulted := NewResponseElectionCoordinator(nil, client, 0, true)
+	defaulted := NewCoordinator(nil, client, 0, testOptions())
 	{
 		testutil.Require(t, !(defaulted == nil), "default coordinator window = %+v", defaulted)
 		testutil.Require(t, !(defaulted.window != defaultResponseElectionWindow), "default coordinator window = %+v", defaulted)
 	}
 
 	defaulted.Close()
-	clamped := NewResponseElectionCoordinator(context.Background(), client, time.Nanosecond, true)
+	clamped := NewCoordinator(context.Background(), client, time.Nanosecond, testOptions())
 	{
 		testutil.Require(t, !(clamped.window != time.Millisecond), "clamped/roster coordinator = %+v", clamped)
-		testutil.Require(t, !((*ResponseElectionCoordinator)(nil).WithRoster(nil) != nil), "clamped/roster coordinator = %+v", clamped)
+		testutil.Require(t, !((*Coordinator)(nil).WithRoster(nil) != nil), "clamped/roster coordinator = %+v", clamped)
 		testutil.Require(t, !(clamped.WithRoster(nil) != clamped), "clamped/roster coordinator = %+v", clamped)
 	}
 	{
@@ -111,7 +111,7 @@ func TestResponseElectionDirectGuardAndConstructorBranches(t *testing.T) {
 	}
 	{
 
-		decision := clamped.Coordinate(nil, responseElectionRequest{Request: request.Request}, execute)
+		decision := clamped.Coordinate(nil, withBotID(request, ""), execute)
 		{
 			testutil.Require(t, !(decision.reason != "direct"), "empty bot direct decision = %+v", decision)
 			testutil.Require(t, decision.visible, "empty bot direct decision = %+v", decision)
@@ -133,7 +133,7 @@ func TestResponseElectionDirectGuardAndConstructorBranches(t *testing.T) {
 
 	clamped.Close()
 
-	var nilCoordinator *ResponseElectionCoordinator
+	var nilCoordinator *Coordinator
 	{
 		decision := nilCoordinator.Coordinate(context.Background(), request, execute)
 		{
@@ -148,11 +148,9 @@ func TestResponseElectionDirectGuardAndConstructorBranches(t *testing.T) {
 func TestResponseElectionAdmissionFailOpenAndClosingExecutor(t *testing.T) {
 	client := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1", DialTimeout: time.Millisecond, ReadTimeout: time.Millisecond, WriteTimeout: time.Millisecond, MaxRetries: 0})
 	t.Cleanup(func() { _ = client.Close() })
-	coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Millisecond, true)
+	coordinator := NewCoordinator(context.Background(), client, time.Millisecond, testOptions())
 	executions := 0
-	decision := coordinator.Coordinate(context.Background(), responseElectionRequest{
-		Request: responseElectionTestRequest("fail-open"), BotID: "bot",
-	}, func(context.Context) sharedCommandResult {
+	decision := coordinator.Coordinate(context.Background(), withBotID(responseElectionTestRequest("fail-open"), "bot"), func(context.Context) Result {
 		executions++
 		return responseElectionTestResult("fallback", "bot", false)
 	})
@@ -167,13 +165,13 @@ func TestResponseElectionAdmissionFailOpenAndClosingExecutor(t *testing.T) {
 	server := miniredis.RunT(t)
 	workingClient := redis.NewClient(&redis.Options{Addr: server.Addr()})
 	t.Cleanup(func() { _ = workingClient.Close() })
-	closing := NewResponseElectionCoordinator(context.Background(), workingClient, time.Millisecond, true)
+	closing := NewCoordinator(context.Background(), workingClient, time.Millisecond, testOptions())
 	closing.workersMu.Lock()
 	closing.closing = true
 	closing.workersMu.Unlock()
-	result := <-closing.startExecutor(context.Background(), responseElectionLease{}, func(context.Context) sharedCommandResult {
+	result := <-closing.startExecutor(context.Background(), responseElectionLease{}, func(context.Context) Result {
 		t.Fatal("executor ran while coordinator was closing")
-		return sharedCommandResult{}
+		return Result{}
 	})
 	testutil.Require(t, errors.Is(result.err, context.Canceled), "closing executor error = %v", result.err)
 
@@ -181,9 +179,9 @@ func TestResponseElectionAdmissionFailOpenAndClosingExecutor(t *testing.T) {
 }
 
 func TestSharedCommandPanicAndTraceBranches(t *testing.T) {
-	result := executeSharedCommandSafely(context.Background(), func(context.Context) sharedCommandResult {
+	result := executeSharedCommandSafely(context.Background(), func(context.Context) Result {
 		panic("boom")
-	}, false)
+	}, testOptions())
 	{
 		testutil.Require(t, !(result.Metadata.Outcome != "error"), "panic result = %+v", result)
 		testutil.Require(t, !(result.Metadata.ErrorType != "panic"), "panic result = %+v", result)
@@ -191,17 +189,18 @@ func TestSharedCommandPanicAndTraceBranches(t *testing.T) {
 		testutil.Require(t, !(len(result.Response.JSONBody) == 0), "panic result = %+v", result)
 	}
 	{
-
-		direct := sharedCommandPanicResult(context.Background())
-		{
-			testutil.Require(t, !(direct.Metadata.ErrorType != "panic"), "direct panic result = %+v", direct)
-			testutil.Require(t, !(len(direct.Response.MsgPackBody) == 0), "direct panic result = %+v", direct)
-		}
+		// Without an injected panic result the panic still yields an error
+		// result, without a response body.
+		fallback := executeSharedCommandSafely(context.Background(), func(context.Context) Result {
+			panic("boom")
+		}, Options{})
+		testutil.Require(t, fallback.Metadata.Outcome == "error" && fallback.Metadata.ErrorType == "panic", "fallback panic result = %+v", fallback)
+		testutil.Require(t, len(fallback.Response.JSONBody) == 0 && fallback.Response.HTTPStatus == 0, "fallback panic result = %+v", fallback)
 	}
 
 	nowValues := []time.Time{time.Unix(10, 0), time.Unix(10, 25)}
 	nowIndex := 0
-	withTrace := executeSharedCommandWithTrace(context.Background(), func(ctx context.Context) sharedCommandResult {
+	withTrace := executeSharedCommandWithTrace(context.Background(), func(ctx context.Context) Result {
 		finishPhase := commandtrace.MeasurePhase(ctx, "phase")
 		finishPhase()
 		finishOperation := commandtrace.MeasureOperation(ctx, "operation")
@@ -211,18 +210,18 @@ func TestSharedCommandPanicAndTraceBranches(t *testing.T) {
 		value := nowValues[nowIndex]
 		nowIndex++
 		return value
-	}, false)
+	}, Options{})
 	{
 		testutil.Require(t, hasResponseElectionSharedOperation(withTrace.Operations, "command.shared.phase.phase"), "shared trace operations = %+v", withTrace.Operations)
 		testutil.Require(t, hasResponseElectionSharedOperation(withTrace.Operations, "command.shared.operation.operation"), "shared trace operations = %+v", withTrace.Operations)
 		testutil.Require(t, hasResponseElectionSharedOperation(withTrace.Operations, "command.shared_total"), "shared trace operations = %+v", withTrace.Operations)
 	}
 
-	withDefaultClock := executeSharedCommandWithTrace(context.Background(), func(context.Context) sharedCommandResult { return sharedCommandResult{} }, nil, false)
+	withDefaultClock := executeSharedCommandWithTrace(context.Background(), func(context.Context) Result { return Result{} }, nil, Options{})
 	testutil.Require(t, hasResponseElectionSharedOperation(withDefaultClock.Operations, "command.shared_total"), "default-clock operations = %+v", withDefaultClock.Operations)
 
 	traceCtx, trace := commandtrace.WithNewTrace(context.Background())
-	mergeSharedCommandOperations(traceCtx, []sharedCommandOperation{{Name: "merged", Count: 2, TotalNanos: 3, MaxNanos: 2}})
+	MergeOperations(traceCtx, []Operation{{Name: "merged", Count: 2, TotalNanos: 3, MaxNanos: 2}})
 	snapshot := trace.Snapshot()
 	{
 		testutil.Require(t, !(len(snapshot.Operations) != 1), "merged trace snapshot = %+v", snapshot)
@@ -235,7 +234,7 @@ func TestSharedCommandPanicAndTraceBranches(t *testing.T) {
 func TestResponseElectionFailureDecisionConversionAndTTLBranches(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-	coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Millisecond, true)
+	coordinator := NewCoordinator(context.Background(), client, time.Millisecond, testOptions())
 	t.Cleanup(func() {
 		coordinator.Close()
 		_ = client.Close()
@@ -315,10 +314,10 @@ func TestResponseElectionFailureDecisionConversionAndTTLBranches(t *testing.T) {
 	}
 
 	coordinator.leave(responseElectionLease{})
-	(*ResponseElectionCoordinator)(nil).leave(responseElectionLease{token: "token", botID: "bot"})
+	(*Coordinator)(nil).leave(responseElectionLease{token: "token", botID: "bot"})
 	closedServer := miniredis.RunT(t)
 	closedClient := redis.NewClient(&redis.Options{Addr: closedServer.Addr()})
-	closedCoordinator := NewResponseElectionCoordinator(context.Background(), closedClient, time.Millisecond, true)
+	closedCoordinator := NewCoordinator(context.Background(), closedClient, time.Millisecond, testOptions())
 	_ = closedClient.Close()
 	closedCoordinator.leave(responseElectionLease{stateKey: "state", candidatesKey: "candidates", token: "token", botID: "bot"})
 	closedCoordinator.Close()
@@ -327,7 +326,7 @@ func TestResponseElectionFailureDecisionConversionAndTTLBranches(t *testing.T) {
 func TestResponseElectionPublishAndReconcileFailureBranches(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-	coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Millisecond, true)
+	coordinator := NewCoordinator(context.Background(), client, time.Millisecond, testOptions())
 	t.Cleanup(func() {
 		coordinator.Close()
 		_ = client.Close()
@@ -346,7 +345,7 @@ func TestResponseElectionPublishAndReconcileFailureBranches(t *testing.T) {
 
 	closedServer := miniredis.RunT(t)
 	closedClient := redis.NewClient(&redis.Options{Addr: closedServer.Addr()})
-	closedCoordinator := NewResponseElectionCoordinator(context.Background(), closedClient, time.Millisecond, true)
+	closedCoordinator := NewCoordinator(context.Background(), closedClient, time.Millisecond, testOptions())
 	_ = closedClient.Close()
 	{
 		err := closedCoordinator.reconcileFailedPublish(lease, errors.New("publish"))

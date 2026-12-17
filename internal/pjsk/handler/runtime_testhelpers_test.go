@@ -107,6 +107,13 @@ func appServices(app *renderapp.App) *requestServices {
 	return NewRuntime(app).services
 }
 
+// appFamilies is the command families NewRuntime wires from app, for tests
+// that call a family executor directly with a request context they build
+// themselves. Build it after the App is complete.
+func appFamilies(app *renderapp.App) *commandFamilies {
+	return NewRuntime(app).families
+}
+
 // appCharacters is the character resolver NewRuntime wires from app.
 func appCharacters(app *renderapp.App) *characterResolver {
 	return appServices(app).characters

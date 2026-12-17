@@ -213,24 +213,25 @@ func TestExecuteProfileArrestAndRegTimeCoverage(t *testing.T) {
 
 func TestExecuteControllerGuardAndModeCoverage(t *testing.T) {
 	app, _ := newExecutionCoverageApp(t)
+	families := appFamilies(app)
 
 	for _, mode := range []string{"education-challenge", "education-bonds", "education-leader", "education-character-mission", "education-power", "education-area", "education-unknown"} {
-		message, err := executeEducation(executionCoverageContext(t, app, mode, nil))
+		message, err := families.education.executeEducation(executionCoverageContext(t, app, mode, nil))
 		assertExecutionCoverageOutcome(t, message, err)
 	}
 	fullArea := map[string]any{"show_full": true, "cid": 1, "region": "jp"}
-	message, err := executeEducation(executionCoverageContext(t, app, "education-area", fullArea))
+	message, err := families.education.executeEducation(executionCoverageContext(t, app, "education-area", fullArea))
 	assertExecutionCoverageOutcome(t, message, err)
-	if _, err := executeEducation(&RequestContext{Cmd: &CommandRequest{Mode: "education-area"}}); err == nil {
+	if _, err := newEducationFamily(educationDeps{}).executeEducation(&RequestContext{Cmd: &CommandRequest{Mode: "education-area"}}); err == nil {
 		t.Fatal("expected unavailable education error")
 	}
 
 	for _, mode := range []string{"costume-detail", "costume-list", "costume-combo", "costume-unknown"} {
-		message, err := NewRuntime(app).families.costume.executeCostume(executionCoverageContext(t, app, mode, nil))
+		message, err := families.costume.executeCostume(executionCoverageContext(t, app, mode, nil))
 		assertExecutionCoverageOutcome(t, message, err)
 	}
 	for _, mode := range []string{"gacha-list", "gacha-detail", "gacha-unknown"} {
-		message, err := executeGacha(executionCoverageContext(t, app, mode, nil))
+		message, err := families.gacha.executeGacha(executionCoverageContext(t, app, mode, nil))
 		assertExecutionCoverageOutcome(t, message, err)
 	}
 	for _, mode := range []string{"event-planner-help", "event-detail", "event-list", "event-record", "event-unknown"} {

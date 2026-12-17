@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"haruki-cloud/internal/core/urlhost"
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/parser"
 	renderregion "haruki-cloud/internal/pjsk/region"
@@ -16,7 +17,7 @@ import (
 )
 
 func (sekaiHandlers) StampHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "stamp",
 		Commands: []string{
 			"/贴纸", "/查贴纸", "/pjsk贴纸", "/pjsk表情", "/pjsk stamp", "/pjsk bq", "/stamp",
@@ -43,7 +44,7 @@ func (sekaiHandlers) StampHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequest(ctx, parser.ModuleStamp, stampListCommand), nil
 		},
-	}, executeStamp)
+	}, func(fs *commandFamilies) *stampFamily { return fs.stamp }, (*stampFamily).executeStamp)
 }
 
 func parseStampIDs(args string) []int {
@@ -99,25 +100,45 @@ func parseStampAll(args string) bool {
 	}
 }
 
-func executeStamp(rc *RequestContext) (message onebot11.Message, err error) {
-	if rc.App.Stamps == nil {
+// stampDeps are the dependencies of the stamp family.
+type stampDeps struct {
+	// stamps renders the stamp lists; nil when the Sekai client is not
+	// configured.
+	stamps *stamp.Controller
+	// assetHosts are the public static asset hosts; a single stamp is sent
+	// as a direct asset URL only when some are configured.
+	assetHosts *urlhost.Set
+}
+
+// stampFamily executes the stamp commands.
+type stampFamily struct {
+	stamps     *stamp.Controller
+	assetHosts *urlhost.Set
+}
+
+func newStampFamily(deps stampDeps) *stampFamily {
+	return &stampFamily{stamps: deps.stamps, assetHosts: deps.assetHosts}
+}
+
+func (f *stampFamily) executeStamp(rc *RequestContext) (message onebot11.Message, err error) {
+	if f.stamps == nil {
 		return nil, usererror.Misconfigured(errors.New("stamp service unavailable: sekai client not configured"))
 	}
-	stampCtrl := rc.App.Stamps.WithContext(rc.Ctx)
+	stampCtrl := f.stamps.WithContext(rc.Ctx)
 	region := renderregion.Value(rc.Cmd.Region)
 	switch rc.Cmd.Mode {
 	case stampListCommand:
-		return executeStampList(rc, stampCtrl, region)
+		return f.executeStampList(rc, stampCtrl, region)
 	default:
 		return nil, unsupportedModeError("stamp", rc.Cmd.Mode)
 	}
 }
 
-func executeStampList(rc *RequestContext, stampCtrl *stamp.Controller, region renderregion.Value) (onebot11.Message, error) {
+func (f *stampFamily) executeStampList(rc *RequestContext, stampCtrl *stamp.Controller, region renderregion.Value) (onebot11.Message, error) {
 	q := stamp.ListQuery{Region: region}
 	mergeParams(rc.Cmd.Params, &q)
 	resolveStampCharacterSelection(rc.Ctx, rc.svc().characters, &q, rc.Cmd.Query)
-	if message, ok, err := resolveDirectStampImage(rc.Ctx, stampCtrl, rc.svc().images, rc.Assets(), q); ok {
+	if message, ok, err := f.resolveDirectStampImage(rc.Ctx, stampCtrl, rc.svc().images, rc.Assets(), q); ok {
 		return message, err
 	}
 	if q.All {
@@ -149,11 +170,15 @@ func renderAllStampPages(rc *RequestContext, stampCtrl *stamp.Controller, q stam
 	return message, nil
 }
 
-func resolveDirectStampImage(ctx context.Context, stampCtrl *stamp.Controller, images *imageOutput, requestAssets *assets.AssetHelper, query stamp.ListQuery) (onebot11.Message, bool, error) {
+// resolveDirectStampImage sends a single requested stamp as its asset image
+// (a direct asset-host URL) instead of rendering a list. ok is false when
+// the request is not a single stamp, no asset hosts are configured or the
+// asset image cannot be built; the caller then renders the list.
+func (f *stampFamily) resolveDirectStampImage(ctx context.Context, stampCtrl *stamp.Controller, images *imageOutput, requestAssets *assets.AssetHelper, query stamp.ListQuery) (onebot11.Message, bool, error) {
 	if !images.configured || stampCtrl == nil {
 		return nil, false, nil
 	}
-	if images.assetHosts.Len() == 0 {
+	if f.assetHosts.Len() == 0 {
 		return nil, false, nil
 	}
 	if query.All || len(query.IDs) != 1 {

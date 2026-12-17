@@ -259,9 +259,9 @@ func TestExecuteEducationAreaUsesResolvedRequestContextRegion(t *testing.T) {
 		PlatformUserID: "42",
 	})
 
-	message, err := executeEducation(rc)
+	message, err := executeEducationOnApp(rc)
 	if err != nil {
-		t.Fatalf("executeEducation() error = %v", err)
+		t.Fatalf("executeEducationOnApp() error = %v", err)
 	}
 	if len(message) != 1 || message[0].Type != onebot11.TypeImage {
 		t.Fatalf("unexpected message: %+v", message)
@@ -293,7 +293,7 @@ func TestExecuteEducationAreaRequiresSuiteSnapshotWhenBindingVisible(t *testing.
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	_, err = executeEducation(withAppServices(&RequestContext{
+	_, err = executeEducationOnApp(withAppServices(&RequestContext{
 		Ctx: ctx,
 		Cmd: &CommandRequest{
 			Module:            parser.ModuleEducation,
@@ -354,7 +354,7 @@ func TestExecuteEducationAreaFullSkipsBindingAndSnapshot(t *testing.T) {
 		ImageCache: imagecache.New("https://example.com", cacheDir),
 	}
 
-	message, err := executeEducation(withAppServices(&RequestContext{
+	message, err := executeEducationOnApp(withAppServices(&RequestContext{
 		Ctx: ctx,
 		Cmd: &CommandRequest{
 			Module:            parser.ModuleEducation,
@@ -371,7 +371,7 @@ func TestExecuteEducationAreaFullSkipsBindingAndSnapshot(t *testing.T) {
 		PlatformUserID: "42",
 	}))
 	if err != nil {
-		t.Fatalf("executeEducation() error = %v", err)
+		t.Fatalf("executeEducationOnApp() error = %v", err)
 	}
 	if len(message) != 1 || message[0].Type != onebot11.TypeImage {
 		t.Fatalf("unexpected message: %+v", message)
@@ -461,9 +461,9 @@ func TestExecuteEducationPowerFallsBackToSuiteSnapshotWhenMySekaiSnapshotUnavail
 
 	rc.svc().snapshots.providers = fixedSnapshotProviders(provider)
 
-	message, err := executeEducation(rc)
+	message, err := executeEducationOnApp(rc)
 	if err != nil {
-		t.Fatalf("executeEducation() error = %v", err)
+		t.Fatalf("executeEducationOnApp() error = %v", err)
 	}
 	if len(message) != 1 || message[0].Type != onebot11.TypeImage {
 		t.Fatalf("unexpected message: %+v", message)
@@ -576,9 +576,9 @@ func TestExecuteEducationAreaPrefersAPIProfileOverSuiteSnapshotProfile(t *testin
 		PlatformUserID: "42",
 	})
 
-	message, err := executeEducation(rc)
+	message, err := executeEducationOnApp(rc)
 	if err != nil {
-		t.Fatalf("executeEducation() error = %v", err)
+		t.Fatalf("executeEducationOnApp() error = %v", err)
 	}
 	if len(message) != 1 || message[0].Type != onebot11.TypeImage {
 		t.Fatalf("unexpected message: %+v", message)
@@ -693,7 +693,7 @@ func TestExecuteEducationMissionsFailWhenMasterdataIsUnavailable(t *testing.T) {
 		source.missionErr = cachefill.Unavailable(errors.New("sql: database is closed"))
 		rc := newMissionTestRequestContext(t, test.mode, test.params, source)
 
-		message, err := executeEducation(rc)
+		message, err := executeEducationOnApp(rc)
 		if message != nil || !errors.Is(err, cachefill.ErrUnavailable) {
 			t.Fatalf("%s %+v = %+v, %v; want ErrUnavailable", test.mode, test.params, message, err)
 		}
@@ -705,8 +705,14 @@ func TestExecuteEducationCharacterMissionWithoutMissionsIsNotAnOutage(t *testing
 	source := newHandlerTestEducationSource(renderregion.CN, 15, "cn_item")
 	rc := newMissionTestRequestContext(t, "education-character-mission", education.CharacterMissionQuery{Cid: 5}, source)
 
-	_, err := executeEducation(rc)
+	_, err := executeEducationOnApp(rc)
 	if err == nil || errors.Is(err, cachefill.ErrUnavailable) || !strings.Contains(testutil.ErrorDetail(err), "character mission data not found") {
 		t.Fatalf("empty mission table error = %v; want the no-missions error", err)
 	}
+}
+
+// executeEducationOnApp runs the education family NewRuntime wires from the
+// App of rc, a RequestContext literal built with withAppServices.
+func executeEducationOnApp(rc *RequestContext) (onebot11.Message, error) {
+	return appFamilies(rc.App).education.executeEducation(rc)
 }

@@ -152,11 +152,12 @@ func newStampExecutionFixture(t *testing.T) (context.Context, *renderstamp.Contr
 }
 
 func testExecuteStampRequestPaths(t *testing.T) {
-	ctx, _, _, rc := newStampExecutionFixture(t)
-	if _, err := executeStamp(withAppServices(&RequestContext{Ctx: ctx, Cmd: &CommandRequest{}, App: &renderapp.App{}})); err == nil {
+	ctx, _, app, rc := newStampExecutionFixture(t)
+	if _, err := newStampFamily(stampDeps{}).executeStamp(newTestRequestContext(ctx, &CommandRequest{})); err == nil {
 		t.Fatal("expected missing stamp service error")
 	}
-	message, err := executeStamp(rc)
+	stamps := appFamilies(app).stamp
+	message, err := stamps.executeStamp(rc)
 	if err != nil || len(message) != 1 || message[0].Type != onebot11.TypeImage {
 		t.Fatalf("direct stamp = %+v, err = %v", message, err)
 	}
@@ -164,12 +165,12 @@ func testExecuteStampRequestPaths(t *testing.T) {
 	for _, query := range []renderstamp.ListQuery{{All: true}, {IDs: []int{1, 2}}} {
 		params, _ := json.Marshal(query)
 		rc.Cmd.Params = params
-		if _, err := executeStamp(rc); err == nil || !strings.Contains(testutil.ErrorDetail(err), "drawing client") {
+		if _, err := stamps.executeStamp(rc); err == nil || !strings.Contains(testutil.ErrorDetail(err), "drawing client") {
 			t.Fatalf("expected drawing guard for %+v, got %v", query, err)
 		}
 	}
 	rc.Cmd.Mode = "unknown"
-	if _, err := executeStamp(rc); err == nil || !strings.Contains(testutil.ErrorDetail(err), "unsupported stamp mode") {
+	if _, err := stamps.executeStamp(rc); err == nil || !strings.Contains(testutil.ErrorDetail(err), "unsupported stamp mode") {
 		t.Fatalf("unexpected unsupported-mode error: %v", err)
 	}
 
@@ -177,16 +178,19 @@ func testExecuteStampRequestPaths(t *testing.T) {
 
 func testResolveDirectStampPaths(t *testing.T) {
 	ctx, controller, app, _ := newStampExecutionFixture(t)
-	if _, ok, err := resolveDirectStampImage(ctx, nil, NewRuntime(app).services.images, app.Assets, renderstamp.ListQuery{}); ok || err != nil {
+	rt := NewRuntime(app)
+	stamps, images := rt.families.stamp, rt.services.images
+	if _, ok, err := stamps.resolveDirectStampImage(ctx, nil, images, app.Assets, renderstamp.ListQuery{}); ok || err != nil {
 		t.Fatalf("nil direct resolver = %v %v", ok, err)
 	}
-	if _, ok, err := resolveDirectStampImage(ctx, controller, NewRuntime(&renderapp.App{}).services.images, nil, renderstamp.ListQuery{IDs: []int{1}}); ok || err != nil {
+	empty := NewRuntime(&renderapp.App{})
+	if _, ok, err := empty.families.stamp.resolveDirectStampImage(ctx, controller, empty.services.images, nil, renderstamp.ListQuery{IDs: []int{1}}); ok || err != nil {
 		t.Fatalf("empty base URL direct resolver = %v %v", ok, err)
 	}
-	if _, ok, err := resolveDirectStampImage(ctx, controller, NewRuntime(app).services.images, app.Assets, renderstamp.ListQuery{All: true, IDs: []int{1}}); ok || err != nil {
+	if _, ok, err := stamps.resolveDirectStampImage(ctx, controller, images, app.Assets, renderstamp.ListQuery{All: true, IDs: []int{1}}); ok || err != nil {
 		t.Fatalf("all direct resolver = %v %v", ok, err)
 	}
-	if _, ok, err := resolveDirectStampImage(ctx, controller, NewRuntime(app).services.images, app.Assets, renderstamp.ListQuery{IDs: []int{99}}); !ok || err == nil {
+	if _, ok, err := stamps.resolveDirectStampImage(ctx, controller, images, app.Assets, renderstamp.ListQuery{IDs: []int{99}}); !ok || err == nil {
 		t.Fatalf("missing direct stamp = %v %v", ok, err)
 	}
 }

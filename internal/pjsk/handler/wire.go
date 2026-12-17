@@ -16,7 +16,6 @@ import (
 	pjskalias "haruki-cloud/internal/pjsk/alias"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
-	rendercostume "haruki-cloud/internal/pjsk/render/costume"
 	"haruki-cloud/internal/pjsk/render/profile"
 	"haruki-cloud/internal/pjsk/render/snapshot"
 	"haruki-cloud/utils/imagecache"
@@ -140,11 +139,33 @@ func newSnapshotProviderFactory(app *renderapp.App) *snapshot.RequestProviderFac
 
 // newCommandFamilies wires the command families in dependency order.
 func newCommandFamilies(app *renderapp.App) *commandFamilies {
-	var costumes *rendercostume.Controller
+	var (
+		costumes  costumeDeps
+		cards     cardDeps
+		gachas    gachaDeps
+		edu       educationDeps
+		stamps    stampDeps
+		vlives    vliveDeps
+		inventory inventoryDeps
+	)
 	if app != nil {
-		costumes = app.Costumes
+		costumes.costumes = app.Costumes
+		cards.cards = app.Cards
+		gachas.gachas = app.Gachas
+		edu.edu = app.Edu
+		stamps.stamps = app.Stamps
+		stamps.assetHosts = app.AssetHosts
+		vlives.vlive = app.VLive
+		inventory.inventory = app.Inventory
+		inventory.masterdata = app.ProviderSet()
 	}
 	return &commandFamilies{
-		costume: newCostumeFamily(costumeDeps{costumes: costumes}),
+		costume:   newCostumeFamily(costumes),
+		card:      newCardFamily(cards),
+		gacha:     newGachaFamily(gachas),
+		education: newEducationFamily(edu),
+		stamp:     newStampFamily(stamps),
+		vlive:     newVLiveFamily(vlives),
+		inventory: newInventoryFamily(inventory),
 	}
 }

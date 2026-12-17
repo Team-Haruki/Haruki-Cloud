@@ -12,29 +12,45 @@ import (
 )
 
 func (sekaiHandlers) LiveHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path:     "vlive",
 		Commands: []string{"/pjsk live", "/虚拟live", "/pjsk vlive", "/vlive"},
 		handleFunc: func(ctx HarrukiSekaiHandlerContext) (*CommandRequest, error) {
 			return makeCommandRequest(ctx, parser.ModuleVLive, "vlive-list"), nil
 		},
-	}, executeVLive)
+	}, func(fs *commandFamilies) *vliveFamily { return fs.vlive }, (*vliveFamily).executeVLive)
 }
 
-func executeVLive(rc *RequestContext) (onebot11.Message, error) {
-	if rc.App == nil || rc.App.VLive == nil {
+// vliveDeps are the dependencies of the Virtual Live family.
+type vliveDeps struct {
+	// vlive renders the Virtual Live list and solo Live details; nil when
+	// the Sekai client is not configured.
+	vlive *vlive.Controller
+}
+
+// vliveFamily executes the Virtual Live commands.
+type vliveFamily struct {
+	vlive *vlive.Controller
+}
+
+func newVLiveFamily(deps vliveDeps) *vliveFamily {
+	return &vliveFamily{vlive: deps.vlive}
+}
+
+func (f *vliveFamily) executeVLive(rc *RequestContext) (onebot11.Message, error) {
+	if f.vlive == nil {
 		return nil, usererror.Misconfigured(errors.New("vlive service unavailable: sekai client not configured"))
 	}
 	timeZone := rc.svc().prefs.requesterTimeZone(rc.Ctx, rc.Platform, rc.PlatformUserID)
 	if vlive.IsDetailQuery(rc.Cmd.Query) {
-		return executeVLiveDetail(rc, timeZone)
+		return f.executeVLiveDetail(rc, timeZone)
 	}
 	query := vlive.ListQuery{
 		Region:   rc.Cmd.Region,
 		TimeZone: timeZone,
 	}
 	mergeParams(rc.Cmd.Params, &query)
-	data, err := rc.App.VLive.WithContext(rc.Ctx).RenderListImage(query)
+	data, err := f.vlive.WithContext(rc.Ctx).RenderListImage(query)
 	if err != nil {
 		if errors.Is(err, vlive.ErrNoLives) {
 			return onebot11.Message{onebot11.Text(i18n.T("vlive.none"))}, nil
@@ -44,13 +60,13 @@ func executeVLive(rc *RequestContext) (onebot11.Message, error) {
 	return rc.RenderedImageMessage(data)
 }
 
-func executeVLiveDetail(rc *RequestContext, timeZone string) (onebot11.Message, error) {
+func (f *vliveFamily) executeVLiveDetail(rc *RequestContext, timeZone string) (onebot11.Message, error) {
 	query := vlive.DetailQuery{
 		Region:   rc.Cmd.Region,
 		TimeZone: timeZone,
 		Query:    strings.TrimSpace(rc.Cmd.Query),
 	}
-	data, err := rc.App.VLive.WithContext(rc.Ctx).RenderDetailImage(query)
+	data, err := f.vlive.WithContext(rc.Ctx).RenderDetailImage(query)
 	switch {
 	case errors.Is(err, vlive.ErrNoSoloLives):
 		return onebot11.Message{onebot11.Text(i18n.T("vlive.solo.none", i18n.Data{"Region": i18n.RegionLabel(regionWithDefault(rc.Cmd.Region))}))}, nil

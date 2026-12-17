@@ -16,7 +16,7 @@ import (
 )
 
 func (sekaiHandlers) CardDetailHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "card/detail",
 		Commands: []string{
 			"/card-detail", "/查卡", "/查牌", "/查卡牌", "/pjsk card",
@@ -24,11 +24,11 @@ func (sekaiHandlers) CardDetailHandle() HarukiSekaiCommandHandler {
 		handleFunc: func(ctx HarrukiSekaiHandlerContext) (*CommandRequest, error) {
 			return resolveCardDetailOrList(ctx, false)
 		},
-	}, executeCard)
+	}, func(fs *commandFamilies) *cardFamily { return fs.card }, (*cardFamily).executeCard)
 }
 
 func (sekaiHandlers) CardListHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "card/list",
 		Commands: []string{
 			"/卡牌列表", "/cards", "/pjsk cards", "/card-list",
@@ -36,7 +36,7 @@ func (sekaiHandlers) CardListHandle() HarukiSekaiCommandHandler {
 		handleFunc: func(ctx HarrukiSekaiHandlerContext) (*CommandRequest, error) {
 			return resolveCardDetailOrList(ctx, true)
 		},
-	}, executeCard)
+	}, func(fs *commandFamilies) *cardFamily { return fs.card }, (*cardFamily).executeCard)
 }
 
 func resolveCardDetailOrList(ctx HarrukiSekaiHandlerContext, preferFilter bool) (*CommandRequest, error) {
@@ -74,7 +74,7 @@ func looksLikeSingleCardQuery(args string, preferFilter bool) bool {
 }
 
 func (sekaiHandlers) CardBoxHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "card/box",
 		Commands: []string{
 			"/查箱", "/卡牌一览", "/卡面一览", "/卡一览", "/box", "/card-box", "/pjsk box",
@@ -88,7 +88,7 @@ func (sekaiHandlers) CardBoxHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleCard, cardBoxCommand, params), nil
 		},
-	}, executeCard)
+	}, func(fs *commandFamilies) *cardFamily { return fs.card }, (*cardFamily).executeCard)
 }
 
 func isCardBoxQuery(args string) bool {
@@ -199,7 +199,7 @@ func isCardBoxTokenSeparator(ch rune) bool {
 }
 
 func (sekaiHandlers) CardImgHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "card/image",
 		Commands: []string{
 			"/pjsk card img",
@@ -212,10 +212,26 @@ func (sekaiHandlers) CardImgHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequest(ctx, parser.ModuleCard, "card-image"), nil
 		},
-	}, executeCard)
+	}, func(fs *commandFamilies) *cardFamily { return fs.card }, (*cardFamily).executeCard)
 }
 
-func executeCard(rc *RequestContext) (message onebot11.Message, err error) {
+// cardDeps are the dependencies of the card family.
+type cardDeps struct {
+	// cards renders card details, lists, boxes and images; nil when the
+	// Sekai client is not configured.
+	cards *card.Controller
+}
+
+// cardFamily executes the card commands.
+type cardFamily struct {
+	cards *card.Controller
+}
+
+func newCardFamily(deps cardDeps) *cardFamily {
+	return &cardFamily{cards: deps.cards}
+}
+
+func (f *cardFamily) executeCard(rc *RequestContext) (message onebot11.Message, err error) {
 	defer func() {
 		region := ""
 		query := ""
@@ -228,10 +244,10 @@ func executeCard(rc *RequestContext) (message onebot11.Message, err error) {
 		err = normalizeCardUserFacingErrorForLookup(err, region, query, rc.tempBindingNotice())
 	}()
 
-	if rc.App.Cards == nil {
+	if f.cards == nil {
 		return nil, usererror.Misconfigured(errors.New("card service unavailable: sekai client not configured"))
 	}
-	cardCtrl := rc.App.Cards.WithContext(rc.Ctx)
+	cardCtrl := f.cards.WithContext(rc.Ctx)
 	switch rc.Cmd.Mode {
 	case "card-detail":
 		return executeCardDetail(rc, cardCtrl)

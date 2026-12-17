@@ -4458,7 +4458,8 @@ func TestExecuteVLiveReturnsImage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal params: %v", err)
 	}
-	message, err := executeVLive(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.vlive.executeVLive(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleVLive,
 		Mode:   "vlive-list",
 		Region: "jp",
@@ -4641,7 +4642,8 @@ func TestExecuteCardImageReturnsAllOriginalArts(t *testing.T) {
 		Cards:      rendercard.NewController(&bridgeCardSource{}, &bridgeCardEventSource{}, nil, helper),
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
-	message, err := executeCard(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.card.executeCard(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleCard,
 		Mode:   "card-image",
 		Query:  "1001",
@@ -4669,7 +4671,8 @@ func TestExecuteCardImageReportsRegionSpecificMissingCard(t *testing.T) {
 			nil,
 		),
 	}
-	_, err := executeCard(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	_, err := rt.families.card.executeCard(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleCard,
 		Mode:   "card-image",
 		Query:  "662",
@@ -4693,7 +4696,8 @@ func TestExecuteCardDetailOmitsSummaryText(t *testing.T) {
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	message, err := executeCard(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.card.executeCard(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleCard,
 		Mode:   "card-detail",
 		Query:  "1001",
@@ -4735,7 +4739,8 @@ func TestExecuteCardBoxPassesDisplayFlagsToDrawing(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeCard(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.card.executeCard(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleCard,
 		Mode:   "card-box",
 		Query:  "1001",
@@ -4783,7 +4788,8 @@ func TestExecuteCardBoxAllowsNoBindingFallbackWithQuery(t *testing.T) {
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	message, err := executeCard(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.card.executeCard(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleCard,
 		Mode:              "card-box",
 		Query:             "1001",
@@ -4816,7 +4822,8 @@ func TestExecuteCardBoxWithoutQueryReturnsNoBindingError(t *testing.T) {
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	_, err := executeCard(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	_, err := rt.families.card.executeCard(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleCard,
 		Mode:              "card-box",
 		Region:            "jp",
@@ -4854,7 +4861,8 @@ func TestExecuteCardBoxAddsNoSuiteTitleToDrawing(t *testing.T) {
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	message, err := executeCard(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.card.executeCard(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleCard,
 		Mode:              "card-box",
 		Query:             "1001",
@@ -4892,7 +4900,8 @@ func TestExecuteCardBoxWithoutQueryRequiresSuiteData(t *testing.T) {
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	_, err := executeCard(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	_, err := rt.families.card.executeCard(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleCard,
 		Mode:              "card-box",
 		Region:            "jp",
@@ -4939,7 +4948,8 @@ func TestExecuteCardListAllowsNoBindingFallback(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeCard(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.card.executeCard(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleCard,
 		Mode:              "card-list",
 		Region:            "jp",
@@ -5025,7 +5035,8 @@ func TestExecuteCardListAutoFallbackToCardBoxOmitsUserInfo(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeCard(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.card.executeCard(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleCard,
 		Mode:              "card-list",
 		Region:            "jp",
@@ -5065,7 +5076,8 @@ func TestExecuteCardBoxRequiresOwnedCardDataWhenShowBoxEnabled(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	_, err = executeCard(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	_, err = rt.families.card.executeCard(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleCard,
 		Mode:              "card-box",
 		Query:             "1001",
@@ -5129,7 +5141,8 @@ func TestExecuteCardListKeepsResolvedRegionInsteadOfStaleParamRegion(t *testing.
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeCard(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.card.executeCard(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleCard,
 		Mode:   "card-list",
 		Region: "cn",

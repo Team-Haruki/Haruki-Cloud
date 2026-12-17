@@ -8,6 +8,7 @@ import (
 	"haruki-cloud/internal/pjsk/parser"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	renderinventory "haruki-cloud/internal/pjsk/render/inventory"
+	"haruki-cloud/internal/pjsk/render/provider"
 	"haruki-cloud/utils/usererror"
 )
 
@@ -17,7 +18,7 @@ type inventoryListParams struct {
 }
 
 func (sekaiHandlers) InventoryListHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "inventory/list",
 		Commands: []string{
 			"/背包一览", "/查背包", "/持有物", "/查持有物",
@@ -30,11 +31,31 @@ func (sekaiHandlers) InventoryListHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleMisc, "inventory-list", params), nil
 		},
-	}, executeInventory)
+	}, func(fs *commandFamilies) *inventoryFamily { return fs.inventory }, (*inventoryFamily).executeInventory)
 }
 
-func executeInventory(rc *RequestContext) (onebot11.Message, error) {
-	if rc == nil || rc.App == nil || rc.App.Inventory == nil {
+// inventoryDeps are the dependencies of the inventory family.
+type inventoryDeps struct {
+	// inventory renders the inventory list; nil when no master data is
+	// configured.
+	inventory *renderinventory.Controller
+	// masterdata is the per-region master-data lookup; it serves the
+	// generic materials rows.
+	masterdata provider.RegionSet
+}
+
+// inventoryFamily executes the inventory commands.
+type inventoryFamily struct {
+	inventory  *renderinventory.Controller
+	masterdata provider.RegionSet
+}
+
+func newInventoryFamily(deps inventoryDeps) *inventoryFamily {
+	return &inventoryFamily{inventory: deps.inventory, masterdata: deps.masterdata}
+}
+
+func (f *inventoryFamily) executeInventory(rc *RequestContext) (onebot11.Message, error) {
+	if rc == nil || f.inventory == nil {
 		return nil, unsupportedModeError("inventory", "")
 	}
 	if rc.Cmd == nil || rc.Cmd.Mode != "inventory-list" {
@@ -64,12 +85,12 @@ func executeInventory(rc *RequestContext) (onebot11.Message, error) {
 	}
 
 	publicDetailedProfile, _ := resolveCommandDisplayProfiles(rc, suiteSnapshot)
-	data, err := rc.App.Inventory.WithContext(rc.Ctx).RenderListImage(renderinventory.Query{
+	data, err := f.inventory.WithContext(rc.Ctx).RenderListImage(renderinventory.Query{
 		Region:       rc.Region,
 		Profile:      publicDetailedProfile,
 		Snapshot:     suiteSnapshot,
 		Filter:       params.Filter,
-		MaterialRows: inventoryMaterialRows(rc),
+		MaterialRows: f.materialRows(rc.Region),
 	})
 	if err != nil {
 		return nil, err
@@ -128,13 +149,10 @@ func validateInventoryFilterForRegion(region renderregion.Value, filter renderin
 	}
 }
 
-// inventoryMaterialRows is the region's generic master row store, which
-// serves materials columns the typed query does not read (expiredAt).
-func inventoryMaterialRows(rc *RequestContext) renderinventory.MaterialRowSource {
-	if rc == nil || rc.App == nil {
-		return nil
-	}
-	src := rc.App.ProviderForRegion(rc.Region)
+// materialRows is the region's generic master row store, which serves
+// materials columns the typed query does not read (expiredAt).
+func (f *inventoryFamily) materialRows(region renderregion.Value) renderinventory.MaterialRowSource {
+	src := f.masterdata.ForRegion(region)
 	if src == nil {
 		return nil
 	}

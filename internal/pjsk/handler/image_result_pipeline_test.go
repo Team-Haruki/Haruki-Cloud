@@ -72,7 +72,7 @@ func TestStampPagesPreserveArtifacts(t *testing.T) {
 		stamps[i] = masterdata.Stamp{ID: i + 1, AssetBundleName: "stamp_a"}
 	}
 	app.Stamps = renderstamp.NewController(&handlerStampSource{region: renderregion.JP, stamps: stamps}, app.Drawing, app.Assets)
-	message, err := executeStamp(executionCoverageContext(t, app, "stamp-list", renderstamp.ListQuery{All: true}))
+	message, err := appFamilies(app).stamp.executeStamp(executionCoverageContext(t, app, "stamp-list", renderstamp.ListQuery{All: true}))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -23,7 +23,7 @@ var (
 )
 
 func (sekaiHandlers) GachaHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "gacha",
 		Commands: []string{
 			"/pjsk gacha", "/卡池列表", "/卡池一览", "/卡池", "/查卡池",
@@ -31,7 +31,7 @@ func (sekaiHandlers) GachaHandle() HarukiSekaiCommandHandler {
 		handleFunc: func(ctx HarrukiSekaiHandlerContext) (*CommandRequest, error) {
 			return resolveGachaDetailOrList(ctx)
 		},
-	}, executeGacha)
+	}, func(fs *commandFamilies) *gachaFamily { return fs.gacha }, (*gachaFamily).executeGacha)
 }
 
 func resolveGachaDetailOrList(ctx HarrukiSekaiHandlerContext) (*CommandRequest, error) {
@@ -133,15 +133,31 @@ func parseMultiGachaQuery(args string) (map[string]any, string) {
 	return params, strings.TrimSpace(remaining)
 }
 
-func executeGacha(rc *RequestContext) (message onebot11.Message, err error) {
+// gachaDeps are the dependencies of the gacha family.
+type gachaDeps struct {
+	// gachas renders gacha lists and details; nil when the Sekai client is
+	// not configured.
+	gachas *gacha.Controller
+}
+
+// gachaFamily executes the gacha commands.
+type gachaFamily struct {
+	gachas *gacha.Controller
+}
+
+func newGachaFamily(deps gachaDeps) *gachaFamily {
+	return &gachaFamily{gachas: deps.gachas}
+}
+
+func (f *gachaFamily) executeGacha(rc *RequestContext) (message onebot11.Message, err error) {
 	defer func() {
 		err = normalizeGachaUserFacingError(err, rc.tempBindingNotice())
 	}()
 
-	if rc.App.Gachas == nil {
+	if f.gachas == nil {
 		return nil, usererror.Misconfigured(errors.New("gacha service unavailable: sekai client not configured"))
 	}
-	gachaCtrl := rc.App.Gachas.WithContext(rc.Ctx)
+	gachaCtrl := f.gachas.WithContext(rc.Ctx)
 	var data drawing.ImageResult
 	region := renderregion.Value(rc.Cmd.Region)
 	switch rc.Cmd.Mode {

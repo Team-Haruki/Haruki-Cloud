@@ -52,17 +52,17 @@ func TestCNMySekaiWarningsAreSharedAcrossCommandsAndGroups(t *testing.T) {
 	requests := []struct {
 		module       parser.TargetModule
 		mode, params string
-		execute      func(*RequestContext) (onebot11.Message, error)
+		executor     commandExecutor
 	}{
-		{parser.ModuleMysekai, "mysekai-resource", "{}", executeMysekai},
-		{parser.ModuleCheckData, "mysekai", `{"mode":"self","platform":"qq","platform_user_id":"20001"}`, executeCheckData},
-		{parser.ModuleMisc, "inventory-list", `{"filter":"mysekai"}`, executeInventory},
-		{parser.ModuleMysekai, "mysekai-map", "{}", executeMysekai},
-		{parser.ModuleMysekai, "mysekai-photo", "{}", executeMysekai},
+		{parser.ModuleMysekai, "mysekai-resource", "{}", wrapRequestExecutor(executeMysekai)},
+		{parser.ModuleCheckData, "mysekai", `{"mode":"self","platform":"qq","platform_user_id":"20001"}`, wrapRequestExecutor(executeCheckData)},
+		{parser.ModuleMisc, "inventory-list", `{"filter":"mysekai"}`, sekaiHandlers{}.InventoryListHandle().executor},
+		{parser.ModuleMysekai, "mysekai-map", "{}", wrapRequestExecutor(executeMysekai)},
+		{parser.ModuleMysekai, "mysekai-photo", "{}", wrapRequestExecutor(executeMysekai)},
 	}
 	for i := range 10 {
 		request := requests[i%len(requests)]
-		cmd := &CommandRequest{Module: request.module, Mode: request.mode, Region: "cn", RegionExplicit: true, RequesterPlatform: "qq", RequesterUserID: "20001", RequesterGroupID: fmt.Sprint(i), Params: []byte(request.params), executor: wrapRequestExecutor(request.execute)}
+		cmd := &CommandRequest{Module: request.module, Mode: request.mode, Region: "cn", RegionExplicit: true, RequesterPlatform: "qq", RequesterUserID: "20001", RequesterGroupID: fmt.Sprint(i), Params: []byte(request.params), executor: request.executor}
 		msg, err := NewRuntime(app).Execute(context.Background(), cmd)
 		if err != nil {
 			t.Fatalf("request %d: %v", i+1, err)

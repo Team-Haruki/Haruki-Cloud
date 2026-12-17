@@ -132,7 +132,8 @@ func TestResolveDirectStampImageUsesStartappURL(t *testing.T) {
 	if err != nil || req == nil || len(req.Stamps) != 1 || req.Stamps[0].ImagePath != "stamp/stamp_a/stamp_a.png" {
 		t.Fatalf("drawing request = %+v, %v", req, err)
 	}
-	message, ok, err := resolveDirectStampImage(ctx, controller, NewRuntime(app).services.images, app.Assets, renderstamp.ListQuery{IDs: []int{1}, Region: renderregion.JP})
+	rt := NewRuntime(app)
+	message, ok, err := rt.families.stamp.resolveDirectStampImage(ctx, controller, rt.services.images, app.Assets, renderstamp.ListQuery{IDs: []int{1}, Region: renderregion.JP})
 	if !ok || err != nil {
 		t.Fatalf("direct stamp = %v %v", ok, err)
 	}

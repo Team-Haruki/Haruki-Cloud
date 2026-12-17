@@ -20,7 +20,7 @@ import (
 )
 
 func (sekaiHandlers) ChallengeInfoHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "education/challenge",
 		Commands: []string{
 			"/pjsk challenge info", "/pjsk_challenge_info",
@@ -33,11 +33,11 @@ func (sekaiHandlers) ChallengeInfoHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleEducation, "education-challenge", params), nil
 		},
-	}, executeEducation)
+	}, func(fs *commandFamilies) *educationFamily { return fs.education }, (*educationFamily).executeEducation)
 }
 
 func (sekaiHandlers) PowerBonusInfoHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "education/power",
 		Commands: []string{
 			"/pjsk power bonus info", "/pjsk_power_bonus_info",
@@ -50,11 +50,11 @@ func (sekaiHandlers) PowerBonusInfoHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleEducation, "education-power", params), nil
 		},
-	}, executeEducation)
+	}, func(fs *commandFamilies) *educationFamily { return fs.education }, (*educationFamily).executeEducation)
 }
 
 func (sekaiHandlers) AreaItemHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "education/area",
 		Commands: []string{
 			"/pjsk area item", "/area item",
@@ -71,7 +71,7 @@ func (sekaiHandlers) AreaItemHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleEducation, educationAreaCommand, params), nil
 		},
-	}, executeEducation)
+	}, func(fs *commandFamilies) *educationFamily { return fs.education }, (*educationFamily).executeEducation)
 }
 
 func educationAreaParams(ctx HarrukiSekaiHandlerContext, query education.AreaItemQuery) (map[string]any, error) {
@@ -107,7 +107,7 @@ func educationAreaParams(ctx HarrukiSekaiHandlerContext, query education.AreaIte
 }
 
 func (sekaiHandlers) BondsHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "education/bonds",
 		Commands: []string{
 			"/pjsk bonds", "/pjsk bond",
@@ -124,11 +124,11 @@ func (sekaiHandlers) BondsHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleEducation, "education-bonds", params), nil
 		},
-	}, executeEducation)
+	}, func(fs *commandFamilies) *educationFamily { return fs.education }, (*educationFamily).executeEducation)
 }
 
 func (sekaiHandlers) LeaderCountHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "education/leader",
 		Commands: []string{
 			"/队长统计", "/领队统计", "/角色领队", "/pjsk leader count",
@@ -141,7 +141,7 @@ func (sekaiHandlers) LeaderCountHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleEducation, "education-leader", params), nil
 		},
-	}, executeEducation)
+	}, func(fs *commandFamilies) *educationFamily { return fs.education }, (*educationFamily).executeEducation)
 }
 
 func educationCharacterMissionUsageError(triggerCmd string) error {
@@ -149,7 +149,7 @@ func educationCharacterMissionUsageError(triggerCmd string) error {
 }
 
 func (sekaiHandlers) CharacterMissionHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "education/character-mission",
 		Commands: []string{
 			"/cr任务", "/角色等级任务",
@@ -186,7 +186,7 @@ func (sekaiHandlers) CharacterMissionHandle() HarukiSekaiCommandHandler {
 
 			return makeCommandRequestWithParams(ctx, parser.ModuleEducation, "education-character-mission", params), nil
 		},
-	}, executeEducation)
+	}, func(fs *commandFamilies) *educationFamily { return fs.education }, (*educationFamily).executeEducation)
 }
 
 func splitFirstArg(args string) (string, string) {
@@ -345,11 +345,27 @@ func extractEducationAreaAttr(args string) (string, string) {
 	return res.Value, strings.TrimSpace(res.Remaining)
 }
 
-func executeEducation(rc *RequestContext) (message onebot11.Message, err error) {
-	if rc.App == nil || rc.App.Edu == nil {
+// educationDeps are the dependencies of the education family.
+type educationDeps struct {
+	// edu renders the education (challenge, bonds, leader, mission, power,
+	// area item) images; nil when the Sekai client is not configured.
+	edu *education.Controller
+}
+
+// educationFamily executes the education commands.
+type educationFamily struct {
+	edu *education.Controller
+}
+
+func newEducationFamily(deps educationDeps) *educationFamily {
+	return &educationFamily{edu: deps.edu}
+}
+
+func (f *educationFamily) executeEducation(rc *RequestContext) (message onebot11.Message, err error) {
+	if f.edu == nil {
 		return nil, unsupportedModeError("education", rc.Cmd.Mode)
 	}
-	eduCtrl := rc.App.Edu.WithContext(rc.Ctx)
+	eduCtrl := f.edu.WithContext(rc.Ctx)
 	if data, handled, renderErr := renderFullEducationArea(rc, eduCtrl); handled {
 		if renderErr != nil {
 			return nil, renderErr

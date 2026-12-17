@@ -71,7 +71,7 @@ func newInventoryOutageRequestContext(t *testing.T, localDir string) *RequestCon
 func TestExecuteInventoryFailsWhenMasterdataDatabaseIsDown(t *testing.T) {
 	rc := newInventoryOutageRequestContext(t, "")
 
-	message, err := executeInventory(rc)
+	message, err := appFamilies(rc.App).inventory.executeInventory(rc)
 	if message != nil || !errors.Is(err, cachefill.ErrUnavailable) {
 		t.Fatalf("inventory with the database down = %+v, %v; want ErrUnavailable", message, err)
 	}
@@ -98,7 +98,7 @@ func TestExecuteInventoryServesLocalMasterdataWhenDatabaseIsDown(t *testing.T) {
 	}
 	rc := newInventoryOutageRequestContext(t, root)
 
-	message, err := executeInventory(rc)
+	message, err := appFamilies(rc.App).inventory.executeInventory(rc)
 	if err != nil || len(message) != 1 || message[0].Type != onebot11.TypeImage {
 		t.Fatalf("inventory with local fallback = %+v, %v; want an image", message, err)
 	}

@@ -17,10 +17,18 @@ import (
 	"haruki-cloud/internal/pjsk/accountdata"
 	"haruki-cloud/internal/pjsk/drawing"
 	"haruki-cloud/internal/pjsk/parser"
+	renderregion "haruki-cloud/internal/pjsk/region"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	renderassets "haruki-cloud/internal/pjsk/render/assets"
+	rendercard "haruki-cloud/internal/pjsk/render/card"
 	rendercostume "haruki-cloud/internal/pjsk/render/costume"
+	rendereducation "haruki-cloud/internal/pjsk/render/education"
+	rendergacha "haruki-cloud/internal/pjsk/render/gacha"
+	renderinventory "haruki-cloud/internal/pjsk/render/inventory"
 	rendermusic "haruki-cloud/internal/pjsk/render/music"
+	renderprovider "haruki-cloud/internal/pjsk/render/provider"
+	renderstamp "haruki-cloud/internal/pjsk/render/stamp"
+	rendervlive "haruki-cloud/internal/pjsk/render/vlive"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/utils/imagecache"
 )
@@ -334,5 +342,52 @@ func TestBindFamilyRejectsMissingRuntime(t *testing.T) {
 	message, err := bound.executor(runtime)
 	if err != nil || len(message) != 1 {
 		t.Fatalf("bound executor = %+v, %v", message, err)
+	}
+}
+
+// A populated App wires the card, gacha, education, stamp, Virtual Live and
+// inventory controllers, the asset hosts and the master data into their
+// families; without them every family exists and holds nil controllers.
+func TestNewRuntimeWiresSimpleFamilies(t *testing.T) {
+	cards := rendercard.NewController(nil, nil, nil, nil)
+	gachas := rendergacha.NewController(nil, nil, nil)
+	edu := rendereducation.NewController(nil, nil, nil, renderregion.JP)
+	stamps := renderstamp.NewController(nil, nil, nil)
+	vlives := rendervlive.NewController(nil, renderregion.JP)
+	inventory := &renderinventory.Controller{}
+	assetHosts := urlhost.Single("https://assets.example")
+	jp := renderprovider.NewLocalProvider(t.TempDir(), renderregion.JP)
+	app := &renderapp.App{
+		Cards:      cards,
+		Gachas:     gachas,
+		Edu:        edu,
+		Stamps:     stamps,
+		VLive:      vlives,
+		Inventory:  inventory,
+		AssetHosts: assetHosts,
+		Providers:  map[renderregion.Value]renderprovider.MasterDataProvider{renderregion.JP: jp},
+	}
+	rt := NewRuntime(app)
+	requireRuntimeWiring(t, "simple families app", rt, nil)
+	families := rt.families
+	if families.card.cards != cards || families.gacha.gachas != gachas || families.education.edu != edu || families.vlive.vlive != vlives {
+		t.Fatalf("families = %+v", families)
+	}
+	if families.stamp.stamps != stamps || families.stamp.assetHosts != assetHosts {
+		t.Fatalf("stamp family = %+v", families.stamp)
+	}
+	if families.inventory.inventory != inventory || families.inventory.masterdata.ForRegion(renderregion.JP) != jp {
+		t.Fatalf("inventory family = %+v", families.inventory)
+	}
+
+	for _, empty := range []*Runtime{NewRuntime(nil), NewRuntime(&renderapp.App{})} {
+		fs := empty.families
+		if fs.card == nil || fs.gacha == nil || fs.education == nil || fs.stamp == nil || fs.vlive == nil || fs.inventory == nil {
+			t.Fatalf("unconfigured families = %+v", fs)
+		}
+		if fs.card.cards != nil || fs.gacha.gachas != nil || fs.education.edu != nil || fs.stamp.stamps != nil ||
+			fs.stamp.assetHosts != nil || fs.vlive.vlive != nil || fs.inventory.inventory != nil || fs.inventory.masterdata.ForRegion(renderregion.JP) != nil {
+			t.Fatalf("unconfigured families hold dependencies: %+v", fs)
+		}
 	}
 }

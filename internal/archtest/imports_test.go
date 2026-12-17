@@ -52,9 +52,9 @@ var layerRules = []layerRule{
 		To:   []string{"internal/pjsk/handler", "api", "internal/server"},
 	},
 	{
-		Name: "handler and requestbuilder read masterdata through render/provider, not database/sekai",
+		Name: "handler and requestbuilder reach data through App services and render/provider, never the generated database clients",
 		From: []string{"internal/pjsk/handler", "internal/pjsk/requestbuilder"},
-		To:   []string{"database/sekai"},
+		To:   []string{"database"},
 	},
 	{
 		Name: "generated database clients must not import the PJSK domain",
@@ -101,6 +101,24 @@ var allowedEdges = []allowedEdge{
 		To:     "database/sekai",
 		Scope:  scopeTest,
 		Reason: "tests seed an in-memory sekai masterdata DB (enttest) behind the DB-backed render/provider; non-test code still goes through the provider",
+	},
+	{
+		From:   "internal/pjsk/handler",
+		To:     "database/pjsk/enttest",
+		Scope:  scopeTest,
+		Reason: "tests open an in-memory pjsk DB (enttest) for App.PJSK and the accountdata binding service and seed user settings in it; non-test code reaches that DB only through App fields and accountdata/alias helpers",
+	},
+	{
+		From:   "internal/pjsk/handler",
+		To:     "database/users/enttest",
+		Scope:  scopeTest,
+		Reason: "tests open an in-memory users DB (enttest) behind the identity resolver and the ban service they put on the App; non-test code only sees those services",
+	},
+	{
+		From:   "internal/pjsk/requestbuilder",
+		To:     "database/pjsk/enttest",
+		Scope:  scopeTest,
+		Reason: "birthday tests open an in-memory pjsk DB (enttest) behind the alias service they put on the App; non-test code only sees that service",
 	},
 }
 
@@ -155,6 +173,8 @@ func TestLayerRulesMatcher(t *testing.T) {
 		{"internal/pjsk/renderer", "internal/pjsk/render", false},
 		{"database/sekai/enttest", "database/sekai", true},
 		{"database/sekaimeta", "database/sekai", false},
+		{"database/pjsk/enttest", "database", true},
+		{"databases", "database", false},
 	}
 	for _, c := range cases {
 		if got := under(c.path, c.root); got != c.want {

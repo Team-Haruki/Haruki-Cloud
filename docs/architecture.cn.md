@@ -167,14 +167,18 @@ Haruki-Cloud/
 |------|-----------|
 | `internal/**` 不依赖传输层 | `api/**` |
 | `internal/pjsk/render/**` 不依赖上层 | `internal/pjsk/handler/**`、`api/**`、`internal/server/**` |
-| `internal/pjsk/handler/**`、`internal/pjsk/requestbuilder/**` 经 `render/provider` 读主数据 | `database/sekai/**` |
+| `internal/pjsk/handler/**`、`internal/pjsk/requestbuilder/**` 经 App 上的服务与 `render/provider` 读数据，不直接用生成的数据库客户端 | `database/**` |
 | 生成的 `database/**` 不依赖 PJSK 领域 | `internal/pjsk/**` |
 | `internal/core/**` 是通用基础层 | `internal/pjsk/**`、`api/**` |
 
 例外只能写进测试里的 `allowedEdges`，每条注明原因，并区分 prod（非测试文件）与 test（测试文件）。当前例外：
 
 - `internal/server` → `api/**`（prod 与 test）：进程启动包负责挂载 api 路由组并注入依赖，是唯一位于 api 之上的 internal 包。
-- `internal/pjsk/handler`、`internal/pjsk/requestbuilder` → `database/sekai/**`（仅 test）：测试用 `enttest` 建内存主数据库，作为 DB provider 的数据源；非测试代码不 import `database/*`。
+- `internal/pjsk/handler`、`internal/pjsk/requestbuilder` → `database/sekai/**`（仅 test）：测试用 `enttest` 建内存主数据库，作为 DB provider 的数据源。
+- `internal/pjsk/handler`、`internal/pjsk/requestbuilder` → `database/pjsk/enttest`（仅 test）：测试建内存 pjsk 库，供 `App.PJSK`、绑定服务与别名服务使用。
+- `internal/pjsk/handler` → `database/users/enttest`（仅 test）：测试建内存 users 库，供身份解析与封禁服务使用。
+
+这两个包的非测试代码不 import 任何 `database/*` 包。
 
 不再被任何导入使用的例外也会让测试失败，需要同步删除。`ent/` schema 与 `database/` 不得 import 应用包的更严格约束由 `ent/persistence_layering_test.go` 检查。
 

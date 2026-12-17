@@ -215,17 +215,22 @@ and fails on any of these edges (each path covers its whole subtree):
 |------------------------------------------------------|----------------------------------------------------------|
 | `internal/**`                                        | `api/**`                                                 |
 | `internal/pjsk/render/**`                            | `internal/pjsk/handler/**`, `api/**`, `internal/server/**` |
-| `internal/pjsk/handler/**`, `internal/pjsk/requestbuilder/**` | `database/sekai/**`                              |
+| `internal/pjsk/handler/**`, `internal/pjsk/requestbuilder/**` | `database/**`                                    |
 | `database/**` (generated)                            | `internal/pjsk/**`                                       |
 | `internal/core/**`                                   | `internal/pjsk/**`, `api/**`                             |
 
 Exceptions live only in the test's `allowedEdges`, each with a reason and a
 prod/test scope; an entry no import uses any more also fails the test.
 Current exceptions: `internal/server` -> `api/**` (prod and test; the
-bootstrap mounts the api route groups) and `internal/pjsk/handler`,
-`internal/pjsk/requestbuilder` -> `database/sekai/**` (test only; `enttest`
-fixtures back the DB provider). Fix a new violation by moving the code to the
-right layer, not by widening the allowlist.
+bootstrap mounts the api route groups), and these test-only `enttest`
+fixture edges: `internal/pjsk/handler`, `internal/pjsk/requestbuilder` ->
+`database/sekai/**` (in-memory masterdata behind the DB provider) and
+`database/pjsk/enttest` (in-memory pjsk DB behind `App.PJSK`, the binding
+service and the alias service), plus `internal/pjsk/handler` ->
+`database/users/enttest` (in-memory users DB behind the identity resolver and
+the ban service). Non-test code in those two packages imports no
+`database/*` package. Fix a new violation by moving the code to the right
+layer, not by widening the allowlist.
 
 The same package also runs `TestPinnedImportAliases`: it parses the imports
 of every hand-written `.go` file (generated files are skipped) and fails when

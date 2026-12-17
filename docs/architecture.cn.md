@@ -656,6 +656,7 @@ Bot 的 `phase_stats` 表示互不重叠的顶层阶段，可与 `server_duratio
 | 环节 | operation 前缀或名称 |
 |---|---|
 | 请求与指令解析 | `request.*`、`command.context_build`、`command.match`、`command.parse` |
+| Bot 响应选举 | `response_election.redis_join`、`response_election.window_wait`、`response_election.result_wait`、`response_election.redis_decide`、`response_election.decide_skipped`（执行者窗口结束后等待自身发布、不轮询 decide 的时长）、`response_election.local_wakeup`（同进程本地唤醒次数）、`response_election.result_deserialize` |
 | 运行时与绑定 | `runtime.*`、`binding.*`、`target.resolve` |
 | 用户快照 | `snapshot.*`、`toolbox.http`、`toolbox.decompress`、`toolbox.cache_miss_*`、`toolbox.negative_cache_hit`、`toolbox.frame*`、`mysekai.snapshot_*` |
 | 数据库与主数据等待 | `db.query`、`db.mutate`、`masterdata.cachefill_*`、`mysekai.provider_*`、`mysekai.masterdata_unavailable`（MySekai 某张 DB 表本次请求未能读到） |
@@ -1057,7 +1058,7 @@ go test ./internal/pjsk/render/...          # 渲染子系统
 | `seed.go` | 从 handler registry 同步 command manifest 到 bot DB | — |
 | `struct.go` | `BotCommandRequest`、`ManifestEntry`、`ManifestResponse` | — |
 
-多 bot 响应选举与请求守卫在 `internal/bot/election`（package election）：`election.go`（Redis 选举协调、执行/发布/判定、`GuardElection` 回退）、`roster.go`（群成员 roster）、`key.go`（与传输无关的命令身份与 Redis key）、`guard.go` / `guard_cleanup.go`（事件级去重锁与按用户限速，生日订阅路由也用它）、`types.go`（`Request`、共享结果 `Result` 及其 msgpack 编码）、`contract.go`（`ContractParts`，双跑期间冻结的脚本/key/TTL）。`api/bot/pjsk` 只把 `BotCommandRequest` 映射成 `election.Request`、编码响应信封，并经 `election.Options.PanicResult` 注入 500 panic 信封；`redis_contract_test.go` 合并 replay 部分后校验契约指纹。
+多 bot 响应选举与请求守卫在 `internal/bot/election`（package election）：`election.go`（Redis 选举协调、执行/发布/判定、`GuardElection` 回退）、`roster.go`（群成员 roster）、`key.go`（与传输无关的命令身份与 Redis key）、`guard.go` / `guard_cleanup.go`（事件级去重锁与按用户限速，生日订阅路由也用它）、`types.go`（`Request`、共享结果 `Result` 及其 msgpack 编码）、`contract.go`（`ContractParts`，双跑期间冻结的脚本/key/TTL）。等待策略只决定何时调用 decide 脚本，不改变脚本与结果：窗口仍是普通定时器；窗口结束后，执行者在自身发布结果前不轮询 decide（此时 ready 为 0，decide 只会答复“等待”，abort 只能由 owner 发起），只保留 250 ms 的慢速兜底轮询以发现状态 key 丢失（TTL 到期、驱逐）；跟随者按 25 ms 起、指数退避到 100 ms 轮询。同一 `Coordinator`（同进程）内按 state key 的本地广播（`wakeup.go`，只在有等待者时持有条目）在本地发布或中止、本地 decide 得到终态、本地 leave 后立即唤醒同一选举的等待者；共享 Redis 的其他进程（如 haruki-cloud-events、双跑的另一代 Cloud）收不到本地信号，依靠退避轮询，最多晚约 100 ms 察觉状态变化。`api/bot/pjsk` 只把 `BotCommandRequest` 映射成 `election.Request`、编码响应信封，并经 `election.Options.PanicResult` 注入 500 panic 信封；`redis_contract_test.go` 合并 replay 部分后校验契约指纹。
 
 ---
 

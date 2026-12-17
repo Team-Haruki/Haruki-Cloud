@@ -26,12 +26,11 @@ jobs:
       test-args: -count=1 -timeout=10m
       postgres-image: postgres:18.3
       redis-image: redis:7
-      # The integration tests have no built-in DSNs. Secrets cannot reach a reusable
-      # workflow's `with:` inputs, so the users/pjsk DSNs point at the job's own throwaway
-      # Postgres service (${CI_POSTGRES_URL}, postgres:postgres, gone with the runner); the
-      # database-backed checks skip whenever they are unset.
+      # The integration tests have no built-in DSNs. HARUKI_TEST_USERS_DSN /
+      # HARUKI_TEST_PJSK_DSN are deliberately left unset: the job's throwaway Postgres has no
+      # users/alias_admins schema, and secrets cannot reach a reusable workflow's `with:`
+      # inputs, so the database-backed checks skip here. Set both (with a bootstrapped
+      # schema) only alongside the step that boots a server.
       env: |
         HARUKI_RUN_INTEGRATION=1
         HARUKI_IMAGECACHE_TEST_DSN=postgres://postgres:postgres@127.0.0.1:5432/test?sslmode=disable
-        HARUKI_TEST_USERS_DSN=${CI_POSTGRES_URL}
-        HARUKI_TEST_PJSK_DSN=${CI_POSTGRES_URL}

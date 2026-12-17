@@ -181,6 +181,29 @@ func TestSplitPGConnPassword(t *testing.T) {
 			conn: "postgres://sekai@db/sekai",
 		},
 		{
+			name:     "uri query keeps encoded spaces",
+			dsn:      "postgres://u:pw@h/db?options=-c%20search_path%3Dfoo&application_name=my%20app",
+			conn:     "postgres://u@h/db?options=-c%20search_path%3Dfoo&application_name=my%20app",
+			password: "pw",
+		},
+		{
+			name: "uri query without password is untouched",
+			dsn:  "postgres://u@h/db?a=1;b=2&options=-c%20x%3Dy&c=d+e&passfile=%2Frun%2Fpgpass",
+			conn: "postgres://u@h/db?a=1;b=2&options=-c%20x%3Dy&c=d+e&passfile=%2Frun%2Fpgpass",
+		},
+		{
+			name:     "uri password parameter is decoded like libpq",
+			dsn:      "postgres://h/db?options=-c%20x%3Dy&password=a+b%20c&a=1;b=2",
+			conn:     "postgres://h/db?options=-c%20x%3Dy&a=1;b=2",
+			password: "a+b c",
+		},
+		{
+			name:     "uri last password parameter wins",
+			dsn:      "postgres://u:first@h/db?password=second&sslmode=disable&password=third",
+			conn:     "postgres://u@h/db?sslmode=disable",
+			password: "third",
+		},
+		{
 			name: "bare database name",
 			dsn:  "haruki_sekai",
 			conn: "haruki_sekai",

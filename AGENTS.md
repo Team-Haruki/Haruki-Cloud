@@ -834,9 +834,9 @@ The files in `.github/workflows` are thin callers:
 - `integration.yml` (`Integration`) is manual only and stays out of `CI`.
   `./integration/...` drives a **running** Haruki-Cloud server (`HARUKI_TEST_BASE_URL`,
   default `http://127.0.0.1:6666`) with a provisioned bot and its own users/pjsk
-  databases (`HARUKI_TEST_USERS_DSN` / `HARUKI_TEST_PJSK_DSN`; the workflow points them at
-  its throwaway Postgres service, since secrets cannot reach a reusable workflow's
-  `with:` inputs). The workflow starts Postgres and Redis but not that server, so it cannot pass
+  databases (`HARUKI_TEST_USERS_DSN` / `HARUKI_TEST_PJSK_DSN`; the workflow leaves them
+  unset, because its throwaway Postgres has no users/pjsk schema and secrets cannot reach a
+  reusable workflow's `with:` inputs, so the database-backed checks skip). The workflow starts Postgres and Redis but not that server, so it cannot pass
   on a hosted runner as it stands (it has never been run).
 - `release.yml` (`Release`): push a tag `v<version>` on a `main` commit whose `CI OK` is
   green. The version comes from the tag only (`version.Version` is `dev` in source and is

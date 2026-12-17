@@ -50,19 +50,65 @@ func splitPGURIPassword(dsn string) (pgConnSecret, error) {
 			u.User = nil
 		}
 	}
-	query := u.Query()
-	if query.Has("password") {
-		// libpq lets the query parameter override the userinfo password.
-		password = query.Get("password")
-		query.Del("password")
+	// The query is edited segment by segment rather than through url.Values:
+	// Encode would turn %20 into '+' (which libpq's URI decoder keeps as a
+	// literal plus) and ParseQuery silently drops pairs containing ';'. Every
+	// segment other than password/passfile reaches the child byte for byte.
+	segments := splitPGURIQuery(u.RawQuery)
+	for _, seg := range segments {
+		if seg.key == "password" {
+			// libpq lets the query parameter override the userinfo password,
+			// and the last occurrence of a keyword wins.
+			password = seg.value
+		}
 	}
-	if password != "" {
-		// See splitPGKeywordPassword: a passfile parameter would shadow the
-		// PGPASSFILE the password moves to.
-		query.Del("passfile")
+	kept := make([]string, 0, len(segments))
+	for _, seg := range segments {
+		switch {
+		case seg.key == "password":
+			continue
+		case seg.key == "passfile" && password != "":
+			// See splitPGKeywordPassword: a passfile parameter would shadow
+			// the PGPASSFILE the password moves to.
+			continue
+		}
+		kept = append(kept, seg.raw)
 	}
-	u.RawQuery = query.Encode()
+	u.RawQuery = strings.Join(kept, "&")
 	return pgConnSecret{Conn: u.String(), Password: password}, nil
+}
+
+// pgURIQuerySegment is one '&'-separated query parameter of a postgres URI:
+// raw is the segment exactly as written; key and value are decoded the way
+// libpq decodes them (only %XX escapes, '+' stays a plus sign).
+type pgURIQuerySegment struct {
+	raw   string
+	key   string
+	value string
+}
+
+func splitPGURIQuery(rawQuery string) []pgURIQuerySegment {
+	if rawQuery == "" {
+		return nil
+	}
+	parts := strings.Split(rawQuery, "&")
+	out := make([]pgURIQuerySegment, 0, len(parts))
+	for _, raw := range parts {
+		seg := pgURIQuerySegment{raw: raw}
+		rawKey, rawValue, _ := strings.Cut(raw, "=")
+		if key, err := url.PathUnescape(rawKey); err == nil {
+			seg.key = key
+		} else {
+			seg.key = rawKey
+		}
+		if value, err := url.PathUnescape(rawValue); err == nil {
+			seg.value = value
+		} else {
+			seg.value = rawValue
+		}
+		out = append(out, seg)
+	}
+	return out
 }
 
 // splitPGKeywordPassword parses "key=value key='quoted value'" the way libpq

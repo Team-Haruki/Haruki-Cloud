@@ -14,16 +14,15 @@ import (
 	_ "github.com/lib/pq"
 )
 
-const defaultSekaiDSN = "host=localhost port=5432 user=haruki password=sekai dbname=master_data sslmode=disable"
-
 func TestSekaiQueryAllTables(t *testing.T) {
 	if os.Getenv("HARUKI_RUN_SEKAI_DB_TEST") != "1" {
 		t.Skip("set HARUKI_RUN_SEKAI_DB_TEST=1 to run sekai DB integration test")
 	}
 
+	// No built-in DSN: the test never carries a database password.
 	dsn := os.Getenv("HARUKI_SEKAI_DB_DSN")
 	if dsn == "" {
-		dsn = defaultSekaiDSN
+		t.Skip("HARUKI_SEKAI_DB_DSN is not set; skipping sekai DB integration test")
 	}
 
 	client, err := entsekai.Open("postgres", dsn)

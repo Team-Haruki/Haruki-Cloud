@@ -81,3 +81,20 @@ func TestNewTestRequestContextOptions(t *testing.T) {
 		t.Fatalf("default request context = %+v", plain)
 	}
 }
+
+// withAppServices gives a RequestContext literal that still carries the
+// transitional App the request services NewRuntime(rc.App) wires, and the
+// App's asset helper and music controller as the request-bound ones when
+// the literal sets none. It returns rc. Build rc after the App is complete:
+// later App changes do not reach the services.
+func withAppServices(rc *RequestContext) *RequestContext {
+	rt := NewRuntime(rc.App)
+	rc.services = rt.services
+	if rc.assets == nil {
+		rc.assets = rt.assets
+	}
+	if rc.music == nil {
+		rc.music = rt.music
+	}
+	return rc
+}

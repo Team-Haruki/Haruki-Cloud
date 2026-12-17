@@ -48,7 +48,7 @@ func deckRemoteError(status int, message string) error {
 }
 
 func TestExecuteDeckReturnsDisabledMessage(t *testing.T) {
-	msg, err := executeDeck(&RequestContext{
+	msg, err := executeDeck(withAppServices(&RequestContext{
 		Ctx: context.Background(),
 		Cmd: &CommandRequest{
 			Module: parser.ModuleDeck,
@@ -63,7 +63,7 @@ func TestExecuteDeckReturnsDisabledMessage(t *testing.T) {
 				},
 			},
 		},
-	})
+	}))
 	if err != nil {
 		t.Fatalf("executeDeck returned error: %v", err)
 	}

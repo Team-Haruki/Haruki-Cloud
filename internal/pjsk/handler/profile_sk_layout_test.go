@@ -141,12 +141,12 @@ func TestApplyRequesterSKLayoutKeepsASavedClassicChoice(t *testing.T) {
 	if harukiUserID <= 0 {
 		t.Fatalf("bound requester has no haruki user id: %d", harukiUserID)
 	}
-	rc := &RequestContext{
+	rc := withAppServices(&RequestContext{
 		Ctx:            ctx,
 		App:            &renderapp.App{PJSK: pjskClient, Bindings: service},
 		Platform:       "qq",
 		PlatformUserID: "42",
-	}
+	})
 
 	// Bound, nothing saved: the default.
 	unset := sk.TrackerRankQuery{}

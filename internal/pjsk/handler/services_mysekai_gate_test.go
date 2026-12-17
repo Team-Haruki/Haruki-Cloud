@@ -4,8 +4,14 @@ import (
 	"testing"
 
 	harukiConfig "haruki-cloud/config"
+	"haruki-cloud/internal/pjsk/accountdata"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 )
+
+// cnMySekaiGate is a MySekai gate whose CN allowlist is entries.
+func cnMySekaiGate(entries ...harukiConfig.MySekaiCNWhitelistEntry) *mysekaiGate {
+	return &mysekaiGate{allowCN: entries, attempts: (*accountdata.BanService)(nil)}
+}
 
 // cnMySekaiApp is an App whose CN MySekai allowlist is entries.
 func cnMySekaiApp(entries ...harukiConfig.MySekaiCNWhitelistEntry) *renderapp.App {
@@ -13,9 +19,9 @@ func cnMySekaiApp(entries ...harukiConfig.MySekaiCNWhitelistEntry) *renderapp.Ap
 }
 
 func TestIsMySekaiRegionAllowedMatchesWhitelistedBot(t *testing.T) {
-	app := cnMySekaiApp(harukiConfig.MySekaiCNWhitelistEntry{Platform: "qq", GroupID: "123456", BotID: "11451419"})
+	gate := cnMySekaiGate(harukiConfig.MySekaiCNWhitelistEntry{Platform: "qq", GroupID: "123456", BotID: "11451419"})
 
-	allowed := isMySekaiRegionAllowed(app, &CommandRequest{
+	allowed := gate.isRegionAllowed(&CommandRequest{
 		RequesterPlatform: "qq",
 		RequesterGroupID:  "123456",
 		RequesterBotID:    "11451419",
@@ -26,9 +32,9 @@ func TestIsMySekaiRegionAllowedMatchesWhitelistedBot(t *testing.T) {
 }
 
 func TestIsMySekaiRegionAllowedRejectsDifferentBot(t *testing.T) {
-	app := cnMySekaiApp(harukiConfig.MySekaiCNWhitelistEntry{Platform: "qq", GroupID: "123456", BotID: "11451419"})
+	gate := cnMySekaiGate(harukiConfig.MySekaiCNWhitelistEntry{Platform: "qq", GroupID: "123456", BotID: "11451419"})
 
-	allowed := isMySekaiRegionAllowed(app, &CommandRequest{
+	allowed := gate.isRegionAllowed(&CommandRequest{
 		RequesterPlatform: "qq",
 		RequesterGroupID:  "123456",
 		RequesterBotID:    "1919810",
@@ -39,9 +45,9 @@ func TestIsMySekaiRegionAllowedRejectsDifferentBot(t *testing.T) {
 }
 
 func TestIsMySekaiRegionAllowedKeepsLegacyGroupWhitelist(t *testing.T) {
-	app := cnMySekaiApp(harukiConfig.MySekaiCNWhitelistEntry{Platform: "qq", GroupID: "123456"})
+	gate := cnMySekaiGate(harukiConfig.MySekaiCNWhitelistEntry{Platform: "qq", GroupID: "123456"})
 
-	allowed := isMySekaiRegionAllowed(app, &CommandRequest{
+	allowed := gate.isRegionAllowed(&CommandRequest{
 		RequesterPlatform: "qq",
 		RequesterGroupID:  "123456",
 		RequesterBotID:    "1919810",
@@ -52,7 +58,7 @@ func TestIsMySekaiRegionAllowedKeepsLegacyGroupWhitelist(t *testing.T) {
 }
 
 func TestIsMySekaiDeckRegionAllowedAlwaysAllowsCNDeckMode(t *testing.T) {
-	allowed := isMySekaiDeckRegionAllowed(cnMySekaiApp(), &CommandRequest{
+	allowed := cnMySekaiGate().isDeckRegionAllowed(&CommandRequest{
 		Mode:              "deck-mysekai",
 		RequesterPlatform: "qq",
 		RequesterGroupID:  "123456",
@@ -64,7 +70,7 @@ func TestIsMySekaiDeckRegionAllowedAlwaysAllowsCNDeckMode(t *testing.T) {
 }
 
 func TestIsMySekaiModeRegionAllowedAllowsCNHousingSK(t *testing.T) {
-	allowed := isMySekaiModeRegionAllowed(cnMySekaiApp(), &CommandRequest{
+	allowed := cnMySekaiGate().isModeRegionAllowed(&CommandRequest{
 		Mode:              "mysekai-housing-sk",
 		RequesterPlatform: "qq",
 		RequesterGroupID:  "123456",
@@ -76,7 +82,7 @@ func TestIsMySekaiModeRegionAllowedAllowsCNHousingSK(t *testing.T) {
 }
 
 func TestIsMySekaiModeRegionAllowedStillRejectsOtherCNMySekai(t *testing.T) {
-	allowed := isMySekaiModeRegionAllowed(cnMySekaiApp(), &CommandRequest{
+	allowed := cnMySekaiGate().isModeRegionAllowed(&CommandRequest{
 		Mode:              "mysekai-resource",
 		RequesterPlatform: "qq",
 		RequesterGroupID:  "123456",
@@ -111,7 +117,7 @@ func TestMySekaiRegionAllowedAppliesTheCNAllowlist(t *testing.T) {
 			t.Errorf("MySekaiRegionPolicy(%q, %q, %q, %q) = %t, want %t", tt.platform, tt.group, tt.bot, tt.region, got, tt.want)
 		}
 	}
-	if isMySekaiRegionAllowed(app, nil, "cn") || !isMySekaiRegionAllowed(app, nil, "jp") {
+	if gate := rt.services.mysekaiGate; gate.isRegionAllowed(nil, "cn") || !gate.isRegionAllowed(nil, "jp") {
 		t.Fatal("a nil command must be refused CN only")
 	}
 }

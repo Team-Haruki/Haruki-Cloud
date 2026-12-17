@@ -7,12 +7,17 @@ import (
 	"testing"
 	"time"
 
+	harukiConfig "haruki-cloud/config"
+	"haruki-cloud/internal/core/urlhost"
 	"haruki-cloud/internal/onebot11"
+	"haruki-cloud/internal/pjsk/accountdata"
 	"haruki-cloud/internal/pjsk/drawing"
 	"haruki-cloud/internal/pjsk/parser"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	renderassets "haruki-cloud/internal/pjsk/render/assets"
+	rendercostume "haruki-cloud/internal/pjsk/render/costume"
 	rendermusic "haruki-cloud/internal/pjsk/render/music"
+	"haruki-cloud/utils/imagecache"
 )
 
 // handlerPkgPath is the import path of this package, used to decide which
@@ -94,6 +99,53 @@ func TestNewRuntimeWiringNilConvention(t *testing.T) {
 		if rt.services == nil || rt.families == nil || rt.forceLimiter == nil {
 			t.Errorf("%s: runtime is missing its services, families or limiter", tt.name)
 		}
+	}
+}
+
+// A populated App wires its ban service, image cache, hosts, asset reader,
+// Drawing client, CN allowlist and costume controller into the services and
+// families, and sets the matching has* flags.
+func TestNewRuntimeWiresEdgeServicesAndCostume(t *testing.T) {
+	bans := &accountdata.BanService{}
+	imageCache := imagecache.New("https://ic.example", t.TempDir())
+	t.Cleanup(func() { _ = imageCache.Close() })
+	drawingClient := drawing.NewHarukiDrawingClient("http://drawing.invalid")
+	imageHosts := urlhost.Single("https://ic.example")
+	assetHosts := urlhost.Single("https://assets.example")
+	reader := renderassets.NewAssetReader(nil, nil)
+	costumes := rendercostume.NewController(nil, nil, nil)
+	allow := []harukiConfig.MySekaiCNWhitelistEntry{{Platform: "qq", GroupID: "1"}}
+	app := &renderapp.App{
+		BanChecker:  bans,
+		ImageCache:  imageCache,
+		Drawing:     drawingClient,
+		ImageHosts:  imageHosts,
+		AssetHosts:  assetHosts,
+		AssetReader: reader,
+		Costumes:    costumes,
+		Config:      renderapp.Config{AllowCNMySekai: allow},
+	}
+	rt := NewRuntime(app)
+	requireRuntimeWiring(t, "populated app", rt, map[string]bool{"Runtime.services.images.hasStore": true})
+
+	services := rt.services
+	images := services.images
+	if !images.configured || images.store != imageStore(imageCache) || images.imageHosts != imageHosts || images.assetHosts != assetHosts || images.assetReader != reader {
+		t.Fatalf("images = %+v", images)
+	}
+	if services.help.drawing != drawingClient || services.help.images != images {
+		t.Fatalf("help = %+v", services.help)
+	}
+	if services.bans != banChecker(bans) || services.mysekaiGate.attempts != cnAttemptRecorder(bans) || len(services.mysekaiGate.allowCN) != 1 {
+		t.Fatalf("bans = %v, gate = %+v", services.bans, services.mysekaiGate)
+	}
+	if rt.families.costume == nil || rt.families.costume.costumes != costumes {
+		t.Fatalf("costume family = %+v", rt.families.costume)
+	}
+
+	unconfigured := NewRuntime(nil).services.images
+	if unconfigured.configured || unconfigured.hasStore {
+		t.Fatalf("unconfigured images = %+v", unconfigured)
 	}
 }
 

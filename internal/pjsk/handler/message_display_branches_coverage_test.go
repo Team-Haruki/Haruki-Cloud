@@ -76,7 +76,7 @@ func TestMySekaiHousingAndMessageBranches(t *testing.T) {
 		testutil.RequireArgs(t, !(err == nil), "nil housing runtime unexpectedly succeeded")
 	}
 
-	rc := &RequestContext{Ctx: context.Background(), Cmd: &CommandRequest{}, App: &renderapp.App{}}
+	rc := withAppServices(&RequestContext{Ctx: context.Background(), Cmd: &CommandRequest{}, App: &renderapp.App{}})
 	{
 		_, err := executeMysekaiHousingSK(rc, "jp")
 		testutil.RequireArgs(t, !(err == nil), "missing housing controller unexpectedly succeeded")
@@ -84,6 +84,7 @@ func TestMySekaiHousingAndMessageBranches(t *testing.T) {
 
 	app, _ := newExecutionCoverageApp(t)
 	rc.App = app
+	withAppServices(rc)
 	rc.Cmd.Params = []byte(`{"region":""}`)
 	{
 		_, err := executeMysekaiHousingSK(rc, "tw")

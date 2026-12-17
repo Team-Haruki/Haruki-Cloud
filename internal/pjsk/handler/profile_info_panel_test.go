@@ -96,7 +96,7 @@ func newSuiteInfoPanelRequestContext(t *testing.T, drawingURL string) *RequestCo
 	if _, err := service.Bind(ctx, "qq", "42", "12345678901234"); err != nil {
 		t.Fatalf("bind: %v", err)
 	}
-	return &RequestContext{
+	return withAppServices(&RequestContext{
 		Ctx: ctx,
 		Cmd: &CommandRequest{
 			Module:            parser.ModuleProfile,
@@ -116,7 +116,7 @@ func newSuiteInfoPanelRequestContext(t *testing.T, drawingURL string) *RequestCo
 		RegionStr:      "cn",
 		Platform:       "qq",
 		PlatformUserID: "42",
-	}
+	})
 }
 
 func TestExecuteSuiteInfoPanelRendersTheSuiteCard(t *testing.T) {
@@ -153,12 +153,12 @@ func TestExecuteInfoPanelRejectsUnknownModes(t *testing.T) {
 
 func TestExecuteSuiteInfoPanelRefusesWithoutDrawingOrVisibleSuite(t *testing.T) {
 	ctx := context.Background()
-	if _, err := executeSuiteInfoPanel(&RequestContext{Ctx: ctx, Cmd: &CommandRequest{}, App: &renderapp.App{}}); err == nil {
+	if _, err := executeSuiteInfoPanel(withAppServices(&RequestContext{Ctx: ctx, Cmd: &CommandRequest{}, App: &renderapp.App{}})); err == nil {
 		t.Fatal("executeSuiteInfoPanel without drawing error = nil")
 	}
 
 	service := newHandlerTestBindingServiceWithValidator(t, handlerEducationRegionValidator{})
-	rc := &RequestContext{
+	rc := withAppServices(&RequestContext{
 		Ctx:            ctx,
 		Cmd:            &CommandRequest{Mode: profileModeInfoPanel, Region: "jp"},
 		App:            &renderapp.App{Drawing: drawing.NewHarukiDrawingClient("http://127.0.0.1:1"), Bindings: service},
@@ -167,7 +167,7 @@ func TestExecuteSuiteInfoPanelRefusesWithoutDrawingOrVisibleSuite(t *testing.T) 
 		Platform:       "qq",
 		PlatformUserID: "1",
 		binding:        &accountdata.ResolvedBinding{PJSKUserID: "1234567890", SuiteVisible: false},
-	}
+	})
 	rc.bindingOnce.Do(func() {})
 	message, err := executeSuiteInfoPanel(rc)
 	if err == nil || message != nil {
@@ -189,11 +189,11 @@ func TestMysekaiInfoPanelModeRendersTheMySekaiCard(t *testing.T) {
 	controller := rendermysekai.NewController(drawing.NewHarukiDrawingClient(server.URL), nil, renderregion.JP, nil,
 		rendermysekai.MasterdataOptions{LocalDir: t.TempDir(), AllowFallback: true}).
 		WithMySekaiData([]byte(`{"upload_time":1790841600,"updatedResources":{"userMysekaiGamedata":{"mysekaiRank":7}}}`))
-	rc := &RequestContext{
+	rc := withAppServices(&RequestContext{
 		Ctx: context.Background(),
 		Cmd: &CommandRequest{Module: parser.ModuleMysekai, Mode: mySekaiInfoPanelCommand, Region: "jp"},
 		App: &renderapp.App{ImageCache: imagecache.New("https://example.com", t.TempDir())},
-	}
+	})
 	message, err := executeResolvedMysekaiMode(rc, mySekaiRenderContext{
 		Controller: controller,
 		Region:     "jp",
@@ -217,7 +217,7 @@ func TestInfoPanelGuards(t *testing.T) {
 		t.Fatal("executeInfoPanel(nil) error = nil")
 	}
 	// the MySekai source runs through the MySekai executor, which needs its controller
-	rc := &RequestContext{Ctx: context.Background(), Cmd: &CommandRequest{Mode: mySekaiInfoPanelCommand}, App: &renderapp.App{}}
+	rc := withAppServices(&RequestContext{Ctx: context.Background(), Cmd: &CommandRequest{Mode: mySekaiInfoPanelCommand}, App: &renderapp.App{}})
 	if _, err := executeInfoPanel(rc); err == nil {
 		t.Fatal("mysekai info panel without a MySekai controller error = nil")
 	}
@@ -256,14 +256,14 @@ func newAllInfoPanelController(t *testing.T, drawingURL string) *rendermysekai.C
 
 func allInfoPanelRequestContext(t *testing.T, suiteVisible bool) *RequestContext {
 	t.Helper()
-	rc := &RequestContext{
+	rc := withAppServices(&RequestContext{
 		Ctx:            context.Background(),
 		Cmd:            &CommandRequest{Module: parser.ModuleMysekai, Mode: mySekaiInfoPanelAllCommand, Region: "jp"},
 		App:            &renderapp.App{ImageCache: imagecache.New("https://example.com", t.TempDir())},
 		Platform:       "qq",
 		PlatformUserID: "42",
 		binding:        &accountdata.ResolvedBinding{PJSKUserID: "1", SuiteVisible: suiteVisible, MySekaiVisible: true},
-	}
+	})
 	rc.bindingOnce.Do(func() {})
 	return rc
 }

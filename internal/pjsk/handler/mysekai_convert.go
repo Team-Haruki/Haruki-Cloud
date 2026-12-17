@@ -41,7 +41,7 @@ func executeMysekaiConvertRecipes(rc *RequestContext, region string) (onebot11.M
 	if err != nil {
 		return onebot11.Message{onebot11.Text(payload.Text)}, nil
 	}
-	if rc.App.ImageCache != nil || (image.Ref() != nil && rc.App.ImageHosts.Len() > 0) {
+	if rc.svc().images.canSendRendered(image) {
 		return mysekaiRenderedImageResult(rc, image, nil)
 	}
 	data, err := image.Bytes(rc.Ctx)

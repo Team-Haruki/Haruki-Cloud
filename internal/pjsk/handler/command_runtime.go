@@ -35,11 +35,31 @@ type Runtime struct {
 
 // requestServices are the shared, typed services request code reaches through
 // RequestContext.svc().
-type requestServices struct{}
+type requestServices struct {
+	// images turns rendered images, bytes and asset paths into messages.
+	images *imageOutput
+	// help answers "-help".
+	help *helpRenderer
+	// mysekaiGate is the CN MySekai policy.
+	mysekaiGate *mysekaiGate
+	// bans is the requester ban check of the execution prelude.
+	bans banChecker
+}
 
 // commandFamilies holds one executor family per command group; registry
 // entries bound with bindFamily select theirs at execution time.
-type commandFamilies struct{}
+type commandFamilies struct {
+	costume *costumeFamily
+}
+
+// svc returns the runtime's shared request services, or the unconfigured
+// ones for a nil runtime.
+func (rt *Runtime) svc() *requestServices {
+	if rt == nil || rt.services == nil {
+		return unconfiguredRequestServices()
+	}
+	return rt.services
+}
 
 // renderApp is the transitional App of rt, nil for a nil or unconfigured
 // runtime.

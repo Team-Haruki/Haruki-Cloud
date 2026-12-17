@@ -45,10 +45,10 @@ func TestDeckScoreUpHandlerAndExecutionEdges(t *testing.T) {
 		testutil.RequireArgs(t, !(err == nil), "invalid score-up payload accepted")
 	}
 
-	disabled := &RequestContext{
+	disabled := withAppServices(&RequestContext{
 		Cmd: &CommandRequest{Mode: "deck-event"},
 		App: &renderapp.App{Config: renderapp.Config{DeckRecommend: renderapp.DeckRecommendConfig{Disable: true, DisableReason: " maintenance "}}},
-	}
+	})
 	message, err = executeDeck(disabled)
 	{
 		testutil.Require(t, !(err != nil), "disabled deck response = %#v, %v", message, err)

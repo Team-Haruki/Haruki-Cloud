@@ -73,7 +73,7 @@ func testFinalCustomProfileExecutionGuards(t *testing.T) {
 	if _, err := executeProfileCustomProfileCard(nil); err == nil {
 		t.Fatal("nil custom profile request accepted")
 	}
-	rc := &RequestContext{Ctx: context.Background(), Cmd: &CommandRequest{}, App: &renderapp.App{}}
+	rc := withAppServices(&RequestContext{Ctx: context.Background(), Cmd: &CommandRequest{}, App: &renderapp.App{}})
 	if _, err := executeProfileCustomProfileCard(rc); err == nil || !strings.Contains(testutil.ErrorDetail(err), "sekai api") {
 		t.Fatalf("missing Sekai API error = %v", err)
 	}

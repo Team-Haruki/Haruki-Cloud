@@ -32,7 +32,7 @@ func (rt *Runtime) Execute(ctx context.Context, resolved *CommandRequest) (messa
 	if resolved.IsHelp {
 		finish := commandtrace.MeasurePhase(ctx, "command_execute")
 		defer finish()
-		return commandHelpMessage(ctx, resolved, rt.renderApp())
+		return rt.svc().help.commandHelpMessage(ctx, resolved)
 	}
 
 	var runtime *ExecutionRuntime

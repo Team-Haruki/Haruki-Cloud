@@ -807,7 +807,11 @@ internal/pjsk/handler/            # PJSK 功能命令（已扁平化，无子包
 ├── command_executor.go           # 执行器绑定
 ├── command_request.go            # 类型化命令输入
 ├── execute_prelude.go            # 统一执行前置（封禁检查、区服默认值、时区、上下文构建）
-├── execution_helpers.go          # 执行辅助函数（缓存落盘、segment 封装）
+├── execution_helpers.go          # 执行辅助函数（mergeParams）
+├── wire.go                       # NewRuntime：由 *renderapp.App 装配 Runtime 的共享请求服务与命令族
+├── command_runtime.go            # Runtime / requestServices / commandFamilies 与 bindFamily
+├── services_*.go                 # 共享请求服务（images 出图、help 帮助、mysekai_gate 国服烤森策略）
+├── *_family.go                   # 命令族（如 costume_family.go）：xFamily + xDeps + newXFamily，执行器为方法
 ├── context.go                    # Event, Context 接口, HandlerContext
 ├── runtime.go                    # 运行时装配
 ├── messages.go                   # 消息构建辅助
@@ -817,7 +821,7 @@ internal/pjsk/handler/            # PJSK 功能命令（已扁平化，无子包
 ├── sk_*.go                       # 冲榜相关（params, parse）
 ├── score_*.go                    # 分数相关（board_params 等）
 ├── profile_*.go                  # Profile 相关（settings, bg）
-├── mysekai_*.go                  # MySekai 相关（parse, gate）
+├── mysekai_*.go                  # MySekai 相关（parse 等）
 ├── resolver_*.go                 # 各类解析器（snapshot, profiles, targets, character 等）
 └── *_test.go                     # 测试文件
 ```

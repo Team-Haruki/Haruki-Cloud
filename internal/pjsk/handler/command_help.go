@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"context"
 	"fmt"
 	"regexp"
 	"slices"
@@ -10,59 +9,13 @@ import (
 
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/onebot11"
-	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 )
-
-// commandHelpMessage answers "<command> -help": the route's help document,
-// completed with the generated region and alias sections, rendered as an
-// image, or sent as plain text when the render service cannot be used.
-func commandHelpMessage(ctx context.Context, resolved *CommandRequest, app *renderapp.App) (onebot11.Message, error) {
-	finishBuild := measurePayloadBuild(ctx)
-	defer finishBuild()
-	locale := i18n.LocaleFromContext(ctx)
-	markdown, err := commandHelpMarkdownIn(locale, resolved)
-	if err != nil {
-		return nil, err
-	}
-	if app == nil || app.Drawing == nil {
-		return commandHelpTextMessage(locale, markdown), nil
-	}
-	request := &drawing.CommandHelpRenderRequest{
-		Path:     commandHelpRequestPath(resolved),
-		Title:    commandHelpTitle(locale, markdown),
-		Markdown: markdown,
-	}
-	finishBuild()
-	image, err := app.Drawing.WithContext(ctx).GenerateCommandHelpImage(request)
-	if err != nil {
-		return commandHelpTextMessage(locale, markdown), nil
-	}
-	if app.ImageCache != nil || (image.Ref() != nil && app.ImageHosts.Len() > 0) {
-		message, err := renderedImageMessage(ctx, image, app)
-		if err != nil {
-			return commandHelpTextMessage(locale, markdown), nil
-		}
-		return message, nil
-	}
-	data, err := image.Bytes(ctx)
-	if err != nil {
-		return commandHelpTextMessage(locale, markdown), nil
-	}
-	return inlineImageMessage(ctx, data), nil
-}
 
 // BirthdayMonitorHelpPath is the route of the MySekai birthday material
 // monitor (/烤森生日监听). It is served outside the command registry, so it
 // answers "-help" itself with RouteHelpMessage.
 const BirthdayMonitorHelpPath = "mysekai/birthday-monitor"
-
-// RouteHelpMessage answers "-help" for a route served outside the command
-// registry: the route's help document, like commandHelpMessage.
-func (rt *Runtime) RouteHelpMessage(ctx context.Context, path string) (onebot11.Message, error) {
-	return commandHelpMessage(ctx, &CommandRequest{CommandPath: path}, rt.renderApp())
-}
 
 // commandHelpTextMessage is the text fallback of a help image: the same
 // document with its Markdown markup removed, so chat users never see "#",
@@ -293,7 +246,7 @@ func commandHelpRegionSection(locale i18n.Locale, markdown, path string) string 
 
 // commandHelpRegions are the regions the help for path lists: the regions
 // its handler accepts, without CN for the MySekai routes that CN rejects
-// (see isMySekaiRegionAllowed; only allowlisted groups may use them).
+// (see mysekaiGate.isRegionAllowed; only allowlisted groups may use them).
 func commandHelpRegions(path string, regions []renderregion.Value) []renderregion.Value {
 	if !isCNMySekaiHelpRoute(path) {
 		return regions

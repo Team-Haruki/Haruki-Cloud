@@ -226,7 +226,7 @@ func TestExecuteControllerGuardAndModeCoverage(t *testing.T) {
 	}
 
 	for _, mode := range []string{"costume-detail", "costume-list", "costume-combo", "costume-unknown"} {
-		message, err := executeCostume(executionCoverageContext(t, app, mode, nil))
+		message, err := NewRuntime(app).families.costume.executeCostume(executionCoverageContext(t, app, mode, nil))
 		assertExecutionCoverageOutcome(t, message, err)
 	}
 	for _, mode := range []string{"gacha-list", "gacha-detail", "gacha-unknown"} {

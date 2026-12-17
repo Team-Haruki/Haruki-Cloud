@@ -58,7 +58,7 @@ func TestSKHandlerFactoriesAndTrackerExecutionBranches(t *testing.T) {
 	testutil.RequireArgs(t, !(err != nil), err)
 
 	for _, mode := range []string{"sk-line", "sk-query", "sk-check-room", "sk-csb", "sk-speed", "sk-daily-speed", "sk-player-trace", "sk-rank-trace", "sk-predict"} {
-		rc := &RequestContext{
+		rc := withAppServices(&RequestContext{
 			Ctx: context.Background(),
 			Cmd: &CommandRequest{
 				Mode:              mode,
@@ -72,7 +72,7 @@ func TestSKHandlerFactoriesAndTrackerExecutionBranches(t *testing.T) {
 			RegionStr:      "jp",
 			Platform:       "qq",
 			PlatformUserID: "100",
-		}
+		})
 		_, _ = executeSKMode(rc, app.SK)
 	}
 	{
@@ -205,6 +205,7 @@ func TestEventPlannerExecutionAndRequestBranches(t *testing.T) {
 	}
 
 	rc.App = &renderapp.App{Decks: &renderdeck.Controller{}}
+	withAppServices(rc)
 	{
 		_, err := executeEventPlanner(rc)
 		testutil.RequireArgs(t, !(err == nil), "nil planner music unexpectedly succeeded")
@@ -212,12 +213,14 @@ func TestEventPlannerExecutionAndRequestBranches(t *testing.T) {
 
 	baseApp, _ := newExecutionCoverageApp(t)
 	rc.App = &renderapp.App{Decks: baseApp.Decks, Music: baseApp.Music}
+	withAppServices(rc)
 	{
 		_, err := executeEventPlanner(rc)
 		testutil.RequireArgs(t, !(err == nil), "nil planner drawing unexpectedly succeeded")
 	}
 
 	rc.App = baseApp
+	withAppServices(rc)
 	{
 		_, err := executeEventPlanner(rc)
 		testutil.RequireArgs(t, !(err == nil), "missing planner snapshot unexpectedly succeeded")
@@ -231,7 +234,7 @@ func TestEventPlannerExecutionAndRequestBranches(t *testing.T) {
 		testutil.RequireArgs(t, !(err == nil), "missing planner binding unexpectedly succeeded")
 	}
 
-	rc = &RequestContext{
+	rc = withAppServices(&RequestContext{
 		Ctx:            context.Background(),
 		Cmd:            &CommandRequest{Mode: "event-planner", Region: "jp"},
 		App:            baseApp,
@@ -240,7 +243,7 @@ func TestEventPlannerExecutionAndRequestBranches(t *testing.T) {
 		Platform:       "qq",
 		PlatformUserID: "1",
 		binding:        &accountdata.ResolvedBinding{PJSKUserID: "1234567890", SuiteVisible: false},
-	}
+	})
 	rc.bindingOnce.Do(func() {})
 	{
 		_, err := executeEventPlanner(rc)

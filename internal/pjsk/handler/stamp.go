@@ -118,7 +118,7 @@ func executeStampList(rc *RequestContext, stampCtrl *stamp.Controller, region re
 	q := stamp.ListQuery{Region: region}
 	mergeParams(rc.Cmd.Params, &q)
 	resolveStampCharacterSelection(rc.Ctx, rc.App, &q, rc.Cmd.Query)
-	if message, ok, err := resolveDirectStampImage(rc.Ctx, stampCtrl, rc.App, q); ok {
+	if message, ok, err := resolveDirectStampImage(rc.Ctx, stampCtrl, rc.svc().images, rc.Assets(), q); ok {
 		return message, err
 	}
 	if q.All {
@@ -150,11 +150,11 @@ func renderAllStampPages(rc *RequestContext, stampCtrl *stamp.Controller, q stam
 	return message, nil
 }
 
-func resolveDirectStampImage(ctx context.Context, stampCtrl *stamp.Controller, app *renderapp.App, query stamp.ListQuery) (onebot11.Message, bool, error) {
-	if app == nil || stampCtrl == nil {
+func resolveDirectStampImage(ctx context.Context, stampCtrl *stamp.Controller, images *imageOutput, requestAssets *assets.AssetHelper, query stamp.ListQuery) (onebot11.Message, bool, error) {
+	if !images.configured || stampCtrl == nil {
 		return nil, false, nil
 	}
-	if app.AssetHosts.Len() == 0 {
+	if images.assetHosts.Len() == 0 {
 		return nil, false, nil
 	}
 	if query.All || len(query.IDs) != 1 {
@@ -171,7 +171,7 @@ func resolveDirectStampImage(ctx context.Context, stampCtrl *stamp.Controller, a
 	if imagePath == "" {
 		return nil, true, fmt.Errorf("stamp %d image path is empty", query.IDs[0])
 	}
-	message, imageErr := assetImageMessage(ctx, directStampURLPath(query.Region, imagePath), app, BotModulePJSK)
+	message, imageErr := images.assetImageMessage(ctx, directStampURLPath(query.Region, imagePath), requestAssets, BotModulePJSK)
 	if imageErr != nil {
 		return nil, false, nil
 	}

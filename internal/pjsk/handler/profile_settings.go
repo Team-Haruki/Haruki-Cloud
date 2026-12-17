@@ -518,8 +518,8 @@ func executeCheckData(rc *RequestContext) (onebot11.Message, error) {
 
 	switch rc.Cmd.Mode {
 	case "mysekai":
-		if !isMySekaiRegionAllowed(rc.App, rc.Cmd, regionWithDefault(rc.Cmd.Region)) {
-			return rejectCNMySekai(rc)
+		if !rc.svc().mysekaiGate.isRegionAllowed(rc.Cmd, regionWithDefault(rc.Cmd.Region)) {
+			return rc.svc().mysekaiGate.reject(rc)
 		}
 		if p.Mode != "self" {
 			return nil, usererror.Forbidden(i18n.M("common.self_only"))

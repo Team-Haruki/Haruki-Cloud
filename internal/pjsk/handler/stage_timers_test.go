@@ -24,7 +24,7 @@ func TestImageResultStageTimersDistinguishURLAndBytes(t *testing.T) {
 	ctx, trace := commandtrace.WithTrace(t.Context())
 	app := &renderapp.App{ImageHosts: urlhost.Single("https://ic.example")}
 	result := drawing.ImageArtifact(&drawing.ArtifactRef{CDNPath: "pjsk/test.png"})
-	if _, err := renderedImageMessage(ctx, result, app); err != nil {
+	if _, err := NewRuntime(app).RenderedImageMessage(ctx, result); err != nil {
 		t.Fatal(err)
 	}
 	snapshot := trace.Snapshot()
@@ -34,7 +34,7 @@ func TestImageResultStageTimersDistinguishURLAndBytes(t *testing.T) {
 	ctx, trace = commandtrace.WithTrace(t.Context())
 	app.ImageCache = imagecache.New("https://ic.example", t.TempDir())
 	t.Cleanup(func() { _ = app.ImageCache.Close() })
-	if _, err := renderedImageMessage(ctx, drawing.ImageBytes([]byte("image")), app); err != nil {
+	if _, err := NewRuntime(app).RenderedImageMessage(ctx, drawing.ImageBytes([]byte("image"))); err != nil {
 		t.Fatal(err)
 	}
 	snapshot = trace.Snapshot()
@@ -44,7 +44,7 @@ func TestImageResultStageTimersDistinguishURLAndBytes(t *testing.T) {
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
 	ctx, trace = commandtrace.WithTrace(canceled)
-	if _, err := renderedImageMessage(ctx, result, app); !errors.Is(err, context.Canceled) {
+	if _, err := NewRuntime(app).RenderedImageMessage(ctx, result); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancel error = %v", err)
 	}
 	if handlerStageOperationCount(trace.Snapshot(), "image.result_url") != 0 {

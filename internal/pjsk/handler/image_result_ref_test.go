@@ -33,7 +33,7 @@ func TestRenderedImageMessageRefPrefersRenderingNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rc := &RequestContext{Ctx: t.Context(), App: &renderapp.App{ImageHosts: hosts}}
+	rc := withAppServices(&RequestContext{Ctx: t.Context(), App: &renderapp.App{ImageHosts: hosts}})
 	ref := &drawing.ArtifactRef{CDNPath: "pjsk/api/pjsk/card/box/a b.png", NodeName: "cn09"}
 	for range 3 {
 		if raw := refMessageJSON(t, rc, drawing.ImageArtifact(ref)); !strings.Contains(raw, "https://ic-cn09.example/pjsk/api/pjsk/card/box/a%20b.png") {
@@ -68,7 +68,7 @@ func TestRenderedImageMessageIndexHitEmitsHostURL(t *testing.T) {
 	if err != nil || result.Ref() == nil {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
-	rc := &RequestContext{Ctx: t.Context(), App: &renderapp.App{ImageHosts: urlhost.Single("https://ic.example")}}
+	rc := withAppServices(&RequestContext{Ctx: t.Context(), App: &renderapp.App{ImageHosts: urlhost.Single("https://ic.example")}})
 	if raw := refMessageJSON(t, rc, result); !strings.Contains(raw, "https://ic.example/pjsk/api/pjsk/card/list/c.png") {
 		t.Fatalf("message=%s", raw)
 	}
@@ -78,7 +78,7 @@ func TestRenderedImageMessageRefWithoutHostsFallsBackToBytes(t *testing.T) {
 	ref := &drawing.ArtifactRef{CDNPath: "pjsk/x.png"}
 	for name, app := range map[string]*renderapp.App{"no hosts": {}, "no app": nil} {
 		t.Run(name, func(t *testing.T) {
-			rc := &RequestContext{Ctx: t.Context(), App: app}
+			rc := withAppServices(&RequestContext{Ctx: t.Context(), App: app})
 			if _, err := rc.RenderedImageMessage(drawing.ImageArtifact(ref)); !errors.Is(err, drawing.ErrArtifactBytesUnavailable) {
 				t.Fatalf("err = %v", err)
 			}
@@ -90,13 +90,13 @@ func TestRenderedImageMessageBytesAreStoredNeverInline(t *testing.T) {
 	// Bytes (e.g. a drawing_artifact.no_store_paths render) must reach the
 	// bot as an image-cache URL: a bot v2 response is one Noise message.
 	dir := t.TempDir()
-	rc := &RequestContext{Ctx: t.Context(), App: &renderapp.App{ImageCache: imagecache.New("https://ic.example", dir)}}
+	rc := withAppServices(&RequestContext{Ctx: t.Context(), App: &renderapp.App{ImageCache: imagecache.New("https://ic.example", dir)}})
 	data := append([]byte("\x89PNG\r\n\x1a\n"), bytes.Repeat([]byte{0xa5}, 400<<10)...)
 	raw := refMessageJSON(t, rc, drawing.ImageBytes(data))
 	if strings.Contains(raw, "base64://") || !strings.Contains(raw, "https://ic.example/pjsk/") || len(raw) > 1024 {
 		t.Fatalf("message=%.200s (len %d)", raw, len(raw))
 	}
-	if _, err := (&RequestContext{Ctx: t.Context(), App: &renderapp.App{}}).RenderedImageMessage(drawing.ImageBytes(data)); err == nil {
+	if _, err := (withAppServices(&RequestContext{Ctx: t.Context(), App: &renderapp.App{}})).RenderedImageMessage(drawing.ImageBytes(data)); err == nil {
 		t.Fatal("bytes without an image cache must fail, not fall back to inline")
 	}
 }

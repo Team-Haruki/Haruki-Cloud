@@ -766,8 +766,8 @@ func executeMysekai(rc *RequestContext) (message onebot11.Message, err error) {
 		return nil, usererror.Misconfigured(errors.New("mysekai service unavailable: mysekai controller is not configured"))
 	}
 
-	if !isMySekaiModeRegionAllowed(rc.App, rc.Cmd, regionWithDefault(rc.Cmd.Region)) {
-		return rejectCNMySekai(rc)
+	if !rc.svc().mysekaiGate.isModeRegionAllowed(rc.Cmd, regionWithDefault(rc.Cmd.Region)) {
+		return rc.svc().mysekaiGate.reject(rc)
 	}
 
 	regionStr := rc.RegionStr
@@ -784,8 +784,8 @@ func executeMysekai(rc *RequestContext) (message onebot11.Message, err error) {
 	if err != nil {
 		return nil, err
 	}
-	if !isMySekaiRegionAllowed(rc.App, rc.Cmd, renderCtx.Region) {
-		return rejectCNMySekai(rc)
+	if !rc.svc().mysekaiGate.isRegionAllowed(rc.Cmd, renderCtx.Region) {
+		return rc.svc().mysekaiGate.reject(rc)
 	}
 
 	if err := validateMysekaiSnapshotExpiry(rc, renderCtx); err != nil {
@@ -976,7 +976,7 @@ func mysekaiFixtureDetailController(rc *RequestContext, region string) *rendermy
 	if rc == nil || rc.App == nil || rc.App.MySekai == nil || rc.Cmd == nil {
 		return nil
 	}
-	if !isMySekaiModeRegionAllowed(rc.App, rc.Cmd, region) {
+	if !rc.svc().mysekaiGate.isModeRegionAllowed(rc.Cmd, region) {
 		return nil
 	}
 	renderCtx, err := resolveMySekaiRenderContextWithOptions(rc.Ctx, rc.App, mysekaiUserQueryParams(rc), region, rc.Cmd.RegionExplicit, mySekaiRenderContextOptions{
@@ -1082,7 +1082,7 @@ func executeMysekaiPhoto(rc *RequestContext, renderCtx mySekaiRenderContext) (on
 	if err != nil {
 		return nil, mysekaiPhotoFetchError(err)
 	}
-	image, err := imageMessage(rc.Ctx, data, rc.App, BotModulePJSK)
+	image, err := rc.svc().images.imageMessage(rc.Ctx, data, BotModulePJSK)
 	if err != nil {
 		return nil, err
 	}
@@ -1139,5 +1139,5 @@ func mysekaiRenderedImageResultWithContext(ctx context.Context, rc *RequestConte
 	if err != nil {
 		return nil, err
 	}
-	return renderedImageMessage(ctx, image, rc.App)
+	return rc.svc().images.renderedImageMessage(ctx, image)
 }

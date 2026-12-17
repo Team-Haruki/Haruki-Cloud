@@ -242,7 +242,7 @@ func TestExecuteEducationAreaUsesResolvedRequestContextRegion(t *testing.T) {
 		ImageCache: imagecache.New("https://example.com", cacheDir),
 	}
 
-	rc := &RequestContext{
+	rc := withAppServices(&RequestContext{
 		Ctx: ctx,
 		Cmd: &CommandRequest{
 			Module:            parser.ModuleEducation,
@@ -257,7 +257,7 @@ func TestExecuteEducationAreaUsesResolvedRequestContextRegion(t *testing.T) {
 		RegionStr:      "cn",
 		Platform:       "qq",
 		PlatformUserID: "42",
-	}
+	})
 
 	message, err := executeEducation(rc)
 	if err != nil {
@@ -293,7 +293,7 @@ func TestExecuteEducationAreaRequiresSuiteSnapshotWhenBindingVisible(t *testing.
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	_, err = executeEducation(&RequestContext{
+	_, err = executeEducation(withAppServices(&RequestContext{
 		Ctx: ctx,
 		Cmd: &CommandRequest{
 			Module:            parser.ModuleEducation,
@@ -311,7 +311,7 @@ func TestExecuteEducationAreaRequiresSuiteSnapshotWhenBindingVisible(t *testing.
 		RegionStr:      "jp",
 		Platform:       "qq",
 		PlatformUserID: "42",
-	})
+	}))
 	if err == nil {
 		t.Fatal("expected missing suite snapshot to fail")
 	}
@@ -354,7 +354,7 @@ func TestExecuteEducationAreaFullSkipsBindingAndSnapshot(t *testing.T) {
 		ImageCache: imagecache.New("https://example.com", cacheDir),
 	}
 
-	message, err := executeEducation(&RequestContext{
+	message, err := executeEducation(withAppServices(&RequestContext{
 		Ctx: ctx,
 		Cmd: &CommandRequest{
 			Module:            parser.ModuleEducation,
@@ -369,7 +369,7 @@ func TestExecuteEducationAreaFullSkipsBindingAndSnapshot(t *testing.T) {
 		RegionStr:      "jp",
 		Platform:       "qq",
 		PlatformUserID: "42",
-	})
+	}))
 	if err != nil {
 		t.Fatalf("executeEducation() error = %v", err)
 	}
@@ -451,7 +451,7 @@ func TestExecuteEducationPowerFallsBackToSuiteSnapshotWhenMySekaiSnapshotUnavail
 		snapshotProviderFactory = originalFactory
 	}()
 
-	rc := &RequestContext{
+	rc := withAppServices(&RequestContext{
 		Ctx: ctx,
 		Cmd: &CommandRequest{
 			Module:            parser.ModuleEducation,
@@ -465,7 +465,7 @@ func TestExecuteEducationPowerFallsBackToSuiteSnapshotWhenMySekaiSnapshotUnavail
 		RegionStr:      "cn",
 		Platform:       "qq",
 		PlatformUserID: "42",
-	}
+	})
 
 	message, err := executeEducation(rc)
 	if err != nil {
@@ -565,7 +565,7 @@ func TestExecuteEducationAreaPrefersAPIProfileOverSuiteSnapshotProfile(t *testin
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	rc := &RequestContext{
+	rc := withAppServices(&RequestContext{
 		Ctx: ctx,
 		Cmd: &CommandRequest{
 			Module:            parser.ModuleEducation,
@@ -580,7 +580,7 @@ func TestExecuteEducationAreaPrefersAPIProfileOverSuiteSnapshotProfile(t *testin
 		RegionStr:      "cn",
 		Platform:       "qq",
 		PlatformUserID: "42",
-	}
+	})
 
 	message, err := executeEducation(rc)
 	if err != nil {
@@ -663,7 +663,7 @@ func newMissionTestRequestContext(t *testing.T, mode string, params any, source 
 
 	controller := education.NewController(drawing.NewHarukiDrawingClient(server.URL), nil, nil, renderregion.CN)
 	controller.RegisterSource(source)
-	return &RequestContext{
+	return withAppServices(&RequestContext{
 		Ctx: ctx,
 		Cmd: &CommandRequest{
 			Module:            parser.ModuleEducation,
@@ -683,7 +683,7 @@ func newMissionTestRequestContext(t *testing.T, mode string, params any, source 
 		RegionStr:      "cn",
 		Platform:       "qq",
 		PlatformUserID: "42",
-	}
+	})
 }
 
 func TestExecuteEducationMissionsFailWhenMasterdataIsUnavailable(t *testing.T) {

@@ -115,7 +115,7 @@ func skRound4Params(t *testing.T, req rendersk.TrackerRankQuery) []byte {
 
 func skRound4Context(t *testing.T, app *renderapp.App, mode string, req rendersk.TrackerRankQuery) *RequestContext {
 	t.Helper()
-	return &RequestContext{
+	return withAppServices(&RequestContext{
 		Ctx: context.Background(),
 		Cmd: &CommandRequest{
 			Mode:              mode,
@@ -129,7 +129,7 @@ func skRound4Context(t *testing.T, app *renderapp.App, mode string, req rendersk
 		RegionStr:      "jp",
 		Platform:       "qq",
 		PlatformUserID: "7",
-	}
+	})
 }
 
 func TestSKRound4TrackerSuccessBranches(t *testing.T) {
@@ -181,11 +181,11 @@ func TestSKRound4PlayerTraceFallbackAndWarning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rc := &RequestContext{
+	rc := withAppServices(&RequestContext{
 		Ctx: context.Background(),
 		Cmd: &CommandRequest{Mode: "sk-player-trace", Region: "jp", Params: raw},
 		App: app,
-	}
+	})
 	image, err := executeSKPlayerTrace(rc, app.SK)
 	if err != nil {
 		t.Fatal(err)
@@ -266,7 +266,7 @@ func TestSKRound4RenderAndPlayerEdges(t *testing.T) {
 	drawingApp, _ := newExecutionCoverageApp(t)
 	drawingApp.Bindings = service
 	drawingApp.SK.SetTrackerIntegration(&skRound4Tracker{}, nil, nil)
-	rc := &RequestContext{
+	rc := withAppServices(&RequestContext{
 		Ctx: context.Background(),
 		Cmd: &CommandRequest{
 			Mode:              "sk-player-trace",
@@ -276,7 +276,7 @@ func TestSKRound4RenderAndPlayerEdges(t *testing.T) {
 		App:            drawingApp,
 		Platform:       "qq",
 		PlatformUserID: "7",
-	}
+	})
 	if _, err := executeSKPlayerTrace(rc, drawingApp.SK); err == nil {
 		t.Fatal("requester fallback without an inferable event unexpectedly succeeded")
 	}
@@ -361,14 +361,14 @@ func TestSKRound4TargetLookupErrorsAndRequesterUID(t *testing.T) {
 	if _, err := service.Bind(ctx, "qq", "requester", "12345678901234"); err != nil {
 		t.Fatalf("bind requester: %v", err)
 	}
-	rc := &RequestContext{
+	rc := withAppServices(&RequestContext{
 		Ctx:            ctx,
 		Cmd:            &CommandRequest{Region: "jp"},
 		App:            app,
 		RegionStr:      "jp",
 		Platform:       "qq",
 		PlatformUserID: "requester",
-	}
+	})
 	if uid := resolveRequesterGameUID(rc); uid != 12345678901234 {
 		t.Fatalf("resolveRequesterGameUID = %d", uid)
 	}
@@ -376,14 +376,14 @@ func TestSKRound4TargetLookupErrorsAndRequesterUID(t *testing.T) {
 	if _, err := service.Bind(ctx, "qq", "invalid", "0"); err != nil {
 		t.Fatalf("bind zero uid: %v", err)
 	}
-	invalidRC := &RequestContext{
+	invalidRC := withAppServices(&RequestContext{
 		Ctx:            ctx,
 		Cmd:            &CommandRequest{Region: "jp"},
 		App:            app,
 		RegionStr:      "jp",
 		Platform:       "qq",
 		PlatformUserID: "invalid",
-	}
+	})
 	if uid := resolveRequesterGameUID(invalidRC); uid != 0 {
 		t.Fatalf("invalid requester UID = %d", uid)
 	}

@@ -6,7 +6,6 @@ import (
 	"sync"
 	"time"
 
-	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/accountdata"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
@@ -423,15 +422,4 @@ func (rc *RequestContext) requireVisibleSuiteSnapshot() (*accountdata.ResolvedBi
 		return binding, nil, suiteDataNotFoundError(binding)
 	}
 	return binding, snap, nil
-}
-
-// ImageMessage is a convenience method to store image bytes and return an image message.
-func (rc *RequestContext) ImageMessage(data []byte) (onebot11.Message, error) {
-	startedAt := time.Now()
-	url, err := rc.App.ImageCache.StoreAndGetURL(rc.Ctx, data, BotModulePJSK)
-	recordCommandStage(rc.Ctx, "image.store", time.Since(startedAt))
-	if err != nil {
-		return nil, err
-	}
-	return onebot11.Message{onebot11.Image(url, "")}, nil
 }

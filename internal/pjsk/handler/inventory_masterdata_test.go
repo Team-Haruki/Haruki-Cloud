@@ -42,7 +42,7 @@ func newInventoryOutageRequestContext(t *testing.T, localDir string) *RequestCon
 	}))
 	t.Cleanup(server.Close)
 
-	return &RequestContext{
+	return withAppServices(&RequestContext{
 		Ctx: ctx,
 		Cmd: &CommandRequest{
 			Module:            parser.ModuleMisc,
@@ -65,7 +65,7 @@ func newInventoryOutageRequestContext(t *testing.T, localDir string) *RequestCon
 		RegionStr:      "cn",
 		Platform:       "qq",
 		PlatformUserID: "42",
-	}
+	})
 }
 
 func TestExecuteInventoryFailsWhenMasterdataDatabaseIsDown(t *testing.T) {

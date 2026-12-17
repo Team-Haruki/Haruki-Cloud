@@ -217,7 +217,7 @@ func TestEventPlannerExecuteDependencyGuards(t *testing.T) {
 		{Decks: &renderdeck.Controller{}},
 		{Decks: &renderdeck.Controller{}, Music: &rendermusic.Controller{}},
 	} {
-		rc := &RequestContext{Ctx: context.Background(), Cmd: cmd, App: app}
+		rc := withAppServices(&RequestContext{Ctx: context.Background(), Cmd: cmd, App: app})
 		if _, err := executeEventPlanner(rc); err == nil {
 			t.Fatal("expected dependency guard error")
 		}

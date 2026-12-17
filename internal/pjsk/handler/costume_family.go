@@ -12,7 +12,7 @@ import (
 )
 
 func (sekaiHandlers) CostumeDetailHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path:     "costume/detail",
 		Commands: []string{"/查服装"},
 		handleFunc: func(ctx HarrukiSekaiHandlerContext) (*CommandRequest, error) {
@@ -33,7 +33,7 @@ func (sekaiHandlers) CostumeDetailHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCostumeDetailCommandRequest(ctx, rendercostume.Query{CardID: cardID, ColorPosition: color, ExpectedPartType: "body"}), nil
 		},
-	}, executeCostume)
+	}, func(fs *commandFamilies) *costumeFamily { return fs.costume }, (*costumeFamily).executeCostume)
 }
 
 func makeCostumeDetailCommandRequest(ctx HarrukiSekaiHandlerContext, query rendercostume.Query) *CommandRequest {
@@ -43,8 +43,24 @@ func makeCostumeDetailCommandRequest(ctx HarrukiSekaiHandlerContext, query rende
 	return request
 }
 
-func executeCostume(rc *RequestContext) (onebot11.Message, error) {
-	if rc.App.Costumes == nil {
+// costumeDeps are the dependencies of the costume family.
+type costumeDeps struct {
+	// costumes renders costume details; nil when the Sekai client is not
+	// configured.
+	costumes *rendercostume.Controller
+}
+
+// costumeFamily executes the costume commands.
+type costumeFamily struct {
+	costumes *rendercostume.Controller
+}
+
+func newCostumeFamily(deps costumeDeps) *costumeFamily {
+	return &costumeFamily{costumes: deps.costumes}
+}
+
+func (f *costumeFamily) executeCostume(rc *RequestContext) (onebot11.Message, error) {
+	if f.costumes == nil {
 		return nil, usererror.Misconfigured(errors.New("costume service unavailable: sekai client not configured"))
 	}
 	if rc.Cmd.Mode != "costume-detail" {
@@ -56,7 +72,7 @@ func executeCostume(rc *RequestContext) (onebot11.Message, error) {
 		return nil, usererror.Unrecognized()
 	}
 	q = rendercostume.Query{CardID: q.CardID, ColorPosition: q.ColorPosition, Region: rc.Cmd.Region, ExpectedPartType: "body"}
-	data, err := rc.App.Costumes.WithContext(rc.Ctx).RenderCostumeDetailImage(q)
+	data, err := f.costumes.WithContext(rc.Ctx).RenderCostumeDetailImage(q)
 	if err != nil {
 		return nil, normalizeCostume3DError(err, rc.tempBindingNotice())
 	}

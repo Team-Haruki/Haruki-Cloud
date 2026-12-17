@@ -319,7 +319,7 @@ func TestProfileBindingHandlerErrorBranches(t *testing.T) {
 func TestProfileAndCheckDataExecutionGuards(t *testing.T) {
 	ctx := context.Background()
 	app := &renderapp.App{}
-	rc := &RequestContext{Ctx: ctx, App: app, Cmd: &CommandRequest{Region: "jp"}}
+	rc := withAppServices(&RequestContext{Ctx: ctx, App: app, Cmd: &CommandRequest{Region: "jp"}})
 
 	for _, mode := range []string{
 		accountdata.ProfileModeBind,

@@ -77,19 +77,24 @@ func (rt *Runtime) WithRequesterTimeZone(ctx context.Context, platform, userID s
 // then the refusal to send. A requester without a platform or user ID is not
 // checked. ctx should carry the requester's time zone (WithRequesterTimeZone).
 func (rt *Runtime) RequesterBanReply(ctx context.Context, platform, userID string, module parser.TargetModule) (reply onebot11.Message, banned bool) {
-	app := rt.renderApp()
 	platform = strings.TrimSpace(platform)
 	userID = strings.TrimSpace(userID)
-	if app == nil || platform == "" || userID == "" {
+	if rt == nil || !rt.configured || platform == "" || userID == "" {
 		return nil, false
 	}
 	finishBan := commandtrace.MeasureOperation(ctx, "runtime.ban_check")
-	err := app.BanChecker.CheckBan(ctx, platform, userID, module)
+	err := rt.svc().bans.CheckBan(ctx, platform, userID, module)
 	finishBan()
 	if err == nil {
 		return nil, false
 	}
 	return onebot11.Message{onebot11.Text(banReplyText(ctx, err))}, true
+}
+
+// banChecker refuses banned requesters (the ban service). CheckBan returns
+// nil for a requester who may use module.
+type banChecker interface {
+	CheckBan(ctx context.Context, platform, userID string, module parser.TargetModule) error
 }
 
 // banReplyText is the reply for a refused (banned) requester: the typed ban

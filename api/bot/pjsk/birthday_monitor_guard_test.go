@@ -274,17 +274,21 @@ func TestBirthdayMonitorRenderAppliesCNMySekaiPolicy(t *testing.T) {
 	testutil.Require(t, err == nil, "move subscription to cn: %v", err)
 	empty := storeAPIBirthdayEvent(t, client, sub, true, nil)
 
-	app := fiber.New()
+	// The runtime reads the App once, when the route is registered.
+	register := func(renderApp *renderapp.App) *fiber.App {
+		app := fiber.New()
+		app.Post("/bots/:botId/render", makeBirthdayMonitorRenderHandler(renderApp, pjskhandler.NewRuntime(renderApp), nil))
+		return app
+	}
 	renderApp := &renderapp.App{PJSK: client}
-	app.Post("/bots/:botId/render", makeBirthdayMonitorRenderHandler(renderApp, pjskhandler.NewRuntime(renderApp), nil))
 	request := birthdayRenderRequest{
 		Platform: "qq", PlatformUserID: sub.PlatformUserID, PlatformGroupID: sub.PlatformGroupID,
 		SelfID: sub.SelfID, SubscriptionID: fmt.Sprint(sub.ID), Token: sub.Token, EventID: empty.EventID,
 	}
-	_, body := birthdayHandlerRequest(t, app, http.MethodPost, "/bots/bot-1/render", request, fiber.MIMEApplicationJSON)
+	_, body := birthdayHandlerRequest(t, register(renderApp), http.MethodPost, "/bots/bot-1/render", request, fiber.MIMEApplicationJSON)
 	testutil.Require(t, len(decodeSuccessMessage(t, body)) == 0, "blocked CN render body=%s, want no push", body)
 
 	renderApp.Config.AllowCNMySekai = []harukiConfig.MySekaiCNWhitelistEntry{{Platform: "qq", GroupID: sub.PlatformGroupID, BotID: "bot-1"}}
-	_, body = birthdayHandlerRequest(t, app, http.MethodPost, "/bots/bot-1/render", request, fiber.MIMEApplicationJSON)
+	_, body = birthdayHandlerRequest(t, register(renderApp), http.MethodPost, "/bots/bot-1/render", request, fiber.MIMEApplicationJSON)
 	testutil.Require(t, strings.Contains(string(body), subscription.EmptyBirthdayMonitorMessage), "allowlisted CN render body=%s", body)
 }

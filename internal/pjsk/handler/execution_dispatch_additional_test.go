@@ -147,13 +147,13 @@ func newStampExecutionFixture(t *testing.T) (context.Context, *renderstamp.Contr
 		AssetHosts: urlhost.Single("https://cdn.example"),
 	}
 	params, _ := json.Marshal(renderstamp.ListQuery{IDs: []int{1}})
-	rc := &RequestContext{Ctx: ctx, Cmd: &CommandRequest{Mode: "stamp-list", Region: "jp", Params: params}, App: app}
+	rc := withAppServices(&RequestContext{Ctx: ctx, Cmd: &CommandRequest{Mode: "stamp-list", Region: "jp", Params: params}, App: app})
 	return ctx, controller, app, rc
 }
 
 func testExecuteStampRequestPaths(t *testing.T) {
 	ctx, _, _, rc := newStampExecutionFixture(t)
-	if _, err := executeStamp(&RequestContext{Ctx: ctx, Cmd: &CommandRequest{}, App: &renderapp.App{}}); err == nil {
+	if _, err := executeStamp(withAppServices(&RequestContext{Ctx: ctx, Cmd: &CommandRequest{}, App: &renderapp.App{}})); err == nil {
 		t.Fatal("expected missing stamp service error")
 	}
 	message, err := executeStamp(rc)
@@ -177,28 +177,28 @@ func testExecuteStampRequestPaths(t *testing.T) {
 
 func testResolveDirectStampPaths(t *testing.T) {
 	ctx, controller, app, _ := newStampExecutionFixture(t)
-	if _, ok, err := resolveDirectStampImage(ctx, nil, app, renderstamp.ListQuery{}); ok || err != nil {
+	if _, ok, err := resolveDirectStampImage(ctx, nil, NewRuntime(app).services.images, app.Assets, renderstamp.ListQuery{}); ok || err != nil {
 		t.Fatalf("nil direct resolver = %v %v", ok, err)
 	}
-	if _, ok, err := resolveDirectStampImage(ctx, controller, &renderapp.App{}, renderstamp.ListQuery{IDs: []int{1}}); ok || err != nil {
+	if _, ok, err := resolveDirectStampImage(ctx, controller, NewRuntime(&renderapp.App{}).services.images, nil, renderstamp.ListQuery{IDs: []int{1}}); ok || err != nil {
 		t.Fatalf("empty base URL direct resolver = %v %v", ok, err)
 	}
-	if _, ok, err := resolveDirectStampImage(ctx, controller, app, renderstamp.ListQuery{All: true, IDs: []int{1}}); ok || err != nil {
+	if _, ok, err := resolveDirectStampImage(ctx, controller, NewRuntime(app).services.images, app.Assets, renderstamp.ListQuery{All: true, IDs: []int{1}}); ok || err != nil {
 		t.Fatalf("all direct resolver = %v %v", ok, err)
 	}
-	if _, ok, err := resolveDirectStampImage(ctx, controller, app, renderstamp.ListQuery{IDs: []int{99}}); !ok || err == nil {
+	if _, ok, err := resolveDirectStampImage(ctx, controller, NewRuntime(app).services.images, app.Assets, renderstamp.ListQuery{IDs: []int{99}}); !ok || err == nil {
 		t.Fatalf("missing direct stamp = %v %v", ok, err)
 	}
 }
 
 func TestSKModeDispatchWithoutExternalServices(t *testing.T) {
 	controller := rendersk.NewController(nil)
-	rc := &RequestContext{
+	rc := withAppServices(&RequestContext{
 		Ctx:       context.Background(),
 		Cmd:       &CommandRequest{Region: "jp"},
 		App:       &renderapp.App{},
 		RegionStr: "jp",
-	}
+	})
 	for _, mode := range []string{
 		"sk-line", "sk-query", "sk-check-room", "sk-csb", "sk-speed", "sk-daily-speed",
 		"sk-player-trace", "sk-rank-trace", "sk-predict", "sk-winrate",
@@ -229,6 +229,7 @@ func TestSKModeDispatchWithoutExternalServices(t *testing.T) {
 		t.Fatal("expected nil SK context error")
 	}
 	rc.App = &renderapp.App{SK: controller}
+	withAppServices(rc)
 	rc.Cmd.Mode = "sk-line"
 	if _, err := executeSK(rc); err == nil {
 		t.Fatal("expected SK drawing error")

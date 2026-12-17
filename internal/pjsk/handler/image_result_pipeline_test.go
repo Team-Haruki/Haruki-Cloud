@@ -89,7 +89,7 @@ func TestStampPagesPreserveArtifacts(t *testing.T) {
 func TestCommandHelpPreservesArtifactWithoutImageStore(t *testing.T) {
 	app, _ := newExecutionCoverageApp(t)
 	want := configureHandlerArtifactHit(t, app)
-	message, err := commandHelpMessage(t.Context(), &CommandRequest{CommandPath: "music/list"}, app)
+	message, err := NewRuntime(app).services.help.commandHelpMessage(t.Context(), &CommandRequest{CommandPath: "music/list"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestCommandHelpPreservesArtifactWithoutImageStore(t *testing.T) {
 }
 
 func TestMysekaiImageResultPreservesArtifactAndContext(t *testing.T) {
-	rc := &RequestContext{Ctx: t.Context(), App: &renderapp.App{ImageHosts: urlhost.Single("https://ic.example")}}
+	rc := withAppServices(&RequestContext{Ctx: t.Context(), App: &renderapp.App{ImageHosts: urlhost.Single("https://ic.example")}})
 	image := drawing.ImageArtifact(&drawing.ArtifactRef{CDNPath: "pjsk/mysekai.png"})
 	message, err := mysekaiRenderedImageResult(rc, image, nil)
 	if err != nil || imageSegmentFile(t, message) != "https://ic.example/pjsk/mysekai.png" {
@@ -120,7 +120,7 @@ func TestRenderedImageMessageStoresByteResult(t *testing.T) {
 	root := t.TempDir()
 	app := &renderapp.App{ImageCache: imagecache.New("https://ic.example", root)}
 	t.Cleanup(func() { _ = app.ImageCache.Close() })
-	rc := &RequestContext{Ctx: t.Context(), App: app}
+	rc := withAppServices(&RequestContext{Ctx: t.Context(), App: app})
 	message, err := rc.RenderedImageMessage(drawing.ImageBytes([]byte("rendered-image")))
 	if err != nil {
 		t.Fatal(err)

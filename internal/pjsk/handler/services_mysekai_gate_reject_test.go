@@ -32,8 +32,9 @@ func rejectionText(t *testing.T, message onebot11.Message) string {
 }
 
 func TestRejectCNMySekaiWithoutTrackingStillNotifies(t *testing.T) {
-	for _, rc := range []*RequestContext{nil, {Ctx: context.Background(), App: &renderapp.App{}, Cmd: &CommandRequest{RequesterPlatform: "qq", RequesterUserID: "1"}}} {
-		msg, err := rejectCNMySekai(rc)
+	gate := NewRuntime(&renderapp.App{}).services.mysekaiGate
+	for _, rc := range []*RequestContext{nil, newTestRequestContext(context.Background(), &CommandRequest{RequesterPlatform: "qq", RequesterUserID: "1"})} {
+		msg, err := gate.reject(rc)
 		if err != nil || rejectionText(t, msg) != cnMySekaiNotice() {
 			t.Fatalf("message = %+v, %v", msg, err)
 		}

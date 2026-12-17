@@ -280,8 +280,8 @@ func executeMySekaiDeck(rc *RequestContext) (onebot11.Message, error) {
 	}
 	mergeParams(rc.Cmd.Params, &combined)
 	regionStr := regionWithDefault(rc.Cmd.Region)
-	if !isMySekaiDeckRegionAllowed(rc.App, rc.Cmd, regionStr) {
-		return rejectCNMySekai(rc)
+	if !rc.svc().mysekaiGate.isDeckRegionAllowed(rc.Cmd, regionStr) {
+		return rc.svc().mysekaiGate.reject(rc)
 	}
 	query := deck.AutoQuery{Region: regionStr, RecommendType: "mysekai"}
 	mergeParams(combined.Deck, &query)
@@ -309,8 +309,8 @@ func executeTargetMySekaiDeck(rc *RequestContext, query deck.AutoQuery, params u
 		return nil, err
 	}
 	regionStr = resolvedTargetRegion(regionStr, target)
-	if !isMySekaiDeckRegionAllowed(rc.App, rc.Cmd, regionStr) {
-		return rejectCNMySekai(rc)
+	if !rc.svc().mysekaiGate.isDeckRegionAllowed(rc.Cmd, regionStr) {
+		return rc.svc().mysekaiGate.reject(rc)
 	}
 	platform, platformUserID := platformCredentials(params)
 	targetSnapshot, err := resolveTargetSnapshotWithError(rc.Ctx, rc.App, regionStr, platform, platformUserID, target.PJSKUserID, false)

@@ -67,7 +67,7 @@ func testCommandHelpAliasFallbacks(t *testing.T) {
 	if got := withGeneratedHelpSections(i18n.DefaultLocale, "body", ""); got != "body" || missingCommandHelpAliases("body", "") != nil || commandHelpAliases("") != nil {
 		t.Fatal("empty alias section mismatch")
 	}
-	if message, err := commandHelpMessage(context.Background(), nil, nil); err != nil || len(message) != 1 {
+	if message, err := NewRuntime(nil).services.help.commandHelpMessage(context.Background(), nil); err != nil || len(message) != 1 {
 		t.Fatalf("generic text help = %#v, %v", message, err)
 	}
 }

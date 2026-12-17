@@ -48,7 +48,7 @@ func executeInventory(rc *RequestContext) (onebot11.Message, error) {
 	params := inventoryListParams{}
 	mergeParams(rc.Cmd.Params, &params)
 	if rc.Region == renderregion.CN && params.Filter == renderinventory.FilterMysekai {
-		return rejectCNMySekai(rc)
+		return rc.svc().mysekaiGate.reject(rc)
 	}
 	if err := validateInventoryFilterForRegion(rc.Region, params.Filter); err != nil {
 		return nil, err

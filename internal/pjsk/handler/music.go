@@ -553,7 +553,7 @@ func executeMusicCover(rc *RequestContext, musicCtrl *rendermusic.Controller) (o
 	if err != nil {
 		return nil, err
 	}
-	image, err := assetImageMessage(rc.Ctx, result.JacketPath, rc.App, BotModulePJSK)
+	image, err := rc.svc().images.assetImageMessage(rc.Ctx, result.JacketPath, rc.Assets(), BotModulePJSK)
 	if err != nil {
 		return nil, err
 	}
@@ -589,7 +589,7 @@ func executeMusicBPM(rc *RequestContext, musicCtrl *rendermusic.Controller) (one
 func renderMusicBPMDetailMessage(rc *RequestContext, result *rendermusic.BPMResult) onebot11.Message {
 	message := onebot11.Message{}
 	if result != nil && strings.TrimSpace(result.JacketPath) != "" {
-		if image, err := assetImageMessage(rc.Ctx, result.JacketPath, rc.App, BotModulePJSK); err == nil {
+		if image, err := rc.svc().images.assetImageMessage(rc.Ctx, result.JacketPath, rc.Assets(), BotModulePJSK); err == nil {
 			message = append(message, image...)
 		}
 	}

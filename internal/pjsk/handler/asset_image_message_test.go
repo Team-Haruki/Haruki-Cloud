@@ -31,6 +31,16 @@ func imageSegmentFile(t *testing.T, message onebot11.Message) string {
 	return data.File
 }
 
+// testAssetImageMessage runs the image service of NewRuntime(app) with the
+// App's asset helper as the request-bound one.
+func testAssetImageMessage(ctx context.Context, path string, app *renderapp.App, group string) (onebot11.Message, error) {
+	var requestAssets *assets.AssetHelper
+	if app != nil {
+		requestAssets = app.Assets
+	}
+	return NewRuntime(app).services.images.assetImageMessage(ctx, path, requestAssets, group)
+}
+
 func TestAssetImageMessageUsesPublicAssetURL(t *testing.T) {
 	hosts, err := urlhost.FromList([]string{"https://assets-cn09.example/", "https://assets-cn01.example"}, urlhost.Options{})
 	if err != nil {
@@ -40,7 +50,7 @@ func TestAssetImageMessageUsesPublicAssetURL(t *testing.T) {
 	ctx := context.Background()
 	seen := map[string]bool{}
 	for range 2 {
-		message, err := assetImageMessage(ctx, "/srv/assets/jp-assets/startapp/music/jacket/j/j.png", app, BotModulePJSK)
+		message, err := testAssetImageMessage(ctx, "/srv/assets/jp-assets/startapp/music/jacket/j/j.png", app, BotModulePJSK)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -49,17 +59,17 @@ func TestAssetImageMessageUsesPublicAssetURL(t *testing.T) {
 	if !seen["https://assets-cn09.example/jp-assets/startapp/music/jacket/j/j.png"] || !seen["https://assets-cn01.example/jp-assets/startapp/music/jacket/j/j.png"] {
 		t.Fatalf("host rotation urls = %v", seen)
 	}
-	if _, err := assetImageMessage(ctx, "../etc/passwd", app, BotModulePJSK); err == nil {
+	if _, err := testAssetImageMessage(ctx, "../etc/passwd", app, BotModulePJSK); err == nil {
 		t.Fatal("traversal path must be rejected")
 	}
-	message, err := assetImageMessage(ctx, "https://cdn.example/x.png", nil, BotModulePJSK)
+	message, err := testAssetImageMessage(ctx, "https://cdn.example/x.png", nil, BotModulePJSK)
 	if err != nil || imageSegmentFile(t, message) != "https://cdn.example/x.png" {
 		t.Fatalf("passthrough = %+v, %v", message, err)
 	}
-	if _, err := assetImageMessage(ctx, "asset/jp-assets/x.png", nil, BotModulePJSK); err == nil {
+	if _, err := testAssetImageMessage(ctx, "asset/jp-assets/x.png", nil, BotModulePJSK); err == nil {
 		t.Fatal("nil app must fail")
 	}
-	if _, err := assetImageMessage(ctx, " ", app, BotModulePJSK); err == nil {
+	if _, err := testAssetImageMessage(ctx, " ", app, BotModulePJSK); err == nil {
 		t.Fatal("empty path must fail")
 	}
 }
@@ -72,11 +82,11 @@ func TestAssetImageMessageReadsBytesThroughReader(t *testing.T) {
 		AssetReader: assets.NewAssetReader(nil, memory),
 		ImageCache:  imagecache.New("https://image-cache.test", t.TempDir()),
 	}
-	message, err := assetImageMessage(ctx, "asset/jp-assets/startapp/stamp/a/a.png", app, BotModulePJSK)
+	message, err := testAssetImageMessage(ctx, "asset/jp-assets/startapp/stamp/a/a.png", app, BotModulePJSK)
 	if err != nil || !strings.HasPrefix(imageSegmentFile(t, message), "https://image-cache.test/") {
 		t.Fatalf("store bytes message = %+v, %v", message, err)
 	}
-	if _, err := assetImageMessage(ctx, "asset/jp-assets/startapp/stamp/b/b.png", app, BotModulePJSK); !errors.Is(err, storage.ErrNotExist) {
+	if _, err := testAssetImageMessage(ctx, "asset/jp-assets/startapp/stamp/b/b.png", app, BotModulePJSK); !errors.Is(err, storage.ErrNotExist) {
 		t.Fatalf("store miss = %v", err)
 	}
 
@@ -90,7 +100,7 @@ func TestAssetImageMessageReadsBytesThroughReader(t *testing.T) {
 	}
 	legacy := &renderapp.App{Assets: assets.NewAssetHelper(root, nil), ImageCache: imagecache.New("https://image-cache.test", t.TempDir())}
 	for _, path := range []string{full, "asset/jp-assets/startapp/stamp/c/c.png"} {
-		if _, err := assetImageMessage(ctx, path, legacy, BotModulePJSK); err != nil {
+		if _, err := testAssetImageMessage(ctx, path, legacy, BotModulePJSK); err != nil {
 			t.Fatalf("legacy read %q: %v", path, err)
 		}
 	}
@@ -122,7 +132,7 @@ func TestResolveDirectStampImageUsesStartappURL(t *testing.T) {
 	if err != nil || req == nil || len(req.Stamps) != 1 || req.Stamps[0].ImagePath != "stamp/stamp_a/stamp_a.png" {
 		t.Fatalf("drawing request = %+v, %v", req, err)
 	}
-	message, ok, err := resolveDirectStampImage(ctx, controller, app, renderstamp.ListQuery{IDs: []int{1}, Region: renderregion.JP})
+	message, ok, err := resolveDirectStampImage(ctx, controller, NewRuntime(app).services.images, app.Assets, renderstamp.ListQuery{IDs: []int{1}, Region: renderregion.JP})
 	if !ok || err != nil {
 		t.Fatalf("direct stamp = %v %v", ok, err)
 	}

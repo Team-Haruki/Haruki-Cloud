@@ -315,7 +315,7 @@ func executeCardImages(rc *RequestContext, cardCtrl *card.Controller) (onebot11.
 	}
 	message := make(onebot11.Message, 0, len(result.Paths))
 	for _, path := range result.Paths {
-		image, imageErr := assetImageMessage(rc.Ctx, path, rc.App, BotModulePJSK)
+		image, imageErr := rc.svc().images.assetImageMessage(rc.Ctx, path, rc.Assets(), BotModulePJSK)
 		if imageErr != nil {
 			return nil, imageErr
 		}

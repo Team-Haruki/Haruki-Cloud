@@ -97,7 +97,7 @@ func TestInventoryParsingAndExecutionGuards(t *testing.T) {
 		testutil.RequireArgs(t, !(err == nil), "nil inventory runtime unexpectedly succeeded")
 	}
 
-	rc := &RequestContext{Ctx: context.Background(), App: &renderapp.App{}, Cmd: &CommandRequest{Mode: "inventory-list"}}
+	rc := withAppServices(&RequestContext{Ctx: context.Background(), App: &renderapp.App{}, Cmd: &CommandRequest{Mode: "inventory-list"}})
 	{
 		_, err := executeInventory(rc)
 		testutil.RequireArgs(t, !(err == nil), "missing inventory controller unexpectedly succeeded")
@@ -135,16 +135,16 @@ func TestInventoryParsingAndExecutionGuards(t *testing.T) {
 }
 
 func TestCostumeRequestHelpersAndExecutionGuards(t *testing.T) {
-	rc := &RequestContext{Ctx: context.Background(), App: &renderapp.App{}, Cmd: &CommandRequest{Mode: "costume-list"}}
+	rc := newTestRequestContext(context.Background(), &CommandRequest{Mode: "costume-list"})
 	{
-		_, err := executeCostume(rc)
+		_, err := newCostumeFamily(costumeDeps{}).executeCostume(rc)
 		testutil.RequireArgs(t, !(err == nil), "missing costume controller unexpectedly succeeded")
 	}
 
-	rc.App.Costumes = rendercostume.NewController(nil, nil, nil)
+	family := newCostumeFamily(costumeDeps{costumes: rendercostume.NewController(nil, nil, nil)})
 	rc.Cmd.Mode = "wrong"
 	{
-		_, err := executeCostume(rc)
+		_, err := family.executeCostume(rc)
 		testutil.RequireArgs(t, !(err == nil), "invalid costume mode unexpectedly succeeded")
 	}
 
@@ -366,7 +366,7 @@ func TestEducationAndMiscPureHelpersAndGuards(t *testing.T) {
 		testutil.Require(t, !(request.Mode != "misc-birthday"), "birthday request = %+v, %v", request, err)
 	}
 
-	miscRC := &RequestContext{Ctx: context.Background(), App: &renderapp.App{Misc: rendermisc.NewController(nil)}, Cmd: &CommandRequest{Mode: "wrong"}}
+	miscRC := withAppServices(&RequestContext{Ctx: context.Background(), App: &renderapp.App{Misc: rendermisc.NewController(nil)}, Cmd: &CommandRequest{Mode: "wrong"}})
 	{
 		_, err := executeMisc(miscRC)
 		testutil.RequireArgs(t, !(err == nil), "invalid misc mode unexpectedly succeeded")
@@ -378,7 +378,7 @@ func TestEducationAndMiscPureHelpersAndGuards(t *testing.T) {
 	}
 	{
 
-		_, err := executeMysekaiHousingSK(&RequestContext{App: &renderapp.App{}}, "jp")
+		_, err := executeMysekaiHousingSK(withAppServices(&RequestContext{App: &renderapp.App{}}), "jp")
 		testutil.RequireArgs(t, !(err == nil), "missing MySekai controller unexpectedly succeeded")
 	}
 

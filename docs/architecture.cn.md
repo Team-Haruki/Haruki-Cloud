@@ -812,7 +812,7 @@ internal/pjsk/handler/            # PJSK 功能命令（已扁平化，无子包
 ├── wire.go                       # NewRuntime：由 *renderapp.App 装配 Runtime 的共享请求服务与命令族
 ├── command_runtime.go            # Runtime / requestServices / commandFamilies 与 bindFamily
 ├── services_*.go                 # 共享请求服务（images 出图、help 帮助、mysekai_gate 国服烤森策略、targets 绑定/目标/默认区服、preferences 时区/谱面样式/SK 样式/难度、sekai_profiles SekaiAPI 个人信息抓取、snapshots 请求快照链与头像框、public_profiles 公开个人信息名片、characters 角色/World Link/角色名解析）
-├── *_family.go                   # 命令族（alias、card、costume、education、gacha、inventory、misc、moderation、music（含 chart.go 谱面预览）、profile（profile_family.go 与 profile_settings.go、profile_bg.go、profile_custom_profile_card.go、arrest.go 的执行器：资料卡、绑定、设置、背景、自定义资料卡、逮捕、抓包状态）、score、stamp、vlive）：xFamily + xDeps + newXFamily，执行器为方法
+├── *_family.go                   # 命令族（alias、card、costume、education、gacha、inventory、misc、moderation、music（含 chart.go 谱面预览）、mysekai（mysekai_family.go 与 mysekai.go、mysekai_convert.go、mysekai_housing.go、profile_info_panel.go 的执行器：烤森各指令、合成表、家园评比、个人信息面板与 Suite 信息面板，两者互相分发；mysekai_data.go 为该族私有的 mysekaiData，解析烤森渲染上下文；`Runtime.RenderMySekaiMap` 供生日监听渲染地图）、profile（profile_family.go 与 profile_settings.go、profile_bg.go、profile_custom_profile_card.go、arrest.go 的执行器：资料卡、绑定、设置、背景、自定义资料卡、逮捕、抓包状态）、score、stamp、vlive）：xFamily + xDeps + newXFamily，执行器为方法
 ├── context.go                    # Event, Context 接口, HandlerContext
 ├── runtime.go                    # 运行时装配
 ├── messages.go                   # 消息构建辅助
@@ -821,9 +821,9 @@ internal/pjsk/handler/            # PJSK 功能命令（已扁平化，无子包
 ├── deck_*.go                     # 组卡相关（builder, config, extractor, helpers, types 等）
 ├── sk_*.go                       # 冲榜相关（params, parse）
 ├── score_*.go                    # 分数相关（board_params 等）
-├── profile_*.go                  # Profile 相关（settings, bg, custom_profile_card, info_panel）
-├── mysekai_*.go                  # MySekai 相关（parse 等）
-├── resolver_*.go                 # 各类解析器（profiles 的请求侧入口、mysekai、worldbloom 等）
+├── profile_*.go                  # Profile 相关（settings, bg, custom_profile_card；info_panel 属 MySekai 命令族）
+├── mysekai_*.go                  # MySekai 相关（parse、shop、messages、data 等）
+├── resolver_*.go                 # 各类解析器（profiles 的请求侧入口、worldbloom 等）
 └── *_test.go                     # 测试文件
 ```
 

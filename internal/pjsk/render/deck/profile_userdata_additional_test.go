@@ -648,9 +648,6 @@ func assertPreparedEmptyMerges(t *testing.T) {
 	if got, err := mergePreparedUserHonors(nil, nil); err != nil || len(got) != 0 {
 		t.Fatalf("empty merged honors = %#v, %v", got, err)
 	}
-	if got, err := mergePreparedUserProfileHonors(nil, nil); err != nil || len(got) != 0 {
-		t.Fatalf("empty merged profile honors = %#v, %v", got, err)
-	}
 }
 
 func assertPreparedCardComparison(t *testing.T) {

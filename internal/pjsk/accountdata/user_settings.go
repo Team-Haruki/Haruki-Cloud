@@ -25,11 +25,13 @@ func NewUserSettingsStore(db *pjskdb.Client) *UserSettingsStore {
 }
 
 // Get has the semantics of GetUserSettings. A nil store behaves like a nil db.
+// Inside a request account scope (WithRequestAccounts) the row is read once
+// per request; the result is always the caller's own copy.
 func (s *UserSettingsStore) Get(ctx context.Context, harukiUserID int) (*pjskschema.UserSettings, error) {
 	if s == nil {
 		return GetUserSettings(ctx, nil, harukiUserID)
 	}
-	return GetUserSettings(ctx, s.db, harukiUserID)
+	return requestUserSettings(ctx, s.db, harukiUserID)
 }
 
 // GetUserSettings returns the UserSettings JSONB for the given haruki user.
@@ -70,6 +72,7 @@ func UpsertUserSettings(ctx context.Context, db *pjskdb.Client, harukiUserID int
 	if settings == nil {
 		return nil
 	}
+	defer invalidateRequestAccounts(ctx)
 
 	existing, err := db.UserPreference.
 		Query().
@@ -103,6 +106,7 @@ func IncrNoncompliantBGCount(ctx context.Context, db *pjskdb.Client, harukiUserI
 		return 0, errors.New("pjsk: invalid haruki_user_id")
 	}
 
+	defer invalidateRequestAccounts(ctx)
 	settings := &pjskschema.UserSettings{}
 	if existing, err := GetUserSettings(ctx, db, harukiUserID); err == nil && existing != nil {
 		settings = existing
@@ -132,6 +136,8 @@ func (s *BindingService) GetUserSettings(ctx context.Context, platform, platform
 }
 
 func (s *BindingService) UpsertUserSettings(ctx context.Context, platform, platformUserID string, settings *pjskschema.UserSettings) (int, error) {
+	ctx, done := beginAccountWrite(ctx)
+	defer done()
 	if s == nil || s.pjskDB == nil || s.identity == nil {
 		return 0, ErrBindingServiceUnavailable
 	}

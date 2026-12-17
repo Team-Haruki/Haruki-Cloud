@@ -13,6 +13,7 @@ import (
 	json "haruki-cloud/internal/jsonutil"
 	"haruki-cloud/internal/pjsk/accountdata"
 	renderregion "haruki-cloud/internal/pjsk/region"
+	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/internal/testutil"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -80,6 +81,8 @@ type fakePrivateDataClient struct {
 	// profile in effect for each whole-Suite read.
 	suiteProfile  string
 	suiteProfiles []string
+	// packBodies makes the Body reads hand over zstd-encoded bodies too.
+	packBodies bool
 }
 
 func (f *fakePrivateDataClient) SuiteProfile() string { return f.suiteProfile }
@@ -164,6 +167,28 @@ func (f *fakePrivateDataClient) GetMySekaiDataConditionalContext(ctx context.Con
 	}
 	f.mysekaiCalls = append(f.mysekaiCalls, server+":"+platform+":"+platformUserID)
 	return append([]byte(nil), f.mysekaiJSON...), false, nil
+}
+
+// Body variants serve the provider; with packBodies set they also hand over
+// each body zstd-encoded, as the Toolbox client does for zstd responses.
+func (f *fakePrivateDataClient) GetSuiteDataBodyConditionalContext(ctx context.Context, server string, uid int64, platform, platformUserID string, knownUploadTime int64) (sekaiapi.PrivateDataBody, bool, error) {
+	return f.body(f.GetSuiteDataConditionalContext(ctx, server, uid, platform, platformUserID, knownUploadTime))
+}
+
+func (f *fakePrivateDataClient) GetSuiteDataFieldsBodyConditionalContext(ctx context.Context, server string, uid int64, platform, requester string, known int64, fields []string) (sekaiapi.PrivateDataBody, bool, error) {
+	return f.body(f.GetSuiteDataFieldsConditionalContext(ctx, server, uid, platform, requester, known, fields))
+}
+
+func (f *fakePrivateDataClient) GetMySekaiDataBodyConditionalContext(ctx context.Context, server string, uid int64, platform, platformUserID string, knownUploadTime int64) (sekaiapi.PrivateDataBody, bool, error) {
+	return f.body(f.GetMySekaiDataConditionalContext(ctx, server, uid, platform, platformUserID, knownUploadTime))
+}
+
+func (f *fakePrivateDataClient) body(data []byte, notModified bool, err error) (sekaiapi.PrivateDataBody, bool, error) {
+	body := sekaiapi.PrivateDataBody{Data: data}
+	if f.packBodies && len(data) > 0 {
+		body.Packed = zstdEncode(data)
+	}
+	return body, notModified, err
 }
 
 type snapshotFactoryFunc func(context.Context, BuildInput) (Snapshot, error)

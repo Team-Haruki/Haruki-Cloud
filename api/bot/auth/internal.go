@@ -77,6 +77,9 @@ func (h *InternalHandler) VerifySession(c fiber.Ctx) error {
 		Where(user.BotIDEQ(botID)).
 		Only(ctx)
 	if err != nil {
+		if ent.IsNotFound(err) {
+			botRowChanged(h.svc.botRows, botID)
+		}
 		return api.JSONResponse(c, fiber.StatusOK, api.ResponseOK, InternalVerifyResponse{Valid: false})
 	}
 	banned, err := ownerIsGloballyBanned(ctx, h.svc.globalBanChecker, u.OwnerUserID)
@@ -97,6 +100,7 @@ func (h *InternalHandler) VerifySession(c fiber.Ctx) error {
 func registerInternalRoutes(app *fiber.App, dbClient *ent.Client, redisClient *redis.Client, opts BotAuthOptions) {
 	svc := NewInternalService(dbClient, redisClient).
 		WithGlobalBanChecker(opts.BanChecker).
+		WithBotRowCache(opts.BotRows).
 		WithSessionSignToken(opts.SessionSignToken)
 	if opts.BuildPolicy != nil {
 		svc = svc.WithSessionPolicy(opts.BuildPolicy, opts.Security)

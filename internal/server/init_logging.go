@@ -45,6 +45,8 @@ func setupLogging() io.Writer {
 	mainLogFileHandle = nil
 	mainLogAsyncWriter = nil
 	commandLogAsyncWriter = nil
+	observeLogWriter(logWriterMain, nil)
+	observeLogWriter(logWriterCommand, nil)
 
 	if harukiConfig.Cfg.Backend.MainLogFile != "" {
 		logFile, err := harukiLogger.OpenLogFile(harukiConfig.Cfg.Backend.MainLogFile)
@@ -62,6 +64,8 @@ func setupLogging() io.Writer {
 		commandLogQueueCapacity,
 		reliableLogOverflowWriter,
 	)
+	observeLogWriter(logWriterMain, mainLogAsyncWriter)
+	observeLogWriter(logWriterCommand, commandLogAsyncWriter)
 	harukiLogger.SetGlobalLogLevel(harukiConfig.Cfg.Backend.LogLevel)
 	harukiLogger.SetGlobalFileWriter(mainLogAsyncWriter)
 	harukiLogger.SetCommandWriter(commandLogAsyncWriter)
@@ -88,6 +92,7 @@ func flushMainLogWriters(mainLogger *harukiLogger.Logger) bool {
 	if commandLogAsyncWriter != nil {
 		writer := commandLogAsyncWriter
 		commandLogAsyncWriter = nil
+		observeLogWriter(logWriterCommand, nil)
 		harukiLogger.SetCommandWriter(nil)
 		flushCount++
 		go func() { flushResults <- flushResult{sink: "command", err: writer.CloseContext(ctx)} }()
@@ -100,6 +105,7 @@ func flushMainLogWriters(mainLogger *harukiLogger.Logger) bool {
 		flushCount++
 		go func() { flushResults <- flushResult{sink: "main", err: writer.CloseContext(ctx)} }()
 		mainLogAsyncWriter = nil
+		observeLogWriter(logWriterMain, nil)
 	}
 	for range flushCount {
 		result := <-flushResults

@@ -37,15 +37,25 @@ func (r *Resolver) SetReadOnly(readOnly bool) {
 // If no matching record exists, a new user is inserted with a generated
 // 6-digit ID and the resolved ID is returned.
 func (r *Resolver) ResolveOrCreate(ctx context.Context, platform, userID string) (int, error) {
-	existing, found, err := r.lookup(ctx, platform, userID)
+	u, err := r.ResolveOrCreateUser(ctx, platform, userID)
 	if err != nil {
 		return 0, err
 	}
-	if found {
+	return u.ID, nil
+}
+
+// ResolveOrCreateUser is ResolveOrCreate returning the whole users row, so a
+// caller that also needs the ban fields reads the row once.
+func (r *Resolver) ResolveOrCreateUser(ctx context.Context, platform, userID string) (*usersdb.User, error) {
+	existing, err := r.lookup(ctx, platform, userID)
+	if err != nil {
+		return nil, err
+	}
+	if existing != nil {
 		return existing, nil
 	}
 	if err := cluster.EnsureWritable(r.readOnly); err != nil {
-		return 0, err
+		return nil, err
 	}
 
 	// User not found — generate a random 6-digit ID and create a record.
@@ -56,7 +66,7 @@ func (r *Resolver) ResolveOrCreate(ctx context.Context, platform, userID string)
 	for range maxCreateAttempts {
 		id, err := generateUserID()
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 		created, err := r.db.User.Create().
 			SetID(id).
@@ -64,39 +74,39 @@ func (r *Resolver) ResolveOrCreate(ctx context.Context, platform, userID string)
 			SetUserID(userID).
 			Save(ctx)
 		if err == nil {
-			return created.ID, nil
+			return created, nil
 		}
 		if !usersdb.IsConstraintError(err) {
-			return 0, err
+			return nil, err
 		}
-		existing, found, lookupErr := r.lookup(ctx, platform, userID)
+		existing, lookupErr := r.lookup(ctx, platform, userID)
 		if lookupErr != nil {
-			return 0, lookupErr
+			return nil, lookupErr
 		}
-		if found {
+		if existing != nil {
 			return existing, nil
 		}
 	}
 
-	return 0, errors.New("identity: failed to generate a unique user ID after retries")
+	return nil, errors.New("identity: failed to generate a unique user ID after retries")
 }
 
 // maxCreateAttempts bounds random-ID retries on primary-key collisions.
 const maxCreateAttempts = 5
 
-// lookup reads the user row by its natural key. found is false (with a nil
-// error) when no row exists yet.
-func (r *Resolver) lookup(ctx context.Context, platform, userID string) (int, bool, error) {
+// lookup reads the user row by its natural key. The row is nil (with a nil
+// error) when none exists yet.
+func (r *Resolver) lookup(ctx context.Context, platform, userID string) (*usersdb.User, error) {
 	u, err := r.db.User.Query().
 		Where(user.Platform(platform), user.UserID(userID)).
 		Only(ctx)
 	if err == nil {
-		return u.ID, true, nil
+		return u, nil
 	}
 	if usersdb.IsNotFound(err) {
-		return 0, false, nil
+		return nil, nil
 	}
-	return 0, false, err
+	return nil, err
 }
 
 // generateUserID returns a cryptographically random integer in [100000, 999999].

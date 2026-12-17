@@ -228,7 +228,7 @@ backend:                   # 服务基础配置
   write_timeout: "120s"              # 写响应的上限（handler 返回后才开始计时，长渲染不受影响）；不写或 "0s" = 默认 120s；events.embedded=true 时不设（SSE 长连接）
   idle_timeout: "180s"               # keep-alive 空闲上限；不写或 "0s" = 默认 180s（高于 Caddy 上游 2m 空闲超时）
 
-redis:                     # Redis 连接
+redis:                     # Redis 连接；连接池统计见诊断监听 /debug/vars 的 redis_pools
   addr: "localhost:6379"
 
 pjsk:                      # PJSK 数据库
@@ -300,6 +300,11 @@ sekai_api:                 # 上游 Sekai API 客户端
   backup_base_url: ""      # 备用入口节点（HARUKI_SEKAI_API_BACKUP_BASE_URL），只在未配置 targets 时生效：目标为 base_url 加这个备用目标
   targets: []              # name / base_url / concurrency / backup；backup: true 为备用目标，故障转移规则见下文“Sekai API 入口故障转移”
   retry: {}                # 重试策略（toolbox / tracker 同结构）：默认 max_retries 4、wait 1s、max_wait 2s、不设 budget、mode transient（即 3.7.18 及之前的行为）；任何 5xx 与传输错误（含客户端超时）都会重试，调用方取消不重试；本次重试可能抽到的最长退避（`min(max_wait, wait × 2^(n-1))`，n 为刚失败的第几次尝试；resty 在其上半区间带 jitter 取值）会越过调用方期限时不再重试，直接返回上游的答复；budget 为正时，下一次尝试可能晚于首个请求开始后 budget 才发出就不再重试；max_retries 为负关闭；mode: connect（可选，env HARUKI_*_RETRY_MODE）只重试未能连上上游的失败（拨号失败、连接被拒、未知主机、收到响应前连接被重置或 EOF）以及首次请求的 502/504（只重试一次），503（维护）、其他 5xx 与连接建立后的超时都不重试；未知 mode 启动失败
+  profile_cache:           # 公开 profile 进程内缓存（TTL 为 backend.api_cache_ttl，<= 0 整体关闭）；0 取默认，时长取负值关闭对应功能（max_entries <= 0 例外：仍取默认 4096）
+    max_entries: 4096      # LRU 容量（失败条目也计入）（HARUKI_SEKAI_API_PROFILE_CACHE_MAX_ENTRIES）
+    not_found_ttl: "30m"   # 缓存 404（玩家不存在）（HARUKI_SEKAI_API_PROFILE_CACHE_NOT_FOUND_TTL）
+    failure_ttl: "2m"      # 缓存传输失败 / 超时 / 5xx（含 503 维护），不超过 api_cache_ttl（HARUKI_SEKAI_API_PROFILE_CACHE_FAILURE_TTL）
+    soft_deadline: "1.5s"  # 有快照兜底的调用方最多等待这么久（HARUKI_SEKAI_API_PROFILE_CACHE_SOFT_DEADLINE）
 
 tracker:                   # SK Tracker 客户端
   base_url: ""
@@ -309,7 +314,9 @@ diagnostics:               # 可选的运维诊断监听（独立于公网 Fiber
   allow_non_loopback: false # 无鉴权；非 loopback 地址会被拒绝启动（记 ERROR，主服务照常运行），除非显式置 true
 ```
 
-`diagnostics` 的环境变量为 `HARUKI_DIAGNOSTICS_LISTEN_ADDR` / `HARUKI_DIAGNOSTICS_ALLOW_NON_LOOPBACK`。生产上在 `cloud.env` 里设 `HARUKI_DIAGNOSTICS_LISTEN_ADDR=127.0.0.1:6060`，然后 `docker exec haruki-cloud-v3 wget -qO- http://127.0.0.1:6060/debug/runtime`，或经 SSH 隧道用 `go tool pprof http://127.0.0.1:6060/debug/pprof/profile`。诊断监听随主服务一起优雅关闭。仓库内 `docker-compose.yml` 默认即为 `127.0.0.1:6060`（推荐的生产设置，设为空字符串可关闭）；`/debug/vars` 另含 `db_pools`（各连接池的 open / in_use / idle / wait_count / max_idle_closed 等）、`access_log_probes_suppressed` 与 `image_cache_gc`（图片缓存 GC 的累计回收计数与字节）。
+`diagnostics` 的环境变量为 `HARUKI_DIAGNOSTICS_LISTEN_ADDR` / `HARUKI_DIAGNOSTICS_ALLOW_NON_LOOPBACK`。生产上在 `cloud.env` 里设 `HARUKI_DIAGNOSTICS_LISTEN_ADDR=127.0.0.1:6060`，然后 `docker exec haruki-cloud-v3 wget -qO- http://127.0.0.1:6060/debug/runtime`，或经 SSH 隧道用 `go tool pprof http://127.0.0.1:6060/debug/pprof/profile`。诊断监听随主服务一起优雅关闭。仓库内 `docker-compose.yml` 默认即为 `127.0.0.1:6060`（推荐的生产设置，设为空字符串可关闭）；`/debug/vars` 另含 `db_pools`（各连接池的 open / in_use / idle / wait_count / max_idle_closed 等）、`access_log_probes_suppressed`、`image_cache_gc`（图片缓存 GC 的累计回收计数与字节）、`log_writers` 与 `redis_pools`（共享 Redis 客户端 `main` 的 go-redis 连接池：`pool_size` / `total_conns` / `idle_conns` / `stale_conns` / `pending_requests` 与累计的 `hits` / `misses` / `timeouts` / `unusable` / `wait_count` / `wait_duration_ms`）。
+
+**异步日志写出。** 主日志、指令日志与单独文件的访问日志各经一个有界队列（`utils/logger.AsyncWriter`，容量 4096）写出，请求 goroutine 不做终端/文件 I/O。写出 goroutine 把队列里已经排着的记录按原顺序合成一次写（最多 64 条、64 KiB；单条超过 64 KiB 单独写），不为凑批等待，所以空闲时每条记录仍立即写出；一次写失败按一次 `write_errors` 计。队列满时同步写到 stderr（溢出，不丢记录）。关闭时先排空队列再返回（有 5 秒上限）。`/debug/vars` 的 `log_writers` 按 `main` / `command` / `access` 给出 `queued` / `capacity`（当前队列深度）、`writes` / `records_written`（批量效果）、`overflowed`、`overflow_wait_ms`（写日志的请求在溢出写上累计阻塞的时间）、`dropped` 与 `write_errors`；出现丢弃、溢出或写失败时另由 stderr 的 `async_log_sink_health` 记录汇报这些计数及队列深度。
 
 `docker-compose.yml` 还为 Cloud 容器设置 `sysctls: net.ipv4.tcp_slow_start_after_idle: "0"`：bridge 网络的容器有独立的 network namespace，不继承宿主机的该值；默认值 1 会让空闲超过一个 RTO 的长连接回到 10 个报文段的拥塞窗口，约 300 KB 的图片 PUT 或组卡 userdata 上传因此多耗约 5 个 RTT。修改需要重建容器。
 
@@ -611,7 +618,7 @@ Bot 客户端
        │  → CommandRequest.ApplyExplicitRegion(region)  （显式区服改写，含 ProfileMode 参数）
        │
        ▼ rt.Execute(ctx, resolved)  [command_executor.go；rt = BotRouteDeps.Commands，由 internal/server 以 handler.NewRuntime(renderApp) 构建一次]
-       │  → rt.prepare：请求者时区 → 封禁检查 → 默认区服 → 快照请求缓存 → 强制渲染 → RequestContext
+       │  → rt.prepare：请求账号作用域 → 请求者时区 → 封禁检查 → 默认区服 → 快照请求缓存 → 强制渲染 → RequestContext
        │  → 注册表条目经 bindFamily 选出命令族，调用 (*xFamily).executeY(rc)
        │  → 返回 onebot11.Message
        │
@@ -619,6 +626,10 @@ Bot 客户端
        │
        └─ 200 OK, JSON 包装的 OneBot11 message segments
 ```
+
+**请求账号作用域。** `rt.prepare` 一开始（`WithRequesterTimeZone` 内，生日订阅路由同样经过它）以 `accountdata.WithRequestAccounts` 在 ctx 上开一个请求级账号作用域。作用域内每个 IM 身份的 `AccountView`（users 行含封禁字段、全部绑定及其游戏账号、默认绑定）只读一次，user_preferences 每个 Haruki 用户只读一次；时区、封禁检查（`BanService.CheckBan` 直接用作用域里的 users 行）、默认区服、目标解析、`RequestContext.GetBinding` 与快照绑定解析（`ResolveUserBinding` / `ResolveUserBindingBySelector` / `List` / `UserSettingsStore.Get`）共用它，解析规则不变（先取该范围的默认绑定，否则按 `buildBindingList` 顺序取该区服第一个绑定；限时封禁在读取时判断是否过期；首次使用的身份照常 `ResolveOrCreate` 建行）。每次读取都构造新值（`Bg` 等指针是调用方自己的副本）。`accountdata` 内的写入（绑定、解绑、默认绑定、交换、可见性、验证、背景、用户设置、`Kill` / `Back`）在写入期间绕过作用域直接读库，结束后清空作用域，同一请求后续读取会看到写入结果；`pjsk_cn_mysekai_attempts` 的 CAS 路径不经作用域。没有作用域时（公开 API、后台任务）每次调用照旧读库。命令 trace 中 `account.view_load` / `account.view_hit` 与 `account.settings_load` / `account.settings_hit` 记录加载与命中。
+
+**Bot 主人封禁缓存。** `/pjsk/*` 与 `/command/manifests` 前的主人守卫调用 `BanService.BotOwnerBanned(ctx, botID, owner)`：按 bot_id 缓存（主人平台 / QQ、全局封禁状态含到期时间），TTL 30 秒，同一 bot 的并发查询经 singleflight 合并，最多约 2k 条；限时封禁在读取时判断到期；本进程的 `Kill` / `Back` 立即丢弃该主人的条目，`BanService.BotChanged(botID)` 丢弃该 bot 的条目（两者都以代次防止进行中的查询写回旧值）；等待中的请求在自身 ctx 取消时立即返回 `ctx.Err()`（共享查询继续并写入缓存），ctx 已取消的请求不发起查询。登录与 `/internal/bot/verify-session` 本身要读 bot 行，仍用不缓存的 `IsGloballyBanned`，并通过 `BotAuthOptions.BotRows` 调用 `BotChanged`：登录凭据校验通过或 bot 不存在时、verify-session 发现 bot 不存在时，丢弃该 bot 缓存的主人，因此重新分配的 bot 登录后立即按新主人判断。bot 不存在或查询失败不缓存。仍存在的跨进程滞后（最多 30 秒）：其它节点上的 `Kill` / `Back`、`scripts/provision_bot`（独立进程，创建 / 改绑 / 重置 bot）和手工 SQL 删除 bot 都无法通知本进程，期间已删除的 bot 仍可凭有效 session 通过主人守卫（而非 401 `bot_session_invalid`），改绑到新主人但尚未重新登录的 bot_id 仍按旧主人的封禁状态判断。trace 记录 `owner_ban.cache_hit` / `owner_ban.cache_load`。
 
 `api/bot/pjsk` 只做会话校验、解码、命令匹配与 replay 校验，然后转发：响应选举、请求守卫与共享结果编码在 `internal/bot/election`，命令级规则（显式区服改写 `ApplyExplicitRegion`、回复是否依赖执行者 `ResponseDependsOnExecutor`）是 handler 中 `CommandRequest` 的方法。生日订阅路由使用 `BotRouteDeps.Birthday` 中由 `internal/server` 每进程构建一次的订阅服务（Toolbox 版与纯 DB 版）与 HMES 公开地址。
 
@@ -645,10 +656,11 @@ Bot 的 `phase_stats` 表示互不重叠的顶层阶段，可与 `server_duratio
 | 环节 | operation 前缀或名称 |
 |---|---|
 | 请求与指令解析 | `request.*`、`command.context_build`、`command.match`、`command.parse` |
+| Bot 响应选举 | `response_election.redis_join`、`response_election.window_wait`、`response_election.result_wait`、`response_election.redis_decide`、`response_election.decide_skipped`（执行者窗口结束后等待自身发布、不轮询 decide 的时长）、`response_election.local_wakeup`（同进程本地唤醒次数）、`response_election.result_deserialize` |
 | 运行时与绑定 | `runtime.*`、`binding.*`、`target.resolve` |
-| 用户快照 | `snapshot.*`、`toolbox.http`、`toolbox.decompress`、`mysekai.snapshot_*` |
+| 用户快照 | `snapshot.*`、`toolbox.http`、`toolbox.decompress`、`toolbox.cache_miss_*`、`toolbox.negative_cache_hit`、`toolbox.frame*`、`mysekai.snapshot_*` |
 | 数据库与主数据等待 | `db.query`、`db.mutate`、`masterdata.cachefill_*`、`mysekai.provider_*`、`mysekai.masterdata_unavailable`（MySekai 某张 DB 表本次请求未能读到） |
-| 卡组与歌曲数据准备 | `deck.userdata_*`、`deck.music_meta_lookup`、`music.achievement_*` |
+| 卡组与歌曲数据准备 | `deck.userdata_*`、`deck.music_meta_lookup`、`music.achievement_*`、`music.detail_*`（歌曲详情载荷构建的分段：`resolve_source`、`query_parse`、`search`、`base_build`、`aliases`、`length`、`bpm`、`leaderboard`，均为包含式计时） |
 | 资源读取 | `asset.store_get`、`asset.read_file`、`asset.store_stat`、`asset.stat`、`asset.store_directory_wait` |
 | 绘图与图片结果 | `drawing.*`、`image.result_url`、`image.result_bytes`、`image.*` |
 | 公开查询缓存与响应 | `api.cache_*`、`api.data_fetch`、`response.*` |
@@ -702,6 +714,12 @@ Cloud 的处理：
 
 **节点故障转移。** 配置了多个 `drawing_targets` 时，一次渲染请求如果在目标节点上失败，且能证明该节点没有收到完整请求，就换一个节点重发一次同样的请求（只重发一次，请求上下文已取消或到期时不重发）。这类失败包括：没有拿到连接（拨号失败、连接被拒、DNS 或 TLS 握手失败），或请求还没写完连接就断开且没有收到任何响应字节。拿到连接后的超时、请求已完整发出后的断开，以及任何 HTTP 响应（包括 5xx 和 503）都不重发，因为节点可能已经处理了请求。失败的节点在 30 秒内被后续请求跳过（全部节点都在冷却时仍照常选一个），节点一旦有响应就恢复。第一个节点没有收到请求，所以不会写入任何对象；产物 key 按内容 hash 计算，重发也不会重复发布。trace 计数事件为 `drawing.failover`，`drawing.http` 每次尝试各计一次，WARN 日志 `drawing request failed` 带 `target`、`connection_failure`、`failover` 字段。
 
+**Sekai API 公开 profile 缓存。** `sekaiapi.ProfileCache` 由 `App.SekaiProfiles` 持有，键为 `region:userID`，按 LRU（`container/list`）淘汰，容量 `sekai_api.profile_cache.max_entries`（默认 4096），总字节另有 128 MiB 上限。并发查询同一个键共用一次上游请求（singleflight）；这次请求与调用方解耦，上限为 `config.HTTPClientTimeout`（10 秒），调用方放弃不会中止它。成功的 profile 缓存 `backend.api_cache_ttl`，缓存的是上游原始响应体（客户端已解码一次以确认是合法 profile，解码失败按坏响应返回且不缓存），不再把解码结果重新编码；每个调用方从这份字节各自解码出独立的响应；失败也会缓存：404（`ErrUserNotFound`）缓存 `not_found_ttl`（默认 30 分钟），传输失败、超时、5xx（含 503 维护）缓存 `failure_ttl`（默认 2 分钟，且不超过 `backend.api_cache_ttl`，失败不会比成功的 profile 留得更久；404 是稳定答复，`not_found_ttl` 不受此限），期间同一个键直接返回同一个错误值，调用方的判断与首次失败时一致；其他错误（4xx、解码失败）、调用方自身的取消，以及请求未发出上游就失败的情况（本地目标池排队到期、没有健康目标，`acquireTarget` 用 `requestNotSentError` 标记）不缓存，避免本地突发把正常用户的 profile 一并判为失败。查询选项 `sekaiapi.WithSoftDeadline(d)` 让调用方最多等待 d：到期返回 `sekaiapi.ErrProfileSoftTimeout`，共享请求在后台继续并写入缓存，下一条指令即可命中。`sekaiapi.WithSoftDeadlineAfterSibling(done, grace)` 用于与另一次请求并发的查询：软期限到期后仍等到 done 关闭再加 grace 才放弃。handler 中只有能用 suite 快照兜底的调用方使用软期限（`sekaiProfileFetcher.fetchWithFallback` / `fetchWait`，期限取 `ProfileCache.SoftDeadline()`，即 `soft_deadline`，默认 1.5 秒）：`RequestContext.GetPublicProfileResponse`（个人信息头卡、组卡等的记忆化 profile）、`publicProfiles.musicProfiles`、组卡的 `resolveDeckPublicProfileForTarget`。profile 与 suite 快照并发获取时（`warmSuiteAndPublicProfile`、组卡的 `resolveRenderProfileSnapshotAndPublic`），软期限额外等到快照完成后 200 毫秒（`profileSiblingGrace`）：命令本来就要等快照，提前放弃 profile 省不下时间。组卡带 `use_current_deck` 时 profile 不用软期限、等完整请求：当前队伍只有实时 profile 才有，快照里的可能已过期；`GetPublicProfileResponse` 软超时后 `resolveProfiles` 不再为同一账号重新请求 profile，直接走快照。需要实时 profile 且没有兜底的调用方（`/profile`、自定义名片、arrest、MySekai 的 profile 预取）仍等待完整请求（`sekaiProfileFetcher.fetch`）。trace 操作：`sekai.profile_cache_lookup`、`sekai.profile_cache_wait`、`sekai.profile_fetch`、`sekai.profile_decode`、`sekai.profile_cache_shared`，以及 `sekai.profile_neg_hit`（命中失败缓存）与 `sekai.profile_soft_timeout`（软期限到期、调用方走兜底）。为评估 stale-while-revalidate，缓存另有一份只存元数据的影子 LRU（每个键最近一次成功抓取的时间，不存 body；最多 4096 个键、6 小时内有效，过期键在查询时丢弃）：它不随缓存条目过期、淘汰或被失败条目覆盖而消失，每次未命中时若影子里有 6 小时内的成功抓取，按其年龄记 `sekai.profile_stale_available.lt5m` / `.lt30m` / `.lt1h` / `.lt6h`（trace 操作只有计数与耗时，年龄分桶写在名字里）。影子只用于统计，从不返回旧数据。
+
+**Toolbox 赞助头像框。** `playerframe.ToolboxPreferences`（`App` 组合根构建，由 profile 控制器持有）在确定账号的真实区服与 UID 后向 Toolbox `/api/private/game-frame/{server}/{uid}` 查询用户选择的头像框，键为 `server:uid`（不按请求者 QQ），最多 2048 条。同一账号的并发查询共用一次请求（singleflight）；该请求与调用方解耦（只保留日志属性），上限 1.5 秒，单个等待者取消不影响其他等待者。有头像框的答复缓存 `pjsk_render.sponsor_frame.cache_ttl`（默认 60 秒，也是更换、解绑、封禁、账号转移生效的最长延迟），无头像框（404 或 `frame: null`）缓存 `not_found_ttl`（默认 30 秒，不应超过 `cache_ttl`），失败（传输错误、超时、其他状态码、解码失败）只缓存 10 秒且不超过 `not_found_ttl`；失败时回落运营配置或游戏内头像框，不影响出图。env `HARUKI_PJSK_RENDER_SPONSOR_FRAME_{CACHE_TTL,NOT_FOUND_TTL}`。trace：`toolbox.frame`（调用方等待查询的时间，含共享等待）、`toolbox.frame_shared`、`toolbox.frame_cache_hit`、`toolbox.frame_wait_canceled`。
+
+**上游 HTTP 客户端日志。** Sekai / Toolbox / Tracker 的 resty 客户端不使用 resty 自带的日志行（它们以 `Get "http://.../api/tw/<游戏 ID>/profile": ...` 的形式带出请求 URL 与玩家 ID）：`restyLogAdapter` 丢弃含 URL 的 Warnf / Errorf 与全部 Debugf，其余（客户端配置类警告）以结构化字段 `resty_message` 输出。请求失败由 OnError / 重试钩子记录 `resty request failed` / `resty request retry`，字段 `error_type` 为剥掉 `*resty.ResponseError` 与 `*url.Error` 包装后的内层错误类型，另带 `timeout`（超时）与 `no_route`（未能连上上游，同故障转移的判定）。
+
 **Sekai API 入口故障转移。** `sekai_api` 有两个及以上目标时（`targets`，或 `base_url` 加 `backup_base_url`），客户端按目标名被动记录健康状态：一次调用明确无法到达该目标（拨号失败，包括 2 秒的连接超时；连接被拒；收到任何响应之前连接被重置或 EOF）时，该目标在 30 秒内被后续调用跳过，之后重新可选，一次成功的响应立即恢复。备用目标（`backup: true`）只在没有健康的非备用目标时才接流量；健康的非备用目标之间仍按最少在途、轮转、`concurrency` 分配。GET 遇到这类失败立即换下一个目标（每个目标每次调用最多试一次），还有其他目标可试时不在同一 URL 上重试这类失败，最后一个目标保留完整的 `retry` 策略；5xx 的同 URL 重试不变。连接建立之后的超时（等待响应、单次 5 秒超时、调用方期限）不标记下线、不转移，照旧在同一 URL 重试：游戏区服慢时备用入口转发主入口同样慢，多一跳没有意义。已接受的边界情况：请求写进一个已池化、但对端已静默失联的连接时只会超时，这一次不标记下线；重试会新建连接，命中连接超时后再标记下线并转移。Sekai API 客户端的连接（拨号）超时为 2 秒，其他传输参数不变。POST 不会在别的目标上重发（同一 URL 上仍按 `retry` 策略重试），但同样会标记目标下线。任何 HTTP 响应（包括 5xx 和表示游戏维护的 503）都不会标记下线或触发转移，因为备用入口在主入口存活时只是转发主入口，答复相同。全部目标都下线时仍按非备用优先的顺序尝试。调用方取消或到期不算目标故障。只有一个目标时行为与以前完全相同（不记录健康状态）。`upstream.Pool` 的其他使用者（Drawing、组卡服务）不受影响：`backup` 只对 `AcquireHealthy` 生效。trace 计数事件为 `sekai.failover`；目标下线时记一条 WARN `sekai api target marked down`，恢复时记一条 INFO `sekai api target recovered`，都只带目标名（`target`），不带 URL 或令牌。
 
 **GC。** `utils/imagecache.GC` 由应用生命周期管理，`gc_enabled` 默认关闭，`gc_dry_run` 默认开启。过期渲染索引的 DELETE 原子复核选取时的过期条件，避免删除已续期的行。物理对象回收另外受 `gc_object_delete_enabled` 控制，只有所有 Cloud 与 Drawing 写入者采用同一生命周期协议后才能开启。内容写入与回收按内容 hash 使用 PostgreSQL 事务锁；回收先提交索引退役与持久 outbox，再在新事务中复核引用并删除旧 generation 对象。删除失败的债务保存在数据库，重启后继续处理。保留策略有两层：按时间，未被渲染索引引用、`last_referenced_at` 早于 `gc_object_retention_days`（默认 30 天）的 garage 行；按容量，`gc_max_total_bytes`（默认 0 不设上限）超出时，再按最久未引用优先回收未被引用、且早于 `gc_size_cap_min_age`（默认 24 小时，最小 2 小时；客户端每小时最多刷新一次 `last_referenced_at`，实际保护时长为该值减 1 小时）的行。两层都不碰被 `render_cache_index` 引用的行与 `legacy_disk` 行。每周期汇总日志带 `retired_bytes` 等字节数，累计指标见 `/debug/vars` 的 `image_cache_gc`（细节见 `docs/storage-migration.cn.md` §3.2）。随机 generation key 使超时后晚到的旧 DELETE 无法命中新写入的对象。上传前独立提交意图记录，上传与索引成功后消费；进程崩溃或索引失败留下的意图可在期限后回收。
@@ -738,11 +756,17 @@ BPM 查询优先读发布端生成的区域索引，不在线下载整批 SUS。
 
 Toolbox 在内容变化时推进 `upload_time`，Cloud 沿用该值标识版本。原始数据缓存按区服、数据类型、游戏账号和 Suite 字段集共享；每个独立请求仍携带自己的平台身份向 Toolbox 发起条件读取，只有鉴权成功并确认版本未变后才复用数据。读取失败不会返回缓存中的私有数据。
 
-原始 JSON 在接收时复制为内部不可变 payload，并保存一次解析的 `upload_time`。请求缓存和构建缓存查询共享该 payload，热命中不再复制完整 JSON 或重新扫描时间戳。对外返回可修改字节的接口仍返回独立副本；Snapshot 工厂将输入 JSON 视为只读，现有模型访问器的复制约定保持不变。
+原始 JSON 在接收时成为内部不可变 payload，并保存一次解析的 `upload_time`。Toolbox 以 zstd 返回的响应体，原始数据缓存保存收到的压缩字节（`sekaiapi.PrivateDataBody.Packed`，约为解码后大小的 1/8～1/10），不再保存解码后的 JSON；未压缩的响应体按原样保存。命中压缩条目时只在真正需要 JSON 时解码（已构建 Snapshot 命中时不解码），同一 payload 在一条命令内最多解码一次，trace 记 `snapshot.raw_cache_decompress`；解码失败的条目被移除，本条命令随即替换请求缓存中的结果、不带 `upload_time` 重新完整读取一次（trace 记 `snapshot.raw_cache_corrupt_refetch`），命令照常出图。请求缓存和构建缓存查询共享该 payload，热命中不再复制完整 JSON 或重新扫描时间戳。对外返回可修改字节的接口仍返回独立副本；Snapshot 工厂将输入 JSON 视为只读，现有模型访问器的复制约定保持不变。
 
-构建缓存按区服、游戏账号、Suite 字段集与版本以及是否需要 MySekai 和其版本保存 Snapshot。同一键的并发构建通过 singleflight 合并，合并范围不包括绑定查询和 Toolbox 鉴权。等待者可独立取消；共享构建使用独立的 30 秒超时上下文，构建错误不进入缓存。需要 music meta 或缺少有效源版本时仍直接构建。原始数据和已构建 Snapshot 的容量、TTL 与淘汰边界保持原有配置。
+需要 MySekai 的解析在读取 Suite 之前就开始读取 MySekai（`mySekaiFetch`），两次 Toolbox 往返重叠。只有一种情况 MySekai 读取依赖 Suite：有可重新校验的已构建 Snapshot、且原始数据缓存里没有该账号的 MySekai 条目时，MySekai 要带上已构建 Snapshot 的 `upload_time` 做条件读取，而这只在 Suite 版本未变时成立；此时 MySekai 读取等 Suite 结果再发出，Suite 失败则不发。结果与顺序读取一致：Suite 失败（含空 Suite）时返回 Suite 的错误，并发 MySekai 读取的失败只记 debug 日志，WARN 仍每条命令一条；Suite 成功后才返回 MySekai 的错误。因此 Suite 失败而 MySekai 读取不依赖它时，MySekai 请求仍会发出（其结果照常进入原始数据缓存、请求缓存与拒绝缓存），解析在两者都结束后才返回。
 
-已构建的 Snapshot 在多个请求间共享，派生视图只计算一次：`RawValue` 第一次调用时扫描一遍原始 JSON，建立顶层字段到原字节片段的索引（不复制、不解码），之后按 key 直接取值并只复制该字段。只读取不修改的调用方（MySekai 时间检查与解码、曲目成就的嵌套回退、Deck 上传）通过 `snapshot.RawBytesView` 借用共享字节，不再复制整份文档；需要可修改副本时仍用 `RawBytes`。养成"队长次数"的调试摘要只在 debug 日志开启时才读取原始 JSON。
+构建缓存按区服、游戏账号、Suite 字段集与版本以及是否需要 MySekai 和其版本保存 Snapshot。同一键的并发构建通过 singleflight 合并，合并范围不包括绑定查询和 Toolbox 鉴权。等待者可独立取消；共享构建使用独立的 30 秒超时上下文，构建错误不进入缓存。需要 music meta 或缺少有效源版本时仍直接构建。
+
+两层缓存都按空闲 TTL 保留：原始数据条目在写入和经 Toolbox 确认未变（304）后被使用时刷新，构建缓存在写入和 `Get` 命中时刷新；读取失败不刷新。每次使用都经过条件读取校验，TTL 与容量只影响内存。边界由 `pjsk_render.user_snapshot.private_data_cache` 与 `built_cache` 配置（`max_bytes` / `max_entries` / `idle_ttl`，零或负值取默认；env `HARUKI_PJSK_RENDER_USER_SNAPSHOT_{PRIVATE_DATA,BUILT}_CACHE_{MAX_BYTES,MAX_ENTRIES,IDLE_TTL}`）：原始数据默认 384 MiB（按保存的压缩字节计）/ 50 000 条 / 6 小时，构建缓存默认 512 MiB（按源 JSON 1.3 倍估算）/ 2048 条 / 6 小时。原始数据缓存未命中时 trace 记录原因：`toolbox.cache_miss_new`（从未缓存或原因已遗忘）、`toolbox.cache_miss_expired`（空闲过期）、`toolbox.cache_miss_evicted`（容量淘汰）、`toolbox.cache_miss_corrupt`（压缩条目解码失败被移除），原因按键记忆，上限同 `max_entries`；每次写入在 debug 日志 `toolbox private data cached` 中带 `cache_entries` / `cache_bytes` / `cache_decoded_bytes`。
+
+Toolbox 对私有数据读取的拒绝答复（`ErrAccountBindingNotFound`、`ErrInvalidPlatformUser`、`ErrAccountOwnerBanned`）由 `snapshot.PrivateDataDenialCache` 短暂复用（`pjsk_render.user_snapshot.negative_cache_ttl`，默认 20 秒，负值关闭，env `HARUKI_PJSK_RENDER_USER_SNAPSHOT_NEGATIVE_CACHE_TTL`），Suite 快照与 MySekai 载荷两条路径共用。键是完整请求身份：请求者平台与平台用户 ID、区服、数据类型、游戏账号、字段集与 profile，从不只按游戏账号——Toolbox 先校验请求者授权再判断数据是否存在，一个请求者得到的答复不能用于另一个请求者。`ErrGameDataNotFound`（未上传数据）不缓存：用户上传后会立即重试。传输错误、超时、其他上游错误与本地错误也不缓存。命中时不发请求，trace 记 `toolbox.negative_cache_hit`。读取失败的 WARN `toolbox private data fetch failed` 每次真实读取只记一次，带 `error_kind`（上游分类如 `data_not_uploaded` / `access_denied`，或 `canceled` / `deadline` / `local`）；同一命令复用请求缓存里已失败的结果、或命中拒绝缓存时降为 debug。
+
+已构建的 Snapshot 在多个请求间共享，派生视图只计算一次：`RawValue` 第一次调用时扫描一遍原始 JSON，建立顶层字段到原字节片段的索引（不复制、不解码），之后按 key 直接取值并只复制该字段。只读取不修改的调用方（MySekai 时间检查与解码、曲目成就的嵌套回退、Deck 上传）通过 `snapshot.RawBytesView` 借用共享字节，不再复制整份文档；需要可修改副本时仍用 `RawBytes`。养成"队长次数"的调试摘要只在 debug 日志开启时才读取原始 JSON。MySekai 控制器的整份解码按请求只做一次：`WithSnapshot` / `WithMySekaiData` 为该文档挂上一个请求级备忘（由 `WithContext`、按区服派生的克隆共享，不跨请求），同一请求里的多个 builder（如总览先建地图载荷、资源图再读同一文档）复用第一次成功的解码结果，`mysekai.snapshot_decode_reused` 记录复用次数；解码失败不记忆，下次照常重试。解码结果在 builder 之间共享，builder 只读不改（测试对全部 builder 前后的结构做哈希校验）。
 
 商店、对话列表和大门升级通过 `ResolveOptions.SuiteFields` 选择已核对的 Suite 顶层字段；其他命令读取完整 Suite，MySekai 始终完整读取。字段集排序去重，并包含身份和 `upload_time`，参与请求缓存和共享构建键。普通 Suite + MySekai JSON 以 `RawMessage` 按字段合并，保留既有覆盖和空数组规则；Extended JSON、数组导出及重复键文档仍使用原规范化路径。
 
@@ -760,15 +784,19 @@ registry 轮询循环每轮先读 sekai 库的 `master_ingest_version`（ingest 
 
 HTTP 监听建立后（fiber OnListen 钩子），各区服的卡牌索引和相关小表在后台预热，预热不阻塞就绪，并发上限为 2 个区服，与重置后的重新加载共用同一个名额。
 
-带筛卡、满配、固定卡、区域道具等级或当前编队选项的组卡请求，需要在用户数据上修改后再上传：`CloneRawUserData` 按类型深拷贝（共享缓存中的 Snapshot 不被修改），最终字节只替换 `userCards`、`userAreas`、`userHonors`、`userProfileHonors` 四个顶层字段，其余字段保留原始字节；被替换的数组只按元素解码一层，未变化的卡牌复用原对象，变化的元素以类型字段覆盖原对象，模型未知的字段照旧保留。无需修改时直接上传共享的原始字节。
+发往 deck-service 的 userdata 只含它读取的顶层字段（`internal/pjsk/render/deck/remote_userdata_payload.go` 的 `deckUserdataKeys`，对应 deck-service `UserData::loadFromJson` 与 npm 包的 `USER_DATA_KEYS`）：`userAreas`、`userCards`、`userChallengeLiveSoloDecks`、`userCharacters`、`userDecks`、`userGamedata`、`userHonors`、`userMysekaiCanvases`、`userMysekaiFixtureGameCharacterPerformanceBonuses`、`userMysekaiGates`；`userGamedata` 只保留引擎解析的 `userId`、`deck`、`customProfileId`、`rank`、`exp`、`totalExp`、`coin`、`virtualCoin`。`upload_time`、`now`、曲目成绩、任务、MySekai 采集地图等其余字段不再上传，因此只有组卡相关内容变化时 hash 才变化。投影按固定键序写出，值保留原始字节，取自 Snapshot 共享的顶层成员索引（`snapshot.RawTopLevelView`，每个缓存 Snapshot 只扫描一次），trace 记录 `deck.userdata_project`，debug 日志 `deck userdata projected` 带 `snapshot_bytes` / `userdata_bytes`。deck-service 改动 `loadFromJson` 时须同步该列表及其测试夹具。
 
-Deck 的每个远端目标状态持有独立 userdata 缓存，以最终上传字节的 SHA-256 为键，仅保存远端 hash。每个目标最多 256 项、TTL 10 分钟，单个 hash 最多 4 KiB；缓存不保留用户数据或压缩包。同目标同内容上传通过 singleflight 合并，只有发起上传的请求复制和压缩数据。更改满配或筛卡预设导致最终字节变化时会重新上传。
+带筛卡、满配、固定卡、区域道具等级或当前编队选项的组卡请求，需要在用户数据上修改后再上传：`CloneRawUserData` 按类型深拷贝（共享缓存中的 Snapshot 不被修改），最终字节在上述投影上只替换 `userCards`、`userAreas`、`userHonors` 三个顶层字段，其余字段保留原始字节；被替换的数组只按元素解码一层，未变化的卡牌复用原对象，变化的元素以类型字段覆盖原对象，模型未知的元素字段照旧保留。`userProfileHonors` 只在类型模型上修改，供绘图请求使用，不上传。无需修改时直接上传投影。
+
+Deck 的每个远端目标状态持有独立 userdata 缓存，以最终上传字节的 SHA-256 为键，仅保存远端 hash。每个目标最多 256 项，单个 hash 最多 4 KiB；缓存不保留用户数据或压缩包。TTL 30 分钟按空闲计算（与 deck-service 的空闲 TTL 一致，每次命中刷新）；空闲超过 TTL 的条目仍保留 hash 并先用它请求 `/recommend`（其他 Cloud 进程可能让 deck-service 一直持有该 hash），deck-service 答复 hash 丢失时再重新上传。同目标同内容上传通过 singleflight 合并，只有发起上传的请求压缩数据（直接读取调用方的字节，发起请求在上传结束前不返回）。更改满配或筛卡预设导致最终字节变化时会重新上传。trace 计数：`deck.userdata_cache_hit`（未过期命中）、`deck.userdata_miss_new`（无条目，需上传）、`deck.userdata_miss_expired`（条目已空闲过期，先试旧 hash）、`deck.userdata_remote_miss`（deck-service 答复 hash 丢失，随后重新上传）。
 
 远端报告 userdata_hash 丢失时，只失效本次使用的缓存条目，重新上传并重试一次；再次失败保留原有旧协议回退。旧请求的延迟失败不会删除新上传条目。上传使用受超时约束的上下文，并关联发起请求的取消；发起请求取消后等 HTTP 清理完成再释放并发名额，其他仍有效的等待者可在自己的请求下重试上传，普通等待者可独立取消。
 
-**重试、故障转移与熔断。** 对 deck-service 的每个 POST 只在两种情况下在同一目标上重发：目标根本没有收到请求（`upstream.ConnTrace.NeverProcessed`：没拿到连接，即拨号失败、连接被拒、DNS 或 TLS 握手失败；或请求还没写完连接就断开且没有收到任何响应字节），最多 `max_retries` 次；以及 502/504 网关答复，只重发一次。客户端超时（`timeout`，默认 75s）、调用方期限、503、500 等其他 5xx、读响应体失败都不重发：目标可能仍在计算，重发只会叠加负载。重发间隔从 `retry_wait_time` 开始逐次翻倍，最多 8 倍，并在上半区间随机取值（jitter）；退避会越过调用方期限时不再重发，直接返回本次答复。`max_retries` 不写为 3，为负关闭重试。配置了多个目标、且还有本命令尚未试过的其他目标可能接手时（失败数低于跳过阈值、熔断冷却已过或到了健康探测时间；判断本身不发探测），一条组卡命令在目标上遇到上述“未收到请求”的失败，不在该目标上重发，而是释放名额、换一个本命令尚未试过的目标从就绪检查开始重做（每个目标每条命令最多一次），trace 计数事件为 `deck.failover`，WARN 日志 `deck target unreachable; trying another target` 只带目标名。没有其他目标可能接手时（例如另一个目标刚失败、正被跳过），该目标保留完整的同目标重试。若转移后实际没有目标接手（探测失败或其他目标在此期间失败），命令回到上一个目标、不再转移、带完整重试重做一次；同理，命令加入了由可转移命令发起的共享就绪或 userdata 上传任务、因此拿到的是跳过了重试的失败时，也在该目标上带完整重试重做一次。熔断按 HTTP 尝试计数：每次传输失败或 5xx（重新预热类答复除外）发生时立即计入该目标的连续失败数，命令层不再重复计数；未经过 HTTP 尝试的命令失败（就绪失败、批次结果里的错误等）仍按命令计一次。
+**算法选择。** 用户参数里的算法（`deck_extractor.go` 的 `deckAlgorithmForField`）与配置 `default_algs` 都经 `helpers.go` 的 `normalizeRecommendAlgorithm` 归一为 `dfs`、`ga`（`sa` 同义）、`dfs_ga`、`rl`、`xbb` 或 `all`，未知值丢弃；图片上的简称为 DFS / GA / DGA / RL / XBB，`all` 模式下多个算法得到同一卡组时简称按字母序以 `+` 连接。`xbb` 是引擎 0.6.0（deck-service 0.8.0）起的精确分支定界搜索，覆盖 score / power / skill / bonus / mysekai 目标与全部 live 类型，因此不像 `dfs` 那样在 skill 目标下改写为 `dfs_ga`。**默认算法**：未指定算法时，所有组卡类型（活动含 World Link 章节与终章、挑战 live 含 26 角色全量、无活动、MySekai、活动规划）都只发一个 `xbb` 请求（`recommend_execution.go` 的 `defaultRecommendAlgorithm`），与 `default_algs` 无关；唯一例外是 `bonus` 类型或 bonus 目标，一律收敛为单个 `dfs` 请求（引擎的 `target_bonus_list` 只接受 DFS）。**显式指定**：非活动类型按用户选择执行；`all` 按 `default_algs` 展开（还有其他算法时其中的 `dfs` 不参与展开；配置缺省与未配置时为 `[xbb]`，生产配置若仍列旧算法须同步改为 `[xbb]`）；MySekai 显式 `rl` 时追加 `ga`、`dfs_ga` 作后备，展开结果含 `rl` 时使用调优过的 GA 参数。活动组卡（`event`，`applyEventRecommendAlgorithmPolicy`）始终只发一个请求：未指定、`all` 与 `xbb` 都跑 `xbb`，显式 `dfs` / `ga` / `dfs_ga` / `rl` 跑 `rl`（保留活动组卡降级为 RL 的负载保护）。
 
-**就绪探测。** Cloud 重启后每个目标都被视为未就绪；推送 masterdata / music metas 之前，先在就绪 singleflight 内 `GET /state/masterdata`（5 秒超时）：目标报告的 `musicMetas[region]`（旧版 deck-service 只有 registry 区服的 `regions[region].musicMetasDigest`）等于本地 music metas 的 SHA-256 时跳过推送（trace 记 `deck.ready_music_metas_current`）；registry 模式下目标已加载的 `contentHash` 与 Cloud 已知值相同（或 Cloud 尚未轮询到）时视为 masterdata 就绪并采纳该 hash（`deck.ready_masterdata_current`）。目标从 registry 加载了该区服、且报告了它自己拉到的 music metas（`regions[region]` 同时有 `contentHash` 和 `musicMetasDigest`）时，该区服的 music metas 由目标自己跟 registry 保持最新，Cloud 不再推送自己的副本（包括按文件路径的 metas）：Cloud 的副本按自己更慢的周期刷新，可能落后于 registry，推过去会把目标回退到旧版本。此时 Cloud 改为调用一次不带 `content_hash` 的 `POST /update/masterdata/registry`，让目标立即对 registry 做条件复查（trace 记 `deck.ready_music_metas_registry`）；复查失败只记日志，目标保留现有 metas，按自己的刷新周期追上。其余情况下，探测失败、字段缺失、按文件路径推送的 metas 一律照旧推送。
+**重试、故障转移与熔断。** 对 deck-service 的每个 POST 只在两种情况下在同一目标上重发：目标根本没有收到请求（`upstream.ConnTrace.NeverProcessed`：没拿到连接，即拨号失败、连接被拒、DNS 或 TLS 握手失败；或请求还没写完连接就断开且没有收到任何响应字节），最多 `max_retries` 次；以及 502/504 网关答复，只重发一次。客户端超时（`timeout`，默认 75s）、调用方期限、503、500 等其他 5xx、读响应体失败都不重发：目标可能仍在计算，重发只会叠加负载。重发间隔从 `retry_wait_time` 开始逐次翻倍，最多 8 倍，并在上半区间随机取值（jitter）；退避会越过调用方期限时不再重发，直接返回本次答复。`max_retries` 不写为 3，为负关闭重试。配置了多个目标、且还有本命令尚未试过的其他目标可能接手时（失败数低于跳过阈值、熔断冷却已过或到了健康探测时间；判断本身不发探测），一条组卡命令在目标上遇到上述“未收到请求”的失败，不在该目标上重发，而是释放名额、换一个本命令尚未试过的目标从就绪检查开始重做（每个目标每条命令最多一次），trace 计数事件为 `deck.failover`，WARN 日志 `deck target unreachable; trying another target` 只带目标名。没有其他目标可能接手时（例如另一个目标刚失败、正被跳过），该目标保留完整的同目标重试。若转移后实际没有目标接手（探测失败或其他目标在此期间失败），命令回到上一个目标、不再转移、带完整重试重做一次；同理，命令加入了由可转移命令发起的共享就绪或 userdata 上传任务、因此拿到的是跳过了重试的失败时，也在该目标上带完整重试重做一次。熔断按 HTTP 尝试计数：每次传输失败或 5xx（重新预热类答复除外）发生时立即计入该目标的连续失败数，命令层不再重复计数；未经过 HTTP 尝试的命令失败（就绪失败、批次结果里的错误等）仍按命令计一次。因失败被跳过的目标（失败数达到跳过阈值、熔断冷却未过）每 10 秒至多做一次健康探测（`GET /health`，3 秒超时）：还有其他健康目标时探测在后台进行（每个目标同时最多一个，脱离请求的取消与 trace、随 App 生命周期结束，trace 计数 `deck.target_probe_background`），命令不等探测、立即改用健康目标，探测成功后该目标对后续命令重新可用；没有其他健康目标时命令仍同步探测，成功即使用该目标。
+
+**就绪探测。** Cloud 重启后每个目标都被视为未就绪；推送 masterdata / music metas 之前，先在就绪 singleflight 内 `GET /state/masterdata`（5 秒超时）：目标报告的 `musicMetas[region]`（旧版 deck-service 只有 registry 区服的 `regions[region].musicMetasDigest`）等于本地 music metas 的 SHA-256 时跳过推送（trace 记 `deck.ready_music_metas_current`）；registry 模式下目标已加载的 `contentHash` 与 Cloud 已知值相同（或 Cloud 尚未轮询到）时视为 masterdata 就绪并采纳该 hash（`deck.ready_masterdata_current`）。目标从 registry 加载了该区服、且报告了它自己拉到的 music metas（`regions[region]` 同时有 `contentHash` 和 `musicMetasDigest`）时，该区服的 music metas 由目标自己跟 registry 保持最新，Cloud 不再推送自己的副本（包括按文件路径的 metas）：Cloud 的副本按自己更慢的周期刷新，可能落后于 registry，推过去会把目标回退到旧版本。此时 Cloud 改为调用一次不带 `content_hash` 的 `POST /update/masterdata/registry`，让目标立即对 registry 做条件复查（trace 记 `deck.ready_music_metas_registry`）；复查失败只记日志，目标保留现有 metas，按自己的刷新周期追上。其余情况下，探测失败、字段缺失、按文件路径推送的 metas 一律照旧推送。本地 music metas 的 SHA-256 取自加载器（`meta.Loader.GetWithDigest`，每代数据安装时算一次，与返回的字节同代），不在每条命令上对整份 metas 重算；只有加载器没有数据、回落到快照的 music metas 时才按请求计算。
 
 **zstd 内容编码。** `internal/httpcoding` 按目标 origin 记录对方是否在响应里声明 `Accept-Encoding: zstd`（RFC 7694）：只有声明过的 deck-service / Drawing 节点才会收到 `Content-Encoding: zstd` 的 JSON 请求体（≥ 4 KiB，压缩后更小才发送）；对方回 415 时立即以 identity 重发，并在 10 分钟内不再对该节点压缩。`application/octet-stream` 的 deck 协议已在应用层 zstd，不重复编码。对 deck-service 的请求同时带 `Accept-Encoding: zstd`，响应按 `Content-Encoding` 在原有字节上限内解码；Drawing 响应是图片或小 JSON，不请求压缩。声明来自任意响应（deck 的 `/health`、`/state/masterdata`，Drawing 的 `/cache/identity` 轮询），所以首个大请求之前通常已经学到。
 
@@ -834,7 +862,7 @@ internal/pjsk/handler/            # PJSK 功能命令（已扁平化，无子包
 ├── command_executor.go           # 执行器绑定（bindRequestExecutor）与 Runtime.Execute（帮助 → prepare → 执行器）
 ├── command_request.go            # 类型化命令输入
 ├── command_request_region.go     # CommandRequest.ApplyExplicitRegion（显式区服改写）与 ResponseDependsOnExecutor（回复是否依赖执行者）
-├── execute_prelude.go            # Runtime.prepare：统一执行前置（时区、封禁检查、区服默认值、快照请求缓存、强制渲染、构建 RequestContext）
+├── execute_prelude.go            # Runtime.prepare：统一执行前置（请求账号作用域、时区、封禁检查、区服默认值、快照请求缓存、强制渲染、构建 RequestContext）
 ├── execution_helpers.go          # 执行辅助函数（mergeParams）
 ├── wire.go                       # NewRuntime：由 *renderapp.App 装配 Runtime 的共享请求服务与命令族；handler 与 requestbuilder 中唯一 import render/app 的非测试文件
 ├── command_runtime.go            # Runtime / requestServices / commandFamilies 与 bindFamily
@@ -1030,7 +1058,7 @@ go test ./internal/pjsk/render/...          # 渲染子系统
 | `seed.go` | 从 handler registry 同步 command manifest 到 bot DB | — |
 | `struct.go` | `BotCommandRequest`、`ManifestEntry`、`ManifestResponse` | — |
 
-多 bot 响应选举与请求守卫在 `internal/bot/election`（package election）：`election.go`（Redis 选举协调、执行/发布/判定、`GuardElection` 回退）、`roster.go`（群成员 roster）、`key.go`（与传输无关的命令身份与 Redis key）、`guard.go` / `guard_cleanup.go`（事件级去重锁与按用户限速，生日订阅路由也用它）、`types.go`（`Request`、共享结果 `Result` 及其 msgpack 编码）、`contract.go`（`ContractParts`，双跑期间冻结的脚本/key/TTL）。`api/bot/pjsk` 只把 `BotCommandRequest` 映射成 `election.Request`、编码响应信封，并经 `election.Options.PanicResult` 注入 500 panic 信封；`redis_contract_test.go` 合并 replay 部分后校验契约指纹。
+多 bot 响应选举与请求守卫在 `internal/bot/election`（package election）：`election.go`（Redis 选举协调、执行/发布/判定、`GuardElection` 回退）、`roster.go`（群成员 roster）、`key.go`（与传输无关的命令身份与 Redis key）、`guard.go` / `guard_cleanup.go`（事件级去重锁与按用户限速，生日订阅路由也用它）、`types.go`（`Request`、共享结果 `Result` 及其 msgpack 编码）、`contract.go`（`ContractParts`，双跑期间冻结的脚本/key/TTL）。等待策略只决定何时调用 decide 脚本，不改变脚本与结果：窗口仍是普通定时器；窗口结束后，执行者在自身发布结果前不轮询 decide（此时 ready 为 0，decide 只会答复“等待”，abort 只能由 owner 发起），只保留 250 ms 的慢速兜底轮询以发现状态 key 丢失（TTL 到期、驱逐）；跟随者按 25 ms 起、指数退避到 100 ms 轮询。同一 `Coordinator`（同进程）内按 state key 的本地广播（`wakeup.go`，只在有等待者时持有条目）在本地发布或中止、本地 decide 得到终态、本地 leave 后立即唤醒同一选举的等待者；共享 Redis 的其他进程（如 haruki-cloud-events、双跑的另一代 Cloud）收不到本地信号，依靠退避轮询，最多晚约 100 ms 察觉状态变化。`api/bot/pjsk` 只把 `BotCommandRequest` 映射成 `election.Request`、编码响应信封，并经 `election.Options.PanicResult` 注入 500 panic 信封；`redis_contract_test.go` 合并 replay 部分后校验契约指纹。
 
 ---
 

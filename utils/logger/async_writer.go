@@ -26,11 +26,36 @@ type AsyncWriter struct {
 	closed    bool
 	closeOnce sync.Once
 
-	errorMu    sync.Mutex
-	firstErr   error
-	dropped    atomic.Uint64
-	overflowed atomic.Uint64
-	writeErr   atomic.Uint64
+	errorMu           sync.Mutex
+	firstErr          error
+	dropped           atomic.Uint64
+	overflowed        atomic.Uint64
+	overflowWaitNanos atomic.Int64
+	writeErr          atomic.Uint64
+	writes            atomic.Uint64
+	recordsWritten    atomic.Uint64
+}
+
+// Batching bounds for the drain goroutine: records already waiting in the
+// queue are joined, in order, into one destination write of at most
+// asyncWriterBatchRecords records and asyncWriterBatchBytes bytes. A record
+// larger than the byte bound is written on its own.
+const (
+	asyncWriterBatchBytes   = 64 << 10
+	asyncWriterBatchRecords = 64
+)
+
+// AsyncWriterStats is a point-in-time view of an AsyncWriter. Counters are
+// cumulative since construction.
+type AsyncWriterStats struct {
+	Queued         int    `json:"queued"`
+	Capacity       int    `json:"capacity"`
+	Dropped        uint64 `json:"dropped"`
+	Overflowed     uint64 `json:"overflowed"`
+	OverflowWaitMs int64  `json:"overflow_wait_ms"`
+	WriteErrors    uint64 `json:"write_errors"`
+	Writes         uint64 `json:"writes"`
+	RecordsWritten uint64 `json:"records_written"`
 }
 
 func NewAsyncWriter(destination io.Writer, capacity int) *AsyncWriter {
@@ -119,9 +144,11 @@ func (w *AsyncWriter) Write(payload []byte) (int, error) {
 	default:
 		w.mu.RUnlock()
 		if w.overflow != nil {
+			started := time.Now()
 			w.overflowMu.Lock()
 			written, err := w.overflow.Write(record)
 			w.overflowMu.Unlock()
+			w.overflowWaitNanos.Add(int64(time.Since(started)))
 			if err == nil && written != len(record) {
 				err = io.ErrShortWrite
 			}
@@ -150,6 +177,26 @@ func (w *AsyncWriter) Overflowed() uint64 {
 		return 0
 	}
 	return w.overflowed.Load()
+}
+
+// Stats reports the queue depth and the cumulative counters. OverflowWaitMs
+// is the time writers spent blocked on the synchronous overflow sink of a
+// saturated reliable writer; Writes against RecordsWritten shows how much
+// the drain batches.
+func (w *AsyncWriter) Stats() AsyncWriterStats {
+	if w == nil {
+		return AsyncWriterStats{}
+	}
+	return AsyncWriterStats{
+		Queued:         len(w.queue),
+		Capacity:       cap(w.queue),
+		Dropped:        w.dropped.Load(),
+		Overflowed:     w.overflowed.Load(),
+		OverflowWaitMs: time.Duration(w.overflowWaitNanos.Load()).Milliseconds(),
+		WriteErrors:    w.writeErr.Load(),
+		Writes:         w.writes.Load(),
+		RecordsWritten: w.recordsWritten.Load(),
+	}
 }
 
 func (w *AsyncWriter) run() {
@@ -183,16 +230,65 @@ func (w *AsyncWriter) runWithReporter() {
 	}
 }
 
+// drain writes queued records in queue order until the queue is closed and
+// empty. Records that are already waiting are joined into one destination
+// write (see asyncWriterBatchBytes); it never waits for more records, so a
+// lone record is written as soon as it arrives. A failed write counts once
+// for the whole batch.
 func (w *AsyncWriter) drain() {
-	for record := range w.queue {
-		written, err := w.destination.Write(record)
-		if err == nil && written != len(record) {
-			err = io.ErrShortWrite
+	var batch []byte
+	var carry []byte
+	hasCarry := false
+	for {
+		record := carry
+		if hasCarry {
+			carry, hasCarry = nil, false
+		} else {
+			var ok bool
+			if record, ok = <-w.queue; !ok {
+				return
+			}
 		}
-		if err != nil {
-			w.recordWriteError(err)
+		payload, records := record, 1
+	gather:
+		for records < asyncWriterBatchRecords && len(payload) < asyncWriterBatchBytes {
+			select {
+			case next, ok := <-w.queue:
+				if !ok {
+					break gather
+				}
+				if len(payload)+len(next) > asyncWriterBatchBytes {
+					carry, hasCarry = next, true
+					break gather
+				}
+				if records == 1 {
+					if batch == nil {
+						batch = make([]byte, 0, asyncWriterBatchBytes)
+					}
+					batch = append(batch[:0], record...)
+				}
+				batch = append(batch, next...)
+				payload = batch
+				records++
+			default:
+				break gather
+			}
 		}
+		w.writeBatch(payload, records)
 	}
+}
+
+func (w *AsyncWriter) writeBatch(payload []byte, records int) {
+	written, err := w.destination.Write(payload)
+	if err == nil && written != len(payload) {
+		err = io.ErrShortWrite
+	}
+	w.writes.Add(1)
+	if err != nil {
+		w.recordWriteError(err)
+		return
+	}
+	w.recordsWritten.Add(uint64(records))
 }
 
 func (w *AsyncWriter) recordWriteError(err error) {
@@ -230,6 +326,9 @@ func (w *AsyncWriter) writeHealthReport(reportedDropped, reportedOverflowed, rep
 		"dropped_records", dropped,
 		"overflow_records", overflowed,
 		"write_errors", writeErr,
+		"overflow_wait_ms", time.Duration(w.overflowWaitNanos.Load()).Milliseconds(),
+		"queued_records", len(w.queue),
+		"queue_capacity", cap(w.queue),
 	)
 	*reportedDropped = dropped
 	*reportedOverflowed = overflowed

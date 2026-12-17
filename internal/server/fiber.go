@@ -58,6 +58,7 @@ func createFiberApp(mainLogger *harukiLogger.Logger) *fiber.App {
 			accessLogFileHandle = accessLogFile
 			accessLogAsyncWriter = harukiLogger.NewReliableAsyncWriter(accessLogFile, logQueueCapacity, reliableLogOverflowWriter)
 			accessWriter = accessLogAsyncWriter
+			observeLogWriter(logWriterAccess, accessLogAsyncWriter)
 		}
 		app.Use(accessLogMiddlewareWithOptions(harukiLogger.NewLogger("HTTP", "INFO", accessWriter), accessLogOptions{
 			logProbes: harukiConfig.Cfg.Backend.AccessLogProbes,
@@ -265,6 +266,7 @@ func closeAccessLogFile(mainLogger *harukiLogger.Logger) {
 			}
 		}
 		accessLogAsyncWriter = nil
+		observeLogWriter(logWriterAccess, nil)
 	}
 	if accessLogFileHandle == nil || !flushComplete {
 		return
@@ -286,6 +288,7 @@ func closeClients(
 	botDBClient *botDB.Client,
 ) {
 	if redisClient != nil {
+		observeRedisPool(redisPoolMain, nil)
 		_ = redisClient.Close()
 	}
 	if censorService != nil {

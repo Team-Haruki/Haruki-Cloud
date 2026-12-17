@@ -294,8 +294,13 @@ func (c *HarukiToolboxClient) SuiteProfile() string {
 }
 
 func (c *HarukiToolboxClient) getPrivateDataConditionalContext(ctx context.Context, server string, dataType ToolboxDataType, userID int64, platform, platformUserID string, knownUploadTime int64, query privateDataQuery) ([]byte, bool, error) {
+	body, notModified, err := c.getPrivateDataBodyConditionalContext(ctx, server, dataType, userID, platform, platformUserID, knownUploadTime, query)
+	return body.Data, notModified, err
+}
+
+func (c *HarukiToolboxClient) getPrivateDataBodyConditionalContext(ctx context.Context, server string, dataType ToolboxDataType, userID int64, platform, platformUserID string, knownUploadTime int64, query privateDataQuery) (PrivateDataBody, bool, error) {
 	if knownUploadTime > 0 && c != nil && c.config != nil && c.config.ConditionalFetch {
-		data, notModified, err := c.getPrivateDataWithKey(ctx, server, dataType, userID, platform, platformUserID, knownUploadTime, query)
+		body, notModified, err := c.getPrivateDataBody(ctx, server, dataType, userID, platform, platformUserID, knownUploadTime, query)
 		if err == nil {
 			if notModified {
 				commandtrace.RecordOperation(ctx, "toolbox.conditional_not_modified", 0)
@@ -303,23 +308,23 @@ func (c *HarukiToolboxClient) getPrivateDataConditionalContext(ctx context.Conte
 				commandtrace.RecordOperation(ctx, "toolbox.conditional_changed", 0)
 			}
 		}
-		return data, notModified, err
+		return body, notModified, err
 	}
 	if knownUploadTime > 0 {
 		raw, err := c.GetUploadTimeContext(ctx, server, dataType, userID, platform, platformUserID)
 		if err != nil {
-			return nil, false, err
+			return PrivateDataBody{}, false, err
 		}
 		current, err := parseUploadTimeBytes(raw)
 		if err != nil {
-			return nil, false, err
+			return PrivateDataBody{}, false, err
 		}
 		if current == knownUploadTime {
-			return nil, true, nil
+			return PrivateDataBody{}, true, nil
 		}
 	}
-	data, _, err := c.getPrivateDataWithKey(ctx, server, dataType, userID, platform, platformUserID, 0, query)
-	return data, false, err
+	body, _, err := c.getPrivateDataBody(ctx, server, dataType, userID, platform, platformUserID, 0, query)
+	return body, false, err
 }
 
 // GetSuiteDataConditionalContext is the conditional form of GetSuiteDataContext
@@ -336,6 +341,35 @@ func (c *HarukiToolboxClient) GetMySekaiDataConditionalContext(ctx context.Conte
 	return c.GetPrivateDataConditionalContext(ctx, server, ToolboxDataTypeMySekai, userID, platform, platformUserID, knownUploadTime)
 }
 
+// PrivateDataBody is one private game-data response body. Data is the decoded
+// JSON. Packed, when non-nil, is the zstd-encoded body exactly as Toolbox sent
+// it, so a cache can retain the compressed form without encoding it again; it
+// is nil for a response that was not zstd-encoded. Both slices are owned by
+// the caller and never modified by the client afterwards.
+type PrivateDataBody struct {
+	Data   []byte
+	Packed []byte
+}
+
+// GetSuiteDataBodyConditionalContext is GetSuiteDataConditionalContext that
+// also hands over the compressed body as received.
+func (c *HarukiToolboxClient) GetSuiteDataBodyConditionalContext(ctx context.Context, server string, userID int64, platform, platformUserID string, knownUploadTime int64) (PrivateDataBody, bool, error) {
+	return c.getPrivateDataBodyConditionalContext(ctx, server, ToolboxDataTypeSuite, userID, platform, platformUserID, knownUploadTime, privateDataQuery{profile: c.SuiteProfile()})
+}
+
+// GetSuiteDataFieldsBodyConditionalContext is
+// GetSuiteDataFieldsConditionalContext that also hands over the compressed
+// body as received.
+func (c *HarukiToolboxClient) GetSuiteDataFieldsBodyConditionalContext(ctx context.Context, server string, userID int64, platform, platformUserID string, knownUploadTime int64, fields []string) (PrivateDataBody, bool, error) {
+	return c.getPrivateDataBodyConditionalContext(ctx, server, ToolboxDataTypeSuite, userID, platform, platformUserID, knownUploadTime, privateDataQuery{key: strings.Join(fields, ",")})
+}
+
+// GetMySekaiDataBodyConditionalContext is GetMySekaiDataConditionalContext
+// that also hands over the compressed body as received.
+func (c *HarukiToolboxClient) GetMySekaiDataBodyConditionalContext(ctx context.Context, server string, userID int64, platform, platformUserID string, knownUploadTime int64) (PrivateDataBody, bool, error) {
+	return c.getPrivateDataBodyConditionalContext(ctx, server, ToolboxDataTypeMySekai, userID, platform, platformUserID, knownUploadTime, privateDataQuery{})
+}
+
 // getPrivateData performs one private game-data read. A positive
 // knownUploadTime is forwarded as the known_upload_time query parameter, in
 // which case a 304 response reports notModified=true with no payload.
@@ -344,13 +378,18 @@ func (c *HarukiToolboxClient) getPrivateData(ctx context.Context, server string,
 }
 
 func (c *HarukiToolboxClient) getPrivateDataWithKey(ctx context.Context, server string, dataType ToolboxDataType, userID int64, platform, platformUserID string, knownUploadTime int64, query privateDataQuery) ([]byte, bool, error) {
+	body, notModified, err := c.getPrivateDataBody(ctx, server, dataType, userID, platform, platformUserID, knownUploadTime, query)
+	return body.Data, notModified, err
+}
+
+func (c *HarukiToolboxClient) getPrivateDataBody(ctx context.Context, server string, dataType ToolboxDataType, userID int64, platform, platformUserID string, knownUploadTime int64, query privateDataQuery) (PrivateDataBody, bool, error) {
 	r, err := c.internalRequest(ctx)
 	if err != nil {
-		return nil, false, err
+		return PrivateDataBody{}, false, err
 	}
 	url, err := c.privateGameDataURL(server, dataType, userID)
 	if err != nil {
-		return nil, false, err
+		return PrivateDataBody{}, false, err
 	}
 	params := map[string]string{
 		"platform":         platform,
@@ -374,22 +413,29 @@ func (c *HarukiToolboxClient) getPrivateDataWithKey(ctx context.Context, server 
 	finishHTTP()
 	if err != nil {
 		if ctx != nil && ctx.Err() != nil {
-			return nil, false, requestContextError(upstreamerr.ServiceToolbox, ctx.Err())
+			return PrivateDataBody{}, false, requestContextError(upstreamerr.ServiceToolbox, ctx.Err())
 		}
-		return nil, false, sanitizeNetworkError(upstreamerr.ServiceToolbox, "toolbox: request failed after retries", err)
+		return PrivateDataBody{}, false, sanitizeNetworkError(upstreamerr.ServiceToolbox, "toolbox: request failed after retries", err)
 	}
 
 	switch resp.StatusCode() {
 	case http.StatusOK:
 		data, err := c.decompressContext(ctx, resp)
-		return data, false, err
+		if err != nil {
+			return PrivateDataBody{}, false, err
+		}
+		body := PrivateDataBody{Data: data}
+		if resp.Header().Get("Content-Encoding") == "zstd" {
+			body.Packed = resp.Body()
+		}
+		return body, false, nil
 	case http.StatusNotModified:
 		if knownUploadTime <= 0 {
-			return nil, false, &ToolboxAPIError{StatusCode: http.StatusNotModified, Message: "unexpected 304 without known_upload_time"}
+			return PrivateDataBody{}, false, &ToolboxAPIError{StatusCode: http.StatusNotModified, Message: "unexpected 304 without known_upload_time"}
 		}
-		return nil, true, nil
+		return PrivateDataBody{}, true, nil
 	default:
-		return nil, false, c.mapPrivateDataStatusError(ctx, resp)
+		return PrivateDataBody{}, false, c.mapPrivateDataStatusError(ctx, resp)
 	}
 }
 

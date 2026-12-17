@@ -29,6 +29,12 @@ type Controller struct {
 	housingCompetitionBanners *housingCompetitionBannerCache
 	friendcodes               *fixtureFriendcodeSource
 	requestCtx                context.Context
+	// decoded memoizes the full decode of the request's MySekai document. It
+	// is installed by WithSnapshot / WithMySekaiData (one per document) and
+	// shared by the clones derived from that controller (WithContext,
+	// withRegion), so all builders of one request decode once. Nil (base
+	// controllers, tests) decodes on every call.
+	decoded *snapshotDecodeMemo
 }
 
 type masterdataResolver struct {

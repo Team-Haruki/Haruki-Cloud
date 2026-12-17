@@ -283,7 +283,7 @@ func TestQueryAdjacentRanksAdditional(t *testing.T) {
 
 func TestTrackerIdentityAdditional(t *testing.T) {
 	{
-		_, _, _, err := (&Controller{}).buildSingleRankBaseFromTracker("jp", 1, 100, nil)
+		_, err := (&Controller{}).buildSingleRankLatestFromTracker("jp", 1, 100, nil)
 		testutil.RequireArgs(t, !(err == nil), "rank lookup without tracker unexpectedly succeeded")
 	}
 	{
@@ -301,7 +301,7 @@ func TestTrackerIdentityAdditional(t *testing.T) {
 	controller := NewController(nil)
 	controller.SetTrackerIntegration(&additionalCloudTrackerSource{queryErr: queryErr}, nil, nil)
 	{
-		_, _, _, err := controller.buildSingleRankBaseFromTracker("jp", 1, 100, nil)
+		_, err := controller.buildSingleRankLatestFromTracker("jp", 1, 100, nil)
 		testutil.Require(t, errors.Is(err, queryErr), "rank query error = %v", err)
 	}
 	{
@@ -313,7 +313,7 @@ func TestTrackerIdentityAdditional(t *testing.T) {
 	controller = NewController(nil)
 	controller.SetTrackerIntegration(&additionalCloudTrackerSource{queryResp: &sekaiapi.CloudRankQueryResponse{}}, nil, nil)
 	{
-		_, _, _, err := controller.buildSingleRankBaseFromTracker("jp", 1, 100, nil)
+		_, err := controller.buildSingleRankLatestFromTracker("jp", 1, 100, nil)
 		testutil.Require(t, errors.Is(err, sekaiapi.ErrRankingNotFound), "empty rank query error = %v", err)
 	}
 	{
@@ -327,17 +327,11 @@ func TestTrackerIdentityAdditional(t *testing.T) {
 	controller = NewController(nil)
 	controller.SetTrackerIntegration(&additionalCloudTrackerSource{queryResp: &sekaiapi.CloudRankQueryResponse{Ranks: []sekaiapi.CloudRankInfo{rankItem}}}, nil, nil)
 	controller.RegisterEventSource(&additionalEventSource{region: renderregion.JP, event: &masterdata.Event{ID: 1, Name: "Long Event 2026"}})
-	info, resolvedUID, hasUID, err := controller.buildSingleRankBaseFromTracker("jp", 1, 100, nil)
-	{
-		testutil.Require(t, !(err != nil), "rank identity = %+v, %d, %v, %v", info, resolvedUID, hasUID, err)
-		testutil.Require(t, !(info.Rank != 100), "rank identity = %+v, %d, %v, %v", info, resolvedUID, hasUID, err)
-		testutil.Require(t, !(resolvedUID != 123), "rank identity = %+v, %d, %v, %v", info, resolvedUID, hasUID, err)
-		testutil.Require(t, hasUID, "rank identity = %+v, %d, %v, %v", info, resolvedUID, hasUID, err)
-	}
-
-	info, err = controller.buildSingleRankLatestFromTracker("jp", 1, 100, nil)
+	info, err := controller.buildSingleRankLatestFromTracker("jp", 1, 100, nil)
 	{
 		testutil.Require(t, !(err != nil), "latest rank identity = %+v, %v", info, err)
+		testutil.Require(t, !(info.Rank != 100), "latest rank identity = %+v, %v", info, err)
+		testutil.Require(t, !(info.TrackerUserID != "123"), "latest rank identity = %+v, %v", info, err)
 		testutil.Require(t, !(info.Name != "Long Event 2026"), "latest rank identity = %+v, %v", info, err)
 	}
 

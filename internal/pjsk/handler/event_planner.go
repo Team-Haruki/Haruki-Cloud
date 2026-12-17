@@ -285,8 +285,10 @@ func buildEventPlannerBaseDeckQuery(region renderregion.Value, params deckAutoQu
 		SkillReferenceChooseStrategy: params.SkillReferenceChooseStrategy,
 		KeepAfterTrainingState:       params.KeepAfterTrainingState,
 	}
+	// xbb is exact and at least as fast as RL, the planner's former default;
+	// an explicit non-xbb choice still runs RL under the event algorithm rule.
 	if query.Algorithm == "" {
-		query.Algorithm = "rl"
+		query.Algorithm = "xbb"
 	}
 	if query.LiveType == "" {
 		query.LiveType = "multi"

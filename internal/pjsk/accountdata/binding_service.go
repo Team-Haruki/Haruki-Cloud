@@ -106,6 +106,8 @@ func (s *BindingService) IsReady() bool {
 }
 
 func (s *BindingService) Bind(ctx context.Context, platform, platformUserID, rawUID string) (*BindResult, error) {
+	ctx, done := beginAccountWrite(ctx)
+	defer done()
 	if err := s.requireReady(platform, platformUserID); err != nil {
 		return nil, err
 	}
@@ -214,27 +216,16 @@ func (s *BindingService) List(ctx context.Context, platform, platformUserID stri
 	if err := s.requireReady(platform, platformUserID); err != nil {
 		return nil, err
 	}
-	harukiUserID, err := s.identity.ResolveOrCreate(ctx, platform, platformUserID)
+	_, view, err := s.accountView(ctx, platform, platformUserID)
 	if err != nil {
 		return nil, err
 	}
-	bindings, err := s.pjskDB.UserBinding.Query().
-		Where(userbinding.HarukiUserID(harukiUserID)).
-		WithGameAccount().
-		All(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defaults, err := s.pjskDB.UserDefaultBinding.Query().
-		Where(userdefaultbinding.HarukiUserID(harukiUserID)).
-		All(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return buildBindingListWithBackgrounds(bindings, defaults), nil
+	return view.Bindings(), nil
 }
 
 func (s *BindingService) Unbind(ctx context.Context, platform, platformUserID, selector, server string) (*UnbindResult, error) {
+	ctx, done := beginAccountWrite(ctx)
+	defer done()
 	if err := s.requireReady(platform, platformUserID); err != nil {
 		return nil, err
 	}

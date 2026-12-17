@@ -43,6 +43,22 @@ const (
 	responseElectionCloseTimeout     = 5 * time.Second
 )
 
+const (
+	// responseElectionPollBackoffMax caps a waiter's exponential decide
+	// backoff, as a multiple of the poll interval (25 ms -> 100 ms). Waiters in
+	// the publishing or consuming process are woken locally; the backoff only
+	// bounds how late a candidate in another process notices a state change.
+	responseElectionPollBackoffMax = 4
+	// responseElectionExecutorFallbackPolls is the executor's decide interval,
+	// as a multiple of the poll interval (25 ms -> 250 ms), between the end of
+	// the window and its own publish. Before that publish decide can only
+	// report "pending" to the executor (ready is 0, so neither a winner nor a
+	// no-winner close is possible, and abort is owner-only) unless the state
+	// key itself disappears (TTL expiry under a hung command, eviction); the
+	// slow fallback poll keeps that outcome reachable.
+	responseElectionExecutorFallbackPolls = 10
+)
+
 var (
 	responseElectionLogger        = logger.NewLoggerFromGlobal("ResponseElection")
 	responseElectionFailureLogger = logger.NewLoggerWithCommandWriter("ResponseElection", "WARN")
@@ -399,6 +415,7 @@ type Coordinator struct {
 	now          func() time.Time
 	after        func(time.Duration) <-chan time.Time
 	pollInterval time.Duration
+	wakeups      *electionWakeups
 	opts         Options
 }
 
@@ -429,6 +446,7 @@ func NewCoordinator(parent context.Context, client *redis.Client, window time.Du
 		now:          time.Now,
 		after:        time.After,
 		pollInterval: responseElectionPollInterval,
+		wakeups:      newElectionWakeups(),
 		opts:         opts,
 	}
 }
@@ -615,6 +633,9 @@ func (c *Coordinator) startExecutor(
 		err := c.publish(publishCtx, lease, result)
 		stopPublishOnShutdown()
 		cancelPublish()
+		// Published or aborted, the election state just changed: wake this
+		// process's followers instead of leaving them to their backoff poll.
+		c.wakeups.notify(lease.stateKey)
 		completed <- responseElectionExecutorResult{result: result, err: err}
 		close(completed)
 	}()
@@ -930,32 +951,81 @@ func (c *Coordinator) pollElectionDecision(
 ) Decision {
 	finishResultWait := commandtrace.MeasureOperation(ctx, "response_election.result_wait")
 	defer finishResultWait()
-	ticker := time.NewTicker(c.pollInterval)
-	defer ticker.Stop()
+	if executorResult != nil {
+		if decision, done := c.waitForOwnPublish(ctx, lease, executorResult); done {
+			return decision
+		}
+	}
+	release := c.wakeups.subscribe(lease.stateKey)
+	defer release()
+	interval := c.pollInterval
+	maxInterval := c.pollInterval * responseElectionPollBackoffMax
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
 	for {
+		wake := c.wakeups.signal(lease.stateKey)
 		decision, waiting, err := c.decide(ctx, lease)
 		if err == nil && !waiting {
 			return decision
 		}
-		if err != nil && ctx.Err() == nil && c.worker.Err() == nil {
-			responseElectionFailureLogger.Warn("response election wait failed",
-				"event", "response_election_wait",
-				"outcome", "retry",
-				"error_type", fmt.Sprintf("%T", err),
-			)
-		}
+		c.logDecideRetry(ctx, err)
+		timer.Reset(interval)
 		select {
-		case outcome, ok := <-executorResult:
-			if ok && outcome.err != nil {
-				return c.executorPublishFailureDecision(outcome)
-			}
-			executorResult = nil
-		case <-ticker.C:
+		case <-wake:
+			commandtrace.RecordOperation(ctx, "response_election.local_wakeup", 0)
+			interval = c.pollInterval
+		case <-timer.C:
+			interval = min(interval*2, maxInterval)
 		case <-ctx.Done():
 			return Decision{reason: "canceled"}
 		case <-c.worker.Done():
 			return Decision{reason: "shutdown"}
 		}
+	}
+}
+
+// waitForOwnPublish is the executor's wait between the end of the window and
+// its own publish. decide cannot select anyone before that publish, so the
+// executor waits on its execution result and only falls back to a slow decide
+// poll that notices the state disappearing. It returns done=false once the
+// result is published; the caller then decides immediately, as before.
+func (c *Coordinator) waitForOwnPublish(
+	ctx context.Context,
+	lease responseElectionLease,
+	executorResult <-chan responseElectionExecutorResult,
+) (Decision, bool) {
+	finishSkipped := commandtrace.MeasureOperation(ctx, "response_election.decide_skipped")
+	defer finishSkipped()
+	ticker := time.NewTicker(c.pollInterval * responseElectionExecutorFallbackPolls)
+	defer ticker.Stop()
+	for {
+		select {
+		case outcome, ok := <-executorResult:
+			if ok && outcome.err != nil {
+				return c.executorPublishFailureDecision(outcome), true
+			}
+			return Decision{}, false
+		case <-ticker.C:
+			decision, waiting, err := c.decide(ctx, lease)
+			if err == nil && !waiting {
+				return decision, true
+			}
+			c.logDecideRetry(ctx, err)
+		case <-ctx.Done():
+			return Decision{reason: "canceled"}, true
+		case <-c.worker.Done():
+			return Decision{reason: "shutdown"}, true
+		}
+	}
+}
+
+func (c *Coordinator) logDecideRetry(ctx context.Context, err error) {
+	if err != nil && ctx.Err() == nil && c.worker.Err() == nil {
+		responseElectionFailureLogger.Warn("response election wait failed",
+			"event", "response_election_wait",
+			"outcome", "retry",
+			"error_type", fmt.Sprintf("%T", err),
+		)
 	}
 }
 
@@ -1029,8 +1099,12 @@ func (c *Coordinator) decide(ctx context.Context, lease responseElectionLease) (
 				joinedBots = strings.Split(string(joined), ",")
 			}
 		}
+		// Consumed: the election is closed, so this process's other waiters
+		// can learn they were not selected right away.
+		c.wakeups.notify(lease.stateKey)
 		return Decision{visible: true, result: shared, reason: "selected", joinedBots: joinedBots}, false, nil
 	case 0, -1:
+		c.wakeups.notify(lease.stateKey)
 		return Decision{reason: "not_selected"}, false, nil
 	default:
 		return Decision{}, true, nil
@@ -1067,7 +1141,7 @@ func (c *Coordinator) leave(lease responseElectionLease) {
 	}
 	// Election cleanup (frozen contract): detached so it still runs after the request is cancelled.
 	ctx, cancel := context.WithTimeout(context.Background(), responseElectionRedisTimeout)
-	_, err := leaveResponseElectionScript.Run(
+	left, err := leaveResponseElectionScript.Run(
 		ctx,
 		c.redis,
 		[]string{lease.stateKey, lease.candidatesKey},
@@ -1075,6 +1149,12 @@ func (c *Coordinator) leave(lease responseElectionLease) {
 		lease.token,
 	).Int64()
 	cancel()
+	if err == nil && left == 1 {
+		// Any removed candidate wakes local waiters. Only a departing claimed
+		// winner changes the outcome (its claim is freed for re-election); for
+		// other candidates the extra decide is a harmless no-op.
+		c.wakeups.notify(lease.stateKey)
+	}
 	if err != nil {
 		responseElectionFailureLogger.Warn("response election candidate cleanup failed",
 			"event", "response_election_leave",

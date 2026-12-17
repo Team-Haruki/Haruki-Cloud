@@ -48,15 +48,26 @@ func sanitizeDeckProfile(profile *drawing.DetailedProfileCardRequest) *drawing.D
 }
 
 func (c *Controller) resolveMusicMeta(region renderregion.Value) []byte {
+	payload, _ := c.resolveMusicMetaWithDigest(region)
+	return payload
+}
+
+// resolveMusicMetaWithDigest returns the region's music metas and, when the
+// loader provides it, their SHA-256 digest; the snapshot fallback has none.
+func (c *Controller) resolveMusicMetaWithDigest(region renderregion.Value) ([]byte, string) {
 	if c != nil && c.metaLoader != nil {
-		if payload := c.metaLoader.Get(region.String()); len(payload) > 0 {
-			return payload
+		if source, ok := c.metaLoader.(MusicMetaDigestSource); ok {
+			if payload, digest := source.GetWithDigest(region.String()); len(payload) > 0 {
+				return payload, digest
+			}
+		} else if payload := c.metaLoader.Get(region.String()); len(payload) > 0 {
+			return payload, ""
 		}
 	}
 	if c != nil && c.snapshot != nil {
-		return c.snapshot.MusicMetaBytes()
+		return c.snapshot.MusicMetaBytes(), ""
 	}
-	return nil
+	return nil, ""
 }
 
 func (c *Controller) resolveUserDataFilePath() string {

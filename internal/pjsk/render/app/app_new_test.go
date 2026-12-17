@@ -12,6 +12,7 @@ import (
 	sekaienttest "haruki-cloud/database/sekai/enttest"
 	"haruki-cloud/internal/pjsk/meta"
 	renderregion "haruki-cloud/internal/pjsk/region"
+	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/internal/pjsk/subscription"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -35,7 +36,7 @@ func TestNewBuildsNilDatabaseRuntime(t *testing.T) {
 		DrawingSKAcquireTimeout: time.Millisecond,
 		DrawingMaxConcurrency:   2,
 		ReadOnly:                true,
-		SekaiProfileCacheTTL:    time.Minute,
+		SekaiProfileCache:       sekaiapi.ProfileCacheConfig{TTL: time.Minute},
 	})
 	if runtime == nil {
 		t.Fatal("New returned nil")

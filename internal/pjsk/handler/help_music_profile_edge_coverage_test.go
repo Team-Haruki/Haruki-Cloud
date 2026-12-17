@@ -274,7 +274,7 @@ func testEventPlannerDefaultsAndMath(t *testing.T) {
 	if !eventPlannerContainsAny("abc", "", "b") || eventPlannerContainsAny("abc", "x") {
 		t.Fatal("planner contains-any mismatch")
 	}
-	if query := buildEventPlannerBaseDeckQuery(renderregion.JP, deckAutoQueryParams{}); query.Algorithm != "rl" || query.LiveType != "multi" || query.Target != "score" {
+	if query := buildEventPlannerBaseDeckQuery(renderregion.JP, deckAutoQueryParams{}); query.Algorithm != "xbb" || query.LiveType != "multi" || query.Target != "score" {
 		t.Fatalf("default planner deck query = %+v", query)
 	}
 }

@@ -9,7 +9,7 @@ func expandRecommendBatchOptions(recommender PjskDeckRecommender, recType string
 	if recommender == nil || option == nil {
 		return nil
 	}
-	option = normalizeEventRecommendRLOption(recType, option)
+	option = normalizeEventRecommendOption(recType, option)
 	option = normalizeBonusExactSolverOption(recType, option)
 	if shouldTuneMysekaiRLGaOptions(recommender, recType, option) {
 		option = applyMysekaiRLTunedGaOptions(option)
@@ -48,21 +48,35 @@ func expandRecommendBatchOptions(recommender PjskDeckRecommender, recType string
 	return result
 }
 
-func applyEventRecommendRLDowngrade(option map[string]any, recType string) {
+// defaultRecommendAlgorithm is what every recommendation type runs when the
+// caller names no algorithm: one exact xbb request. Bonus decks still collapse
+// to DFS in normalizeBonusExactSolverOption.
+const defaultRecommendAlgorithm = "xbb"
+
+// applyEventRecommendAlgorithmPolicy keeps event recommendations to a single
+// cheap request. No choice, "all" and xbb run xbb (exact and at least as fast
+// as RL). Any other explicit choice (dfs, ga, dfs_ga, rl) runs RL: the
+// load protection from the event RL downgrade stays for those.
+func applyEventRecommendAlgorithmPolicy(option map[string]any, recType string) {
 	if option == nil || recType != "event" {
 		return
 	}
-	option["algorithm"] = "rl"
+	switch normalizeRecommendAlgorithmForService(optionString(option, "algorithm")) {
+	case "", "all", "xbb":
+		option["algorithm"] = "xbb"
+	default:
+		option["algorithm"] = "rl"
+	}
 	delete(option, recommendAlgorithmSubsetKey)
 	delete(option, "ga_options")
 }
 
-func normalizeEventRecommendRLOption(recType string, option map[string]any) map[string]any {
+func normalizeEventRecommendOption(recType string, option map[string]any) map[string]any {
 	if option == nil || recType != "event" {
 		return option
 	}
 	copied := cloneRecommendOption(option)
-	applyEventRecommendRLDowngrade(copied, recType)
+	applyEventRecommendAlgorithmPolicy(copied, recType)
 	return copied
 }
 
@@ -73,9 +87,10 @@ func normalizeBonusExactSolverOption(recType string, option map[string]any) map[
 	if recType != "bonus" && normalizeRecommendTarget(optionString(option, "target")) != "bonus" {
 		return option
 	}
-	// Exact target-bonus solving still relies on the dedicated DFS path, so
-	// accept any caller-facing algorithm hint but collapse the actual service
-	// request to a single DFS execution to keep the semantics correct.
+	// Exact target-bonus solving still relies on the dedicated DFS path (the
+	// engine rejects every other algorithm, xbb included, for a
+	// target_bonus_list), so accept any caller-facing algorithm hint but
+	// collapse the actual service request to a single DFS execution.
 	if normalizeRecommendAlgorithmForService(optionString(option, "algorithm")) == "dfs" {
 		if _, ok := option[recommendAlgorithmSubsetKey]; !ok {
 			return option

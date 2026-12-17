@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"syscall"
 	"time"
@@ -22,6 +23,35 @@ import (
 )
 
 var restyLogger = logger.NewLoggerFromGlobal("SekaiRESTY")
+
+// restyLogAdapter is the resty.Logger of every upstream client. Resty's own
+// request failure lines ("Get \"http://.../api/tw/<user id>/profile\": ...")
+// carry the request URL, game user IDs included, and no structure; the
+// OnError and retry hooks already log those events with structured fields,
+// so any line naming a URL is dropped. Other warnings and errors (client
+// misconfiguration) are kept; debug output is dropped.
+type restyLogAdapter struct {
+	sink *logger.Logger
+}
+
+func (a restyLogAdapter) Errorf(format string, v ...any) { a.forward(true, format, v...) }
+func (a restyLogAdapter) Warnf(format string, v ...any)  { a.forward(false, format, v...) }
+func (restyLogAdapter) Debugf(string, ...any)            {}
+
+func (a restyLogAdapter) forward(isError bool, format string, v ...any) {
+	if a.sink == nil {
+		return
+	}
+	message := fmt.Sprintf(format, v...)
+	if strings.Contains(message, "://") {
+		return
+	}
+	if isError {
+		a.sink.Error("resty client error", "resty_message", message)
+		return
+	}
+	a.sink.Warn("resty client warning", "resty_message", message)
+}
 
 const (
 	maxUpstreamResponseBytes = 64 << 20
@@ -63,7 +93,7 @@ func newRestyClientWithTransport(retry config.UpstreamRetryConfig, transport ups
 	retry = retry.WithDefaults()
 	client := resty.New().
 		SetTransport(upstream.NewTunedTransport(transport)).
-		SetLogger(restyLogger).
+		SetLogger(restyLogAdapter{sink: restyLogger}).
 		SetResponseBodyLimit(maxUpstreamResponseBytes).
 		OnAfterResponse(logRestyResponse).
 		OnError(logRestyError)
@@ -208,19 +238,18 @@ func logRestyRetry(resp *resty.Response, err error) {
 	if resp == nil || resp.Request == nil {
 		// No request to take a context from: log without request attrs.
 		restyLogger.WarnContext(context.Background(), "resty request retry",
-			"error_type", fmt.Sprintf("%T", err),
+			restyErrorAttrs(resp, err)...,
 		)
 		return
 	}
 	ctx := resp.Request.Context()
 	method, attempt := restyRequestDebug(resp.Request)
 	if err != nil {
-		restyLogger.WarnContext(ctx, "resty request retry",
+		restyLogger.WarnContext(ctx, "resty request retry", append([]any{
 			"http_method", method,
 			"upstream", "pjsk_external",
 			"attempt", attempt,
-			"error_type", fmt.Sprintf("%T", err),
-		)
+		}, restyErrorAttrs(resp, err)...)...)
 		return
 	}
 	restyLogger.WarnContext(ctx, "resty response retry",
@@ -274,12 +303,62 @@ func logRestyError(req *resty.Request, err error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	restyLogger.ErrorContext(ctx, "resty request failed",
+	var resp *resty.Response
+	if responseErr, ok := errors.AsType[*resty.ResponseError](err); ok {
+		resp = responseErr.Response
+	}
+	restyLogger.ErrorContext(ctx, "resty request failed", append([]any{
 		"http_method", method,
 		"upstream", "pjsk_external",
 		"attempt", attempt,
-		"error_type", fmt.Sprintf("%T", err),
-	)
+	}, restyErrorAttrs(resp, err)...)...)
+}
+
+// restyErrorAttrs describes a failed attempt without its text (which names
+// the URL): error_type is the type of the failure under resty's and
+// net/url's wrappers (*resty.ResponseError, *url.Error), timeout whether it
+// was a timeout, and no_route whether the upstream was not reached at all
+// (isNoRouteFailure).
+func restyErrorAttrs(resp *resty.Response, err error) []any {
+	return []any{
+		"error_type", fmt.Sprintf("%T", innerRestyError(err)),
+		"timeout", isTimeoutError(err),
+		"no_route", isNoRouteFailure(resp, err),
+	}
+}
+
+// innerRestyError strips the *resty.ResponseError and *url.Error wrappers
+// whose type says nothing about the failure.
+func innerRestyError(err error) error {
+	for err != nil {
+		switch wrapped := err.(type) {
+		case *resty.ResponseError:
+			if wrapped.Err == nil {
+				return err
+			}
+			err = wrapped.Err
+		case *url.Error:
+			if wrapped.Err == nil {
+				return err
+			}
+			err = wrapped.Err
+		default:
+			return err
+		}
+	}
+	return err
+}
+
+// isTimeoutError reports a deadline or network timeout anywhere in err.
+func isTimeoutError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	netErr, ok := errors.AsType[net.Error](err)
+	return ok && netErr.Timeout()
 }
 
 func restyRequestDebug(req *resty.Request) (string, int) {

@@ -473,13 +473,13 @@ func TestEventPlannerWithoutSongsLeavesDefaultsToPlanner(t *testing.T) {
 	}
 }
 
-func TestEventPlannerDefaultsToRLAlgorithm(t *testing.T) {
+func TestEventPlannerDefaultsToXBBAlgorithm(t *testing.T) {
 	params, err := parseEventPlannerParams("pt1200w", "/cn活动规划")
 	if err != nil {
 		t.Fatalf("parseEventPlannerParams() error = %v", err)
 	}
 	query := buildEventPlannerBaseDeckQuery(renderregion.CN, params.Deck)
-	if query.Algorithm != "rl" {
+	if query.Algorithm != "xbb" {
 		t.Fatalf("unexpected default algorithm: %q", query.Algorithm)
 	}
 }

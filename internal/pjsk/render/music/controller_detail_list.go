@@ -58,8 +58,15 @@ func (c *Controller) ResolveMusicCoverByTitleOrAlias(query Query) (*CoverResult,
 	}, nil
 }
 
+// BuildMusicDetailRequest builds the song detail payload. Its stages are
+// traced separately (music.detail_*) so the part of payload.build not spent
+// in the database is attributable; the stage timings are inclusive of any
+// database or asset reads they make.
 func (c *Controller) BuildMusicDetailRequest(query Query) (*drawing.MusicDetailRequest, error) {
+	ctx := c.contextOrBackground()
+	finishResolve := commandtrace.MeasureOperation(ctx, "music.detail_resolve_source")
 	region, source, builder, err := c.resolveBuilder(query.Region)
+	finishResolve()
 	if err != nil {
 		return nil, err
 	}
@@ -67,8 +74,10 @@ func (c *Controller) BuildMusicDetailRequest(query Query) (*drawing.MusicDetailR
 		return c.buildCustomMusicDetailRequest(query, source, builder, region)
 	}
 	allowUnreleased := c.shouldAllowLookupLeaks(query.Region, query.AllowUnreleased)
+	finishParse := commandtrace.MeasureOperation(ctx, "music.detail_query_parse")
 	searcher := c.newSearchService(source, allowUnreleased)
 	info, err := searcher.parser.Parse(query.Query)
+	finishParse()
 	if err != nil {
 		return nil, fmt.Errorf("failed to search music: %w", err)
 	}
@@ -76,15 +85,21 @@ func (c *Controller) BuildMusicDetailRequest(query Query) (*drawing.MusicDetailR
 		info.Diff = normalizeDifficulty(query.Difficulty)
 		info.Difficulty = info.Diff
 	}
+	finishSearch := commandtrace.MeasureOperation(ctx, "music.detail_search")
 	musicInfo, err := searcher.SearchInfo(info)
+	finishSearch()
 	if err != nil {
 		return nil, fmt.Errorf("failed to search music: %w", err)
 	}
+	finishBase := commandtrace.MeasureOperation(ctx, "music.detail_base_build")
 	req, err := builder.BuildMusicDetailRequest(musicInfo, region)
+	finishBase()
 	if err != nil {
 		return nil, err
 	}
+	finishAliases := commandtrace.MeasureOperation(ctx, "music.detail_aliases")
 	c.appendApprovedMusicAliases(req, musicInfo.ID)
+	finishAliases()
 	var difficulty string
 	if info != nil {
 		difficulty = info.Difficulty

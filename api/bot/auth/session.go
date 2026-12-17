@@ -67,6 +67,9 @@ func (h *UserHandler) authenticateBot(ctx context.Context, botID int, botIDStrin
 		if !ent.IsNotFound(err) {
 			return authenticatedBot{}, &authResponseError{status: fiber.StatusInternalServerError}
 		}
+		// The bot row is gone (deleted or moved to another bot_id): the
+		// owner guard must stop serving its cached owner.
+		botRowChanged(h.svc.botRows, botID)
 		return authenticatedBot{}, credentialRejected("unknown bot")
 	}
 	decoded, err := parseCredentialJWT(credential, h.svc.credentialSignToken)
@@ -85,6 +88,10 @@ func (h *UserHandler) authenticateBot(ctx context.Context, botID int, botIDStrin
 	if !verifyCredential(u.Credential, tokenCredential) {
 		return authenticatedBot{}, credentialRejected("credential mismatch")
 	}
+	// A login with valid credentials starts a new session on the row just
+	// read: provision_bot creates, re-binds and resets bots out of process,
+	// so drop whatever owner the guard cached for this bot_id.
+	botRowChanged(h.svc.botRows, botID)
 	banned, err := ownerIsGloballyBanned(ctx, h.svc.globalBanChecker, u.OwnerUserID)
 	if err != nil {
 		return authenticatedBot{}, &authResponseError{status: fiber.StatusInternalServerError}

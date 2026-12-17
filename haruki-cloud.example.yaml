@@ -1,4 +1,8 @@
-profile: "dev" # production / beta / temp / dev
+# production / beta / temp / dev. HARUKI_PROFILE overrides it before profile defaults are
+# filled in, so an env-selected production gets production defaults and enforcement; an
+# unknown value (YAML or env) fails startup. Production always forces
+# backend.allow_insecure_internal_api off, after every env override.
+profile: "dev"
 
 node:
   name: ""       # optional node name, e.g. primary-cloud / vm100
@@ -172,7 +176,12 @@ censor:
   # Text censor — Baidu AI Content Censor
   baidu_api_key: ""
   baidu_secret: ""
-  # Image censor — Tencent Cloud Image Moderation Service (IMS)
+  # Image censor — Tencent Cloud Image Moderation Service (IMS). Empty secret_id/secret_key
+  # disables image moderation. Profile backgrounds are downloaded once and those exact bytes
+  # are sent to IMS (FileContent); verdicts are cached for 7 days by the bytes' SHA-256 in the
+  # censor DB (image_mod_verdict). Fails closed: an IMS error, timeout or empty verdict
+  # rejects the upload (no strike); images IMS cannot accept (> 7 MiB, side or aspect ratio
+  # out of range) are refused locally.
   tencent_secret_id: ""
   tencent_secret_key: ""
   tencent_region: "ap-guangzhou"   # IMS region; ap-guangzhou recommended

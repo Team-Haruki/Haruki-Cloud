@@ -92,7 +92,7 @@ Haruki-Cloud/
 │   ├── realtime/           # events role: SSE hub/handler, ingest, close, redelivery/stale sweeps, GC, realtime_events store
 │   ├── server/             # bootstrap (see above); run_events.go boots the events role
 │   ├── storage/            # Store abstraction: local filesystem and S3-compatible (storage/s3) backends
-│   └── testutil/           # shared test assertions / clock helpers
+│   └── testutil/           # shared test assertions / clock helpers; ImageBytes reads an ImageResult in tests
 │
 ├── config/                 # YAML config loader + timeouts
 ├── database/               # ent-generated DB clients (bot/censor/chunithm/{maindb,music}/pjsk/sekai/users)
@@ -122,8 +122,8 @@ Haruki-Cloud/
 | `region/`         | Region normalisation; `CutCommandPrefix` is the only "/<region>" parser; `MasterdataRepoDir` is the only region -> masterdata repo dir table |
 | `render/`         | Render runtime (controllers, providers, snapshots)                  |
 | `requestbuilder/` | Internal request builders for the render layer                      |
-| `sekai/`          | **Upstream Sekai HTTP client** — always import as alias `sekaiapi`  |
-| `subscription/`   | Subscription pushes (e.g. MySekai birthday)                         |
+| `sekai/`          | **Upstream Sekai / Toolbox / Tracker HTTP clients** — always import as alias `sekaiapi`; every URL path value is validated first (`path_params.go`, `ErrInvalidPathParam`) |
+| `subscription/`   | Subscription pushes (e.g. MySekai birthday); `HMESClient` sends the legacy HMES close call |
 
 `internal/pjsk/render/` is the bulk of the runtime:
 
@@ -134,7 +134,7 @@ render/
 ├── assets/      # asset providers
 ├── cachefill/   # per-key singleflight + failure backoff for DB-backed master data caches
 ├── card/        # card lookup / parser / detail / list
-├── common/      # shared render helpers
+├── common/      # shared render helpers; RenderImage is the shared Build* -> Generate*Image path of Render*Image
 ├── costume/     # 3D costume / preview
 ├── deck/        # deck recommend (challenge / event / WL)
 ├── education/   # leader / bonds / area
@@ -179,6 +179,18 @@ Redis client, and runtime config.
   request context).
 - Handlers receive an `*App` (typically as `rc.App`) and must access shared
   dependencies via fields on it. **Do not introduce package-level singletons.**
+- Only the bootstrap (`internal/server`) and the `api/` transport layer read
+  `config.Cfg`. Everything else under `internal/` and `utils/` receives its
+  settings: render and handler settings through `renderapp.Config` (read back
+  as `App.Config`, e.g. `DrawingForceCooldown`, `AllowCNMySekai`, `HMES`,
+  `MySekaiFixtureFriendcodes`, `SKForecast`), public API cache TTLs through the
+  route registration options, and the rest through constructor arguments. The
+  one exception is the deployment-profile check `config.Cfg.Profile`
+  (`internal/pjsk/handler/messages.go`, `internal/middleware/secure`). State
+  that used to be package-level is App-owned: `App.SekaiProfiles`
+  (`sekaiapi.ProfileCache`, `backend.api_cache_ttl`; nil fetches directly),
+  `App.HMES` (`subscription.HMESClient`), the MySekai fixture friend-code
+  source and the SK forecast source URLs.
 - `internal/pjsk/handler/` and `internal/pjsk/requestbuilder/` non-test code
   imports no `database/*` package: masterdata reads go through
   `App.ProviderForRegion` / `App.RegionProvider` (strict, never another
@@ -485,6 +497,14 @@ the code wins; please update the doc in the same change.
   branches sometimes resurrect `sekaiapi.GetToolboxClient()`-style APIs.
 - `parser/parser.go` no longer exists; do not re-import the deleted
   `CardParser` type.
+- Older branches may bring back removed shapes: `internal/handler/` (now
+  `internal/commandregistry/`), `config.Cfg` reads under `internal/pjsk/`
+  (see §3), a package-level SekaiAPI profile cache or HMES `http.Client`,
+  the `sekai.mysekai_pool` setting (the provider pool serves MySekai), the
+  URL-keyed `image_mod_cache` ent schema (now `image_mod_verdict`), and
+  `utils/redis` `ClearCache` (public cache keys come from `api.BuildCacheKey`).
+  `internal/archtest` and `ent/persistence_layering_test.go` catch only the
+  import-graph cases.
 - Server entry: only `main.go` at the repo root, build with `go build .`.
   Init logic (`init_*.go`, `fiber.go`, `run.go`) lives in `internal/server/`.
   Do not bring back `cmd/server/main.go`.
@@ -501,6 +521,16 @@ first):
 
 **Always check `.env` first when a config value is not taking effect.**
 A stale or incorrect env var silently overrides the YAML.
+
+`config.ReadConfig` runs in this order: parse the YAML, settle the profile
+(YAML `profile`, then `HARUKI_PROFILE` on top; an unknown value in either
+fails startup), fill the profile's defaults (`ApplyProfileDefaults`), apply
+the remaining env overrides, then enforce the profile policy last
+(`enforceProfilePolicy`: production forces
+`backend.allow_insecure_internal_api` off, logging a WARN, so neither YAML nor
+env can re-enable it), then validate (Toolbox suite profile, upstream
+`retry.mode`, render cache versions). So `HARUKI_PROFILE=production` gets
+production defaults and enforcement even when the YAML says `dev`.
 
 The repository's `docker-compose.yml` has no default passwords:
 `POSTGRES_PASSWORD`, every `{DB}_DB_PASSWORD` and `REDIS_PASSWORD` must be set

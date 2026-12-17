@@ -1,6 +1,6 @@
 # Haruki-Cloud 项目架构文档
 
-> 最后更新：2026-09-14（v2.1）
+> 最后更新：2026-12-17（v2.1）
 >
 > 2026-09-14 补充（Phase-2 存储抽象）：
 > 1. 新增 `internal/storage`（`Store` 接口：`Get/Put/Stat/Delete/List/ListDir`，`fs` 与 `s3` 两个后端，
@@ -94,7 +94,7 @@ Haruki-Cloud/
 │   ├── core/crypto/              #   Noise NK 协议加密工具（含多 key 密钥环）
 │   ├── core/urlhost/             #   按节点选择公开主机（image_cache.hosts / assets_base_urls）
 │   ├── core/trustsign/           #   Ed25519 分离载荷签名契约（keyset / manifest / release）
-│   ├── core/upstream/            #   上游连接池 / Transport
+│   ├── core/upstream/            #   上游连接池 / Transport；WithConnTrace / ConnTrace.NeverProcessed 判断目标是否收到请求（deck、Drawing 的重发依据）
 │   ├── core/upstreamerr/         #   上游错误分类（跨仓库错误约定 + 契约测试）
 │   ├── i18n/                     #   全部用户文案：locales/<语言>/*.toml 目录 + help/*.md 帮助文档（见 docs/i18n.md）
 │   ├── identity/                 #   平台用户身份解析
@@ -117,8 +117,8 @@ Haruki-Cloud/
 │       ├── parser/               #     指令解析与提取能力
 │       ├── region/               #     区服类型定义；Parse 只接受 jp/en/tw/kr/cn；CutCommandPrefix 是唯一的 /<区服> 前缀解析；MasterdataRepoDir 是唯一的区服 -> masterdata 仓库目录映射
 │       ├── requestbuilder/       #     请求构建器
-│       ├── sekai/                #     上游 Sekai/Toolbox HTTP 客户端
-│       ├── subscription/         #     订阅推送（MySekai 生日等）
+│       ├── sekai/                #     上游 Sekai/Toolbox/Tracker HTTP 客户端（import 别名 sekaiapi；路径参数校验 path_params.go；ProfileCache 由 App.SekaiProfiles 持有）
+│       ├── subscription/         #     订阅推送（MySekai 生日等）；旧 HMES 关闭通知经注入的 HMESClient（App.HMES）
 │       └── render/               #     渲染与执行子系统
 │
 ├── config/                       # ── 配置 ──
@@ -144,7 +144,7 @@ Haruki-Cloud/
 │   ├── redis/                    #   Redis 缓存管理
 │   ├── imagecache/               #   图片缓存（image_cache 槽位、PG 索引、GC）
 │   ├── logger/                   #   日志
-│   ├── censor/                   #   内容审核客户端
+│   ├── censor/                   #   内容审核客户端（百度文本；腾讯 IMS 图片审核按字节哈希缓存、fail closed）
 │   └── usererror/                #   面向用户的错误类型
 │
 ├── data/                         # ── 静态数据（结构定义等） ──
@@ -227,6 +227,8 @@ pjsk_render:               # 渲染引擎配置
   drawing_artifact: {}     # Artifact 模式放量白名单
   local_masterdata: {}     # legacy/dev 本地 Masterdata fallback；生产默认关闭。所有 master 读取（含库存道具表、自定义名片资源、MySekai 大门皮肤/自定义谱面标签、JP musicCategories）都先走 DB，只有开启 enabled+allow_fallback（或 allow_leaks）且某张表为空/不可用时才读本地 JSON
   masterdata_registry: {}  # url / poll_interval / settle_delays：轮询 master registry 的 /v1/master/{region}/current，contentHash（缺省时 ETag）变化时立即重置该区服 DB provider 缓存，并在 settle_delays（默认 5m、15m）后再重置以等待 DB ingest 落库；每轮同时读取 sekai 库 master_ingest_version，ingest hash 变化即重置，hash 未变的重置会被跳过；url 为空时依次取 deck_recommend.registry_url、music_meta.base_url（source=registry）
+  sk_forecast: {}          # local_base_url（本地预测服务，留空不用）/ proxy_url（只用于第三方来源）/ cache_path；第三方来源地址 thirty_three_kit_url（完整 predict.json URL）、moesekai_base_url、snowy_legacy_base_url、sekarun_base_url 留空取内置默认
+  mysekai_fixture_friendcodes: {} # MySekai 家具卡片上的第三方好友码来源（归 MySekai Controller 所有，无包级状态）：disabled / url / label / ttl（默认 3h）/ failure_ttl（默认 5m：抓取失败后在此期间不再重试，继续用上次成功的索引）/ timeout（默认 10s）
 
 sekai:                     # Sekai Masterdata 数据库
   db_url: "..."
@@ -259,8 +261,8 @@ users_db:                  # 通用用户数据库（身份、绑定与全局封
 moderation:                # 高权限全局管理命令
   admin_qq_ids: []         # 可执行 /back 的 QQ 白名单；空列表默认拒绝全部
 
-censor:                    # 内容审核（百度/腾讯凭据 + censor DB）
-  censor_db_url: "..."
+censor:                    # 内容审核（百度/腾讯凭据 + censor DB）；未配置腾讯 secret_id/secret_key 时不做图片审核
+  censor_db_url: "..."     # 图片审核结果按送审字节的 SHA-256 缓存在 image_mod_verdict（7 天）；IMS 出错/超时时拒绝上传（fail closed）
 
 toolbox:                   # Toolbox 外部服务
   base_url: ""
@@ -333,6 +335,10 @@ GET  /api/v2/bot/:botId/command/manifests （无请求体，不在 Noise 之内�
     - X-Haruki-Bot-Session-Token → JWT 会话令牌
   实现：api/bot_session_middleware.go（VerifyBotSession）
 ```
+
+Noise 通道内的回复由 `internal/middleware/secure` 加密；加密失败时（例如回复超过单条
+Noise 消息的 65535 字节上限）丢弃 handler 写入的明文响应体及描述它的头，只返回带通用
+状态文本的 500，明文回复不会落到加密通道上。
 
 ### 4.3 无鉴权 — 公开接口
 
@@ -444,14 +450,16 @@ domain ∈ { "haruki-cloud/keyset/v1", "haruki-cloud/manifest/v1", "haruki-cloud
    也只在开启回显时出现（只有别名审核管理员能收到的审核回复总是显示原文）。客户端只有显式传 `true` 时才回显。
    带回显的消息都有一条不回显的同名 `_no_echo` 消息（约定见 `docs/i18n.md`）。共享执行
    的结果同时带两种回复，由实际投递的 bot 按自己的设置选择
-5. `BotCommandRequest` 另有四个可选字段：
+5. `BotCommandRequest.server` 非空时必须是 `region.Parse` 接受的区服（jp/en/tw/kr/cn），
+   否则在请求边界直接返回 400（指令路由与生日监听路由相同）；字段原样参与去重与重放键
+6. `BotCommandRequest` 另有四个可选字段：
    - `event_time` / `event_id`：平台事件时间戳（OneBot time）用于事件级去重——
      同一条消息被多个 bot 观测到时时间一致，已消费的响应选举保留 120s，可区分
      重复投递（同时间 → 拒绝）与用户重发（更新时间 → 新选举）；未带该字段的请求
      沿用旧的 3s 宽限
    - `timestamp` / `nonce`：Noise 通道的按次投递重放保护（窗口校验 + SET NX
      单次 nonce，nonce 保留 2 倍窗口加 5s 余量）；默认强制，仅 `haruki_bot.allow_requests_without_nonce=true` 时放宽
-6. 生日监听的三个路由（`mysekai/birthday-monitor` 订阅/取消、`/render`、`/ack`）不走
+7. 生日监听的三个路由（`mysekai/birthday-monitor` 订阅/取消、`/render`、`/ack`）不走
    指令注册表，由各自的 handler 补齐与注册表指令相同的守卫：
    - 重放保护：订阅/取消与普通指令一致（`replayGuard.allow`，受
      `allow_requests_without_nonce` 控制）；render / ack 由 Client 推送时发出，目前不带
@@ -520,7 +528,7 @@ domain ∈ { "haruki-cloud/keyset/v1", "haruki-cloud/manifest/v1", "haruki-cloud
 | GET | `/internal/bot/auth-bans` | 登录失败自动封禁：当前封禁；`?ip=` 查看单个地址（见 `docs/build-policy.cn.md`） |
 | DELETE | `/internal/bot/auth-bans?ip=<地址>` | 解封并清空该地址的计数 |
 | POST | `/api/internal/group-guard/binding/check` | 群成员绑定检查 |
-| POST | `/api/internal/group-guard/binding/check-batch` | 群成员绑定批量检查 |
+| POST | `/api/internal/group-guard/binding/check-batch` | 群成员绑定批量检查（一次最多 100 个用户；在请求 context 下最多 8 个 Toolbox 查询并行，整批 30 秒上限，首个失败取消其余查询） |
 
 ### 5.7 实时事件（events 角色）
 
@@ -671,7 +679,7 @@ Cloud 的处理：
 
 **字节与暂存。** 渲染缓存只在 `render_index.lookup_enabled` 打开且索引可用时启用；`ImageResult` 要么携带字节，要么携带 ArtifactRef（只有字节消费者调用 `Bytes(ctx)` 时才从 `image_cache` 槽位或主机读回）。暂存缓存最多 128 项、64 MiB，有效期不超过 120 秒与业务 TTL；新 ArtifactRef 暂存节点提示，即使 Drawing 已写入索引也保留到该期限。索引保存短期有效的 writer node 提示，使其他 Cloud 实例优先访问刚写入的节点。Drawing 响应明确 `Cache-Store: 0` 时不进入持久或暂存缓存。
 
-Bot 命令和生日推送使用控制器的 `Render*Image` 与 Drawing 客户端的 `Generate*Image` 入口，将 `ImageResult` 保留到消息构建阶段；多图结果逐张选择公开 URL。控制器与 Drawing 客户端只提供 `ImageResult` 入口（另有不发请求的 `Build*Request` 载荷构建方法），需要字节的调用方自行调用 `Bytes(ctx)`。没有可用公开主机时也会读取字节，沿用图片存储回退。活动详情与别名列表继续不缓存（启用 store-ref 且未写 `store_ref.paths` 时活动详情的 `Generate*Image` 入口返回 store-ref，别名列表需列入 `store_ref.paths`）。
+Bot 命令和生日推送使用控制器的 `Render*Image` 与 Drawing 客户端的 `Generate*Image` 入口，将 `ImageResult` 保留到消息构建阶段；多图结果逐张选择公开 URL。控制器与 Drawing 客户端只提供 `ImageResult` 入口（另有不发请求的 `Build*Request` 载荷构建方法；只做“检查 Drawing 客户端 → 在 `payload.build` trace 下构建载荷 → 交给 `Generate*Image`”的 `Render*Image` 统一经 `common.RenderImage` 实现），需要字节的调用方自行调用 `Bytes(ctx)`。没有可用公开主机时也会读取字节，沿用图片存储回退。活动详情与别名列表继续不缓存（启用 store-ref 且未写 `store_ref.paths` 时活动详情的 `Generate*Image` 入口返回 store-ref，别名列表需列入 `store_ref.paths`）。
 
 命令计时中，`drawing.http` 是 Drawing 请求的完整往返；`drawing.artifact_fetch` 单独统计引用转为字节时的等待与下载，`drawing.artifact_store` 与 `drawing.artifact_public` 分别统计对象存储读取和公开主机读取。共享下载的内部操作会并入各等待请求的 trace，因此这些操作时长可能重叠，不能直接相加作为总耗时。直接返回图片引用的路径没有图片下载操作。
 
@@ -691,7 +699,7 @@ Asset-Updater 在完整区域上传和谱面同步成功后、区域任务锁内
 
 BPM 查询优先读发布端生成的区域索引，不在线下载整批 SUS。没有有效索引时，同谱面请求合并、读取有界并发，结果按区域资源版本隔离；不把临时读取或解析错误记成不存在。
 
-用户背景修改采用账户 revision CAS 与持久清理队列；先提交数据库状态，旧图再由主写节点回收。预测与房屋统计的可重建 JSON 缓存采用单 worker 合并后台写入，应用关闭时有界 flush。`cache_persistence_namespace` 应为每个同时运行的 Cloud 实例指定不同的稳定名称，缺省使用主机名加进程 ID，避免多个进程覆盖同一 key；首次读取可兼容旧共享 key，写入只落新命名空间。
+用户背景修改采用账户 revision CAS 与持久清理队列；先提交数据库状态，旧图再由主写节点回收。上传分两步：`ProfileBGStore.PrepareProfileBackground` 只下载一次（SSRF 防护、大小与像素上限，重新编码为 JPEG），`StoreProfileBackgroundTracked` 存储的正是这份字节；两步之间 `BindingService` 把同一份字节以 base64 `FileContent` 送腾讯 IMS（`censor.Service.CensorImageContent`，结果按字节 SHA-256 缓存在 `image_mod_verdict`，见 database-schemas.cn.md）。审核 fail closed：IMS 出错、超时或无结论时拒绝上传并提示重试，不计违规次数；IMS 不接受的图片（超过 7 MiB、边长或长宽比超限）在本地直接拒绝。违规累计 3 次后不再允许上传。预测与房屋统计的可重建 JSON 缓存采用单 worker 合并后台写入，应用关闭时有界 flush。`cache_persistence_namespace` 应为每个同时运行的 Cloud 实例指定不同的稳定名称，缺省使用主机名加进程 ID，避免多个进程覆盖同一 key；首次读取可兼容旧共享 key，写入只落新命名空间。
 
 ### 6.4 Toolbox 快照缓存
 
@@ -834,7 +842,7 @@ internal/pjsk/render/
 ├── provider/             # 大型 Masterdata 数据 Provider（DB/local 双源）
 ├── cachefill/            # DB 缓存回填协调：同 key 并发共享一次查询，失败后 5s 内不重试
 ├── releasecheck/         # 资源版本检查
-├── common/               # 共享工具（卡图缩略图）
+├── common/               # 共享工具（卡图缩略图；RenderImage：Build* → Generate*Image 的共用出图路径）
 ├── assets/               # 素材管理：路径选择先探本地根，无本地根（或全部未命中）时按 assets 槽位的目录列举（缓存 listing_ttl、宽目录一次递归列举）判存在并纠正大小写，HEAD 仅作无法列举目录的兜底；连续 3 次失败后熔断 30s
 │
 │   ── 功能模块（其中 vlive 为文本模块） ──
@@ -852,7 +860,7 @@ internal/pjsk/render/
 ├── profile/              # 个人名片、自定义个人信息资源
 ├── stamp/                # 贴纸
 ├── misc/                 # 杂项（角色生日）
-├── mysekai/              # MySekai（资源, 家具, 大门, 唱片, 对话, 转换器配方）
+├── mysekai/              # MySekai（资源, 家具, 大门, 唱片, 对话, 转换器配方）；master 表经 provider 原始行存储读 DB（database_store.go），本地 JSON 仅 allow_fallback 时兜底
 └── vlive/                # Virtual Live（当前仅文本查询）
 ```
 
@@ -883,7 +891,6 @@ internal/pjsk/chartstyle/
 | 项目 | 说明 |
 |------|------|
 | 本地用户快照 | `render/snapshot/local.go` 读取本地 JSON 文件（user.json, music_metas.json, mysekai.json），应迁移至 DB 驱动 |
-| MySekai Masterdata | 依赖本地文件，未完全转为 DB 驱动 |
 | Deck 引擎 | 简化版实现，原生 CGo 引擎未迁入 |
 | Profile 扩展命令未完成 | `internal/pjsk/handler/profile.go` 等 | 绑定/解绑/默认绑定、`swap bind`（`profile/bind/swap`）、隐藏/展示抓包、按暴露方式拆分的隐藏/展示（游戏 UID、活动排名、个人信息、逮捕，`/隐藏全部`、`/隐私设置`；`profile_settings.go`）、注册时间（`arrest.go`）已接入；服务状态、抓包模式尚无对应命令 |
 

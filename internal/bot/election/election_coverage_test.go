@@ -359,3 +359,22 @@ func TestResponseElectionPublishAndReconcileFailureBranches(t *testing.T) {
 
 	closedCoordinator.Close()
 }
+
+// TestCoordinateTypedNilCoordinatorUsesDirectOptions pins that a typed-nil
+// *Coordinator stored in an Election takes the direct path with the caller's
+// direct Options, so a panicking command still answers with the panic
+// envelope instead of a bodiless 0-status result.
+func TestCoordinateTypedNilCoordinatorUsesDirectOptions(t *testing.T) {
+	var typedNil *Coordinator
+	var coordinator Election = typedNil
+	decision := Coordinate(context.Background(), coordinator, Request{}, func(context.Context) Result {
+		panic("boom")
+	}, Options{PanicResult: testPanicResult})
+	testutil.Require(t, decision.reason == "direct", "typed-nil coordinator decision = %+v", decision)
+	testutil.Require(t, decision.visible, "typed-nil coordinator decision = %+v", decision)
+	want := testPanicResult(context.Background()).Response
+	got := decision.Result().Response
+	testutil.Require(t, got.HTTPStatus == want.HTTPStatus, "typed-nil coordinator status = %d, want %d", got.HTTPStatus, want.HTTPStatus)
+	testutil.Require(t, string(got.JSONBody) == string(want.JSONBody), "typed-nil coordinator json body = %q", got.JSONBody)
+	testutil.Require(t, string(got.MsgPackBody) == string(want.MsgPackBody), "typed-nil coordinator msgpack body = %x", got.MsgPackBody)
+}

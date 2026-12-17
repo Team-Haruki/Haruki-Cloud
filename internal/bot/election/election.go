@@ -465,8 +465,10 @@ func (c *Coordinator) Options() Options {
 }
 
 // Coordinate runs execute through coordinator, or directly when coordinator
-// is nil (no Redis: unit tests). direct configures that direct execution;
-// callers leave its LogPanicStack unset, so the panic log omits the stack.
+// is nil (no Redis: unit tests). A typed-nil *Coordinator counts as nil, so
+// its direct path also uses direct and answers a panic with the transport's
+// envelope. direct configures that direct execution; callers leave its
+// LogPanicStack unset, so the panic log omits the stack.
 func Coordinate(
 	ctx context.Context,
 	coordinator Election,
@@ -476,6 +478,9 @@ func Coordinate(
 ) Decision {
 	if execute == nil {
 		return Decision{reason: "missing_executor"}
+	}
+	if typed, ok := coordinator.(*Coordinator); ok && typed == nil {
+		coordinator = nil
 	}
 	if coordinator == nil {
 		return Decision{
@@ -489,6 +494,11 @@ func Coordinate(
 
 // Coordinate joins the election for request and returns whether this
 // delivery answers the user. It runs execute only on the executor.
+//
+// A nil receiver executes directly with zero Options: a panicking command
+// then yields an error Result without a response body. Transport callers
+// must go through the package-level Coordinate, which routes a nil
+// coordinator to its direct Options (the panic envelope) instead.
 func (c *Coordinator) Coordinate(
 	ctx context.Context,
 	request Request,

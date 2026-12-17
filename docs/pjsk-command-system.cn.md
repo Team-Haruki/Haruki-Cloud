@@ -529,8 +529,8 @@ internal/pjsk/handler/alias.go
 |------|------|------|
 | 游戏 UID | `ResolvedGameTarget.UIDVisible` → 个人信息卡片和其他图片的 `IsHideUID`、`AccountLabel`、`/逮捕`、`/注册时间`、`/抓包状态` 等的 UID 打码 | 打码，不拒绝 |
 | 活动排名 | `resolveTrackerTargetUser`（`/sk @群友` 等查榜指令） | 别人查询时回复“该用户已隐藏活动排名” |
-| 个人信息 | `resolveGameTarget(..., accountdata.ExposureProfile)`：个人信息、自定义个人信息、组卡、烤森和其他用抓包数据生成的 @群友 查询 | “该用户已隐藏个人信息” |
-| 逮捕信息 | `resolveGameTarget(..., accountdata.ExposureArrest)`（`/逮捕 @群友`） | “该用户已隐藏逮捕信息” |
+| 个人信息 | `targetResolver.gameTarget(..., accountdata.ExposureProfile)`：个人信息、自定义个人信息、组卡、烤森和其他用抓包数据生成的 @群友 查询 | “该用户已隐藏个人信息” |
+| 逮捕信息 | `targetResolver.gameTarget(..., accountdata.ExposureArrest)`（`/逮捕 @群友`） | “该用户已隐藏逮捕信息” |
 
 本人的查询不受这四项影响（UID 仍按设置打码）。
 

@@ -46,7 +46,7 @@ func buildEventRecordFromSnapshot(rc *RequestContext, region renderregion.Value)
 
 func loadEventRecordSnapshot(rc *RequestContext) (rendersnapshot.Snapshot, error) {
 	var snapshot rendersnapshot.Snapshot
-	if rc.App.Bindings != nil && strings.TrimSpace(rc.Platform) != "" && strings.TrimSpace(rc.PlatformUserID) != "" {
+	if rc.svc().targets.configured() && strings.TrimSpace(rc.Platform) != "" && strings.TrimSpace(rc.PlatformUserID) != "" {
 		rc.warmSuiteAndPublicProfile(false)
 		binding, resolved, err := rc.requireVisibleSuiteSnapshot()
 		if err != nil {

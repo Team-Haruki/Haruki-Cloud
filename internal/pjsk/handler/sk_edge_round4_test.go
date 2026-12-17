@@ -353,7 +353,7 @@ func TestSKRound4TargetLookupErrorsAndRequesterUID(t *testing.T) {
 		{Region: "tw", TargetPlatform: "qq", TargetUserID: "missing"},
 	}
 	for _, req := range cases {
-		if err := resolveTrackerTargetUser(ctx, app, &req, "qq", "requester"); err == nil {
+		if err := resolveTrackerTargetUser(ctx, appServices(app).targets, &req, "qq", "requester"); err == nil {
 			t.Fatalf("missing target unexpectedly resolved: %+v", req)
 		}
 	}
@@ -393,7 +393,7 @@ func TestSKRound4TargetLookupErrorsAndRequesterUID(t *testing.T) {
 		TargetPlatform: "qq",
 		TargetUserID:   "invalid",
 	}
-	if err := resolveTrackerTargetUser(ctx, app, &invalidTarget, "qq", "invalid"); err == nil {
+	if err := resolveTrackerTargetUser(ctx, appServices(app).targets, &invalidTarget, "qq", "invalid"); err == nil {
 		t.Fatal("zero target UID unexpectedly resolved")
 	}
 }

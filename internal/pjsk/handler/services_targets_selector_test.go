@@ -28,14 +28,14 @@ func TestResolveGameTargetSelectorUsesGlobalIndicesWithoutExplicitRegion(t *test
 		}
 	}
 
-	target, err := resolveGameTarget(ctx, userQueryParams{
+	target, err := appServices(&renderapp.App{Bindings: service}).targets.gameTarget(ctx, userQueryParams{
 		Mode:           "self",
 		Platform:       "qq",
 		PlatformUserID: "42",
 		Selector:       "u2",
-	}, "jp", false, &renderapp.App{Bindings: service}, accountdata.ExposureProfile)
+	}, "jp", false, accountdata.ExposureProfile)
 	if err != nil {
-		t.Fatalf("resolveGameTarget() error = %v", err)
+		t.Fatalf("gameTarget() error = %v", err)
 	}
 	if target.PJSKUserID != "33333333333333" {
 		t.Fatalf("expected global u2 to resolve jp first account, got %q", target.PJSKUserID)
@@ -62,14 +62,14 @@ func TestResolveGameTargetSelectorUsesServerScopedIndicesWithExplicitRegion(t *t
 		}
 	}
 
-	target, err := resolveGameTarget(ctx, userQueryParams{
+	target, err := appServices(&renderapp.App{Bindings: service}).targets.gameTarget(ctx, userQueryParams{
 		Mode:           "self",
 		Platform:       "qq",
 		PlatformUserID: "42",
 		Selector:       "u2",
-	}, "jp", true, &renderapp.App{Bindings: service}, accountdata.ExposureProfile)
+	}, "jp", true, accountdata.ExposureProfile)
 	if err != nil {
-		t.Fatalf("resolveGameTarget() error = %v", err)
+		t.Fatalf("gameTarget() error = %v", err)
 	}
 	if target.PJSKUserID != "44444444444444" {
 		t.Fatalf("expected jp-scoped u2 to resolve jp second account, got %q", target.PJSKUserID)
@@ -96,9 +96,8 @@ func TestResolveBindingWithFallbackSelectorUsesGlobalIndicesWithoutExplicitRegio
 		}
 	}
 
-	_, binding, err := resolveBindingWithFallback(
+	_, binding, err := appServices(&renderapp.App{Bindings: service}).targets.bindingWithFallback(
 		ctx,
-		service,
 		"qq",
 		"42",
 		"jp",
@@ -106,7 +105,7 @@ func TestResolveBindingWithFallbackSelectorUsesGlobalIndicesWithoutExplicitRegio
 		bindingResolutionOptions{Selector: "u2"},
 	)
 	if err != nil {
-		t.Fatalf("resolveBindingWithFallback() error = %v", err)
+		t.Fatalf("bindingWithFallback() error = %v", err)
 	}
 	if binding == nil || binding.PJSKUserID != "33333333333333" {
 		t.Fatalf("expected global u2 to resolve jp first account, got %+v", binding)

@@ -311,7 +311,7 @@ func testTrackerCharacterAndTargetResolution(t *testing.T) {
 	if err := resolveTrackerCharacterSelection(context.Background(), nil, request); err == nil {
 		t.Fatal("expected missing world-bloom provider error")
 	}
-	if err := prepareTrackerRankQuery(context.Background(), nil, nil, "qq", "1"); err != nil {
+	if err := prepareTrackerRankQuery(context.Background(), nil, nil, nil, "qq", "1"); err != nil {
 		t.Fatalf("nil tracker request prepare = %v", err)
 	}
 

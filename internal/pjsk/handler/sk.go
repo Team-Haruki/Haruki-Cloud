@@ -292,7 +292,7 @@ func skImageResult(data drawing.ImageResult, err error) (skExecutionResult, erro
 func executeSKLine(rc *RequestContext, skCtrl *sk.Controller) (drawing.ImageResult, error) {
 	if trackerReq, ok := trackerRankQueryFromParams(rc.Cmd); ok {
 		selfQuery := isSKSelfTrackerQuery(rc, trackerReq)
-		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
+		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
 			return drawing.ImageResult{}, err
 		}
 		payload, err := skCtrl.BuildLineRequestFromTracker(trackerReq)
@@ -309,7 +309,7 @@ func executeSKLine(rc *RequestContext, skCtrl *sk.Controller) (drawing.ImageResu
 func executeSKQuery(rc *RequestContext, skCtrl *sk.Controller) (skExecutionResult, error) {
 	if trackerReq, ok := trackerRankQueryFromParams(rc.Cmd); ok {
 		selfQuery := isSKSelfTrackerQuery(rc, trackerReq)
-		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
+		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
 			return skExecutionResult{}, err
 		}
 		applyRequesterSKLayout(rc, &trackerReq)
@@ -339,7 +339,7 @@ func applyRequesterSKLayout(rc *RequestContext, req *sk.TrackerRankQuery) {
 	if rc == nil || req == nil || strings.TrimSpace(req.Layout) != "" {
 		return
 	}
-	req.Layout = resolveRequesterHarukiUserSKLayout(rc.Ctx, rc.App, rc.Platform, rc.PlatformUserID)
+	req.Layout = rc.svc().prefs.requesterSKLayout(rc.Ctx, rc.Platform, rc.PlatformUserID)
 	if req.Layout == "" {
 		req.Layout = sklayout.Default
 	}
@@ -348,7 +348,7 @@ func applyRequesterSKLayout(rc *RequestContext, req *sk.TrackerRankQuery) {
 func executeSKCheckRoom(rc *RequestContext, skCtrl *sk.Controller) (skExecutionResult, error) {
 	if trackerReq, ok := trackerRankQueryFromParams(rc.Cmd); ok {
 		selfQuery := isSKSelfTrackerQuery(rc, trackerReq)
-		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
+		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
 			return skExecutionResult{}, err
 		}
 		applyRequesterSKLayout(rc, &trackerReq)
@@ -374,7 +374,7 @@ func executeSKCheckRoom(rc *RequestContext, skCtrl *sk.Controller) (skExecutionR
 func executeSKCSB(rc *RequestContext, skCtrl *sk.Controller) (skExecutionResult, error) {
 	if trackerReq, ok := trackerRankQueryFromParams(rc.Cmd); ok {
 		selfQuery := isSKSelfTrackerQuery(rc, trackerReq)
-		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
+		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
 			return skExecutionResult{}, err
 		}
 		applyRequesterSKLayout(rc, &trackerReq)
@@ -399,7 +399,7 @@ func executeSKCSB(rc *RequestContext, skCtrl *sk.Controller) (skExecutionResult,
 
 func executeSKSpeed(rc *RequestContext, skCtrl *sk.Controller) (drawing.ImageResult, error) {
 	if trackerReq, ok := trackerRankQueryFromParams(rc.Cmd); ok {
-		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
+		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
 			return drawing.ImageResult{}, err
 		}
 		payload, err := skCtrl.BuildSpeedRequestFromTracker(trackerReq)
@@ -427,7 +427,7 @@ func executeSKPlayerTrace(rc *RequestContext, skCtrl *sk.Controller) (drawing.Im
 	}
 	hasExplicitTarget := strings.TrimSpace(trackerReq.TargetUserID) != ""
 	if trackerReq.UserID == nil {
-		targetErr := resolveTrackerTargetUser(rc.Ctx, rc.App, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID)
+		targetErr := resolveTrackerTargetUser(rc.Ctx, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID)
 		if targetErr != nil && hasExplicitTarget {
 			return drawing.ImageResult{}, targetErr
 		}
@@ -460,7 +460,7 @@ func executeSKPlayerTrace(rc *RequestContext, skCtrl *sk.Controller) (drawing.Im
 
 func executeSKRankTrace(rc *RequestContext, skCtrl *sk.Controller) (drawing.ImageResult, error) {
 	if trackerReq, ok := trackerRankQueryFromParams(rc.Cmd); ok {
-		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
+		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
 			return drawing.ImageResult{}, err
 		}
 		payload, err := skCtrl.BuildRankTraceRequestFromTracker(trackerReq)
@@ -500,7 +500,7 @@ func normalizeSKSelfRankingNotFoundError(selfQuery bool, region string, err erro
 
 func executeSKPredict(rc *RequestContext, skCtrl *sk.Controller) (drawing.ImageResult, error) {
 	if trackerReq, ok := trackerRankQueryFromParams(rc.Cmd); ok {
-		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
+		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
 			return drawing.ImageResult{}, err
 		}
 		return skCtrl.RenderPredictLineFromTrackerImage(trackerReq)
@@ -547,11 +547,11 @@ func trackerRankQueryFromParams(r *CommandRequest) (sk.TrackerRankQuery, bool) {
 	return req, true
 }
 
-func prepareTrackerRankQuery(ctx context.Context, app *renderapp.App, req *sk.TrackerRankQuery, requesterPlatform, requesterUserID string) error {
+func prepareTrackerRankQuery(ctx context.Context, app *renderapp.App, targets *targetResolver, req *sk.TrackerRankQuery, requesterPlatform, requesterUserID string) error {
 	if err := resolveTrackerCharacterSelection(ctx, app, req); err != nil {
 		return err
 	}
-	return resolveTrackerTargetUser(ctx, app, req, requesterPlatform, requesterUserID)
+	return resolveTrackerTargetUser(ctx, targets, req, requesterPlatform, requesterUserID)
 }
 
 func resolveTrackerCharacterSelection(ctx context.Context, app *renderapp.App, req *sk.TrackerRankQuery) error {
@@ -625,8 +625,8 @@ func applyTrackerWorldBloomChapterTiming(req *sk.TrackerRankQuery, chapter *mast
 }
 
 func resolveRequesterGameUID(rc *RequestContext) int64 {
-	_, binding, _ := resolveBindingWithFallback(
-		rc.Ctx, rc.App.Bindings, rc.Platform, rc.PlatformUserID, rc.RegionStr, rc.Cmd.RegionExplicit,
+	_, binding, _ := rc.svc().targets.bindingWithFallback(
+		rc.Ctx, rc.Platform, rc.PlatformUserID, rc.RegionStr, rc.Cmd.RegionExplicit,
 		bindingResolutionOptions{},
 	)
 	if binding == nil {
@@ -639,7 +639,7 @@ func resolveRequesterGameUID(rc *RequestContext) int64 {
 	return uid
 }
 
-func resolveTrackerTargetUser(ctx context.Context, app *renderapp.App, req *sk.TrackerRankQuery, requesterPlatform, requesterUserID string) error {
+func resolveTrackerTargetUser(ctx context.Context, targets *targetResolver, req *sk.TrackerRankQuery, requesterPlatform, requesterUserID string) error {
 	if req == nil || req.UserID != nil {
 		return nil
 	}
@@ -651,12 +651,12 @@ func resolveTrackerTargetUser(ctx context.Context, app *renderapp.App, req *sk.T
 		return nil
 	}
 
-	if app == nil || app.Bindings == nil || !app.Bindings.IsReady() {
+	if !targets.ready() {
 		return accountdata.ErrBindingServiceUnavailable
 	}
 
 	isSelfTarget := trackerTargetIsRequester(targetPlatform, targetUserID, requesterPlatform, requesterUserID)
-	binding, err := resolveTrackerTargetBinding(ctx, app.Bindings, req, targetPlatform, targetUserID, targetSelector, isSelfTarget, tempBindingNotice(app))
+	binding, err := resolveTrackerTargetBinding(ctx, targets.bindings, req, targetPlatform, targetUserID, targetSelector, isSelfTarget, targets.tempBindingNotice())
 	if err != nil {
 		return err
 	}
@@ -680,7 +680,7 @@ func resolveTrackerTargetUser(ctx context.Context, app *renderapp.App, req *sk.T
 
 func resolveTrackerTargetBinding(
 	ctx context.Context,
-	bindings *accountdata.BindingService,
+	bindings bindingLookup,
 	req *sk.TrackerRankQuery,
 	targetPlatform, targetUserID, targetSelector string,
 	self bool,

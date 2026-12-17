@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -333,7 +332,7 @@ func TestResolveMySekaiRenderContextPrefetchesProfile(t *testing.T) {
 		probe := newWarmOverlapProbe()
 		newWarmProfileServer(t, uid, probe, false)
 		app := newApp(t, warmMySekaiPayloadProvider{probe: probe})
-		result, err := resolveMySekaiRenderContextWithOptions(context.Background(), app, params, "jp", false, opts)
+		result, err := resolveMySekaiRenderContextWithOptions(context.Background(), app, appServices(app), params, "jp", false, opts)
 		if err != nil {
 			t.Fatalf("resolveMySekaiRenderContextWithOptions() error = %v", err)
 		}
@@ -348,29 +347,14 @@ func TestResolveMySekaiRenderContextPrefetchesProfile(t *testing.T) {
 	t.Run("payload error wins over profile error", func(t *testing.T) {
 		newWarmProfileServer(t, uid, nil, true)
 		app := newApp(t, warmMySekaiPayloadProvider{err: sekaiapi.ErrGameDataNotFound})
-		_, err := resolveMySekaiRenderContextWithOptions(context.Background(), app, params, "jp", false, opts)
+		_, err := resolveMySekaiRenderContextWithOptions(context.Background(), app, appServices(app), params, "jp", false, opts)
 		testutil.RequireUserError(t, err, usererror.CodeSetup, "binding.data.not_found_account")
 	})
 
 	t.Run("profile error after payload", func(t *testing.T) {
 		newWarmProfileServer(t, uid, nil, true)
 		app := newApp(t, warmMySekaiPayloadProvider{})
-		_, err := resolveMySekaiRenderContextWithOptions(context.Background(), app, params, "jp", false, opts)
+		_, err := resolveMySekaiRenderContextWithOptions(context.Background(), app, appServices(app), params, "jp", false, opts)
 		testutil.RequireUserError(t, err, usererror.CodeNotFound, "upstream.game_data.player_not_found")
 	})
-}
-
-func TestSekaiProfilePrefetchWaitIsRepeatable(t *testing.T) {
-	prefetch := prefetchSekaiUserProfile(context.Background(), nil, "jp", "1")
-	for range 2 {
-		if resp, err := prefetch.wait(); resp != nil || !errors.Is(err, sekaiapi.ErrClientNotConfigured) {
-			t.Fatalf("wait() = %v, %v", resp, err)
-		}
-	}
-	card, err := buildPublicProfileCardForTargetWithPrefetch(context.Background(), ResolvedGameTarget{}, "jp",
-		&renderapp.App{Profiles: renderprofile.NewController(runtimeProfileDataSourceStub{region: renderregion.JP}, nil, nil, nil)},
-		nil, prefetch)
-	if card != nil || !errors.Is(err, sekaiapi.ErrClientNotConfigured) || !strings.HasPrefix(err.Error(), "sekaiapi profile fetch failed") {
-		t.Fatalf("buildPublicProfileCardForTargetWithPrefetch() = %v, %v", card, err)
-	}
 }

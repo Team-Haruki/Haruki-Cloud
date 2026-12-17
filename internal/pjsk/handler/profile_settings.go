@@ -501,8 +501,8 @@ func executeCheckData(rc *RequestContext) (onebot11.Message, error) {
 	var currentBinding *accountdata.ResolvedBinding
 
 	resolveBinding := func(requireSuite, requireMySekai bool) (*accountdata.ResolvedBinding, int, error) {
-		hid, binding, err := resolveBindingWithFallback(
-			rc.Ctx, rc.App.Bindings, p.Platform, p.PlatformUserID, region,
+		hid, binding, err := rc.svc().targets.bindingWithFallback(
+			rc.Ctx, p.Platform, p.PlatformUserID, region,
 			rc.Cmd.RegionExplicit,
 			bindingResolutionOptions{
 				RequireSuite:   requireSuite,
@@ -585,7 +585,7 @@ func executeCheckData(rc *RequestContext) (onebot11.Message, error) {
 		return nil, usererror.Wrap(usererror.CodeUnavailable, i18n.M("profile.data_status.invalid_time"), fmt.Errorf("parse upload time: %w", err))
 	}
 
-	timeZone := resolveHarukiUserTimeZone(rc.Ctx, rc.App, resolvedHarukiID)
+	timeZone := rc.svc().prefs.timeZone(rc.Ctx, resolvedHarukiID)
 	uploaded := uploadedLine(time.Unix(ts, 0), timeZone)
 	account := i18n.AccountLabel(bindingServer, pjskUID, bindingVisible)
 	if label == privateDataMySekai {

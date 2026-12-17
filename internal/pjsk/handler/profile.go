@@ -345,7 +345,7 @@ func renderProfileMessageForQuery(rc *RequestContext, p userQueryParams, region 
 	profileCtrl := rc.App.Profiles.WithContext(rc.Ctx)
 	region = regionWithDefault(region)
 
-	target, err := resolveGameTarget(rc.Ctx, p, region, regionExplicit, rc.App, accountdata.ExposureProfile)
+	target, err := rc.resolveGameTarget(p, region, regionExplicit, accountdata.ExposureProfile)
 	if err != nil {
 		return zeroTarget, nil, err
 	}
@@ -401,7 +401,7 @@ func fetchProfileAndTargetSnapshot(rc *RequestContext, p userQueryParams, target
 			profileSnapshot = resolveTargetSnapshot(rc.Ctx, rc.App, region, platform, platformUserID, target.PJSKUserID, false)
 		})
 	}
-	resp, err := fetchCachedSekaiUserProfile(rc.Ctx, rc.App, region, target.PJSKUserID)
+	resp, err := rc.fetchSekaiProfile(region, target.PJSKUserID)
 	wg.Wait()
 	if err != nil {
 		return nil, nil, err

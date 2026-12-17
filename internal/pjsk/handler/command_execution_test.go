@@ -326,7 +326,7 @@ func TestResolveTrackerTargetUserNoPrefixUsesGlobalDefaultBinding(t *testing.T) 
 		TargetPlatform: "qq",
 		TargetUserID:   "9001",
 	}
-	if err := resolveTrackerTargetUser(ctx, &renderapp.App{Bindings: service}, &req, "qq", "someone"); err != nil {
+	if err := resolveTrackerTargetUser(ctx, appServices(&renderapp.App{Bindings: service}).targets, &req, "qq", "someone"); err != nil {
 		t.Fatalf("resolve target: %v", err)
 	}
 	if req.UserID == nil || *req.UserID != 11111111111111 {
@@ -358,7 +358,7 @@ func TestResolveTrackerTargetUserNoPrefixFallsBackToJPWhenNoGlobalDefault(t *tes
 		TargetPlatform: "qq",
 		TargetUserID:   "9002",
 	}
-	if err := resolveTrackerTargetUser(ctx, &renderapp.App{Bindings: service}, &req, "qq", "someone"); err != nil {
+	if err := resolveTrackerTargetUser(ctx, appServices(&renderapp.App{Bindings: service}).targets, &req, "qq", "someone"); err != nil {
 		t.Fatalf("resolve target: %v", err)
 	}
 	if req.UserID == nil || *req.UserID != 12345678901234 {
@@ -387,7 +387,7 @@ func TestResolveTrackerTargetUserRejectsHiddenAtTarget(t *testing.T) {
 		TargetPlatform: "qq",
 		TargetUserID:   "9003",
 	}
-	err := resolveTrackerTargetUser(ctx, &renderapp.App{Bindings: service}, &req, "qq", "another-user")
+	err := resolveTrackerTargetUser(ctx, appServices(&renderapp.App{Bindings: service}).targets, &req, "qq", "another-user")
 	if err == nil {
 		t.Fatal("expected hidden-target error, got nil")
 	}
@@ -415,7 +415,7 @@ func TestResolveTrackerTargetUserAllowsHiddenSelfTarget(t *testing.T) {
 		TargetPlatform: "qq",
 		TargetUserID:   "9005",
 	}
-	if err := resolveTrackerTargetUser(ctx, &renderapp.App{Bindings: service}, &req, "qq", "9005"); err != nil {
+	if err := resolveTrackerTargetUser(ctx, appServices(&renderapp.App{Bindings: service}).targets, &req, "qq", "9005"); err != nil {
 		t.Fatalf("resolve hidden self target: %v", err)
 	}
 	if req.UserID == nil || *req.UserID != 12345678901234 {
@@ -447,7 +447,7 @@ func TestResolveTrackerTargetUserSupportsSelector(t *testing.T) {
 		TargetUserID:   "9004",
 		TargetSelector: "u1",
 	}
-	if err := resolveTrackerTargetUser(ctx, &renderapp.App{Bindings: service}, &req, "qq", "someone"); err != nil {
+	if err := resolveTrackerTargetUser(ctx, appServices(&renderapp.App{Bindings: service}).targets, &req, "qq", "someone"); err != nil {
 		t.Fatalf("resolve target: %v", err)
 	}
 	if req.UserID == nil || *req.UserID != 33333333333333 {

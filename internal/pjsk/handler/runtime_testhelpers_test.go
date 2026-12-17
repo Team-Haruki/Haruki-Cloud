@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	renderregion "haruki-cloud/internal/pjsk/region"
+	renderapp "haruki-cloud/internal/pjsk/render/app"
 	renderassets "haruki-cloud/internal/pjsk/render/assets"
 	rendermusic "haruki-cloud/internal/pjsk/render/music"
 )
@@ -97,4 +98,10 @@ func withAppServices(rc *RequestContext) *RequestContext {
 		rc.music = rt.music
 	}
 	return rc
+}
+
+// appServices is the request services NewRuntime wires from app, for tests
+// that call a service or a helper taking the services directly.
+func appServices(app *renderapp.App) *requestServices {
+	return NewRuntime(app).services
 }

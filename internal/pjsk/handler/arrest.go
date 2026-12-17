@@ -130,7 +130,7 @@ func executeArrest(rc *RequestContext) (onebot11.Message, error) {
 
 	region := regionWithDefault(rc.Cmd.Region)
 
-	target, err := resolveGameTarget(rc.Ctx, p, region, rc.Cmd.RegionExplicit, rc.App, accountdata.ExposureArrest)
+	target, err := rc.resolveGameTarget(p, region, rc.Cmd.RegionExplicit, accountdata.ExposureArrest)
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +139,7 @@ func executeArrest(rc *RequestContext) (onebot11.Message, error) {
 	pjskUserID := target.PJSKUserID
 	visible := target.UIDVisible
 
-	resp, err := fetchCachedSekaiUserProfile(rc.Ctx, rc.App, region, pjskUserID)
+	resp, err := rc.fetchSekaiProfile(region, pjskUserID)
 	if err != nil {
 		return nil, playerProfileFetchError(err)
 	}
@@ -150,11 +150,9 @@ func executeArrest(rc *RequestContext) (onebot11.Message, error) {
 		}
 	}
 	enabledDiffs := defaultEnabledDiffs()
-	if p.Mode == "self" && harukiUserID > 0 && rc.App.PJSK != nil {
-		if settings, sErr := accountdata.GetUserSettings(rc.Ctx, rc.App.PJSK, harukiUserID); sErr == nil && settings != nil {
-			if stored := accountdata.EnabledDifficulties(settings); len(stored) > 0 {
-				enabledDiffs = stored
-			}
+	if p.Mode == "self" {
+		if stored := rc.svc().prefs.enabledDifficulties(rc.Ctx, harukiUserID); len(stored) > 0 {
+			enabledDiffs = stored
 		}
 	}
 	text := formatArrestText(resp, enabledDiffs, resolveArrestChallengeCharacterName(rc.Ctx, rc.App, resp.UserChallengeLiveSoloResult.CharacterID), visible)
@@ -244,7 +242,7 @@ func executeRegTime(rc *RequestContext) (onebot11.Message, error) {
 
 	region := regionWithDefault(rc.Cmd.Region)
 
-	target, err := resolveGameTarget(rc.Ctx, p, region, rc.Cmd.RegionExplicit, rc.App, accountdata.ExposureProfile)
+	target, err := rc.resolveGameTarget(p, region, rc.Cmd.RegionExplicit, accountdata.ExposureProfile)
 	if err != nil {
 		return nil, err
 	}
@@ -256,7 +254,7 @@ func executeRegTime(rc *RequestContext) (onebot11.Message, error) {
 		return nil, err
 	}
 
-	timeZone := resolveHarukiUserTimeZone(rc.Ctx, rc.App, target.HarukiUserID)
+	timeZone := rc.svc().prefs.timeZone(rc.Ctx, target.HarukiUserID)
 	loc, _ := displaytime.LoadLocation(timeZone)
 	regTime := time.Unix(ts, 0)
 	text := i18n.T("misc.reg_time.result", i18n.Data{

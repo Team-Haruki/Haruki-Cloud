@@ -170,7 +170,7 @@ func testFinalPublicProfileBuilderEdges(t *testing.T) {
 	if detail, compact := buildPublicMusicProfilesFromResolvedTarget(context.Background(), ResolvedGameTarget{}, "jp", "", "", nil, nil); detail != nil || compact != nil {
 		t.Fatal("nil public profile dependencies should stay nil")
 	}
-	if card, err := buildPublicProfileCardForTarget(context.Background(), ResolvedGameTarget{}, "jp", nil, nil); err != nil || card != nil {
+	if card, err := buildPublicProfileCardForTarget(context.Background(), ResolvedGameTarget{}, "jp", nil, nil, nil); err != nil || card != nil {
 		t.Fatalf("nil profile controller = %+v, %v", card, err)
 	}
 }
@@ -182,25 +182,25 @@ func TestFinalTargetSnapshotAndPlannerEdges(t *testing.T) {
 
 func testFinalTargetAndRegionResolution(t *testing.T) {
 	ctx := context.Background()
-	if _, err := resolveGameTarget(ctx, userQueryParams{Mode: "uid", PJSKUserID: "1"}, "jp", true, nil, accountdata.ExposureProfile); !errors.Is(err, accountdata.ErrBindingServiceUnavailable) {
+	if _, err := appServices(nil).targets.gameTarget(ctx, userQueryParams{Mode: "uid", PJSKUserID: "1"}, "jp", true, accountdata.ExposureProfile); !errors.Is(err, accountdata.ErrBindingServiceUnavailable) {
 		t.Fatalf("nil binding service error = %v", err)
 	}
 	service := newHandlerTestBindingService(t)
-	app := &renderapp.App{Bindings: service}
-	uidTarget, err := resolveGameTarget(ctx, userQueryParams{Mode: "uid", PJSKUserID: "123"}, "jp", true, app, accountdata.ExposureProfile)
+	targets := appServices(&renderapp.App{Bindings: service}).targets
+	uidTarget, err := targets.gameTarget(ctx, userQueryParams{Mode: "uid", PJSKUserID: "123"}, "jp", true, accountdata.ExposureProfile)
 	if err != nil || uidTarget.PJSKUserID != "123" || !uidTarget.UIDVisible {
 		t.Fatalf("UID target = %+v, %v", uidTarget, err)
 	}
-	if _, err := resolveGameTarget(ctx, userQueryParams{Mode: "unknown"}, "jp", true, app, accountdata.ExposureProfile); err == nil {
+	if _, err := targets.gameTarget(ctx, userQueryParams{Mode: "unknown"}, "jp", true, accountdata.ExposureProfile); err == nil {
 		t.Fatal("unknown target mode accepted")
 	}
-	if _, err := resolveGameTarget(ctx, userQueryParams{Mode: "at_user", Platform: "qq", AtUserID: "missing"}, "jp", true, app, accountdata.ExposureProfile); err == nil {
+	if _, err := targets.gameTarget(ctx, userQueryParams{Mode: "at_user", Platform: "qq", AtUserID: "missing"}, "jp", true, accountdata.ExposureProfile); err == nil {
 		t.Fatal("missing at-user binding resolved")
 	}
-	if got := resolveRegionFromDefaultBinding(ctx, &CommandRequest{Region: "tw", RegionExplicit: true}, nil); got != "tw" {
+	if got := appServices(nil).targets.regionFromDefaultBinding(ctx, &CommandRequest{Region: "tw", RegionExplicit: true}); got != "tw" {
 		t.Fatalf("explicit target region = %q", got)
 	}
-	if got := resolveRegionFromDefaultBinding(ctx, &CommandRequest{Region: "en"}, app); got != "en" {
+	if got := targets.regionFromDefaultBinding(ctx, &CommandRequest{Region: "en"}); got != "en" {
 		t.Fatalf("unscoped target region = %q", got)
 	}
 

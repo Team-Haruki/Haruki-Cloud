@@ -43,11 +43,12 @@ func resolveMySekaiPayloadBySelector(ctx context.Context, app *renderapp.App, se
 func resolveMySekaiRenderContext(
 	ctx context.Context,
 	app *renderapp.App,
+	svc *requestServices,
 	params userQueryParams,
 	regionStr string,
 	regionExplicit bool,
 ) (mySekaiRenderContext, error) {
-	return resolveMySekaiRenderContextWithOptions(ctx, app, params, regionStr, regionExplicit, mySekaiRenderContextOptions{
+	return resolveMySekaiRenderContextWithOptions(ctx, app, svc, params, regionStr, regionExplicit, mySekaiRenderContextOptions{
 		NeedProfile: true,
 	})
 }
@@ -55,6 +56,7 @@ func resolveMySekaiRenderContext(
 func resolveMySekaiRenderContextWithOptions(
 	ctx context.Context,
 	app *renderapp.App,
+	svc *requestServices,
 	params userQueryParams,
 	regionStr string,
 	regionExplicit bool,
@@ -64,12 +66,15 @@ func resolveMySekaiRenderContextWithOptions(
 		return mySekaiRenderContext{}, usererror.Misconfigured(errors.New("mysekai service unavailable: mysekai controller is not configured"))
 	}
 
+	if svc == nil {
+		svc = unconfiguredRequestServices()
+	}
 	result := mySekaiRenderContext{Controller: app.MySekai.WithContext(ctx), Region: regionWithDefault(regionStr)}
-	if app.Bindings == nil || strings.TrimSpace(params.Platform) == "" || strings.TrimSpace(params.PlatformUserID) == "" {
+	if !svc.targets.configured() || strings.TrimSpace(params.Platform) == "" || strings.TrimSpace(params.PlatformUserID) == "" {
 		return result, nil
 	}
 
-	target, err := resolveGameTarget(ctx, params, regionStr, regionExplicit, app, accountdata.ExposureProfile)
+	target, err := svc.targets.gameTarget(ctx, params, regionStr, regionExplicit, accountdata.ExposureProfile)
 	if err != nil {
 		return mySekaiRenderContext{}, err
 	}
@@ -81,32 +86,33 @@ func resolveMySekaiRenderContextWithOptions(
 		// The profile does not depend on the snapshot or payload, only its
 		// card build does, so fetch it alongside them. Errors still surface in
 		// the old order because the result is consumed where it was fetched.
-		opts.profilePrefetch = prefetchSekaiUserProfile(ctx, app, resolvedTargetRegion(regionStr, target), target.PJSKUserID)
+		opts.profilePrefetch = svc.sekaiProfiles.prefetch(ctx, resolvedTargetRegion(regionStr, target), target.PJSKUserID)
 		defer opts.profilePrefetch.wait()
 	}
 
 	platform, platformUserID := platformCredentials(params)
-	if handled, preferredResult, preferredErr := tryPreferredMySekaiPayload(ctx, app, result, target, platform, platformUserID, regionStr, opts); handled {
+	if handled, preferredResult, preferredErr := tryPreferredMySekaiPayload(ctx, app, svc, result, target, platform, platformUserID, regionStr, opts); handled {
 		return preferredResult, preferredErr
 	}
 
 	snap, snapshotErr := resolveTargetSnapshotWithSuiteFields(ctx, app, regionStr, platform, platformUserID, target.PJSKUserID, !opts.SuiteOnlySnapshot, opts.SuiteFields)
 	if snapshotErr != nil {
-		return mySekaiRenderContext{}, normalizeToolboxDataFetchError(snapshotErr, mySekaiSnapshotLabel(opts), target.Binding, tempBindingNotice(app))
+		return mySekaiRenderContext{}, normalizeToolboxDataFetchError(snapshotErr, mySekaiSnapshotLabel(opts), target.Binding, svc.targets.tempBindingNotice())
 	}
 	if snap != nil {
 		result.Controller = result.Controller.WithSnapshot(snap)
-		if err := resolveMySekaiProfile(ctx, app, &result, target, regionStr, snap, opts); err != nil {
+		if err := resolveMySekaiProfile(ctx, app, svc, &result, target, regionStr, snap, opts); err != nil {
 			return mySekaiRenderContext{}, err
 		}
 		return result, nil
 	}
-	return resolveMySekaiContextWithoutSnapshot(ctx, app, result, target, platform, platformUserID, regionStr, opts)
+	return resolveMySekaiContextWithoutSnapshot(ctx, app, svc, result, target, platform, platformUserID, regionStr, opts)
 }
 
 func resolveMySekaiContextWithoutSnapshot(
 	ctx context.Context,
 	app *renderapp.App,
+	svc *requestServices,
 	result mySekaiRenderContext,
 	target ResolvedGameTarget,
 	platform string,
@@ -114,11 +120,11 @@ func resolveMySekaiContextWithoutSnapshot(
 	regionStr string,
 	opts mySekaiRenderContextOptions,
 ) (mySekaiRenderContext, error) {
-	if err := resolveMySekaiProfile(ctx, app, &result, target, regionStr, nil, opts); err != nil {
+	if err := resolveMySekaiProfile(ctx, app, svc, &result, target, regionStr, nil, opts); err != nil {
 		return mySekaiRenderContext{}, err
 	}
 	if !opts.PreferMySekaiPayload {
-		resolved, payloadErr := attachMySekaiPayload(ctx, app, &result, target, platform, platformUserID, regionStr)
+		resolved, payloadErr := attachMySekaiPayload(ctx, app, svc, &result, target, platform, platformUserID, regionStr)
 		if payloadErr != nil {
 			return mySekaiRenderContext{}, payloadErr
 		}
@@ -135,6 +141,7 @@ func resolveMySekaiContextWithoutSnapshot(
 func tryPreferredMySekaiPayload(
 	ctx context.Context,
 	app *renderapp.App,
+	svc *requestServices,
 	result mySekaiRenderContext,
 	target ResolvedGameTarget,
 	platform string,
@@ -145,12 +152,12 @@ func tryPreferredMySekaiPayload(
 	if !opts.PreferMySekaiPayload {
 		return false, result, nil
 	}
-	resolved, err := attachMySekaiPayload(ctx, app, &result, target, platform, platformUserID, regionStr)
+	resolved, err := attachMySekaiPayload(ctx, app, svc, &result, target, platform, platformUserID, regionStr)
 	if err != nil {
 		return true, mySekaiRenderContext{}, err
 	}
 	if resolved {
-		err = resolveMySekaiProfile(ctx, app, &result, target, regionStr, nil, opts)
+		err = resolveMySekaiProfile(ctx, app, svc, &result, target, regionStr, nil, opts)
 		if err != nil {
 			return true, mySekaiRenderContext{}, err
 		}
@@ -168,6 +175,7 @@ func tryPreferredMySekaiPayload(
 func attachMySekaiPayload(
 	ctx context.Context,
 	app *renderapp.App,
+	svc *requestServices,
 	result *mySekaiRenderContext,
 	target ResolvedGameTarget,
 	platform string,
@@ -181,7 +189,7 @@ func attachMySekaiPayload(
 		PJSKUserID: strings.TrimSpace(target.PJSKUserID),
 	}, false)
 	if err != nil {
-		return false, normalizeToolboxDataFetchError(err, "mysekai", target.Binding, tempBindingNotice(app))
+		return false, normalizeToolboxDataFetchError(err, "mysekai", target.Binding, svc.targets.tempBindingNotice())
 	}
 	if len(data) == 0 {
 		return false, nil
@@ -193,6 +201,7 @@ func attachMySekaiPayload(
 func resolveMySekaiProfile(
 	ctx context.Context,
 	app *renderapp.App,
+	svc *requestServices,
 	result *mySekaiRenderContext,
 	target ResolvedGameTarget,
 	regionStr string,
@@ -202,7 +211,7 @@ func resolveMySekaiProfile(
 	if !opts.NeedProfile {
 		return nil
 	}
-	profile, err := buildPublicProfileCardForTargetWithPrefetch(ctx, target, regionStr, app, snap, opts.profilePrefetch)
+	profile, err := buildPublicProfileCardForTargetWithPrefetch(ctx, target, regionStr, app, svc.sekaiProfiles, snap, opts.profilePrefetch)
 	if err != nil {
 		return normalizeSekaiAPIFetchError(err)
 	}

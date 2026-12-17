@@ -304,7 +304,7 @@ func executeTargetMySekaiDeck(rc *RequestContext, query deck.AutoQuery, params u
 		params.Platform = strings.TrimSpace(rc.Cmd.RequesterPlatform)
 		params.PlatformUserID = strings.TrimSpace(rc.Cmd.RequesterUserID)
 	}
-	target, err := resolveGameTarget(rc.Ctx, params, regionStr, rc.Cmd.RegionExplicit, rc.App, accountdata.ExposureProfile)
+	target, err := rc.resolveGameTarget(params, regionStr, rc.Cmd.RegionExplicit, accountdata.ExposureProfile)
 	if err != nil {
 		return nil, err
 	}

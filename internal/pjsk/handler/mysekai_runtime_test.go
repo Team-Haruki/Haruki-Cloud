@@ -129,7 +129,7 @@ func TestResolveMySekaiRenderContextFallsBackToPayloadProvider(t *testing.T) {
 		MySekaiPayloads: fixedMySekaiPayloadProvider{payload: []byte(`{"updatedResources":{"userMysekaiPhotos":[{"seq":1,"imagePath":"photos/test"}]}}`)},
 	}
 
-	result, err := resolveMySekaiRenderContext(ctx, app, userQueryParams{
+	result, err := resolveMySekaiRenderContext(ctx, app, appServices(app), userQueryParams{
 		Mode:           "self",
 		Platform:       "qq",
 		PlatformUserID: "42",
@@ -179,7 +179,7 @@ func TestResolveMySekaiRenderContextPrefersSnapshotProfileCard(t *testing.T) {
 		Snapshots: &runtimeSnapshotProviderStub{snapshot: snapshot},
 	}
 
-	result, err := resolveMySekaiRenderContext(ctx, app, userQueryParams{
+	result, err := resolveMySekaiRenderContext(ctx, app, appServices(app), userQueryParams{
 		Mode:           "self",
 		Platform:       "qq",
 		PlatformUserID: "42",
@@ -270,7 +270,7 @@ func TestResolveMySekaiRenderContextPrefersPublicProfileCardWhenAvailable(t *tes
 		SekaiAPI:  sekaiapi.NewSekaiAPIClient(&harukiConfig.SekaiAPIConfig{BaseURL: sekaiServer.URL}),
 	}
 
-	result, err := resolveMySekaiRenderContext(ctx, app, userQueryParams{
+	result, err := resolveMySekaiRenderContext(ctx, app, appServices(app), userQueryParams{
 		Mode:           "self",
 		Platform:       "qq",
 		PlatformUserID: "42",
@@ -335,7 +335,7 @@ func TestResolveMySekaiRenderContextUsesSelectedBindingRegion(t *testing.T) {
 		Snapshots: provider,
 	}
 
-	result, err := resolveMySekaiRenderContext(ctx, app, userQueryParams{
+	result, err := resolveMySekaiRenderContext(ctx, app, appServices(app), userQueryParams{
 		Mode:           "self",
 		Platform:       "qq",
 		PlatformUserID: "42",
@@ -793,7 +793,7 @@ func TestResolveMySekaiRenderContextSnapshotNeedFlagsForSuiteModes(t *testing.T)
 				MySekai:   rendermysekai.NewController(nil, nil, renderregion.JP, nil, rendermysekai.MasterdataOptions{AllowFallback: true}),
 				Snapshots: provider,
 			}
-			_, err := resolveMySekaiRenderContextWithOptions(ctx, app, userQueryParams{
+			_, err := resolveMySekaiRenderContextWithOptions(ctx, app, appServices(app), userQueryParams{
 				Mode:           "self",
 				Platform:       "qq",
 				PlatformUserID: "42",

@@ -413,7 +413,7 @@ func tryRenderAliasQueryAsImage(rc *RequestContext) (onebot11.Message, bool, err
 		rc.App.Music.WithContext(rc.Ctx),
 		params.AliasType,
 		result,
-		resolveRequesterHarukiUserTimeZone(rc.Ctx, rc.App, rc.Platform, rc.PlatformUserID),
+		rc.svc().prefs.requesterTimeZone(rc.Ctx, rc.Platform, rc.PlatformUserID),
 	)
 	if !ok || rc.App.Misc == nil {
 		return nil, false, nil

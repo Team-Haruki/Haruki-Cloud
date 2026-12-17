@@ -83,13 +83,13 @@ func executeProfileCustomProfileCard(rc *RequestContext) (onebot11.Message, erro
 	mergeParams(rc.Cmd.Params, &params)
 
 	region := regionWithDefault(rc.Cmd.Region)
-	target, err := resolveGameTarget(rc.Ctx, params.userQueryParams(), region, rc.Cmd.RegionExplicit, rc.App, accountdata.ExposureProfile)
+	target, err := rc.resolveGameTarget(params.userQueryParams(), region, rc.Cmd.RegionExplicit, accountdata.ExposureProfile)
 	if err != nil {
 		return nil, err
 	}
 	region = resolvedTargetRegion(region, target)
 
-	resp, err := fetchCachedSekaiUserProfile(rc.Ctx, rc.App, region, target.PJSKUserID)
+	resp, err := rc.fetchSekaiProfile(region, target.PJSKUserID)
 	if err != nil {
 		return nil, playerProfileFetchError(err)
 	}

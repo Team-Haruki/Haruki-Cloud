@@ -39,7 +39,7 @@ type exposureOutcome struct {
 func lookupAsOtherUser(t *testing.T, service *accountdata.BindingService, platformUserID string) exposureOutcome {
 	t.Helper()
 	ctx := context.Background()
-	app := &renderapp.App{Bindings: service}
+	targets := appServices(&renderapp.App{Bindings: service}).targets
 	at := userQueryParams{Mode: "at_user", Platform: "qq", PlatformUserID: "visibility-requester", AtUserID: platformUserID}
 	outcome := exposureOutcome{}
 	refusal := func(err error) string {
@@ -49,18 +49,18 @@ func lookupAsOtherUser(t *testing.T, service *accountdata.BindingService, platfo
 		typed := testutil.RequireUserError(t, err, usererror.CodeForbidden, "")
 		return typed.Message.ID
 	}
-	target, err := resolveGameTarget(ctx, at, "jp", true, app, accountdata.ExposureProfile)
+	target, err := targets.gameTarget(ctx, at, "jp", true, accountdata.ExposureProfile)
 	outcome.profile = refusal(err)
 	if err == nil {
 		outcome.uidMasked = !target.UIDVisible
 	}
-	target, err = resolveGameTarget(ctx, at, "jp", true, app, accountdata.ExposureArrest)
+	target, err = targets.gameTarget(ctx, at, "jp", true, accountdata.ExposureArrest)
 	outcome.arrest = refusal(err)
 	if err == nil {
 		outcome.uidMasked = !target.UIDVisible
 	}
 	req := rendersk.TrackerRankQuery{Region: "jp", RegionExplicit: true, TargetPlatform: "qq", TargetUserID: platformUserID}
-	outcome.sk = refusal(resolveTrackerTargetUser(ctx, app, &req, "qq", "visibility-requester"))
+	outcome.sk = refusal(resolveTrackerTargetUser(ctx, targets, &req, "qq", "visibility-requester"))
 	return outcome
 }
 
@@ -98,16 +98,16 @@ func TestVisibilityHiddenAllStillServesTheOwner(t *testing.T) {
 	ctx := context.Background()
 	service := newHandlerTestBindingService(t)
 	bindWithVisibility(t, service, "vis-owner", accountdata.ProfileModeHideAll)
-	app := &renderapp.App{Bindings: service}
+	targets := appServices(&renderapp.App{Bindings: service}).targets
 	self := userQueryParams{Mode: "self", Platform: "qq", PlatformUserID: "vis-owner"}
 	for _, exposure := range accountdata.Exposures {
-		target, err := resolveGameTarget(ctx, self, "jp", true, app, exposure)
+		target, err := targets.gameTarget(ctx, self, "jp", true, exposure)
 		if err != nil || target.UIDVisible {
 			t.Fatalf("%s self lookup = %+v, %v", exposure, target, err)
 		}
 	}
 	req := rendersk.TrackerRankQuery{Region: "jp", RegionExplicit: true, TargetPlatform: "qq", TargetUserID: "vis-owner"}
-	if err := resolveTrackerTargetUser(ctx, app, &req, "qq", "vis-owner"); err != nil || req.UserID == nil {
+	if err := resolveTrackerTargetUser(ctx, targets, &req, "qq", "vis-owner"); err != nil || req.UserID == nil {
 		t.Fatalf("own ranking lookup = %+v, %v", req.UserID, err)
 	}
 }

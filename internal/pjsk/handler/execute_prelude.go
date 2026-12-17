@@ -48,7 +48,7 @@ func (rt *Runtime) prepare(ctx context.Context, resolved *CommandRequest) (runti
 	}
 
 	finishRegion := commandtrace.MeasureOperation(ctx, "runtime.region_resolve")
-	resolved.Region = resolveRegionFromDefaultBinding(ctx, resolved, rt.app)
+	resolved.Region = rt.svc().targets.regionFromDefaultBinding(ctx, resolved)
 	finishRegion()
 	ctx = rendersnapshot.WithRequestCache(ctx)
 	ctx = applyForceRender(ctx, resolved, rt.forceLimiter, rt.forceCooldown)
@@ -66,7 +66,7 @@ func (rt *Runtime) prepare(ctx context.Context, resolved *CommandRequest) (runti
 // zone, so replies (for example a ban expiry) are shown in it.
 func (rt *Runtime) WithRequesterTimeZone(ctx context.Context, platform, userID string) context.Context {
 	finishTimeZone := commandtrace.MeasureOperation(ctx, "runtime.timezone_resolve")
-	timeZone := resolveRequesterHarukiUserTimeZone(ctx, rt.renderApp(), platform, userID)
+	timeZone := rt.svc().prefs.requesterTimeZone(ctx, platform, userID)
 	finishTimeZone()
 	return displaytime.WithRequestTimeZone(ctx, timeZone)
 }

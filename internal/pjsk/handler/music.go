@@ -441,7 +441,7 @@ func executeMusic(rc *RequestContext) (message onebot11.Message, err error) {
 		q := rendermusic.ChartQuery{Query: rc.Cmd.Query, Region: rc.Cmd.Region}
 		mergeParams(rc.Cmd.Params, &q)
 		if strings.TrimSpace(q.Style) == "" {
-			q.Style = resolveRequesterHarukiUserChartStyle(rc.Ctx, rc.App, rc.Platform, rc.PlatformUserID)
+			q.Style = rc.svc().prefs.requesterChartStyle(rc.Ctx, rc.Platform, rc.PlatformUserID)
 		}
 		return renderMusicChartMessage(rc, musicCtrl, q)
 	case "music-progress":

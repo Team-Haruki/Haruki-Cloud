@@ -74,7 +74,7 @@ func cardCatalogSnapshotErrorTitle(err error, binding *accountdata.ResolvedBindi
 }
 
 func buildPublicMusicProfiles(rc *RequestContext) (*drawing.DetailedProfileCardRequest, *drawing.ProfileCardRequest) {
-	if rc == nil || rc.App == nil || rc.App.Profiles == nil || rc.App.Bindings == nil {
+	if rc == nil || rc.App == nil || rc.App.Profiles == nil || !rc.svc().targets.configured() {
 		return nil, nil
 	}
 	if rc.Platform == "" || rc.PlatformUserID == "" {
@@ -82,13 +82,13 @@ func buildPublicMusicProfiles(rc *RequestContext) (*drawing.DetailedProfileCardR
 	}
 
 	queryParams := rc.requestScopedSelfQuery()
-	target, err := resolveGameTarget(rc.Ctx, queryParams, rc.RegionStr, rc.Cmd.RegionExplicit, rc.App, accountdata.ExposureProfile)
+	target, err := rc.resolveGameTarget(queryParams, rc.RegionStr, rc.Cmd.RegionExplicit, accountdata.ExposureProfile)
 	if err != nil {
 		return nil, nil
 	}
 	region := resolvedTargetRegion(rc.RegionStr, target)
 
-	resp, err := fetchCachedSekaiUserProfile(rc.Ctx, rc.App, region, target.PJSKUserID)
+	resp, err := rc.fetchSekaiProfile(region, target.PJSKUserID)
 	if err != nil {
 		return nil, nil
 	}
@@ -270,13 +270,13 @@ func buildPublicMusicProfilesFromResolvedTarget(
 // buildPublicProfileCardForTarget builds a ProfileCardRequest for a resolved
 // game target. Used by mysekai commands where the target is already resolved
 // through userQueryParams (supporting u[i] selectors and region binding).
-func buildPublicProfileCardForTarget(ctx context.Context, target ResolvedGameTarget, region string, app *renderapp.App, profileSnapshot snapshot.Snapshot) (*drawing.ProfileCardRequest, error) {
-	return buildPublicProfileCardForTargetWithPrefetch(ctx, target, region, app, profileSnapshot, nil)
+func buildPublicProfileCardForTarget(ctx context.Context, target ResolvedGameTarget, region string, app *renderapp.App, profiles *sekaiProfileFetcher, profileSnapshot snapshot.Snapshot) (*drawing.ProfileCardRequest, error) {
+	return buildPublicProfileCardForTargetWithPrefetch(ctx, target, region, app, profiles, profileSnapshot, nil)
 }
 
 // buildPublicProfileCardForTargetWithPrefetch is buildPublicProfileCardForTarget
 // that consumes an already started profile fetch when one is given.
-func buildPublicProfileCardForTargetWithPrefetch(ctx context.Context, target ResolvedGameTarget, region string, app *renderapp.App, profileSnapshot snapshot.Snapshot, prefetch *sekaiProfilePrefetch) (*drawing.ProfileCardRequest, error) {
+func buildPublicProfileCardForTargetWithPrefetch(ctx context.Context, target ResolvedGameTarget, region string, app *renderapp.App, profiles *sekaiProfileFetcher, profileSnapshot snapshot.Snapshot, prefetch *sekaiProfilePrefetch) (*drawing.ProfileCardRequest, error) {
 	if app == nil || app.Profiles == nil {
 		return nil, nil
 	}
@@ -289,7 +289,7 @@ func buildPublicProfileCardForTargetWithPrefetch(ctx context.Context, target Res
 	if prefetch != nil {
 		resp, err = prefetch.wait()
 	} else {
-		resp, err = fetchCachedSekaiUserProfile(ctx, app, region, target.PJSKUserID)
+		resp, err = profiles.fetch(ctx, region, target.PJSKUserID)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("sekaiapi profile fetch failed: %w", err)

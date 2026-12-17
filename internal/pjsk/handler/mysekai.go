@@ -688,9 +688,9 @@ func mysekaiRenderContextOptionsForMode(mode string) mySekaiRenderContextOptions
 // same structure, terms and time format as the /sud and /msd replies
 // (executeCheckData): the account line, then the uploadedLine.
 func mysekaiExpiredError(rc *RequestContext, renderCtx mySekaiRenderContext, status rendermysekai.SnapshotStatus) error {
-	timeZone := resolveHarukiUserTimeZone(rc.Ctx, rc.App, renderCtx.HarukiUserID)
+	timeZone := rc.svc().prefs.timeZone(rc.Ctx, renderCtx.HarukiUserID)
 	if renderCtx.HarukiUserID <= 0 {
-		timeZone = resolveRequesterHarukiUserTimeZone(rc.Ctx, rc.App, rc.Platform, rc.PlatformUserID)
+		timeZone = rc.svc().prefs.requesterTimeZone(rc.Ctx, rc.Platform, rc.PlatformUserID)
 	}
 	uploaded := uploadedLine(status.LastUpdatedAt, timeZone)
 	account, ok := bindingAccountLabel(renderCtx.Binding)
@@ -780,7 +780,7 @@ func executeMysekai(rc *RequestContext) (message onebot11.Message, err error) {
 	}
 
 	p := mysekaiUserQueryParams(rc)
-	renderCtx, err := resolveMySekaiRenderContextWithOptions(rc.Ctx, rc.App, p, regionStr, rc.Cmd.RegionExplicit, mysekaiRenderContextOptionsForMode(rc.Cmd.Mode))
+	renderCtx, err := resolveMySekaiRenderContextWithOptions(rc.Ctx, rc.App, rc.svc(), p, regionStr, rc.Cmd.RegionExplicit, mysekaiRenderContextOptionsForMode(rc.Cmd.Mode))
 	if err != nil {
 		return nil, err
 	}
@@ -979,7 +979,7 @@ func mysekaiFixtureDetailController(rc *RequestContext, region string) *rendermy
 	if !rc.svc().mysekaiGate.isModeRegionAllowed(rc.Cmd, region) {
 		return nil
 	}
-	renderCtx, err := resolveMySekaiRenderContextWithOptions(rc.Ctx, rc.App, mysekaiUserQueryParams(rc), region, rc.Cmd.RegionExplicit, mySekaiRenderContextOptions{
+	renderCtx, err := resolveMySekaiRenderContextWithOptions(rc.Ctx, rc.App, rc.svc(), mysekaiUserQueryParams(rc), region, rc.Cmd.RegionExplicit, mySekaiRenderContextOptions{
 		PreferMySekaiPayload: true,
 		MySekaiPayloadOnly:   true,
 	})
@@ -1093,7 +1093,7 @@ func mysekaiPhotoTime(rc *RequestContext, harukiUserID int, obtainedAt time.Time
 	if obtainedAt.IsZero() {
 		return i18n.FormatUserTime(obtainedAt, nil)
 	}
-	timeZone := resolveHarukiUserTimeZone(rc.Ctx, rc.App, harukiUserID)
+	timeZone := rc.svc().prefs.timeZone(rc.Ctx, harukiUserID)
 	loc, _ := displaytime.LoadLocation(timeZone)
 	return i18n.FormatUserTime(obtainedAt, loc)
 }

@@ -2,12 +2,16 @@ package handler
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	harukiConfig "haruki-cloud/config"
+	pjskenttest "haruki-cloud/database/pjsk/enttest"
+	pjskschema "haruki-cloud/ent/pjsk/schema"
 	"haruki-cloud/internal/core/urlhost"
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/accountdata"
@@ -17,6 +21,7 @@ import (
 	renderassets "haruki-cloud/internal/pjsk/render/assets"
 	rendercostume "haruki-cloud/internal/pjsk/render/costume"
 	rendermusic "haruki-cloud/internal/pjsk/render/music"
+	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/utils/imagecache"
 )
 
@@ -146,6 +151,58 @@ func TestNewRuntimeWiresEdgeServicesAndCostume(t *testing.T) {
 	unconfigured := NewRuntime(nil).services.images
 	if unconfigured.configured || unconfigured.hasStore {
 		t.Fatalf("unconfigured images = %+v", unconfigured)
+	}
+}
+
+// An App with the pjsk database, binding service and SekaiAPI client wires
+// the account services: preferences, targets and the profile fetcher.
+func TestNewRuntimeWiresAccountServices(t *testing.T) {
+	db := pjskenttest.Open(t, "sqlite3", fmt.Sprintf("file:handler_wire_account_%d?mode=memory&cache=shared&_fk=1", time.Now().UnixNano()))
+	t.Cleanup(func() { _ = db.Close() })
+	bindings := newHandlerTestBindingService(t)
+	client := sekaiapi.NewSekaiAPIClient(&harukiConfig.SekaiAPIConfig{BaseURL: "http://sekai.invalid"})
+	cache := sekaiapi.NewProfileCache(time.Minute)
+	app := &renderapp.App{
+		PJSK:          db,
+		Bindings:      bindings,
+		SekaiAPI:      client,
+		SekaiProfiles: cache,
+		Config:        renderapp.Config{TempProfile: true},
+	}
+	rt := NewRuntime(app)
+	requireRuntimeWiring(t, "account app", rt, map[string]bool{
+		"Runtime.services.prefs.hasBindings":   true,
+		"Runtime.services.prefs.hasSettings":   true,
+		"Runtime.services.targets.hasBindings": true,
+	})
+	services := rt.services
+	if services.prefs.bindings != preferenceBindings(bindings) || services.targets.bindings != bindingLookup(bindings) {
+		t.Fatalf("bindings = %v, %v", services.prefs.bindings, services.targets.bindings)
+	}
+	if _, ok := services.prefs.settings.(*accountdata.UserSettingsStore); !ok {
+		t.Fatalf("settings = %T", services.prefs.settings)
+	}
+	if !services.targets.tempNotice {
+		t.Fatal("targets must carry the temp profile")
+	}
+	if services.sekaiProfiles.client != client || services.sekaiProfiles.cache != cache {
+		t.Fatalf("sekai profiles = %+v", services.sekaiProfiles)
+	}
+	if err := accountdata.UpsertUserSettings(t.Context(), db, 1, &pjskschema.UserSettings{TimeZone: "Asia/Tokyo"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := services.prefs.timeZone(t.Context(), 1); got != "Asia/Tokyo" {
+		t.Fatalf("wired settings store time zone = %q", got)
+	}
+
+	// Without the App fields the typed-nil services keep their nil
+	// behaviour.
+	empty := NewRuntime(&renderapp.App{}).services
+	if _, err := empty.sekaiProfiles.fetch(t.Context(), "jp", "1"); !errors.Is(err, sekaiapi.ErrClientNotConfigured) {
+		t.Fatalf("unconfigured profile fetch error = %v", err)
+	}
+	if _, err := empty.prefs.settings.Get(t.Context(), 1); err == nil {
+		t.Fatal("an unset pjsk database must fail settings reads")
 	}
 }
 

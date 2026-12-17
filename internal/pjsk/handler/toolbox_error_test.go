@@ -117,22 +117,26 @@ func TestTempProfileUsesTemporaryBindingNotice(t *testing.T) {
 }
 
 func TestTempBindingNoticeFollowsAppConfig(t *testing.T) {
-	if tempBindingNotice(nil) {
+	if appServices(nil).targets.tempBindingNotice() {
 		t.Fatal("a nil App is not the temp environment")
 	}
-	if tempBindingNotice(&renderapp.App{}) {
+	if appServices(&renderapp.App{}).targets.tempBindingNotice() {
 		t.Fatal("the zero Config is not the temp environment")
 	}
 	app := &renderapp.App{Config: renderapp.Config{TempProfile: true}}
-	if !tempBindingNotice(app) {
+	if !appServices(app).targets.tempBindingNotice() {
 		t.Fatal("Config.TempProfile must select the temp notice")
 	}
 	var nilRC *RequestContext
 	if nilRC.tempBindingNotice() || (&RequestContext{}).tempBindingNotice() {
-		t.Fatal("a RequestContext without an App is not the temp environment")
+		t.Fatal("a RequestContext without services is not the temp environment")
 	}
-	if !(&RequestContext{App: app}).tempBindingNotice() {
-		t.Fatal("RequestContext must report its App's temp profile")
+	if !withAppServices(&RequestContext{App: app}).tempBindingNotice() {
+		t.Fatal("RequestContext must report its runtime's temp profile")
+	}
+	var nilTargets *targetResolver
+	if nilTargets.tempBindingNotice() {
+		t.Fatal("a nil target resolver is not the temp environment")
 	}
 }
 

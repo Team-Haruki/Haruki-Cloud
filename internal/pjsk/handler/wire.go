@@ -46,6 +46,11 @@ func newRequestServices(app *renderapp.App) *requestServices {
 		drawingAPI  *drawing.HarukiDrawingClient
 		images      = &imageOutput{configured: app != nil}
 		mysekaiGate = &mysekaiGate{}
+		bindings    *accountdata.BindingService
+		settings    = accountdata.NewUserSettingsStore(nil)
+		prefs       = &userPreferences{}
+		targets     = &targetResolver{}
+		profiles    = &sekaiProfileFetcher{}
 	)
 	if app != nil {
 		imageCache = app.ImageCache
@@ -56,14 +61,28 @@ func newRequestServices(app *renderapp.App) *requestServices {
 		images.assetHosts = app.AssetHosts
 		images.assetReader = app.AssetReader
 		mysekaiGate.allowCN = app.Config.AllowCNMySekai
+		bindings = app.Bindings
+		settings = accountdata.NewUserSettingsStore(app.PJSK)
+		prefs.hasBindings = app.Bindings != nil
+		prefs.hasSettings = app.PJSK != nil
+		targets.hasBindings = app.Bindings != nil
+		targets.tempNotice = app.Config.TempProfile
+		profiles.client = app.SekaiAPI
+		profiles.cache = app.SekaiProfiles
 	}
 	images.store = imageCache
 	mysekaiGate.attempts = banService
+	prefs.bindings = bindings
+	prefs.settings = settings
+	targets.bindings = bindings
 	return &requestServices{
-		images:      images,
-		help:        &helpRenderer{drawing: drawingAPI, images: images},
-		mysekaiGate: mysekaiGate,
-		bans:        banService,
+		images:        images,
+		help:          &helpRenderer{drawing: drawingAPI, images: images},
+		mysekaiGate:   mysekaiGate,
+		bans:          banService,
+		prefs:         prefs,
+		targets:       targets,
+		sekaiProfiles: profiles,
 	}
 }
 

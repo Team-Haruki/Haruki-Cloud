@@ -158,12 +158,12 @@ func resolveDeckRenderProfileSnapshotAndPublic(rc *RequestContext, selector stri
 		return detail, snapshot, region, rc.GetPublicProfileResponse(), nil
 	}
 
-	target, err := resolveGameTarget(rc.Ctx, userQueryParams{
+	target, err := rc.resolveGameTarget(userQueryParams{
 		Mode:           "self",
 		Platform:       rc.Platform,
 		PlatformUserID: rc.PlatformUserID,
 		Selector:       selector,
-	}, rc.RegionStr, rc.Cmd.RegionExplicit, rc.App, accountdata.ExposureProfile)
+	}, rc.RegionStr, rc.Cmd.RegionExplicit, accountdata.ExposureProfile)
 	if err != nil {
 		return nil, nil, "", nil, err
 	}
@@ -216,11 +216,11 @@ func isTheoreticalDeckRequest(rc *RequestContext) bool {
 }
 
 func resolveDeckPublicProfileForTarget(rc *RequestContext, target ResolvedGameTarget, region string) *sekaiapi.GetAnotherProfileResponse {
-	if rc == nil || rc.App == nil || rc.App.SekaiAPI == nil {
+	if rc == nil {
 		return nil
 	}
 	region = resolvedTargetRegion(region, target)
-	resp, err := fetchCachedSekaiUserProfile(rc.Ctx, rc.App, region, target.PJSKUserID)
+	resp, err := rc.fetchSekaiProfile(region, target.PJSKUserID)
 	if err != nil {
 		return nil
 	}

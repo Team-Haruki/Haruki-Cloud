@@ -63,7 +63,7 @@ type RequestContext struct {
 }
 
 // NewRequestContext creates a RequestContext from a resolved command.
-// Region is already resolved (resolveRegionFromDefaultBinding was called in
+// Region is already resolved (targetResolver.regionFromDefaultBinding ran in
 // prepare). It binds the asset helper and the music controller to the
 // request once, under one store-probe budget.
 func (rt *Runtime) NewRequestContext(ctx context.Context, r *CommandRequest) *RequestContext {
@@ -129,6 +129,18 @@ func unconfiguredRequestServices() *requestServices {
 	return NewRuntime(nil).services
 }
 
+// resolveGameTarget resolves the account a query is about; see
+// targetResolver.gameTarget.
+func (rc *RequestContext) resolveGameTarget(p userQueryParams, region string, regionExplicit bool, exposure accountdata.Exposure) (ResolvedGameTarget, error) {
+	return rc.svc().targets.gameTarget(rc.Ctx, p, region, regionExplicit, exposure)
+}
+
+// fetchSekaiProfile reads the public SekaiAPI profile of userID in region
+// through the profile cache.
+func (rc *RequestContext) fetchSekaiProfile(region, userID string) (*sekaiapi.GetAnotherProfileResponse, error) {
+	return rc.svc().sekaiProfiles.fetch(rc.Ctx, region, userID)
+}
+
 func (rc *RequestContext) requestScopedSelfQuery() userQueryParams {
 	if rc == nil {
 		return userQueryParams{Mode: "self"}
@@ -190,16 +202,16 @@ func (rc *RequestContext) GetBinding() (*accountdata.ResolvedBinding, int) {
 		defer func() {
 			recordCommandStage(rc.Ctx, "binding.resolve", time.Since(tBinding))
 		}()
-		if rc.App == nil || rc.App.Bindings == nil {
+		targets := rc.svc().targets
+		if !targets.configured() {
 			return
 		}
 		query := rc.requestScopedSelfQuery()
 		if query.Platform == "" || query.PlatformUserID == "" {
 			return
 		}
-		rc.harukiUserID, rc.binding, rc.bindingErr = resolveBindingWithFallback(
+		rc.harukiUserID, rc.binding, rc.bindingErr = targets.bindingWithFallback(
 			rc.Ctx,
-			rc.App.Bindings,
 			query.Platform,
 			query.PlatformUserID,
 			rc.RegionStr,
@@ -255,7 +267,7 @@ func (rc *RequestContext) GetSelfTarget() *ResolvedGameTarget {
 		defer func() {
 			recordCommandStage(rc.Ctx, "target.resolve", time.Since(startedAt))
 		}()
-		if rc.App == nil || rc.App.Bindings == nil {
+		if !rc.svc().targets.configured() {
 			return
 		}
 		// The self target resolves the same self-mode binding as GetBinding:
@@ -286,11 +298,11 @@ func (rc *RequestContext) GetPublicProfileResponse() *sekaiapi.GetAnotherProfile
 			recordCommandStage(rc.Ctx, "sekai.profile", time.Since(tProfile))
 		}()
 		target := rc.GetSelfTarget()
-		if target == nil || rc.App == nil || rc.App.SekaiAPI == nil {
+		if target == nil {
 			return
 		}
 		region := resolvedTargetRegion(rc.RegionStr, *target)
-		resp, err := fetchCachedSekaiUserProfile(rc.Ctx, rc.App, region, target.PJSKUserID)
+		resp, err := rc.fetchSekaiProfile(region, target.PJSKUserID)
 		if err != nil {
 			return
 		}
@@ -377,7 +389,7 @@ func (rc *RequestContext) GetProfileCard() *drawing.ProfileCardRequest {
 // memoized by the sync.Once accessors, so the caller's existing serial code
 // reads them back with its error precedence unchanged.
 func (rc *RequestContext) warmSuiteAndPublicProfile(needMySekai bool) {
-	if rc == nil || rc.Platform == "" || rc.PlatformUserID == "" || rc.App == nil || rc.App.Bindings == nil {
+	if rc == nil || rc.Platform == "" || rc.PlatformUserID == "" || !rc.svc().targets.configured() {
 		return
 	}
 	binding, _ := rc.GetBinding()
@@ -399,7 +411,7 @@ func (rc *RequestContext) requireVisibleSuiteSnapshot() (*accountdata.ResolvedBi
 	if rc == nil {
 		return nil, nil, suiteDataNotFoundError(nil)
 	}
-	if rc.Platform == "" || rc.PlatformUserID == "" || rc.App == nil || rc.App.Bindings == nil {
+	if rc.Platform == "" || rc.PlatformUserID == "" || !rc.svc().targets.configured() {
 		return nil, nil, nil
 	}
 

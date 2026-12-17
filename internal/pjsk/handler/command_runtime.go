@@ -44,6 +44,12 @@ type requestServices struct {
 	mysekaiGate *mysekaiGate
 	// bans is the requester ban check of the execution prelude.
 	bans banChecker
+	// prefs are the users' display preferences.
+	prefs *userPreferences
+	// targets resolves bindings, game targets and the default region.
+	targets *targetResolver
+	// sekaiProfiles fetches public SekaiAPI profiles through the cache.
+	sekaiProfiles *sekaiProfileFetcher
 }
 
 // commandFamilies holds one executor family per command group; registry
@@ -59,15 +65,6 @@ func (rt *Runtime) svc() *requestServices {
 		return unconfiguredRequestServices()
 	}
 	return rt.services
-}
-
-// renderApp is the transitional App of rt, nil for a nil or unconfigured
-// runtime.
-func (rt *Runtime) renderApp() *renderapp.App {
-	if rt == nil {
-		return nil
-	}
-	return rt.app
 }
 
 // bindFamily binds a registry entry to an executor method of a command

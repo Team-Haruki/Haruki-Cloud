@@ -5,13 +5,16 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	harukiConfig "haruki-cloud/config"
 	"haruki-cloud/internal/observability/commandtrace"
+	renderregion "haruki-cloud/internal/pjsk/region"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
+	renderprofile "haruki-cloud/internal/pjsk/render/profile"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 
 	json "haruki-cloud/internal/jsonutil"
@@ -43,13 +46,13 @@ func TestFetchCachedSekaiUserProfileUsesCloudCache(t *testing.T) {
 		SekaiProfiles: sekaiapi.NewProfileCache(time.Minute),
 	}
 
-	first, err := fetchCachedSekaiUserProfile(context.Background(), app, "jp", userID)
+	first, err := appServices(app).sekaiProfiles.fetch(context.Background(), "jp", userID)
 	if err != nil {
 		t.Fatalf("first fetch error: %v", err)
 	}
 	first.User.Name = "mutated"
 
-	second, err := fetchCachedSekaiUserProfile(context.Background(), app, "jp", userID)
+	second, err := appServices(app).sekaiProfiles.fetch(context.Background(), "jp", userID)
 	if err != nil {
 		t.Fatalf("second fetch error: %v", err)
 	}
@@ -87,7 +90,7 @@ func TestFetchCachedSekaiUserProfileSupportsCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		_, err := fetchCachedSekaiUserProfile(ctx, app, "jp", userID)
+		_, err := appServices(app).sekaiProfiles.fetch(ctx, "jp", userID)
 		done <- err
 	}()
 
@@ -101,7 +104,7 @@ func TestFetchCachedSekaiUserProfileSupportsCancellation(t *testing.T) {
 	select {
 	case err := <-done:
 		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("fetchCachedSekaiUserProfile() error = %v, want context.Canceled", err)
+			t.Fatalf("sekaiProfileFetcher.fetch() error = %v, want context.Canceled", err)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("profile request did not stop after context cancellation")
@@ -139,7 +142,7 @@ func TestFetchCachedSekaiUserProfileCanceledCallerDoesNotAbortFollower(t *testin
 	firstCtx, cancelFirst := context.WithCancel(context.Background())
 	firstDone := make(chan error, 1)
 	go func() {
-		_, err := fetchCachedSekaiUserProfile(firstCtx, app, "jp", userID)
+		_, err := appServices(app).sekaiProfiles.fetch(firstCtx, "jp", userID)
 		firstDone <- err
 	}()
 
@@ -154,7 +157,7 @@ func TestFetchCachedSekaiUserProfileCanceledCallerDoesNotAbortFollower(t *testin
 		err  error
 	}, 1)
 	go func() {
-		resp, err := fetchCachedSekaiUserProfile(context.Background(), app, "jp", userID)
+		resp, err := appServices(app).sekaiProfiles.fetch(context.Background(), "jp", userID)
 		followerDone <- struct {
 			resp *sekaiapi.GetAnotherProfileResponse
 			err  error
@@ -220,12 +223,12 @@ func TestFetchCachedSekaiUserProfileColdFlightReturnsIndependentResponses(t *tes
 	}
 	results := make(chan result, 2)
 	go func() {
-		resp, err := fetchCachedSekaiUserProfile(contexts[0], app, "jp", userID)
+		resp, err := appServices(app).sekaiProfiles.fetch(contexts[0], "jp", userID)
 		results <- result{resp: resp, err: err}
 	}()
 	<-started
 	go func() {
-		resp, err := fetchCachedSekaiUserProfile(contexts[1], app, "jp", userID)
+		resp, err := appServices(app).sekaiProfiles.fetch(contexts[1], "jp", userID)
 		results <- result{resp: resp, err: err}
 	}()
 	time.Sleep(20 * time.Millisecond)
@@ -291,7 +294,7 @@ func TestFetchCachedSekaiUserProfileWithoutCacheFetchesDirectly(t *testing.T) {
 	} {
 		hits.Store(0)
 		for range 2 {
-			if _, err := fetchCachedSekaiUserProfile(context.Background(), app, "jp", "12345678901235"); err != nil {
+			if _, err := appServices(app).sekaiProfiles.fetch(context.Background(), "jp", "12345678901235"); err != nil {
 				t.Fatalf("fetch error: %v", err)
 			}
 		}
@@ -299,7 +302,7 @@ func TestFetchCachedSekaiUserProfileWithoutCacheFetchesDirectly(t *testing.T) {
 			t.Fatalf("uncached fetches hit upstream %d times, want 2", hits.Load())
 		}
 	}
-	if _, err := fetchCachedSekaiUserProfile(context.Background(), &renderapp.App{}, "jp", "1"); !errors.Is(err, sekaiapi.ErrClientNotConfigured) {
+	if _, err := appServices(&renderapp.App{}).sekaiProfiles.fetch(context.Background(), "jp", "1"); !errors.Is(err, sekaiapi.ErrClientNotConfigured) {
 		t.Fatalf("missing client error = %v", err)
 	}
 }
@@ -317,11 +320,26 @@ func TestSekaiProfileCachesAreIndependentPerApp(t *testing.T) {
 	first := &renderapp.App{SekaiAPI: client, SekaiProfiles: sekaiapi.NewProfileCache(time.Minute)}
 	second := &renderapp.App{SekaiAPI: client, SekaiProfiles: sekaiapi.NewProfileCache(time.Minute)}
 	for _, app := range []*renderapp.App{first, first, second} {
-		if _, err := fetchCachedSekaiUserProfile(context.Background(), app, "jp", "12345678901236"); err != nil {
+		if _, err := appServices(app).sekaiProfiles.fetch(context.Background(), "jp", "12345678901236"); err != nil {
 			t.Fatalf("fetch error: %v", err)
 		}
 	}
 	if hits.Load() != 2 {
 		t.Fatalf("upstream hits = %d, want one per App cache", hits.Load())
+	}
+}
+
+func TestSekaiProfilePrefetchWaitIsRepeatable(t *testing.T) {
+	prefetch := (*sekaiProfileFetcher)(nil).prefetch(context.Background(), "jp", "1")
+	for range 2 {
+		if resp, err := prefetch.wait(); resp != nil || !errors.Is(err, sekaiapi.ErrClientNotConfigured) {
+			t.Fatalf("wait() = %v, %v", resp, err)
+		}
+	}
+	card, err := buildPublicProfileCardForTargetWithPrefetch(context.Background(), ResolvedGameTarget{}, "jp",
+		&renderapp.App{Profiles: renderprofile.NewController(runtimeProfileDataSourceStub{region: renderregion.JP}, nil, nil, nil)},
+		nil, nil, prefetch)
+	if card != nil || !errors.Is(err, sekaiapi.ErrClientNotConfigured) || !strings.HasPrefix(err.Error(), "sekaiapi profile fetch failed") {
+		t.Fatalf("buildPublicProfileCardForTargetWithPrefetch() = %v, %v", card, err)
 	}
 }

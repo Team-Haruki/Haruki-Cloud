@@ -555,16 +555,16 @@ func TestEventPlannerKeepsLiveTypeAfterSongMarker(t *testing.T) {
 }
 
 func TestExecuteEventRecordReturnsBindingErrorBeforeSuiteMessage(t *testing.T) {
-	_, err := executeEvent(NewRuntime(&renderapp.App{
+	_, err := runEvent(NewRuntime(&renderapp.App{
 		Events:   renderevent.NewController(nil, nil, nil),
 		Bindings: newHandlerTestBindingService(t),
-	}).NewRequestContext(context.Background(), &CommandRequest{
+	}), context.Background(), &CommandRequest{
 		Module:            parser.ModuleEvent,
 		Mode:              "event-record",
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}))
+	})
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -578,16 +578,16 @@ func TestExecuteEventRecordReturnsContextualSuiteMessageWhenSnapshotMissing(t *t
 		t.Fatalf("bind: %v", err)
 	}
 
-	_, err := executeEvent(NewRuntime(&renderapp.App{
+	_, err := runEvent(NewRuntime(&renderapp.App{
 		Events:   renderevent.NewController(nil, nil, nil),
 		Bindings: service,
-	}).NewRequestContext(ctx, &CommandRequest{
+	}), ctx, &CommandRequest{
 		Module:            parser.ModuleEvent,
 		Mode:              "event-record",
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}))
+	})
 	if err == nil || err.Error() != privateDataNotFoundMessage("suite", &accountdata.ResolvedBinding{
 		Server:     "jp",
 		PJSKUserID: "12345678901234",

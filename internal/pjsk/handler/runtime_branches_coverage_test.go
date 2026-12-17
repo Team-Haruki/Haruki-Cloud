@@ -200,14 +200,14 @@ func TestEventPlannerExecutionAndRequestBranches(t *testing.T) {
 
 	rc := &RequestContext{Ctx: context.Background(), Cmd: &CommandRequest{Mode: "event-planner", Region: "jp"}}
 	{
-		_, err := executeEventPlanner(rc)
+		_, err := appFamilies(rc.App).eventPlanner.executeEventPlanner(rc)
 		testutil.RequireArgs(t, !(err == nil), "nil planner app unexpectedly succeeded")
 	}
 
 	rc.App = &renderapp.App{Decks: &renderdeck.Controller{}}
 	withAppServices(rc)
 	{
-		_, err := executeEventPlanner(rc)
+		_, err := appFamilies(rc.App).eventPlanner.executeEventPlanner(rc)
 		testutil.RequireArgs(t, !(err == nil), "nil planner music unexpectedly succeeded")
 	}
 
@@ -215,14 +215,14 @@ func TestEventPlannerExecutionAndRequestBranches(t *testing.T) {
 	rc.App = &renderapp.App{Decks: baseApp.Decks, Music: baseApp.Music}
 	withAppServices(rc)
 	{
-		_, err := executeEventPlanner(rc)
+		_, err := appFamilies(rc.App).eventPlanner.executeEventPlanner(rc)
 		testutil.RequireArgs(t, !(err == nil), "nil planner drawing unexpectedly succeeded")
 	}
 
 	rc.App = baseApp
 	withAppServices(rc)
 	{
-		_, err := executeEventPlanner(rc)
+		_, err := appFamilies(rc.App).eventPlanner.executeEventPlanner(rc)
 		testutil.RequireArgs(t, !(err == nil), "missing planner snapshot unexpectedly succeeded")
 	}
 
@@ -230,7 +230,7 @@ func TestEventPlannerExecutionAndRequestBranches(t *testing.T) {
 	rc.bindingErr = accountdata.ErrNoBinding
 	rc.bindingOnce.Do(func() {})
 	{
-		_, err := executeEventPlanner(rc)
+		_, err := appFamilies(rc.App).eventPlanner.executeEventPlanner(rc)
 		testutil.RequireArgs(t, !(err == nil), "missing planner binding unexpectedly succeeded")
 	}
 
@@ -246,7 +246,7 @@ func TestEventPlannerExecutionAndRequestBranches(t *testing.T) {
 	})
 	rc.bindingOnce.Do(func() {})
 	{
-		_, err := executeEventPlanner(rc)
+		_, err := appFamilies(rc.App).eventPlanner.executeEventPlanner(rc)
 		testutil.RequireArgs(t, !(err == nil), "hidden planner suite unexpectedly succeeded")
 	}
 
@@ -269,24 +269,24 @@ func TestEventPlannerProviderSelection(t *testing.T) {
 			renderregion.JP: provider,
 		},
 	}
-	testutil.RequireArgs(t, eventPlannerSources(nil, renderregion.JP).Events == nil, "nil request context unexpectedly resolved events")
-	testutil.RequireArgs(t, eventPlannerSources(&RequestContext{}, renderregion.JP).Events == nil, "nil app unexpectedly resolved events")
+	testutil.RequireArgs(t, appFamilies(nil).eventPlanner.sources(nil, renderregion.JP).Events == nil, "nil request context unexpectedly resolved events")
+	testutil.RequireArgs(t, appFamilies(nil).eventPlanner.sources(&RequestContext{}, renderregion.JP).Events == nil, "nil app unexpectedly resolved events")
 	{
-		got := eventPlannerSources(&RequestContext{App: app}, renderregion.Unknown).Events
+		got := appFamilies(app).eventPlanner.sources(&RequestContext{}, renderregion.Unknown).Events
 		testutil.Require(t, got == events, "default-region planner events = %#v", got)
 	}
 	{
-		got := eventPlannerSources(&RequestContext{App: app}, renderregion.JP).Events
+		got := appFamilies(app).eventPlanner.sources(&RequestContext{}, renderregion.JP).Events
 		testutil.Require(t, got == events, "jp planner events = %#v", got)
 	}
 	{
 		// A region without its own provider must not borrow another region's
 		// event data, from either the per-region map or the legacy provider.
-		got := eventPlannerSources(&RequestContext{App: app}, renderregion.CN).Events
+		got := appFamilies(app).eventPlanner.sources(&RequestContext{}, renderregion.CN).Events
 		testutil.Require(t, got == nil, "cn planner events from map borrowed jp = %#v", got)
-		got = eventPlannerSources(&RequestContext{App: &renderapp.App{Provider: provider}}, renderregion.CN).Events
+		got = appFamilies(&renderapp.App{Provider: provider}).eventPlanner.sources(&RequestContext{}, renderregion.CN).Events
 		testutil.Require(t, got == nil, "cn planner events from legacy borrowed jp = %#v", got)
-		got = eventPlannerSources(&RequestContext{App: &renderapp.App{Provider: provider}}, renderregion.JP).Events
+		got = appFamilies(&renderapp.App{Provider: provider}).eventPlanner.sources(&RequestContext{}, renderregion.JP).Events
 		testutil.Require(t, got == events, "legacy jp planner events = %#v", got)
 	}
 }

@@ -237,7 +237,7 @@ func TestExecuteControllerGuardAndModeCoverage(t *testing.T) {
 		assertExecutionCoverageOutcome(t, message, err)
 	}
 	for _, mode := range []string{"event-planner-help", "event-detail", "event-list", "event-record", "event-unknown"} {
-		message, err := executeEvent(executionCoverageContext(t, app, mode, nil))
+		message, err := families.event.executeEvent(executionCoverageContext(t, app, mode, nil))
 		assertExecutionCoverageOutcome(t, message, err)
 	}
 	message, err = families.misc.executeMisc(executionCoverageContext(t, app, "misc-birthday", miscBirthdayParams{UpcomingIndex: 1}))

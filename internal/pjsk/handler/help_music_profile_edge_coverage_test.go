@@ -311,7 +311,7 @@ func TestExecuteEventPlannerSuccessfulCoverage(t *testing.T) {
 	rc.PlatformUserID = "planner"
 	rc.Cmd.RequesterPlatform = "qq"
 	rc.Cmd.RequesterUserID = "planner"
-	message, err := executeEventPlanner(rc)
+	message, err := appFamilies(app).eventPlanner.executeEventPlanner(rc)
 	if err != nil {
 		t.Fatalf("execute planner: %v", err)
 	}

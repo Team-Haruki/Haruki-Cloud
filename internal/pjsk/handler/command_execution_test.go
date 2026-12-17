@@ -1885,15 +1885,13 @@ func TestResolveDeckMusicSelection(t *testing.T) {
 			},
 		},
 	}
-	app := &renderapp.App{
-		Music: music.NewController(source, nil, assets.NewAssetHelper(root, nil), nil, nil),
-	}
+	musicCtrl := music.NewController(source, nil, assets.NewAssetHelper(root, nil), nil, nil)
 
 	query := renderdeck.AutoQuery{
 		Region:     "jp",
 		MusicQuery: "Song A",
 	}
-	if err := resolveDeckMusicSelection(&query, app); err != nil {
+	if err := resolveDeckMusicSelection(&query, musicCtrl); err != nil {
 		t.Fatalf("resolveDeckMusicSelection: %v", err)
 	}
 	if query.MusicID == nil || *query.MusicID != 1 {
@@ -1929,16 +1927,14 @@ func TestResolveDeckMusicSelectionMusicCompareSelections(t *testing.T) {
 			2: {{MusicID: 2, MusicDifficulty: "master", PlayLevel: 31}},
 		},
 	}
-	app := &renderapp.App{
-		Music: music.NewController(source, nil, assets.NewAssetHelper(root, nil), nil, nil),
-	}
+	musicCtrl := music.NewController(source, nil, assets.NewAssetHelper(root, nil), nil, nil)
 
 	query := renderdeck.AutoQuery{
 		Region:              "jp",
 		MusicCompare:        true,
 		MusicCompareQueries: []string{"Song A hd", "Song B"},
 	}
-	if err := resolveDeckMusicSelection(&query, app); err != nil {
+	if err := resolveDeckMusicSelection(&query, musicCtrl); err != nil {
 		t.Fatalf("resolveDeckMusicSelection compare: %v", err)
 	}
 	if query.MusicID != nil || query.MusicTitle != "" || query.MusicCoverPath != "" {

@@ -77,7 +77,7 @@ func TestBuildEventRecordFromSnapshotSeparatesWorldBloomTotalAndSingleRank(t *te
 		testutil.Require(t, !(err != nil), "create event: %v", err)
 	}
 
-	rc := NewRuntime(&renderapp.App{
+	rt := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -105,13 +105,14 @@ func TestBuildEventRecordFromSnapshotSeparatesWorldBloomTotalAndSingleRank(t *te
 				},
 			},
 		}),
-	}).NewRequestContext(ctx, &CommandRequest{
+	})
+	rc := rt.NewRequestContext(ctx, &CommandRequest{
 		Module: parser.ModuleEvent,
 		Mode:   "event-record",
 		Region: "jp",
 	})
 
-	req, err := buildEventRecordFromSnapshot(rc, renderregion.JP)
+	req, err := rt.families.event.buildEventRecordFromSnapshot(rc, renderregion.JP)
 	testutil.Require(t, !(err != nil), "buildEventRecordFromSnapshot() error = %v", err)
 	testutil.Require(t, !(len(req.EventInfo) != 1), "expected 1 total event entry, got %+v", req.EventInfo)
 	testutil.Require(t, !(eventHistoryPoint(req.EventInfo[0]) != 9999), "unexpected total WL point: %+v", req.EventInfo[0])
@@ -170,7 +171,7 @@ func TestBuildEventRecordFromSnapshotLeavesRegularEventRankEmptyWithoutSuiteRank
 		testutil.Require(t, !(err != nil), "create event: %v", err)
 	}
 
-	rc := NewRuntime(&renderapp.App{
+	rt := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -192,13 +193,14 @@ func TestBuildEventRecordFromSnapshotLeavesRegularEventRankEmptyWithoutSuiteRank
 				},
 			},
 		}),
-	}).NewRequestContext(ctx, &CommandRequest{
+	})
+	rc := rt.NewRequestContext(ctx, &CommandRequest{
 		Module: parser.ModuleEvent,
 		Mode:   "event-record",
 		Region: "jp",
 	})
 
-	req, err := buildEventRecordFromSnapshot(rc, renderregion.JP)
+	req, err := rt.families.event.buildEventRecordFromSnapshot(rc, renderregion.JP)
 	testutil.Require(t, !(err != nil), "buildEventRecordFromSnapshot() error = %v", err)
 	testutil.Require(t, !(len(req.EventInfo) != 1), "expected 1 event entry, got %+v", req.EventInfo)
 	testutil.Require(t, !(req.EventInfo[0].Rank != nil), "expected missing suite rank to stay empty, got %+v", req.EventInfo[0].Rank)
@@ -260,7 +262,7 @@ func TestBuildEventRecordFromSnapshotBackfillsClosedEventRankDisplayFromHonor(t 
 		testutil.Require(t, !(err != nil), "create event 9202: %v", err)
 	}
 
-	rc := NewRuntime(&renderapp.App{
+	rt := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -289,13 +291,14 @@ func TestBuildEventRecordFromSnapshotBackfillsClosedEventRankDisplayFromHonor(t 
 				},
 			},
 		}),
-	}).NewRequestContext(ctx, &CommandRequest{
+	})
+	rc := rt.NewRequestContext(ctx, &CommandRequest{
 		Module: parser.ModuleEvent,
 		Mode:   "event-record",
 		Region: "cn",
 	})
 
-	req, err := buildEventRecordFromSnapshot(rc, renderregion.CN)
+	req, err := rt.families.event.buildEventRecordFromSnapshot(rc, renderregion.CN)
 	testutil.Require(t, !(err != nil), "buildEventRecordFromSnapshot() error = %v", err)
 	testutil.Require(t, !(len(req.EventInfo) != 2), "expected 2 event entries, got %+v", req.EventInfo)
 	testutil.Require(t, !(req.EventInfo[0].ID != 9201), "expected T rank tier to sort before PT-only event, got %+v", req.EventInfo)
@@ -347,7 +350,7 @@ func TestBuildEventRecordFromSnapshotOverlaysSuiteRankAfterHonorScan(t *testing.
 		testutil.Require(t, !(err != nil), "create event 9301: %v", err)
 	}
 
-	rc := NewRuntime(&renderapp.App{
+	rt := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -375,13 +378,14 @@ func TestBuildEventRecordFromSnapshotOverlaysSuiteRankAfterHonorScan(t *testing.
 				},
 			},
 		}),
-	}).NewRequestContext(ctx, &CommandRequest{
+	})
+	rc := rt.NewRequestContext(ctx, &CommandRequest{
 		Module: parser.ModuleEvent,
 		Mode:   "event-record",
 		Region: "jp",
 	})
 
-	req, err := buildEventRecordFromSnapshot(rc, renderregion.JP)
+	req, err := rt.families.event.buildEventRecordFromSnapshot(rc, renderregion.JP)
 	testutil.Require(t, !(err != nil), "buildEventRecordFromSnapshot() error = %v", err)
 	testutil.Require(t, !(len(req.EventInfo) != 1), "expected 1 event entry, got %+v", req.EventInfo)
 	{
@@ -444,7 +448,7 @@ func TestBuildEventRecordFromSnapshotBackfillsClosedEventRankDisplayFromResource
 		testutil.Require(t, !(err != nil), "create resource box 4926: %v", err)
 	}
 
-	rc := NewRuntime(&renderapp.App{
+	rt := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -469,13 +473,14 @@ func TestBuildEventRecordFromSnapshotBackfillsClosedEventRankDisplayFromResource
 				},
 			},
 		}),
-	}).NewRequestContext(ctx, &CommandRequest{
+	})
+	rc := rt.NewRequestContext(ctx, &CommandRequest{
 		Module: parser.ModuleEvent,
 		Mode:   "event-record",
 		Region: "cn",
 	})
 
-	req, err := buildEventRecordFromSnapshot(rc, renderregion.CN)
+	req, err := rt.families.event.buildEventRecordFromSnapshot(rc, renderregion.CN)
 	testutil.Require(t, !(err != nil), "buildEventRecordFromSnapshot() error = %v", err)
 	testutil.Require(t, !(len(req.EventInfo) != 1), "expected 1 event entry, got %+v", req.EventInfo)
 	{
@@ -521,7 +526,7 @@ func TestBuildEventRecordFromSnapshotAddsBadgeOnlyEventRankDisplayFromHonor(t *t
 		testutil.Require(t, !(err != nil), "create event 9204: %v", err)
 	}
 
-	rc := NewRuntime(&renderapp.App{
+	rt := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -543,13 +548,14 @@ func TestBuildEventRecordFromSnapshotAddsBadgeOnlyEventRankDisplayFromHonor(t *t
 				},
 			},
 		}),
-	}).NewRequestContext(ctx, &CommandRequest{
+	})
+	rc := rt.NewRequestContext(ctx, &CommandRequest{
 		Module: parser.ModuleEvent,
 		Mode:   "event-record",
 		Region: "cn",
 	})
 
-	req, err := buildEventRecordFromSnapshot(rc, renderregion.CN)
+	req, err := rt.families.event.buildEventRecordFromSnapshot(rc, renderregion.CN)
 	testutil.Require(t, !(err != nil), "buildEventRecordFromSnapshot() error = %v", err)
 	testutil.Require(t, !(len(req.EventInfo) != 1), "expected badge-only event entry, got %+v", req.EventInfo)
 	testutil.Require(t, !(req.EventInfo[0].ID != 9204), "expected badge-only event 9204, got %+v", req.EventInfo[0])
@@ -658,7 +664,7 @@ func TestBuildEventRecordFromSnapshotBackfillsClosedWorldBloomChapterRankDisplay
 
 	provider := renderprovider.NewDatabaseProvider(sekaiClient, renderregion.CN)
 	provider.SetLocalMasterdataDir(root, false)
-	rc := NewRuntime(&renderapp.App{
+	rt := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -684,13 +690,14 @@ func TestBuildEventRecordFromSnapshotBackfillsClosedWorldBloomChapterRankDisplay
 				},
 			},
 		}),
-	}).NewRequestContext(ctx, &CommandRequest{
+	})
+	rc := rt.NewRequestContext(ctx, &CommandRequest{
 		Module: parser.ModuleEvent,
 		Mode:   "event-record",
 		Region: "cn",
 	})
 
-	req, err := buildEventRecordFromSnapshot(rc, renderregion.CN)
+	req, err := rt.families.event.buildEventRecordFromSnapshot(rc, renderregion.CN)
 	testutil.Require(t, !(err != nil), "buildEventRecordFromSnapshot() error = %v", err)
 	testutil.Require(t, !(len(req.WlEventInfo) != 2), "expected 2 WL entries, got %+v", req.WlEventInfo)
 
@@ -785,7 +792,7 @@ func TestBuildEventRecordFromSnapshotAddsBadgeOnlyWorldBloomChapterRankDisplayFr
 
 	provider := renderprovider.NewDatabaseProvider(sekaiClient, renderregion.CN)
 	provider.SetLocalMasterdataDir(root, false)
-	rc := NewRuntime(&renderapp.App{
+	rt := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -807,13 +814,14 @@ func TestBuildEventRecordFromSnapshotAddsBadgeOnlyWorldBloomChapterRankDisplayFr
 				},
 			},
 		}),
-	}).NewRequestContext(ctx, &CommandRequest{
+	})
+	rc := rt.NewRequestContext(ctx, &CommandRequest{
 		Module: parser.ModuleEvent,
 		Mode:   "event-record",
 		Region: "cn",
 	})
 
-	req, err := buildEventRecordFromSnapshot(rc, renderregion.CN)
+	req, err := rt.families.event.buildEventRecordFromSnapshot(rc, renderregion.CN)
 	testutil.Require(t, !(err != nil), "buildEventRecordFromSnapshot() error = %v", err)
 	testutil.Require(t, !(len(req.WlEventInfo) != 1), "expected badge-only WL entry, got %+v", req.WlEventInfo)
 	testutil.Require(t, !(req.WlEventInfo[0].ID != 9503), "expected badge-only WL event 9503, got %+v", req.WlEventInfo[0])
@@ -892,7 +900,7 @@ func TestBuildEventRecordFromSnapshotOverlaysWorldBloomChapterSuiteRankAfterHono
 
 	provider := renderprovider.NewDatabaseProvider(sekaiClient, renderregion.CN)
 	provider.SetLocalMasterdataDir(root, false)
-	rc := NewRuntime(&renderapp.App{
+	rt := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -917,13 +925,14 @@ func TestBuildEventRecordFromSnapshotOverlaysWorldBloomChapterSuiteRankAfterHono
 				},
 			},
 		}),
-	}).NewRequestContext(ctx, &CommandRequest{
+	})
+	rc := rt.NewRequestContext(ctx, &CommandRequest{
 		Module: parser.ModuleEvent,
 		Mode:   "event-record",
 		Region: "cn",
 	})
 
-	req, err := buildEventRecordFromSnapshot(rc, renderregion.CN)
+	req, err := rt.families.event.buildEventRecordFromSnapshot(rc, renderregion.CN)
 	testutil.Require(t, !(err != nil), "buildEventRecordFromSnapshot() error = %v", err)
 	testutil.Require(t, !(len(req.WlEventInfo) != 1), "expected 1 WL entry, got %+v", req.WlEventInfo)
 	{
@@ -968,7 +977,7 @@ func TestBuildEventRecordFromSnapshotDoesNotBackfillHonorRankBeforeRankingAnnoun
 		testutil.Require(t, !(err != nil), "create event: %v", err)
 	}
 
-	rc := NewRuntime(&renderapp.App{
+	rt := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -993,13 +1002,14 @@ func TestBuildEventRecordFromSnapshotDoesNotBackfillHonorRankBeforeRankingAnnoun
 				},
 			},
 		}),
-	}).NewRequestContext(ctx, &CommandRequest{
+	})
+	rc := rt.NewRequestContext(ctx, &CommandRequest{
 		Module: parser.ModuleEvent,
 		Mode:   "event-record",
 		Region: "cn",
 	})
 
-	req, err := buildEventRecordFromSnapshot(rc, renderregion.CN)
+	req, err := rt.families.event.buildEventRecordFromSnapshot(rc, renderregion.CN)
 	testutil.Require(t, !(err != nil), "buildEventRecordFromSnapshot() error = %v", err)
 	testutil.Require(t, !(len(req.EventInfo) != 1), "expected 1 event entry, got %+v", req.EventInfo)
 	{
@@ -1040,7 +1050,7 @@ func TestBuildEventRecordFromSnapshotBackfillsHonorRankAfterRankingAnnounceBefor
 		testutil.Require(t, !(err != nil), "create event: %v", err)
 	}
 
-	rc := NewRuntime(&renderapp.App{
+	rt := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -1065,13 +1075,14 @@ func TestBuildEventRecordFromSnapshotBackfillsHonorRankAfterRankingAnnounceBefor
 				},
 			},
 		}),
-	}).NewRequestContext(ctx, &CommandRequest{
+	})
+	rc := rt.NewRequestContext(ctx, &CommandRequest{
 		Module: parser.ModuleEvent,
 		Mode:   "event-record",
 		Region: "cn",
 	})
 
-	req, err := buildEventRecordFromSnapshot(rc, renderregion.CN)
+	req, err := rt.families.event.buildEventRecordFromSnapshot(rc, renderregion.CN)
 	testutil.Require(t, !(err != nil), "buildEventRecordFromSnapshot() error = %v", err)
 	testutil.Require(t, !(len(req.EventInfo) != 1), "expected 1 event entry, got %+v", req.EventInfo)
 	{
@@ -1115,7 +1126,7 @@ func TestBuildEventRecordFromSnapshotBackfillsHonorRankAfterAggregateWhenRanking
 		testutil.Require(t, !(err != nil), "create event: %v", err)
 	}
 
-	rc := NewRuntime(&renderapp.App{
+	rt := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -1140,13 +1151,14 @@ func TestBuildEventRecordFromSnapshotBackfillsHonorRankAfterAggregateWhenRanking
 				},
 			},
 		}),
-	}).NewRequestContext(ctx, &CommandRequest{
+	})
+	rc := rt.NewRequestContext(ctx, &CommandRequest{
 		Module: parser.ModuleEvent,
 		Mode:   "event-record",
 		Region: "cn",
 	})
 
-	req, err := buildEventRecordFromSnapshot(rc, renderregion.CN)
+	req, err := rt.families.event.buildEventRecordFromSnapshot(rc, renderregion.CN)
 	testutil.Require(t, !(err != nil), "buildEventRecordFromSnapshot() error = %v", err)
 	testutil.Require(t, !(len(req.EventInfo) != 1), "expected 1 event entry, got %+v", req.EventInfo)
 	{
@@ -1188,7 +1200,7 @@ func TestBuildEventRecordFromSnapshotDropsNonJPRankingBoundaryRank(t *testing.T)
 		testutil.Require(t, !(err != nil), "create event: %v", err)
 	}
 
-	rc := NewRuntime(&renderapp.App{
+	rt := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -1213,13 +1225,14 @@ func TestBuildEventRecordFromSnapshotDropsNonJPRankingBoundaryRank(t *testing.T)
 				},
 			},
 		}),
-	}).NewRequestContext(ctx, &CommandRequest{
+	})
+	rc := rt.NewRequestContext(ctx, &CommandRequest{
 		Module: parser.ModuleEvent,
 		Mode:   "event-record",
 		Region: "tw",
 	})
 
-	req, err := buildEventRecordFromSnapshot(rc, renderregion.TW)
+	req, err := rt.families.event.buildEventRecordFromSnapshot(rc, renderregion.TW)
 	testutil.Require(t, !(err != nil), "buildEventRecordFromSnapshot() error = %v", err)
 	testutil.Require(t, !(len(req.EventInfo) != 1), "expected 1 event entry, got %+v", req.EventInfo)
 	testutil.Require(t, !(req.EventInfo[0].Rank != nil), "expected suspicious non-JP boundary rank to be dropped, got %+v", req.EventInfo[0].Rank)
@@ -1247,7 +1260,7 @@ func TestBuildEventRecordFromSnapshotUsesEmbeddedRegularEventRank(t *testing.T) 
 		testutil.Require(t, !(err != nil), "create event: %v", err)
 	}
 
-	rc := NewRuntime(&renderapp.App{
+	rt := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -1274,13 +1287,14 @@ func TestBuildEventRecordFromSnapshotUsesEmbeddedRegularEventRank(t *testing.T) 
 				},
 			},
 		}),
-	}).NewRequestContext(ctx, &CommandRequest{
+	})
+	rc := rt.NewRequestContext(ctx, &CommandRequest{
 		Module: parser.ModuleEvent,
 		Mode:   "event-record",
 		Region: "jp",
 	})
 
-	req, err := buildEventRecordFromSnapshot(rc, renderregion.JP)
+	req, err := rt.families.event.buildEventRecordFromSnapshot(rc, renderregion.JP)
 	testutil.Require(t, !(err != nil), "buildEventRecordFromSnapshot() error = %v", err)
 	testutil.Require(t, !(len(req.EventInfo) != 1), "expected 1 event entry, got %+v", req.EventInfo)
 	{
@@ -1311,7 +1325,7 @@ func TestBuildEventRecordFromSnapshotUsesUserEventResultRank(t *testing.T) {
 		testutil.Require(t, !(err != nil), "create event: %v", err)
 	}
 
-	rc := NewRuntime(&renderapp.App{
+	rt := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -1336,13 +1350,14 @@ func TestBuildEventRecordFromSnapshotUsesUserEventResultRank(t *testing.T) {
 				},
 			},
 		}),
-	}).NewRequestContext(ctx, &CommandRequest{
+	})
+	rc := rt.NewRequestContext(ctx, &CommandRequest{
 		Module: parser.ModuleEvent,
 		Mode:   "event-record",
 		Region: "jp",
 	})
 
-	req, err := buildEventRecordFromSnapshot(rc, renderregion.JP)
+	req, err := rt.families.event.buildEventRecordFromSnapshot(rc, renderregion.JP)
 	testutil.Require(t, !(err != nil), "buildEventRecordFromSnapshot() error = %v", err)
 	testutil.Require(t, !(len(req.EventInfo) != 1), "expected 1 event entry, got %+v", req.EventInfo)
 	{
@@ -1388,7 +1403,7 @@ func TestBuildEventRecordFromSnapshotLeavesWorldBloomAndRegularRanksEmptyWithout
 		testutil.Require(t, !(err != nil), "create regular event: %v", err)
 	}
 
-	rc := NewRuntime(&renderapp.App{
+	rt := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -1411,13 +1426,14 @@ func TestBuildEventRecordFromSnapshotLeavesWorldBloomAndRegularRanksEmptyWithout
 				},
 			},
 		}),
-	}).NewRequestContext(ctx, &CommandRequest{
+	})
+	rc := rt.NewRequestContext(ctx, &CommandRequest{
 		Module: parser.ModuleEvent,
 		Mode:   "event-record",
 		Region: "jp",
 	})
 
-	req, err := buildEventRecordFromSnapshot(rc, renderregion.JP)
+	req, err := rt.families.event.buildEventRecordFromSnapshot(rc, renderregion.JP)
 	testutil.Require(t, !(err != nil), "buildEventRecordFromSnapshot() error = %v", err)
 	testutil.Require(t, !(len(req.EventInfo) != 2), "expected 2 event entries, got %+v", req.EventInfo)
 	{

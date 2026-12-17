@@ -75,6 +75,10 @@ type commandFamilies struct {
 	moderation *moderationFamily
 	profile    *profileFamily
 	mysekai    *mysekaiFamily
+	deck       *deckFamily
+	// eventPlanner is built before event, which holds it.
+	eventPlanner *eventPlannerFamily
+	event        *eventFamily
 }
 
 // svc returns the runtime's shared request services, or the unconfigured

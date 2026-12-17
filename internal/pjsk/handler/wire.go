@@ -158,6 +158,9 @@ func newCommandFamilies(app *renderapp.App) *commandFamilies {
 		censorSvc *censor.Service
 		toolbox   *sekaiapi.HarukiToolboxClient
 		mysekai   mysekaiDeps
+		decks     deckDeps
+		planner   = eventPlannerDeps{configured: app != nil}
+		events    = eventDeps{configured: app != nil}
 	)
 	if app != nil {
 		costumes.costumes = app.Costumes
@@ -193,10 +196,25 @@ func newCommandFamilies(app *renderapp.App) *commandFamilies {
 		mysekai.masterdata = app.ProviderSet()
 		mysekai.drawing = app.Drawing
 		mysekai.sekaiAPI = app.SekaiAPI
+		decks.decks = app.Decks
+		decks.profiles = app.Profiles
+		decks.config = deckConfig{
+			recommendDisabled: app.Config.DeckRecommend.Disable,
+			disableReason:     app.Config.DeckRecommend.DisableReason,
+		}
+		planner.decks = app.Decks
+		planner.drawing = app.Drawing
+		planner.masterdata = app.ProviderSet()
+		planner.tracker = app.Tracker
+		events.events = app.Events
+		events.masterdata = app.ProviderSet()
 	}
 	moderator.moderator = bans
 	profiles.censor = censorSvc
 	profiles.toolbox = toolbox
+	// The event family dispatches the planner mode into the planner family.
+	eventPlanner := newEventPlannerFamily(planner)
+	events.planner = eventPlanner
 	return &commandFamilies{
 		costume:    newCostumeFamily(costumes),
 		card:       newCardFamily(cards),
@@ -212,5 +230,9 @@ func newCommandFamilies(app *renderapp.App) *commandFamilies {
 		moderation: newModerationFamily(moderator),
 		profile:    newProfileFamily(profiles),
 		mysekai:    newMysekaiFamily(mysekai),
+		deck:       newDeckFamily(decks),
+
+		eventPlanner: eventPlanner,
+		event:        newEventFamily(events),
 	}
 }

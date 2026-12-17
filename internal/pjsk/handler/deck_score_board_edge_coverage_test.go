@@ -30,7 +30,8 @@ func TestDeckScoreUpHandlerAndExecutionEdges(t *testing.T) {
 		testutil.Require(t, strings.Contains(string(request.Params), `"score_up":268`), "score-up request = %#v, %v", request, err)
 	}
 
-	message, err := executeDeck(&RequestContext{Ctx: context.Background(), Cmd: request})
+	families := NewRuntime(nil).families
+	message, err := families.deck.executeDeck(&RequestContext{Ctx: context.Background(), Cmd: request})
 	{
 		testutil.Require(t, !(err != nil), "score-up execution = %#v, %v", message, err)
 		testutil.Require(t, !(len(message) != 1), "score-up execution = %#v, %v", message, err)
@@ -41,15 +42,13 @@ func TestDeckScoreUpHandlerAndExecutionEdges(t *testing.T) {
 
 	bad := &RequestContext{Ctx: context.Background(), Cmd: &CommandRequest{Mode: "deck-score-up", Params: []byte("{")}}
 	{
-		_, err := executeDeck(bad)
+		_, err := families.deck.executeDeck(bad)
 		testutil.RequireArgs(t, !(err == nil), "invalid score-up payload accepted")
 	}
 
-	disabled := withAppServices(&RequestContext{
-		Cmd: &CommandRequest{Mode: "deck-event"},
-		App: &renderapp.App{Config: renderapp.Config{DeckRecommend: renderapp.DeckRecommendConfig{Disable: true, DisableReason: " maintenance "}}},
-	})
-	message, err = executeDeck(disabled)
+	disabledRuntime := NewRuntime(&renderapp.App{Config: renderapp.Config{DeckRecommend: renderapp.DeckRecommendConfig{Disable: true, DisableReason: " maintenance "}}})
+	disabled := disabledRuntime.families.deck
+	message, err = disabled.executeDeck(disabledRuntime.NewRequestContext(context.Background(), &CommandRequest{Mode: "deck-event"}))
 	{
 		testutil.Require(t, !(err != nil), "disabled deck response = %#v, %v", message, err)
 		testutil.Require(t, !(len(message) != 1), "disabled deck response = %#v, %v", message, err)
@@ -57,7 +56,7 @@ func TestDeckScoreUpHandlerAndExecutionEdges(t *testing.T) {
 	}
 	{
 
-		msg, ok := deckRecommendDisabledMessage(&RequestContext{Cmd: &CommandRequest{Mode: "deck-score-up"}, App: disabled.App})
+		msg, ok := disabled.recommendDisabledMessage(&RequestContext{Cmd: &CommandRequest{Mode: "deck-score-up"}})
 		{
 			testutil.Require(t, !(ok), "non-recommend disabled response = %q, %v", msg, ok)
 			testutil.Require(t, !(msg != ""), "non-recommend disabled response = %q, %v", msg, ok)

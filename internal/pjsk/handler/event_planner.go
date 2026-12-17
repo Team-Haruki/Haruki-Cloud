@@ -49,7 +49,7 @@ var (
 )
 
 func (sekaiHandlers) EventPlannerHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "event/planner",
 		Commands: []string{
 			"/活动规划", "/pjsk event planner", "/event-planner",
@@ -67,7 +67,7 @@ func (sekaiHandlers) EventPlannerHandle() HarukiSekaiCommandHandler {
 			params.Selector = query.Selector
 			return makeCommandRequestWithParams(ctx, parser.ModuleEvent, "event-planner", params), nil
 		},
-	}, executeEvent)
+	}, func(fs *commandFamilies) *eventFamily { return fs.event }, (*eventFamily).executeEvent)
 }
 
 func parseEventPlannerParams(args string, trigger string) (eventPlannerCommandParams, error) {
@@ -145,17 +145,17 @@ func parseEventPlannerDeckParams(args string, params *deckAutoQueryParams, trigg
 // character text, then hands the parsed command to the deck controller,
 // which resolves the event, target and current point, recommends the decks
 // and assembles the Drawing request.
-func executeEventPlanner(rc *RequestContext) (onebot11.Message, error) {
+func (f *eventPlannerFamily) executeEventPlanner(rc *RequestContext) (onebot11.Message, error) {
 	var params eventPlannerCommandParams
 	mergeParams(rc.Cmd.Params, &params)
 
-	if rc.App == nil || rc.App.Decks == nil {
+	if f.decks == nil {
 		return nil, usererror.Misconfigured(errors.New("deck service unavailable: deck controller not configured"))
 	}
-	if rc.App.Music == nil {
+	if rc.Music() == nil {
 		return nil, usererror.Misconfigured(errors.New("music service unavailable: music controller not configured"))
 	}
-	if rc.App.Drawing == nil {
+	if f.drawing == nil {
 		return nil, drawing.ErrNotConfigured
 	}
 
@@ -177,17 +177,17 @@ func executeEventPlanner(rc *RequestContext) (onebot11.Message, error) {
 	if err := resolveDeckCharacterSelections(rc.Ctx, &baseQuery, rc.svc().characters); err != nil {
 		return nil, err
 	}
-	deckCtrl := rc.App.Decks.WithContext(rc.Ctx).WithSnapshot(snap)
+	deckCtrl := f.decks.WithContext(rc.Ctx).WithSnapshot(snap)
 	req, err := deckCtrl.BuildEventPlannerRequest(
 		eventPlannerInput(region, baseQuery, params, binding),
-		eventPlannerSources(rc, region),
+		f.sources(rc, region),
 	)
 	if err != nil {
 		return nil, err
 	}
 
 	finishBuild()
-	data, err := rc.App.Decks.WithContext(rc.Ctx).RenderEventPlannerImage(req)
+	data, err := f.decks.WithContext(rc.Ctx).RenderEventPlannerImage(req)
 	if err != nil {
 		return nil, err
 	}
@@ -212,24 +212,25 @@ func eventPlannerInput(region renderregion.Value, query renderdeck.AutoQuery, pa
 	return input
 }
 
-// eventPlannerSources hands the planner the region's event provider, the
-// request-bound tracker and the deck command's song resolver.
-func eventPlannerSources(rc *RequestContext, region renderregion.Value) renderdeck.EventPlannerSources {
+// sources hands the planner the region's event provider (never another
+// region's), the request-bound tracker and the deck command's song resolver
+// over the request-bound music controller.
+func (f *eventPlannerFamily) sources(rc *RequestContext, region renderregion.Value) renderdeck.EventPlannerSources {
 	var sources renderdeck.EventPlannerSources
-	if rc == nil || rc.App == nil {
+	if rc == nil || !f.configured {
 		return sources
 	}
-	app := rc.App
-	if provider := app.RegionProvider(region); provider != nil {
+	if provider := f.masterdata.Region(region); provider != nil {
 		if events := provider.Events(); events != nil {
 			sources.Events = events
 		}
 	}
-	if app.Tracker != nil {
-		sources.Tracker = app.Tracker.WithContext(rc.Ctx)
+	if f.tracker != nil {
+		sources.Tracker = f.tracker.WithContext(rc.Ctx)
 	}
+	musicCtrl := rc.Music()
 	sources.ResolveMusic = func(query *renderdeck.AutoQuery) error {
-		return resolveDeckMusicSelection(query, app)
+		return resolveDeckMusicSelection(query, musicCtrl)
 	}
 	return sources
 }

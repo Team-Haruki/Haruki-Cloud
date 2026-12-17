@@ -23,7 +23,9 @@ import (
 	renderassets "haruki-cloud/internal/pjsk/render/assets"
 	rendercard "haruki-cloud/internal/pjsk/render/card"
 	rendercostume "haruki-cloud/internal/pjsk/render/costume"
+	renderdeck "haruki-cloud/internal/pjsk/render/deck"
 	rendereducation "haruki-cloud/internal/pjsk/render/education"
+	renderevent "haruki-cloud/internal/pjsk/render/event"
 	rendergacha "haruki-cloud/internal/pjsk/render/gacha"
 	renderinventory "haruki-cloud/internal/pjsk/render/inventory"
 	rendermisc "haruki-cloud/internal/pjsk/render/misc"
@@ -522,6 +524,72 @@ func TestNewRuntimeWiresProfileFamily(t *testing.T) {
 		}
 		if _, err := empty.toolbox.GetUploadTimeContext(t.Context(), "jp", sekaiapi.ToolboxDataTypeSuite, 1, "qq", "1"); !errors.Is(err, sekaiapi.ErrClientNotConfigured) {
 			t.Fatalf("%s: unset Toolbox client error = %v", tt.name, err)
+		}
+	}
+}
+
+// A populated App wires the deck and profile controllers and the deck
+// recommendation switch into the deck family, the deck controller, Drawing
+// client, master data and tracker into the event planner family, and the
+// event controller, master data and that same planner into the event
+// family; without them every family exists and holds nil dependencies.
+func TestNewRuntimeWiresDeckEventAndPlannerFamilies(t *testing.T) {
+	decks := &renderdeck.Controller{}
+	events := renderevent.NewController(nil, nil, nil)
+	drawingClient := drawing.NewHarukiDrawingClient("http://drawing.invalid")
+	profiles := renderprofile.NewController(nil, drawingClient, nil, nil)
+	tracker := sekaiapi.NewTrackerClient(&harukiConfig.TrackerConfig{BaseURL: "http://tracker.invalid"})
+	jp := renderprovider.NewLocalProvider(t.TempDir(), renderregion.JP)
+	app := &renderapp.App{
+		Decks:     decks,
+		Events:    events,
+		Profiles:  profiles,
+		Drawing:   drawingClient,
+		Tracker:   tracker,
+		Providers: map[renderregion.Value]renderprovider.MasterDataProvider{renderregion.JP: jp},
+		Config: renderapp.Config{DeckRecommend: renderapp.DeckRecommendConfig{
+			Disable:       true,
+			DisableReason: "maintenance",
+		}},
+	}
+	rt := NewRuntime(app)
+	requireRuntimeWiring(t, "deck event app", rt, nil)
+	families := rt.families
+	deckFamily := families.deck
+	if deckFamily.decks != decks || deckFamily.profiles != profiles ||
+		deckFamily.config != (deckConfig{recommendDisabled: true, disableReason: "maintenance"}) {
+		t.Fatalf("deck family = %+v", deckFamily)
+	}
+	planner := families.eventPlanner
+	if !planner.configured || planner.decks != decks || planner.drawing != drawingClient || planner.tracker != tracker ||
+		planner.masterdata.Region(renderregion.JP) != jp {
+		t.Fatalf("event planner family = %+v", planner)
+	}
+	event := families.event
+	if !event.configured || event.events != events || event.planner != planner || event.masterdata.ForRegion(renderregion.JP) != jp {
+		t.Fatalf("event family = %+v", event)
+	}
+
+	for _, tt := range []struct {
+		name string
+		app  *renderapp.App
+	}{
+		{name: "nil app", app: nil},
+		{name: "empty app", app: &renderapp.App{}},
+	} {
+		fs := NewRuntime(tt.app).families
+		if fs.deck == nil || fs.eventPlanner == nil || fs.event == nil || fs.event.planner != fs.eventPlanner {
+			t.Fatalf("%s: families = %+v", tt.name, fs)
+		}
+		if fs.deck.decks != nil || fs.deck.profiles != nil || fs.deck.config != (deckConfig{}) {
+			t.Fatalf("%s: deck family = %+v", tt.name, fs.deck)
+		}
+		if fs.eventPlanner.configured != (tt.app != nil) || fs.eventPlanner.decks != nil || fs.eventPlanner.drawing != nil ||
+			fs.eventPlanner.tracker != nil || len(fs.eventPlanner.masterdata.Ordered()) != 0 {
+			t.Fatalf("%s: event planner family = %+v", tt.name, fs.eventPlanner)
+		}
+		if fs.event.configured != (tt.app != nil) || fs.event.events != nil || len(fs.event.masterdata.Ordered()) != 0 {
+			t.Fatalf("%s: event family = %+v", tt.name, fs.event)
 		}
 	}
 }

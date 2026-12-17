@@ -159,3 +159,15 @@ func (r mysekaiResolverForTest) resolveRenderContext(ctx context.Context, params
 func (r mysekaiResolverForTest) resolveRenderContextWithOptions(ctx context.Context, params userQueryParams, regionStr string, regionExplicit bool, opts mySekaiRenderContextOptions) (mySekaiRenderContext, error) {
 	return r.rt.families.mysekai.data.resolveRenderContextWithOptions(ctx, r.rt.services, r.rt.assets, params, regionStr, regionExplicit, opts)
 }
+
+// runDeck builds a request context on rt for cmd and runs the deck family
+// executor on it, as the deck registry entries do.
+func runDeck(rt *Runtime, ctx context.Context, cmd *CommandRequest) (onebot11.Message, error) {
+	return rt.families.deck.executeDeck(rt.NewRequestContext(ctx, cmd))
+}
+
+// runEvent builds a request context on rt for cmd and runs the event family
+// executor on it, as the event registry entries do.
+func runEvent(rt *Runtime, ctx context.Context, cmd *CommandRequest) (onebot11.Message, error) {
+	return rt.families.event.executeEvent(rt.NewRequestContext(ctx, cmd))
+}

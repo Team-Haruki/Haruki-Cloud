@@ -108,12 +108,12 @@ func applyDefaultChallengeDeckAutoQueryMusic(q *deck.AutoQuery) {
 	}
 }
 
-func resolveDeckRenderProfileAndSnapshot(rc *RequestContext, selector string) (*drawing.DetailedProfileCardRequest, rendersnapshot.Snapshot, string, error) {
-	detail, snapshot, region, _, err := resolveDeckRenderProfileSnapshotAndPublic(rc, selector)
+func (f *deckFamily) resolveRenderProfileAndSnapshot(rc *RequestContext, selector string) (*drawing.DetailedProfileCardRequest, rendersnapshot.Snapshot, string, error) {
+	detail, snapshot, region, _, err := f.resolveRenderProfileSnapshotAndPublic(rc, selector)
 	return detail, snapshot, region, err
 }
 
-func resolveDeckRenderProfileSnapshotAndPublic(rc *RequestContext, selector string) (*drawing.DetailedProfileCardRequest, rendersnapshot.Snapshot, string, *sekaiapi.GetAnotherProfileResponse, error) {
+func (f *deckFamily) resolveRenderProfileSnapshotAndPublic(rc *RequestContext, selector string) (*drawing.DetailedProfileCardRequest, rendersnapshot.Snapshot, string, *sekaiapi.GetAnotherProfileResponse, error) {
 	if rc == nil {
 		return nil, nil, "", nil, nil
 	}
@@ -193,7 +193,7 @@ func resolveDeckRenderProfileSnapshotAndPublic(rc *RequestContext, selector stri
 	if target.Binding != nil && snapshot == nil {
 		return nil, nil, region, nil, suiteDataNotFoundError(target.Binding)
 	}
-	detail := buildDeckDetailedProfileForTargetWithResponse(rc, target, region, snapshot, resp)
+	detail := f.buildDetailedProfileForTarget(rc, target, region, snapshot, resp)
 	if detail == nil && snapshot != nil {
 		detail = snapshot.DetailedProfile(renderregion.Normalize(region))
 	}
@@ -227,8 +227,8 @@ func resolveDeckPublicProfileForTarget(rc *RequestContext, target ResolvedGameTa
 	return resp
 }
 
-func buildDeckDetailedProfileForTargetWithResponse(rc *RequestContext, target ResolvedGameTarget, region string, snapshot rendersnapshot.Snapshot, resp *sekaiapi.GetAnotherProfileResponse) *drawing.DetailedProfileCardRequest {
-	if rc == nil || rc.App == nil || rc.App.Profiles == nil {
+func (f *deckFamily) buildDetailedProfileForTarget(rc *RequestContext, target ResolvedGameTarget, region string, snapshot rendersnapshot.Snapshot, resp *sekaiapi.GetAnotherProfileResponse) *drawing.DetailedProfileCardRequest {
+	if rc == nil || f.profiles == nil {
 		return nil
 	}
 	region = resolvedTargetRegion(region, target)
@@ -242,7 +242,7 @@ func buildDeckDetailedProfileForTargetWithResponse(rc *RequestContext, target Re
 		BgSettings: target.BgSettings,
 	}
 	finishBuild := measurePayloadBuild(rc.Ctx)
-	detail, err := rc.App.Profiles.WithContext(rc.Ctx).BuildDetailedProfileCardFromAPIWithSnapshot(q, resp, snapshot)
+	detail, err := f.profiles.WithContext(rc.Ctx).BuildDetailedProfileCardFromAPIWithSnapshot(q, resp, snapshot)
 	finishBuild()
 	if err != nil {
 		return nil

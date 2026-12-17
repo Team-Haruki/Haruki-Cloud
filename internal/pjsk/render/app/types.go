@@ -198,6 +198,9 @@ type UserSnapshotConfig struct {
 	// caches; zero fields select the defaults.
 	PrivateDataCache snapshot.CacheLimits
 	BuiltCache       snapshot.CacheLimits
+	// NegativeCacheTTL keeps Toolbox private-data denials per request
+	// identity; zero selects the default, negative disables.
+	NegativeCacheTTL time.Duration
 }
 
 type DeckRecommendConfig struct {

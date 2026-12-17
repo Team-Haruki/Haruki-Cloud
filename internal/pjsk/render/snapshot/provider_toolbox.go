@@ -61,6 +61,7 @@ type ToolboxSnapshotProvider struct {
 	metas        musicMetaSource
 	privateCache *PrivateDataCache
 	builtCache   *BuiltSnapshotCache
+	denials      *PrivateDataDenialCache
 	logger       *logger.Logger
 }
 
@@ -89,6 +90,16 @@ func (p *ToolboxSnapshotProvider) WithPrivateDataCache(cache *PrivateDataCache) 
 		return nil
 	}
 	p.privateCache = cache
+	return p
+}
+
+// WithDenialCache attaches the process-wide cache of Toolbox denials, keyed by
+// full request identity. A nil cache asks Toolbox every time.
+func (p *ToolboxSnapshotProvider) WithDenialCache(cache *PrivateDataDenialCache) *ToolboxSnapshotProvider {
+	if p == nil {
+		return nil
+	}
+	p.denials = cache
 	return p
 }
 
@@ -310,14 +321,22 @@ func (p *ToolboxSnapshotProvider) fetchPrivateDataMode(ctx context.Context, requ
 		Projection:     request.projection,
 		Profile:        request.profile,
 	}
+	// fetched is set only by the call that ran the read (not one reusing this
+	// command's earlier result), so a failure is logged once per read.
+	fetched, denied := false, false
 	load := func() (privateDataPayload, error) {
-		data, cross, ferr := p.privateCache.fetchPayloadWithFallback(
-			ctx,
-			PrivateDataKey{Server: server, DataType: dataType, UID: request.uid, Projection: request.projection, Profile: request.profile},
-			request.fallbackKnown,
-			fetch,
-		)
-		result.crossRequestCacheHit = cross
+		fetched = true
+		data, cachedDenial, ferr := p.denials.fetch(ctx, requestKey, func() (privateDataPayload, error) {
+			data, cross, ferr := p.privateCache.fetchPayloadWithFallback(
+				ctx,
+				PrivateDataKey{Server: server, DataType: dataType, UID: request.uid, Projection: request.projection, Profile: request.profile},
+				request.fallbackKnown,
+				fetch,
+			)
+			result.crossRequestCacheHit = cross
+			return data, ferr
+		})
+		denied = cachedDenial
 		return data, ferr
 	}
 	var (
@@ -334,12 +353,21 @@ func (p *ToolboxSnapshotProvider) fetchPrivateDataMode(ctx context.Context, requ
 	result.requestCacheHit = requestCacheHit
 	result.elapsed = time.Since(started)
 	if err != nil {
-		p.logger.WarnContext(ctx, "toolbox private data fetch failed",
+		logFailure := p.logger.WarnContext
+		if !fetched || denied {
+			// This command already logged the failed read, or Toolbox
+			// gave this answer to the same requester moments ago.
+			logFailure = p.logger.DebugContext
+		}
+		logFailure(ctx, "toolbox private data fetch failed",
 			"upstream", "toolbox",
 			"data_type", dataType,
 			"region", server,
 			"duration_ms", commandtrace.Milliseconds(result.elapsed),
 			"error_type", fmt.Sprintf("%T", err),
+			"error_kind", privateDataErrorKind(err),
+			"request_cache_hit", !fetched,
+			"negative_cache_hit", denied,
 		)
 		return toolboxPrivateDataResult{}, err
 	}

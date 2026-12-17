@@ -655,7 +655,7 @@ Bot 的 `phase_stats` 表示互不重叠的顶层阶段，可与 `server_duratio
 |---|---|
 | 请求与指令解析 | `request.*`、`command.context_build`、`command.match`、`command.parse` |
 | 运行时与绑定 | `runtime.*`、`binding.*`、`target.resolve` |
-| 用户快照 | `snapshot.*`、`toolbox.http`、`toolbox.decompress`、`toolbox.cache_miss_*`、`toolbox.frame*`、`mysekai.snapshot_*` |
+| 用户快照 | `snapshot.*`、`toolbox.http`、`toolbox.decompress`、`toolbox.cache_miss_*`、`toolbox.negative_cache_hit`、`toolbox.frame*`、`mysekai.snapshot_*` |
 | 数据库与主数据等待 | `db.query`、`db.mutate`、`masterdata.cachefill_*`、`mysekai.provider_*`、`mysekai.masterdata_unavailable`（MySekai 某张 DB 表本次请求未能读到） |
 | 卡组与歌曲数据准备 | `deck.userdata_*`、`deck.music_meta_lookup`、`music.achievement_*` |
 | 资源读取 | `asset.store_get`、`asset.read_file`、`asset.store_stat`、`asset.stat`、`asset.store_directory_wait` |
@@ -758,6 +758,8 @@ Toolbox 在内容变化时推进 `upload_time`，Cloud 沿用该值标识版本�
 构建缓存按区服、游戏账号、Suite 字段集与版本以及是否需要 MySekai 和其版本保存 Snapshot。同一键的并发构建通过 singleflight 合并，合并范围不包括绑定查询和 Toolbox 鉴权。等待者可独立取消；共享构建使用独立的 30 秒超时上下文，构建错误不进入缓存。需要 music meta 或缺少有效源版本时仍直接构建。
 
 两层缓存都按空闲 TTL 保留：原始数据条目在写入和经 Toolbox 确认未变（304）后被使用时刷新，构建缓存在写入和 `Get` 命中时刷新；读取失败不刷新。每次使用都经过条件读取校验，TTL 与容量只影响内存。边界由 `pjsk_render.user_snapshot.private_data_cache` 与 `built_cache` 配置（`max_bytes` / `max_entries` / `idle_ttl`，零或负值取默认；env `HARUKI_PJSK_RENDER_USER_SNAPSHOT_{PRIVATE_DATA,BUILT}_CACHE_{MAX_BYTES,MAX_ENTRIES,IDLE_TTL}`）：原始数据默认 384 MiB（按保存的压缩字节计）/ 50 000 条 / 6 小时，构建缓存默认 512 MiB（按源 JSON 1.3 倍估算）/ 2048 条 / 6 小时。原始数据缓存未命中时 trace 记录原因：`toolbox.cache_miss_new`（从未缓存或原因已遗忘）、`toolbox.cache_miss_expired`（空闲过期）、`toolbox.cache_miss_evicted`（容量淘汰），原因按键记忆，上限同 `max_entries`；每次写入在 debug 日志 `toolbox private data cached` 中带 `cache_entries` / `cache_bytes` / `cache_decoded_bytes`。
+
+Toolbox 对私有数据读取的拒绝或未找到答复（`ErrGameDataNotFound`、`ErrAccountBindingNotFound`、`ErrInvalidPlatformUser`、`ErrAccountOwnerBanned`）由 `snapshot.PrivateDataDenialCache` 短暂复用（`pjsk_render.user_snapshot.negative_cache_ttl`，默认 20 秒，负值关闭，env `HARUKI_PJSK_RENDER_USER_SNAPSHOT_NEGATIVE_CACHE_TTL`），Suite 快照与 MySekai 载荷两条路径共用。键是完整请求身份：请求者平台与平台用户 ID、区服、数据类型、游戏账号、字段集与 profile，从不只按游戏账号——Toolbox 先校验请求者授权再判断数据是否存在，一个请求者得到的答复不能用于另一个请求者。传输错误、超时、其他上游错误与本地错误不缓存。命中时不发请求，trace 记 `toolbox.negative_cache_hit`。读取失败的 WARN `toolbox private data fetch failed` 每次真实读取只记一次，带 `error_kind`（上游分类如 `data_not_uploaded` / `access_denied`，或 `canceled` / `deadline` / `local`）；同一命令复用请求缓存里已失败的结果、或命中拒绝缓存时降为 debug。
 
 已构建的 Snapshot 在多个请求间共享，派生视图只计算一次：`RawValue` 第一次调用时扫描一遍原始 JSON，建立顶层字段到原字节片段的索引（不复制、不解码），之后按 key 直接取值并只复制该字段。只读取不修改的调用方（MySekai 时间检查与解码、曲目成就的嵌套回退、Deck 上传）通过 `snapshot.RawBytesView` 借用共享字节，不再复制整份文档；需要可修改副本时仍用 `RawBytes`。养成"队长次数"的调试摘要只在 debug 日志开启时才读取原始 JSON。
 

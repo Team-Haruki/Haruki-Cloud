@@ -514,6 +514,10 @@ pjsk_render:
       max_bytes: 536870912    # 512 MiB
       max_entries: 2048
       idle_ttl: "6h"
+    # Toolbox 拒绝/未找到答复（未上传数据、未绑定、平台用户无权、账号主被封禁）按完整请求身份
+    # （请求者平台与用户 + 区服 + 数据类型 + 游戏账号 + 字段集/profile）复用的时长；传输错误与
+    # 本地错误不缓存。0 = 20s，负值关闭（env HARUKI_PJSK_RENDER_USER_SNAPSHOT_NEGATIVE_CACHE_TTL）
+    negative_cache_ttl: "20s"
   image_cache:
     uri: ""         # CDN base URL for generic image cache, e.g. "https://image-cache.example.com" (env HARUKI_PJSK_RENDER_IMAGE_CACHE_URI)
     dir: ""         # local filesystem directory for cached images (env HARUKI_PJSK_RENDER_IMAGE_CACHE_DIR)

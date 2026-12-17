@@ -20,6 +20,7 @@ type ToolboxMySekaiPayloadProvider struct {
 	bindings     bindingLookup
 	client       privateDataClient
 	privateCache *PrivateDataCache
+	denials      *PrivateDataDenialCache
 }
 
 func NewToolboxMySekaiPayloadProvider(bindings bindingLookup, client privateDataClient) *ToolboxMySekaiPayloadProvider {
@@ -38,6 +39,17 @@ func (p *ToolboxMySekaiPayloadProvider) WithPrivateDataCache(cache *PrivateDataC
 		return nil
 	}
 	p.privateCache = cache
+	return p
+}
+
+// WithDenialCache attaches the process-wide cache of Toolbox denials, shared
+// with the snapshot provider (both key mysekai reads identically). A nil
+// cache asks Toolbox every time.
+func (p *ToolboxMySekaiPayloadProvider) WithDenialCache(cache *PrivateDataDenialCache) *ToolboxMySekaiPayloadProvider {
+	if p == nil {
+		return nil
+	}
+	p.denials = cache
 	return p
 }
 
@@ -66,14 +78,18 @@ func (p *ToolboxMySekaiPayloadProvider) Resolve(ctx context.Context, selector Se
 	}
 
 	finishFetch := commandtrace.MeasureOperation(ctx, "snapshot.private_data")
-	payload, _, err := p.privateCache.fetchPayloadWithFallback(
-		ctx,
-		PrivateDataKey{Server: binding.Server, DataType: "mysekai", UID: uid},
-		0,
-		func(knownUploadTime int64) (sekaiapi.PrivateDataBody, bool, error) {
-			return p.client.GetMySekaiDataBodyConditionalContext(ctx, binding.Server, uid, platform, imUserID, knownUploadTime)
-		},
-	)
+	requestKey := privateDataCacheKey{Server: binding.Server, DataType: "mysekai", UserID: uid, Platform: platform, PlatformUserID: imUserID}
+	payload, _, err := p.denials.fetch(ctx, requestKey, func() (privateDataPayload, error) {
+		payload, _, err := p.privateCache.fetchPayloadWithFallback(
+			ctx,
+			PrivateDataKey{Server: binding.Server, DataType: "mysekai", UID: uid},
+			0,
+			func(knownUploadTime int64) (sekaiapi.PrivateDataBody, bool, error) {
+				return p.client.GetMySekaiDataBodyConditionalContext(ctx, binding.Server, uid, platform, imUserID, knownUploadTime)
+			},
+		)
+		return payload, err
+	})
 	finishFetch()
 	if err != nil {
 		return nil, err

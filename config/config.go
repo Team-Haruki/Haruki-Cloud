@@ -646,6 +646,7 @@ func ApplyEnvOverrides(cfg *Config) error {
 	envDuration("HARUKI_PJSK_RENDER_SPONSOR_FRAME_NOT_FOUND_TTL", &cfg.PJSKRender.SponsorFrame.NotFoundTTL)
 	envSnapshotCache("HARUKI_PJSK_RENDER_USER_SNAPSHOT_PRIVATE_DATA_CACHE", &cfg.PJSKRender.UserSnapshot.PrivateDataCache)
 	envSnapshotCache("HARUKI_PJSK_RENDER_USER_SNAPSHOT_BUILT_CACHE", &cfg.PJSKRender.UserSnapshot.BuiltCache)
+	envDuration("HARUKI_PJSK_RENDER_USER_SNAPSHOT_NEGATIVE_CACHE_TTL", &cfg.PJSKRender.UserSnapshot.NegativeCacheTTL)
 	envDuration("HARUKI_PJSK_RENDER_MUSIC_META_REFRESH_INTERVAL", &cfg.PJSKRender.MusicMeta.RefreshInterval)
 	envStr("HARUKI_PJSK_RENDER_MUSIC_META_OUTPUT_DIR", &cfg.PJSKRender.MusicMeta.OutputDir)
 	envStr("HARUKI_PJSK_RENDER_MUSIC_META_SOURCE", &cfg.PJSKRender.MusicMeta.Source)
@@ -883,6 +884,9 @@ type UserSnapshotConfig struct {
 	// (compressed bodies); BuiltCache bounds the built-snapshot memo.
 	PrivateDataCache SnapshotCacheConfig `yaml:"private_data_cache"`
 	BuiltCache       SnapshotCacheConfig `yaml:"built_cache"`
+	// NegativeCacheTTL reuses a Toolbox private-data denial or not-found
+	// answer for the same requester and account; 0 = 20s, negative disables.
+	NegativeCacheTTL time.Duration `yaml:"negative_cache_ttl"`
 }
 
 // SponsorFrameConfig is pjsk_render.sponsor_frame: how long Toolbox

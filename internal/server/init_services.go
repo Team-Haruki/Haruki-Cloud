@@ -269,6 +269,7 @@ func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logge
 			MySekaiJSON:      harukiConfig.Cfg.PJSKRender.UserSnapshot.MySekaiJSON,
 			PrivateDataCache: snapshotCacheLimits(harukiConfig.Cfg.PJSKRender.UserSnapshot.PrivateDataCache),
 			BuiltCache:       snapshotCacheLimits(harukiConfig.Cfg.PJSKRender.UserSnapshot.BuiltCache),
+			NegativeCacheTTL: harukiConfig.Cfg.PJSKRender.UserSnapshot.NegativeCacheTTL,
 		},
 		MusicMetaOutputDir: metaOutputDir,
 		MusicMetaStore:     cacheTargets.musicMeta,

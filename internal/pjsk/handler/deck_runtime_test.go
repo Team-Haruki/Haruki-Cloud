@@ -685,6 +685,16 @@ func newHandlerTestDeckController(t *testing.T) *renderdeck.Controller {
 
 func newHandlerTestDeckControllerForRegion(t *testing.T, region renderregion.Value, eventID int, eventName string) *renderdeck.Controller {
 	t.Helper()
+	return newHandlerTestDeckControllerWithDrawing(t, region, map[int]*masterdata.Event{
+		eventID: {ID: eventID, Name: eventName, AssetBundleName: "deck_event_banner"},
+	}, nil)
+}
+
+// newHandlerTestDeckControllerWithDrawing builds the handler test deck
+// controller over the given deck events; a non-nil drawingHandler replaces
+// the stub Drawing server so a test can inspect request bodies.
+func newHandlerTestDeckControllerWithDrawing(t *testing.T, region renderregion.Value, events map[int]*masterdata.Event, drawingHandler http.HandlerFunc) *renderdeck.Controller {
+	t.Helper()
 
 	recommendServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer r.Body.Close()
@@ -732,16 +742,19 @@ func newHandlerTestDeckControllerForRegion(t *testing.T, region renderregion.Val
 	}))
 	t.Cleanup(recommendServer.Close)
 
-	drawingServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/pjsk/deck/recommend":
-			_, _ = w.Write([]byte("deck-render"))
-		case "/api/pjsk/event/planner":
-			_, _ = w.Write([]byte("planner-render"))
-		default:
-			http.NotFound(w, r)
+	if drawingHandler == nil {
+		drawingHandler = func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/api/pjsk/deck/recommend":
+				_, _ = w.Write([]byte("deck-render"))
+			case "/api/pjsk/event/planner":
+				_, _ = w.Write([]byte("planner-render"))
+			default:
+				http.NotFound(w, r)
+			}
 		}
-	}))
+	}
+	drawingServer := httptest.NewServer(drawingHandler)
 	t.Cleanup(drawingServer.Close)
 
 	masterdataRoot := t.TempDir()
@@ -764,9 +777,7 @@ func newHandlerTestDeckControllerForRegion(t *testing.T, region renderregion.Val
 		},
 		&handlerDeckEventSource{
 			region: region,
-			events: map[int]*masterdata.Event{
-				eventID: {ID: eventID, Name: eventName, AssetBundleName: "deck_event_banner"},
-			},
+			events: events,
 		},
 		drawing.NewHarukiDrawingClient(drawingServer.URL),
 		renderassets.NewAssetHelper(assetRoot, nil),
@@ -803,9 +814,7 @@ func newHandlerTestDeckControllerForRegion(t *testing.T, region renderregion.Val
 		})
 		deckController.RegisterEventSource(&handlerDeckEventSource{
 			region: renderregion.JP,
-			events: map[int]*masterdata.Event{
-				eventID: {ID: eventID, Name: eventName, AssetBundleName: "deck_event_banner"},
-			},
+			events: events,
 		})
 		deckController.RegisterMusicSource(&handlerDeckMusicSource{
 			region: renderregion.JP,

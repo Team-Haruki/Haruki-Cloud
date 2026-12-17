@@ -1267,7 +1267,7 @@ func TestEnsureReadyDeduplicatesConcurrentWarmups(t *testing.T) {
 			<-start
 			exec := testRemoteExecution(t, remote)
 			defer exec.Release()
-			errs <- remote.ensureReady(context.Background(), exec, "jp", firstMeta, "")
+			errs <- remote.ensureReady(context.Background(), exec, "jp", firstMeta, "", "")
 		}()
 	}
 	close(start)
@@ -1288,7 +1288,7 @@ func TestEnsureReadyDeduplicatesConcurrentWarmups(t *testing.T) {
 	}
 
 	exec := testRemoteExecution(t, remote)
-	if err := remote.ensureReady(context.Background(), exec, "jp", firstMeta, ""); err != nil {
+	if err := remote.ensureReady(context.Background(), exec, "jp", firstMeta, "", ""); err != nil {
 		t.Fatalf("ensureReady() repeat error = %v", err)
 	}
 	exec.Release()
@@ -1298,7 +1298,7 @@ func TestEnsureReadyDeduplicatesConcurrentWarmups(t *testing.T) {
 
 	secondMeta := []byte(`[{"music_id":10001,"difficulty":"expert"}]`)
 	exec = testRemoteExecution(t, remote)
-	if err := remote.ensureReady(context.Background(), exec, "jp", secondMeta, ""); err != nil {
+	if err := remote.ensureReady(context.Background(), exec, "jp", secondMeta, "", ""); err != nil {
 		t.Fatalf("ensureReady() new meta error = %v", err)
 	}
 	exec.Release()
@@ -1335,7 +1335,7 @@ func TestEnsureReadySharedWarmupSurvivesLeaderCancellationAndMergesTrace(t *test
 	go func() {
 		exec := testRemoteExecution(t, remote)
 		defer exec.Release()
-		leaderDone <- remote.ensureReady(leaderCtx, exec, "jp", meta, "")
+		leaderDone <- remote.ensureReady(leaderCtx, exec, "jp", meta, "", "")
 	}()
 
 	select {
@@ -1351,7 +1351,7 @@ func TestEnsureReadySharedWarmupSurvivesLeaderCancellationAndMergesTrace(t *test
 		exec := testRemoteExecution(t, remote)
 		defer exec.Release()
 		close(followerStarted)
-		followerDone <- remote.ensureReady(followerCtx, exec, "jp", meta, "")
+		followerDone <- remote.ensureReady(followerCtx, exec, "jp", meta, "", "")
 	}()
 	<-followerStarted
 	time.Sleep(20 * time.Millisecond)

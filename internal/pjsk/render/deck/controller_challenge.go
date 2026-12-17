@@ -87,6 +87,7 @@ func (c *Controller) recommendChallengeAllBatch(ctx context.Context, recommender
 		MusicMeta:         req.MusicMeta,
 		MusicMetaFilePath: req.MusicMetaFilePath,
 		BatchOption:       batchOptions,
+		musicMetaDigest:   req.musicMetaDigest,
 	})
 	if err != nil {
 		return nil, err

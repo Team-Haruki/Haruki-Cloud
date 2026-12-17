@@ -119,6 +119,7 @@ func (c *Controller) prepareAutoRecommendExecution(ctx context.Context, query Au
 			UserDataFilePath:  c.userDataFilePathForRequest(ctx, resources.region, userBytes),
 			MusicMeta:         resources.musicMeta,
 			MusicMetaFilePath: resources.musicMetaPath,
+			musicMetaDigest:   resources.musicMetaDigest,
 		},
 	}, nil
 }
@@ -129,6 +130,8 @@ type autoRecommendResources struct {
 	recommender   PjskDeckRecommender
 	musicMeta     []byte
 	musicMetaPath string
+	// musicMetaDigest is the SHA-256 of musicMeta from its loader, or "".
+	musicMetaDigest string
 }
 
 func (c *Controller) resolveAutoRecommendResources(ctx context.Context, query AutoQuery) (autoRecommendResources, error) {
@@ -157,7 +160,7 @@ func (c *Controller) resolveAutoRecommendResources(ctx context.Context, query Au
 	}
 
 	finishMeta := commandtrace.MeasureOperation(ctx, "deck.music_meta_lookup")
-	musicMeta := c.resolveMusicMeta(region)
+	musicMeta, musicMetaDigest := c.resolveMusicMetaWithDigest(region)
 	musicMetaPath := c.resolveMusicMetaFilePath()
 	finishMeta()
 	if len(musicMeta) == 0 && musicMetaPath == "" {
@@ -167,11 +170,12 @@ func (c *Controller) resolveAutoRecommendResources(ctx context.Context, query Au
 		return autoRecommendResources{}, err
 	}
 	return autoRecommendResources{
-		region:        region,
-		recType:       recType,
-		recommender:   recommender,
-		musicMeta:     musicMeta,
-		musicMetaPath: musicMetaPath,
+		region:          region,
+		recType:         recType,
+		recommender:     recommender,
+		musicMeta:       musicMeta,
+		musicMetaPath:   musicMetaPath,
+		musicMetaDigest: musicMetaDigest,
 	}, nil
 }
 

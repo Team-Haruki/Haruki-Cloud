@@ -212,3 +212,44 @@ func TestLoaderRefreshReplacesImmutableViewGeneration(t *testing.T) {
 		t.Fatal("refresh mutated an existing immutable generation")
 	}
 }
+
+func TestLoaderGetWithDigestTracksGeneration(t *testing.T) {
+	var version atomic.Int64
+	version.Store(1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[{"music_id":1,"difficulty":"master","tap_count":` + strconv.FormatInt(version.Load(), 10) + `}]`))
+	}))
+	defer server.Close()
+
+	oldURL := regionURLs["jp"]
+	regionURLs["jp"] = server.URL
+	defer func() { regionURLs["jp"] = oldURL }()
+
+	loader := NewLoader(nil)
+	if data, digest := loader.GetWithDigest("jp"); data != nil || digest != "" {
+		t.Fatalf("unloaded region = %q, %q", data, digest)
+	}
+	if err := loader.load(context.Background(), "jp"); err != nil {
+		t.Fatal(err)
+	}
+	first, firstDigest := loader.GetWithDigest("jp")
+	if firstDigest == "" || firstDigest != digestOf(first) {
+		t.Fatalf("digest %q does not match the returned payload", firstDigest)
+	}
+	if !bytes.Equal(first, loader.Get("jp")) {
+		t.Fatal("GetWithDigest and Get disagree")
+	}
+	first[0] = 'x'
+	if again, _ := loader.GetWithDigest("jp"); again[0] == 'x' {
+		t.Fatal("GetWithDigest returned the cached buffer instead of a copy")
+	}
+
+	version.Store(2)
+	if err := loader.load(context.Background(), "jp"); err != nil {
+		t.Fatal(err)
+	}
+	second, secondDigest := loader.GetWithDigest("jp")
+	if secondDigest == firstDigest || secondDigest != digestOf(second) {
+		t.Fatalf("digest after refresh = %q (before %q)", secondDigest, firstDigest)
+	}
+}

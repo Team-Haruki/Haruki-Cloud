@@ -34,11 +34,11 @@
 
 ### 3.2 GC（R5）
 
-- 开关：`image_cache.gc_enabled`（默认 `false`）、`gc_dry_run`（默认 `true`）、`gc_object_delete_enabled`（默认 `false`）、`gc_interval`（默认 `1h`）、`gc_batch`（默认 `500`）、`gc_object_retention_days`（默认 `30`）、`gc_max_total_bytes`（默认 `0`，不设上限）、`gc_size_cap_min_age`（默认 `24h`，最小 `1h`）；环境变量 `HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_{ENABLED,DRY_RUN,OBJECT_DELETE_ENABLED,INTERVAL,BATCH,OBJECT_RETENTION_DAYS,MAX_TOTAL_BYTES,SIZE_CAP_MIN_AGE}`。不存在嵌套的 `render_index.gc.*` 写法。
+- 开关：`image_cache.gc_enabled`（默认 `false`）、`gc_dry_run`（默认 `true`）、`gc_object_delete_enabled`（默认 `false`）、`gc_interval`（默认 `1h`）、`gc_batch`（默认 `500`）、`gc_object_retention_days`（默认 `30`）、`gc_max_total_bytes`（默认 `0`，不设上限）、`gc_size_cap_min_age`（默认 `24h`，最小 `2h`）；环境变量 `HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_{ENABLED,DRY_RUN,OBJECT_DELETE_ENABLED,INTERVAL,BATCH,OBJECT_RETENTION_DAYS,MAX_TOTAL_BYTES,SIZE_CAP_MIN_AGE}`。不存在嵌套的 `render_index.gc.*` 写法。
 - 需要 `image_cache.pg_url` 可用；索引不可用时记录 Warn 并不启动。
 - 顺序：重试上轮遗留对象 → 阶段 1 删除过期 `render_cache_index` 行 → 阶段 2 对每个孤儿 `garage` 行**先删行、再删记录的 `cdn_path` 对象** → 阶段 3（仅 `gc_max_total_bytes > 0`）容量上限。
 - 阶段 2 判断：`storage_backend = 'garage'`、无 `render_cache_index` 引用、`last_referenced_at < now - retention`。`image_cache_entries.expires_at` 不参与；`legacy_disk` 行与永久 TTL 的渲染行（`expires_at IS NULL`）永不回收。
-- 阶段 3：阶段 2 之后对全部 `garage` 行的 `size_bytes` 求和（每周期一次全表扫描，只在设置上限时执行）；超出上限时，按 `last_referenced_at` 从旧到新挑选孤儿行，直到覆盖超出部分（每周期最多 `gc_batch` 行），以 `now - gc_size_cap_min_age` 代替保留期作为截止时间，删行与删对象流程与阶段 2 完全相同。被 `render_cache_index` 引用的行永不入选，`gc_size_cap_min_age` 内被引用过的行也不入选（刚发出的链接 bot 可能还在下载）；容量上限会让保留期内、早于该时限的已发送链接失效，这是开启上限的代价。可选行全部入选仍不够时记 Warn `image cache gc size cap not reachable`，剩余部分要么被渲染索引引用，要么还在时限内。dry-run 或未开启物理删除时，超出量先扣除阶段 2 将回收的字节，再只报告候选。
+- 阶段 3：阶段 2 之后对全部 `garage` 行的 `size_bytes` 求和（每周期一次全表扫描，只在设置上限时执行）；超出上限时，按 `last_referenced_at` 从旧到新挑选孤儿行，直到覆盖超出部分（每周期最多 `gc_batch` 行），以 `now - gc_size_cap_min_age` 代替保留期作为截止时间，删行与删对象流程与阶段 2 完全相同。被 `render_cache_index` 引用的行永不入选，`gc_size_cap_min_age` 内被引用过的行也不入选（刚发出的链接 bot 可能还在下载）。客户端对同一 hash 的 `last_referenced_at` 刷新每小时最多一次，节流窗口内的去重命中会发出链接但不刷新行，因此刚发出链接的实际保护时长是 `gc_size_cap_min_age` 减去 1 小时；配置值低于 `2h` 时按 `2h` 处理，保证至少 1 小时的下载余量；容量上限会让保留期内、早于该时限的已发送链接失效，这是开启上限的代价。可选行全部入选仍不够时记 Warn `image cache gc size cap not reachable`，剩余部分要么被渲染索引引用，要么还在时限内。dry-run 或未开启物理删除时，超出量先扣除阶段 2 将回收的字节，再只报告候选。
 - 删除行时重新套用阶段 2 的全部条件（`hash`、`garage`、`last_referenced_at < cutoff`、无引用）：SELECT 之后被重新引用的行不会被删，也就不会删它的对象。
 - 对象删除失败计入 `object_leaks`，债务留在持久 outbox `image_cache_object_deletions`，按指数退避（5 分钟起、最长 6 小时）在后续周期重试，进程重启不丢失；每周期最多重试 `gc_batch` 条。
 - 对象 key 按内容寻址：删行之后、删对象之前（含下一周期重试），Drawing 或 Cloud 可能用同样字节重新写入同一 key 并插入新行。因此每次删对象前按主键查一次 `image_cache_entries`，若已有行记录同一 `cdn_path`，放弃这次删除并计入 `skipped_live_object_deletes`；查询失败时本周期不删任何待删对象。

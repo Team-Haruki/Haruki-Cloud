@@ -934,7 +934,7 @@ type ImageCacheGCConfig struct {
 	// retired oldest-first, never one used within SizeCapMinAge and never one
 	// a render_cache_index row references.
 	MaxTotalBytes int64         `yaml:"gc_max_total_bytes"`
-	SizeCapMinAge time.Duration `yaml:"gc_size_cap_min_age"` // 0 = default (24h), floor 1h
+	SizeCapMinAge time.Duration `yaml:"gc_size_cap_min_age"` // 0 = default (24h), floor 2h (1h touch throttle + 1h margin)
 }
 
 // DryRunEnabled reports gc_dry_run, defaulting to true.

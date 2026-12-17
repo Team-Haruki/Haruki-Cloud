@@ -21,8 +21,15 @@ const (
 	// DefaultGCSizeCapMinAge protects recently referenced rows from the size
 	// cap: their URLs were just sent and bots may still be fetching them.
 	DefaultGCSizeCapMinAge = 24 * time.Hour
-	minGCSizeCapMinAge     = time.Hour
-	gcSampleKeys           = 10
+	// minGCSizeCapMinAge keeps a delivery margin above the client's
+	// last_referenced_at touch throttle: a dedup hit inside entryTouchInterval
+	// re-emits the URL without bumping the row, so the effective protection is
+	// SizeCapMinAge - entryTouchInterval and must stay positive.
+	minGCSizeCapMinAge = entryTouchInterval + gcSizeCapDeliveryMargin
+	// gcSizeCapDeliveryMargin is the minimum time a just-sent URL survives the
+	// size cap even when its touch was throttled.
+	gcSizeCapDeliveryMargin = time.Hour
+	gcSampleKeys            = 10
 )
 
 // gcMetrics is the expvar "image_cache_gc" map (diagnostics /debug/vars):
@@ -45,6 +52,9 @@ type GCConfig struct {
 	// oldest-first until the excess is covered (at most Batch per cycle).
 	// Rows referenced by render_cache_index are never candidates.
 	MaxTotalBytes int64
+	// SizeCapMinAge is clamped to at least entryTouchInterval plus a 1h
+	// delivery margin (2h); the effective protection for a just-sent URL is
+	// SizeCapMinAge minus the 1h touch throttle.
 	SizeCapMinAge time.Duration
 }
 

@@ -518,7 +518,7 @@ pjsk_render:
     # render_cache_index row points at, never one referenced within gc_size_cap_min_age) are collected
     # ahead of the retention window, at most gc_batch per cycle. Breaks older already-sent links. 0 = no cap.
     gc_max_total_bytes: 0         # (env HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_MAX_TOTAL_BYTES)
-    gc_size_cap_min_age: "24h"    # minimum 1h (env HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_SIZE_CAP_MIN_AGE)
+    gc_size_cap_min_age: "24h"    # minimum 2h; effective protection = value - 1h touch throttle (env HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_SIZE_CAP_MIN_AGE)
     legacy_redirect:
       # true: /ic/* answers 301 to image_cache.hosts (or uri) instead of serving image_cache.dir.
       # Keep it on for at least 30 days after the cutover (env HARUKI_PJSK_RENDER_IMAGE_CACHE_LEGACY_REDIRECT_ENABLED)

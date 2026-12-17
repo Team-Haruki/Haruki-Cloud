@@ -38,8 +38,15 @@ func TestGCConfigSizeCapDefaults(t *testing.T) {
 	if cfg.MaxTotalBytes != 0 || cfg.SizeCapMinAge != DefaultGCSizeCapMinAge {
 		t.Fatalf("defaults = %+v", cfg)
 	}
-	if got := (GCConfig{SizeCapMinAge: time.Minute}).normalized().SizeCapMinAge; got != time.Hour {
-		t.Fatalf("min age floor = %v", got)
+	for _, in := range []time.Duration{time.Minute, time.Hour, entryTouchInterval, 90 * time.Minute} {
+		if got := (GCConfig{SizeCapMinAge: in}).normalized().SizeCapMinAge; got != 2*time.Hour {
+			t.Fatalf("min age floor for %v = %v, want 2h", in, got)
+		}
+	}
+	// A URL re-emitted by a throttled dedup hit (no last_referenced_at bump)
+	// must still be protected by at least the delivery margin.
+	if floor := (GCConfig{SizeCapMinAge: time.Nanosecond}).normalized().SizeCapMinAge; floor-entryTouchInterval < time.Hour {
+		t.Fatalf("min age floor %v leaves under 1h past the %v touch throttle", floor, entryTouchInterval)
 	}
 	if got := (GCConfig{SizeCapMinAge: 3 * time.Hour}).normalized().SizeCapMinAge; got != 3*time.Hour {
 		t.Fatalf("min age = %v", got)

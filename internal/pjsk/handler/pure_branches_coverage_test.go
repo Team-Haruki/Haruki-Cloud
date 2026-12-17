@@ -581,7 +581,7 @@ func TestDeckRuntimePureBranchCoverage(t *testing.T) {
 	if detail, snapshot, region, err := NewRuntime(nil).families.deck.resolveRenderProfileAndSnapshot(nil, ""); err != nil || detail != nil || snapshot != nil || region != "" {
 		t.Fatalf("nil deck profile resolve = %v, %v, %q, %v", detail, snapshot, region, err)
 	}
-	if resolveDeckPublicProfileForTarget(nil, ResolvedGameTarget{}, "jp") != nil {
+	if resolveDeckPublicProfileForTarget(nil, ResolvedGameTarget{}, "jp", profileWait{}) != nil {
 		t.Fatal("nil target profile unexpectedly resolved")
 	}
 	if NewRuntime(nil).families.deck.buildDetailedProfileForTarget(nil, ResolvedGameTarget{}, "jp", nil, nil) != nil {

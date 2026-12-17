@@ -1695,6 +1695,12 @@ func TestEventDeckHandleParsesNewAlgorithmAliases(t *testing.T) {
 			algorithm: "rl",
 			music:     "sage neo",
 		},
+		{
+			name:      "xbb",
+			argText:   "event123 XBB sage neo",
+			algorithm: "xbb",
+			music:     "sage neo",
+		},
 	}
 
 	for _, tc := range testCases {

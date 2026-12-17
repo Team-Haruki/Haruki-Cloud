@@ -48,13 +48,15 @@ import (
 
 type Config struct {
 	PlayerFrameOverrides []config.PlayerFrameOverride
-	InitContext          context.Context
-	DefaultRegion        renderregion.Value
-	DrawingBaseURL       string
-	DrawingTargets       []upstream.TargetConfig
-	DrawingTimeout       time.Duration
-	DrawingRetryCount    int
-	DrawingCache         drawing.RenderCacheConfig
+	// SponsorFrame sets how long Toolbox sponsor-frame answers are reused.
+	SponsorFrame      playerframe.PreferencesConfig
+	InitContext       context.Context
+	DefaultRegion     renderregion.Value
+	DrawingBaseURL    string
+	DrawingTargets    []upstream.TargetConfig
+	DrawingTimeout    time.Duration
+	DrawingRetryCount int
+	DrawingCache      drawing.RenderCacheConfig
 	// DrawingForceCooldown is pjsk_render.drawing_cache.force_cooldown: how
 	// often one user may force a fresh render of one command; 0 selects the
 	// default (60s), a negative value disables --force.
@@ -137,9 +139,10 @@ type Config struct {
 	SekaiAPI *sekaiapi.HarukiSekaiAPIClient
 	Toolbox  *sekaiapi.HarukiToolboxClient
 	Tracker  *sekaiapi.TrackerClient
-	// SekaiProfileCacheTTL is backend.api_cache_ttl: how long the App-owned
-	// SekaiAPI profile cache keeps a response; <= 0 disables it.
-	SekaiProfileCacheTTL time.Duration
+	// SekaiProfileCache configures the App-owned SekaiAPI profile cache:
+	// TTL is backend.api_cache_ttl (<= 0 disables it), the rest
+	// sekai_api.profile_cache.
+	SekaiProfileCache sekaiapi.ProfileCacheConfig
 
 	// Process-wide services the composition root builds before New, so New
 	// wires one instance into every consumer instead of the caller assigning
@@ -191,6 +194,13 @@ type UserSnapshotConfig struct {
 	UserJSON      string
 	MusicMetaJSON string
 	MySekaiJSON   string
+	// PrivateDataCache and BuiltCache bound the process-wide snapshot
+	// caches; zero fields select the defaults.
+	PrivateDataCache snapshot.CacheLimits
+	BuiltCache       snapshot.CacheLimits
+	// NegativeCacheTTL keeps Toolbox private-data denials per request
+	// identity; zero selects the default, negative disables.
+	NegativeCacheTTL time.Duration
 }
 
 type DeckRecommendConfig struct {
@@ -253,8 +263,8 @@ type App struct {
 	ImageIndex *imagecache.PGStore
 	Censor     *censor.Service
 	SekaiAPI   *sekaiapi.HarukiSekaiAPIClient
-	// SekaiProfiles caches SekaiAPI profile responses for
-	// Config.SekaiProfileCacheTTL; nil fetches every profile directly.
+	// SekaiProfiles caches SekaiAPI profile responses as configured by
+	// Config.SekaiProfileCache; nil fetches every profile directly.
 	SekaiProfiles *sekaiapi.ProfileCache
 	Toolbox       *sekaiapi.HarukiToolboxClient
 	// EventStreams closes the realtime streams of a replaced or cancelled

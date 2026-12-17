@@ -116,18 +116,22 @@ func newAppAccountServices(sekaiClient *sekaiDB.Client, assetHelper *assets.Asse
 	if cfg.Bindings == nil {
 		return appAccountServices{snapshots: static}
 	}
-	privateData := snapshot.NewPrivateDataCache()
-	built := snapshot.NewBuiltSnapshotCache()
+	privateData := snapshot.NewPrivateDataCacheWithLimits(cfg.UserSnapshot.PrivateDataCache)
+	built := snapshot.NewBuiltSnapshotCacheFromLimits(cfg.UserSnapshot.BuiltCache)
+	denials := snapshot.NewPrivateDataDenialCache(cfg.UserSnapshot.NegativeCacheTTL)
 	return appAccountServices{
 		snapshots: snapshot.NewFallbackSnapshotProvider(
 			cfg.UserSnapshot.AllowFallback,
 			snapshot.NewToolboxSnapshotProvider(cfg.Bindings, cfg.Toolbox, sekaiClient, assetHelper).
 				WithPrivateDataCache(privateData).
-				WithBuiltSnapshotCache(built),
+				WithBuiltSnapshotCache(built).
+				WithDenialCache(denials),
 			static,
 		),
 		mySekaiPayloads: snapshot.NewFallbackMySekaiPayloadProvider(
-			snapshot.NewToolboxMySekaiPayloadProvider(cfg.Bindings, cfg.Toolbox).WithPrivateDataCache(privateData),
+			snapshot.NewToolboxMySekaiPayloadProvider(cfg.Bindings, cfg.Toolbox).
+				WithPrivateDataCache(privateData).
+				WithDenialCache(denials),
 		),
 		privateDataCache:   privateData,
 		builtSnapshotCache: built,

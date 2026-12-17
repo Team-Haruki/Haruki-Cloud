@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,9 +21,11 @@ import (
 const (
 	remoteUserdataCacheEntries = 256
 	// deck-service keeps cached userdata for 30 minutes after its last use
-	// (DECK_USERDATA_CACHE_TTL_SECONDS default 1800), so a hash Cloud still
-	// holds is normally still there; an evicted one is re-uploaded once via
-	// the missing-hash retry in doRecommendBatch.
+	// (DECK_USERDATA_CACHE_TTL_SECONDS default 1800, refreshed on lookup), so
+	// an entry is fresh for as long after its own last use. An entry past
+	// that is still tried once: another Cloud process may have kept the hash
+	// alive, and a hash deck-service no longer holds costs one "User data not
+	// found" reply before the re-upload in doRecommendBatch.
 	remoteUserdataCacheTTL     = 30 * time.Minute
 	remoteUserdataMaxHashBytes = 4096
 )
@@ -36,28 +37,41 @@ type remoteUserdataCache struct {
 	items   map[[32]byte]*list.Element
 	lru     list.List
 	uploads singleflight.Group
+	// now is time.Now; tests replace it.
+	now func() time.Time
 }
 
 type remoteUserdataEntry struct {
-	key      [32]byte
-	hash     string
-	storedAt time.Time
+	key  [32]byte
+	hash string
+	// usedAt is the last upload or lookup of the entry (guarded by the
+	// cache mutex).
+	usedAt time.Time
 }
 
-func (c *remoteUserdataCache) get(key [32]byte) *remoteUserdataEntry {
+func (c *remoteUserdataCache) clock() time.Time {
+	if c.now != nil {
+		return c.now()
+	}
+	return time.Now()
+}
+
+// get returns the entry of key and marks it used. expired reports that it
+// had been idle for remoteUserdataCacheTTL: deck-service has probably
+// dropped the hash, but trying it is cheaper than uploading.
+func (c *remoteUserdataCache) get(key [32]byte) (entry *remoteUserdataEntry, expired bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	el := c.items[key]
 	if el == nil {
-		return nil
+		return nil, false
 	}
-	entry := el.Value.(*remoteUserdataEntry)
-	if time.Since(entry.storedAt) >= remoteUserdataCacheTTL {
-		c.remove(el)
-		return nil
-	}
+	entry = el.Value.(*remoteUserdataEntry)
+	now := c.clock()
+	expired = now.Sub(entry.usedAt) >= remoteUserdataCacheTTL
+	entry.usedAt = now
 	c.lru.MoveToFront(el)
-	return entry
+	return entry, expired
 }
 
 func (c *remoteUserdataCache) put(key [32]byte, hash string) *remoteUserdataEntry {
@@ -69,7 +83,7 @@ func (c *remoteUserdataCache) put(key [32]byte, hash string) *remoteUserdataEntr
 	if old := c.items[key]; old != nil {
 		c.remove(old)
 	}
-	entry := &remoteUserdataEntry{key: key, hash: hash, storedAt: time.Now()}
+	entry := &remoteUserdataEntry{key: key, hash: hash, usedAt: c.clock()}
 	c.items[key] = c.lru.PushFront(entry)
 	for len(c.items) > remoteUserdataCacheEntries {
 		c.remove(c.lru.Back())
@@ -104,16 +118,30 @@ type remoteUserdataFlight struct {
 	operations             []commandtrace.Stats
 }
 
-func (r *RemoteDeckRecommender) cachedUserdata(ctx context.Context, exec *remoteExecution, key [32]byte, data []byte) (*remoteUserdataEntry, error) {
+// cachedUserdata returns the deck-service handle of the userdata keyed by
+// key, uploading data when this target has none. afterRemoteMiss marks the
+// re-upload after deck-service rejected a known hash (counted as
+// deck.userdata_remote_miss by the caller, not as a new miss). data is only
+// read, and only until cachedUserdata returns.
+func (r *RemoteDeckRecommender) cachedUserdata(ctx context.Context, exec *remoteExecution, key [32]byte, data []byte, afterRemoteMiss bool) (*remoteUserdataEntry, error) {
 	state := exec.state
 	cache := &state.userdata
+	recorded := afterRemoteMiss
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if entry := cache.get(key); entry != nil {
-			commandtrace.RecordOperation(ctx, "deck.userdata_cache_hit", 0)
+		if entry, expired := cache.get(key); entry != nil {
+			if expired {
+				commandtrace.RecordOperation(ctx, "deck.userdata_miss_expired", 0)
+			} else {
+				commandtrace.RecordOperation(ctx, "deck.userdata_cache_hit", 0)
+			}
 			return entry, nil
+		}
+		if !recorded {
+			commandtrace.RecordOperation(ctx, "deck.userdata_miss_new", 0)
+			recorded = true
 		}
 		base := logger.DetachedContext(ctx)
 		var leader atomic.Bool
@@ -122,12 +150,12 @@ func (r *RemoteDeckRecommender) cachedUserdata(ctx context.Context, exec *remote
 			if err := ctx.Err(); err != nil {
 				return remoteUserdataFlight{retryAfterLeaderCancel: true}, err
 			}
-			if entry := cache.get(key); entry != nil {
+			if entry, _ := cache.get(key); entry != nil {
 				return remoteUserdataFlight{entry: entry}, nil
 			}
-			// Only the leader owns an upload copy. Its cancellation path drains
-			// this flight before releasing request buffers and the upstream lease.
-			owned := slices.Clone(data)
+			// The upload reads the leader's data without a copy: the leader's
+			// cancellation path drains this flight before it returns, so the
+			// buffer outlives every read.
 			shared, cancel := context.WithTimeout(base, r.readySharedTimeout())
 			defer cancel()
 			// Upload remains tied to the initiating request's upstream lease.
@@ -139,7 +167,7 @@ func (r *RemoteDeckRecommender) cachedUserdata(ctx context.Context, exec *remote
 			}
 			shared, trace := commandtrace.WithNewTrace(shared)
 			finish := commandtrace.MeasureOperation(shared, "deck.userdata_upload")
-			payload := buildMultipartPayload(shared, owned)
+			payload := buildMultipartPayload(shared, data)
 			var response remoteUserDataCacheResponse
 			err := r.postBinary(shared, exec.shared(), "/cache_userdata", payload, &response)
 			if err == nil && (strings.TrimSpace(response.UserdataHash) == "" || len(response.UserdataHash) > remoteUserdataMaxHashBytes) {

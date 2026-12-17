@@ -86,6 +86,8 @@ func normalizeRecommendAlgorithm(raw string) string {
 		return "dfs_ga"
 	case "rl":
 		return "rl"
+	case "xbb":
+		return "xbb"
 	case "all":
 		return "all"
 	default:
@@ -97,6 +99,11 @@ func normalizeRecommendAlgorithmForService(raw string) string {
 	return normalizeRecommendAlgorithm(raw)
 }
 
+// normalizeRecommendAlgorithmForTarget maps a plain DFS skill-target request
+// to dfs_ga (exhaustive DFS is too slow there). xbb is kept for every target:
+// the engine's XBB search models score, power, skill, bonus and mysekai
+// values; only an exact target_bonus_list run needs DFS, which
+// normalizeBonusExactSolverOption enforces.
 func normalizeRecommendAlgorithmForTarget(raw string, target string) string {
 	normalized := normalizeRecommendAlgorithmForService(raw)
 	if normalized == "dfs" && normalizeRecommendTarget(target) == "skill" {
@@ -115,6 +122,8 @@ func displayRecommendAlgorithm(raw string) string {
 		return "DGA"
 	case "rl":
 		return "RL"
+	case "xbb":
+		return "XBB"
 	case "all":
 		return "ALL"
 	}
@@ -161,18 +170,6 @@ func normalizeRecommendAlgorithmSubset(raw any) []string {
 	default:
 		return nil
 	}
-}
-
-func applyRecommendAlgorithmSubset(option map[string]any, algorithms []string) {
-	if option == nil {
-		return
-	}
-	normalized := normalizeRecommendAlgorithmsForService(algorithms)
-	if len(normalized) == 0 {
-		delete(option, recommendAlgorithmSubsetKey)
-		return
-	}
-	option[recommendAlgorithmSubsetKey] = normalized
 }
 
 func selectRecommendAlgorithmSubset(option map[string]any, available []string) []string {

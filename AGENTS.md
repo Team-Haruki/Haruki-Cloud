@@ -251,7 +251,8 @@ Redis client, and runtime config.
   `BotRouteOptions.Profile` (which feeds the command trace middleware and
   the response election). State that used to be package-level is
   App-owned: `App.SekaiProfiles`
-  (`sekaiapi.ProfileCache`, `backend.api_cache_ttl`; nil fetches directly),
+  (`sekaiapi.ProfileCache`, `backend.api_cache_ttl` plus
+  `sekai_api.profile_cache`; nil fetches directly),
   `App.HMES` (`subscription.HMESClient`), the MySekai fixture friend-code
   source and the SK forecast source URLs.
 - `internal/pjsk/handler/` and `internal/pjsk/requestbuilder/` non-test code

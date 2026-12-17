@@ -87,6 +87,7 @@ func Run(ctx context.Context) {
 	botDBClient := initBot(ctx, mainLogger, app, redisClient, botAuth.BotAuthOptions{
 		NoiseKeys:   noiseKeys,
 		BanChecker:  banChecker,
+		BotRows:     banChecker,
 		BuildPolicy: buildPolicy,
 		Security:    securityMonitor,
 		IPBan:       authIPBan,

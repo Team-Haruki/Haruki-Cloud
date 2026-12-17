@@ -43,7 +43,7 @@ func TestFetchCachedSekaiUserProfileUsesCloudCache(t *testing.T) {
 
 	app := &renderapp.App{
 		SekaiAPI:      sekaiapi.NewSekaiAPIClient(&harukiConfig.SekaiAPIConfig{BaseURL: server.URL}),
-		SekaiProfiles: sekaiapi.NewProfileCache(time.Minute),
+		SekaiProfiles: sekaiapi.NewProfileCache(sekaiapi.ProfileCacheConfig{TTL: time.Minute}),
 	}
 
 	first, err := appServices(app).sekaiProfiles.fetch(context.Background(), "jp", userID)
@@ -85,7 +85,7 @@ func TestFetchCachedSekaiUserProfileSupportsCancellation(t *testing.T) {
 
 	app := &renderapp.App{
 		SekaiAPI:      sekaiapi.NewSekaiAPIClient(&harukiConfig.SekaiAPIConfig{BaseURL: server.URL}),
-		SekaiProfiles: sekaiapi.NewProfileCache(time.Minute),
+		SekaiProfiles: sekaiapi.NewProfileCache(sekaiapi.ProfileCacheConfig{TTL: time.Minute}),
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -137,7 +137,7 @@ func TestFetchCachedSekaiUserProfileCanceledCallerDoesNotAbortFollower(t *testin
 
 	app := &renderapp.App{
 		SekaiAPI:      sekaiapi.NewSekaiAPIClient(&harukiConfig.SekaiAPIConfig{BaseURL: server.URL}),
-		SekaiProfiles: sekaiapi.NewProfileCache(time.Minute),
+		SekaiProfiles: sekaiapi.NewProfileCache(sekaiapi.ProfileCacheConfig{TTL: time.Minute}),
 	}
 	firstCtx, cancelFirst := context.WithCancel(context.Background())
 	firstDone := make(chan error, 1)
@@ -210,7 +210,7 @@ func TestFetchCachedSekaiUserProfileColdFlightReturnsIndependentResponses(t *tes
 
 	app := &renderapp.App{
 		SekaiAPI:      sekaiapi.NewSekaiAPIClient(&harukiConfig.SekaiAPIConfig{BaseURL: server.URL}),
-		SekaiProfiles: sekaiapi.NewProfileCache(time.Minute),
+		SekaiProfiles: sekaiapi.NewProfileCache(sekaiapi.ProfileCacheConfig{TTL: time.Minute}),
 	}
 	type result struct {
 		resp *sekaiapi.GetAnotherProfileResponse
@@ -254,7 +254,7 @@ func TestFetchCachedSekaiUserProfileColdFlightReturnsIndependentResponses(t *tes
 	}
 	sharedCount := 0
 	for index, trace := range traces {
-		for _, operation := range []string{"sekai.http", "sekai.decode", "sekai.profile_fetch", "sekai.profile_encode", "sekai.profile_decode"} {
+		for _, operation := range []string{"sekai.http", "sekai.decode", "sekai.profile_fetch", "sekai.profile_decode"} {
 			if count := handlerTraceOperationCount(trace, operation); count == 0 {
 				t.Fatalf("trace[%d] missing %s: %+v", index, operation, trace.Snapshot().Operations)
 			}
@@ -290,7 +290,7 @@ func TestFetchCachedSekaiUserProfileWithoutCacheFetchesDirectly(t *testing.T) {
 	client := sekaiapi.NewSekaiAPIClient(&harukiConfig.SekaiAPIConfig{BaseURL: server.URL})
 	for _, app := range []*renderapp.App{
 		{SekaiAPI: client},
-		{SekaiAPI: client, SekaiProfiles: sekaiapi.NewProfileCache(0)},
+		{SekaiAPI: client, SekaiProfiles: sekaiapi.NewProfileCache(sekaiapi.ProfileCacheConfig{})},
 	} {
 		hits.Store(0)
 		for range 2 {
@@ -317,8 +317,8 @@ func TestSekaiProfileCachesAreIndependentPerApp(t *testing.T) {
 	defer server.Close()
 
 	client := sekaiapi.NewSekaiAPIClient(&harukiConfig.SekaiAPIConfig{BaseURL: server.URL})
-	first := &renderapp.App{SekaiAPI: client, SekaiProfiles: sekaiapi.NewProfileCache(time.Minute)}
-	second := &renderapp.App{SekaiAPI: client, SekaiProfiles: sekaiapi.NewProfileCache(time.Minute)}
+	first := &renderapp.App{SekaiAPI: client, SekaiProfiles: sekaiapi.NewProfileCache(sekaiapi.ProfileCacheConfig{TTL: time.Minute})}
+	second := &renderapp.App{SekaiAPI: client, SekaiProfiles: sekaiapi.NewProfileCache(sekaiapi.ProfileCacheConfig{TTL: time.Minute})}
 	for _, app := range []*renderapp.App{first, first, second} {
 		if _, err := appServices(app).sekaiProfiles.fetch(context.Background(), "jp", "12345678901236"); err != nil {
 			t.Fatalf("fetch error: %v", err)

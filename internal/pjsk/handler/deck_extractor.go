@@ -76,6 +76,8 @@ func deckAlgorithmForField(field string) (string, bool) {
 		return "dfs_ga", true
 	case "rl":
 		return "rl", true
+	case "xbb":
+		return "xbb", true
 	case "all":
 		return "all", true
 	default:

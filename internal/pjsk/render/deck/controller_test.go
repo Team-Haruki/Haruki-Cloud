@@ -650,7 +650,7 @@ func TestBuildRecommendOptionBonusTargets(t *testing.T) {
 	if option["target"] != "bonus" {
 		t.Fatalf("unexpected target: %+v", option["target"])
 	}
-	if option["algorithm"] != "all" {
+	if option["algorithm"] != "xbb" {
 		t.Fatalf("unexpected algorithm: %+v", option["algorithm"])
 	}
 	targets, ok := option["target_bonus_list"].([]int)
@@ -684,7 +684,7 @@ func TestBuildRecommendOptionBonusTargetsWithKeywords(t *testing.T) {
 	}
 }
 
-func TestBuildRecommendOptionDefaultsNoEventToAllAlgorithms(t *testing.T) {
+func TestBuildRecommendOptionDefaultsNoEventToXBB(t *testing.T) {
 	controller := newTestDeckController(t, RecommendConfig{})
 
 	option, err := controller.buildRecommendOption(renderregion.JP, "no_event", AutoQuery{
@@ -695,7 +695,7 @@ func TestBuildRecommendOptionDefaultsNoEventToAllAlgorithms(t *testing.T) {
 		t.Fatalf("buildRecommendOption returned error: %v", err)
 	}
 
-	if option["algorithm"] != "all" {
+	if option["algorithm"] != "xbb" {
 		t.Fatalf("unexpected no_event algorithm: %+v", option["algorithm"])
 	}
 	if option["live_type"] != "multi" {
@@ -706,7 +706,7 @@ func TestBuildRecommendOptionDefaultsNoEventToAllAlgorithms(t *testing.T) {
 	}
 }
 
-func TestBuildRecommendOptionKeepsNoEventAllWithConfiguredAlgorithms(t *testing.T) {
+func TestBuildRecommendOptionNoEventDefaultIgnoresConfiguredAlgorithms(t *testing.T) {
 	controller := newTestDeckController(t, RecommendConfig{
 		DefaultAlgs: []string{"dfs", "sa"},
 	})
@@ -719,12 +719,12 @@ func TestBuildRecommendOptionKeepsNoEventAllWithConfiguredAlgorithms(t *testing.
 		t.Fatalf("buildRecommendOption returned error: %v", err)
 	}
 
-	if option["algorithm"] != "all" {
+	if option["algorithm"] != "xbb" {
 		t.Fatalf("unexpected no_event algorithm with configured algs: %+v", option["algorithm"])
 	}
 }
 
-func TestBuildRecommendOptionDefaultsMySekaiToAllAlgorithms(t *testing.T) {
+func TestBuildRecommendOptionDefaultsMySekaiToXBB(t *testing.T) {
 	controller := newTestDeckController(t, RecommendConfig{})
 
 	option, err := controller.buildRecommendOption(renderregion.JP, "mysekai", AutoQuery{
@@ -735,7 +735,7 @@ func TestBuildRecommendOptionDefaultsMySekaiToAllAlgorithms(t *testing.T) {
 		t.Fatalf("buildRecommendOption returned error: %v", err)
 	}
 
-	if option["algorithm"] != "all" {
+	if option["algorithm"] != "xbb" {
 		t.Fatalf("unexpected mysekai algorithm: %+v", option["algorithm"])
 	}
 	if option["live_type"] != "mysekai" {
@@ -916,22 +916,6 @@ func TestBuildRecommendOptionForwardsFinalChapterForcedLeader(t *testing.T) {
 	}
 	if _, ok := option["forced_leader_character_id"]; ok {
 		t.Fatalf("forced leader should only be forwarded for final chapter: %+v", option["forced_leader_character_id"])
-	}
-}
-
-func TestApplyRecommendChallengeAllDefaultsKeepsExplicitAlgorithm(t *testing.T) {
-	option := map[string]any{
-		"algorithm": "all",
-		"target":    "score",
-	}
-
-	applyRecommendChallengeAllDefaults(option, "challenge", AutoQuery{
-		RecommendType: "challenge",
-		Algorithm:     "all",
-	})
-
-	if option["algorithm"] != "all" {
-		t.Fatalf("expected explicit algorithm to be preserved, got %+v", option["algorithm"])
 	}
 }
 
@@ -1137,8 +1121,11 @@ func TestPrepareRecommendUserDataPreservesUnknownSnapshotFields(t *testing.T) {
 	}
 
 	text := string(userBytes)
-	if !strings.Contains(text, `"userCustomUnknown":{"keep":"me"}`) {
-		t.Fatalf("expected unknown snapshot fields to be preserved: %s", text)
+	// Top-level members deck-service does not read are not sent.
+	for _, dropped := range []string{`"userCustomUnknown"`, `"userProfile"`, `"now"`, `"name"`} {
+		if strings.Contains(text, dropped) {
+			t.Fatalf("expected %s to be projected away: %s", dropped, text)
+		}
 	}
 	if !strings.Contains(text, `"userDecks":`) || !strings.Contains(text, `"deckId":1`) {
 		t.Fatalf("expected original unmodeled top-level fields to remain: %s", text)
@@ -1451,10 +1438,12 @@ func TestBuildAutoRecommendRequestChallengeAllFansOutCharacters(t *testing.T) {
 	}
 }
 
-func TestBuildAutoRecommendRequestChallengeAllDefaultsToPreferredAlgorithms(t *testing.T) {
+// A challenge request without an algorithm runs one xbb request per
+// character, whatever default_algs lists.
+func TestBuildAutoRecommendRequestChallengeAllDefaultsToXBB(t *testing.T) {
 	var recommendCalls atomic.Int32
 	server := newChallengeAllServer(t, challengeAllServerConfig{
-		hash: "challenge-all-default-hash", algorithms: []string{"dfs_ga", "rl"}, recommendCalls: &recommendCalls,
+		hash: "challenge-all-default-hash", algorithms: []string{"xbb"}, recommendCalls: &recommendCalls,
 	})
 	defer server.Close()
 
@@ -1486,7 +1475,7 @@ func TestBuildAutoRecommendRequestChallengeAllDefaultsToPreferredAlgorithms(t *t
 	if len(request.DeckData) != challengeCharacterCount {
 		t.Fatalf("unexpected challenge-all deck count: %d", len(request.DeckData))
 	}
-	if len(request.ModelName) != challengeCharacterCount || request.ModelName[0] != "DGA+RL" {
+	if len(request.ModelName) != challengeCharacterCount || request.ModelName[0] != "XBB" {
 		t.Fatalf("unexpected challenge-all model names: %+v", request.ModelName)
 	}
 }
@@ -2274,7 +2263,9 @@ func TestBuildAutoRecommendRequestMaxProfilePreparesSyntheticUserCards(t *testin
 	if !request.IsMaxDeck {
 		t.Fatalf("expected max profile request to set is_max_deck")
 	}
-	if cached.UserGamedata.UserID != 1 || cached.UserGamedata.Name != "MaxProfile" {
+	// The upload carries only the userGamedata fields deck-service reads
+	// (no name), so the synthetic identity shows as user ID 1.
+	if cached.UserGamedata.UserID != 1 || cached.UserGamedata.Name != "" {
 		t.Fatalf("expected max profile request to ignore existing snapshot identity, got %+v", cached.UserGamedata)
 	}
 	if len(cached.UserCards) != 7 {
@@ -2588,10 +2579,12 @@ func TestBuildAutoRecommendRequestRemoteService(t *testing.T) {
 	}
 }
 
-func TestBuildAutoRecommendRequestRemoteServiceBatchesAllAlgorithms(t *testing.T) {
+// An event request without an algorithm runs one xbb request, whatever
+// default_algs lists.
+func TestBuildAutoRecommendRequestRemoteServiceEventDefaultsToXBB(t *testing.T) {
 	var recommendCalls atomic.Int32
 
-	server := newRemoteServiceServer(t, remoteServiceServerConfig{recommendCalls: &recommendCalls})
+	server := newRemoteServiceServer(t, remoteServiceServerConfig{recommendCalls: &recommendCalls, algorithm: "xbb"})
 	defer server.Close()
 
 	masterdataRoot := t.TempDir()
@@ -2621,7 +2614,7 @@ func TestBuildAutoRecommendRequestRemoteServiceBatchesAllAlgorithms(t *testing.T
 	if recommendCalls.Load() != 1 {
 		t.Fatalf("expected one batched recommend call, got %d", recommendCalls.Load())
 	}
-	if len(request.ModelName) != 1 || request.ModelName[0] != "RL" {
+	if len(request.ModelName) != 1 || request.ModelName[0] != "XBB" {
 		t.Fatalf("unexpected model names: %+v", request.ModelName)
 	}
 }
@@ -2803,6 +2796,16 @@ type remoteServiceServerConfig struct {
 	masterdataCalls *atomic.Int32
 	musicMetaCalls  *atomic.Int32
 	recommendCalls  *atomic.Int32
+	// algorithm is the single batch algorithm the request must carry; empty
+	// means rl (an explicit non-xbb event choice).
+	algorithm string
+}
+
+func (c remoteServiceServerConfig) expectedAlgorithm() string {
+	if c.algorithm == "" {
+		return "rl"
+	}
+	return c.algorithm
 }
 
 func newRemoteServiceServer(t *testing.T, config remoteServiceServerConfig) *httptest.Server {
@@ -2884,20 +2887,20 @@ func (c remoteServiceServerConfig) handleRecommend(w http.ResponseWriter, r *htt
 		c.t.Fatalf("decode recommend json: %v", err)
 	}
 	options := testJSONArrayObjects(payload["batch_options"])
-	if len(options) != 1 || options[0]["algorithm"] != "rl" {
+	if len(options) != 1 || options[0]["algorithm"] != c.expectedAlgorithm() {
 		c.t.Fatalf("unexpected algorithm batch: %+v", payload["batch_options"])
 	}
 	if payload["userdata_hash"] != "test-userdata-hash" {
 		c.t.Fatalf("unexpected userdata_hash: %+v", payload["userdata_hash"])
 	}
-	if err := json.NewEncoder(w).Encode(remoteServiceResponse()); err != nil {
+	if err := json.NewEncoder(w).Encode(remoteServiceResponse(c.expectedAlgorithm())); err != nil {
 		c.t.Fatalf("encode recommend response: %v", err)
 	}
 }
 
-func remoteServiceResponse() []map[string]any {
+func remoteServiceResponse(algorithm string) []map[string]any {
 	return []map[string]any{{
-		"alg": "rl", "cost_time": 0.5, "wait_time": 0.0,
+		"alg": algorithm, "cost_time": 0.5, "wait_time": 0.0,
 		"result": map[string]any{"decks": []map[string]any{{
 			"score": 1234567, "live_score": 1234567, "mysekai_event_point": 0, "total_power": 345678,
 			"event_bonus_rate": 25, "support_deck_bonus_rate": 10, "multi_live_score_up": 120,

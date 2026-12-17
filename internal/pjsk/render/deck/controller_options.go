@@ -214,25 +214,6 @@ func applyRecommendMultiLiveOverrides(option map[string]any, query AutoQuery) {
 	}
 }
 
-func applyRecommendChallengeAllDefaults(option map[string]any, recType string, query AutoQuery) {
-	if option == nil || recType != "challenge" {
-		return
-	}
-	if strings.TrimSpace(query.Algorithm) != "" {
-		return
-	}
-	if query.ChallengeLiveCharacterID != nil && *query.ChallengeLiveCharacterID > 0 {
-		return
-	}
-	if normalizeRecommendTarget(query.Target) == "skill" {
-		return
-	}
-	if normalizeRecommendAlgorithmForService(optionString(option, "algorithm")) != "all" {
-		return
-	}
-	applyRecommendAlgorithmSubset(option, []string{"dfs_ga", "rl"})
-}
-
 func normalizeRecommendLiveOptions(option map[string]any) {
 	if option == nil {
 		return

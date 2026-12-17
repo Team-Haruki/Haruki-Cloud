@@ -2,8 +2,10 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"haruki-cloud/internal/pjsk/accountdata"
@@ -53,6 +55,9 @@ type RequestContext struct {
 	selfTarget        *ResolvedGameTarget
 	publicProfileOnce sync.Once
 	publicProfileResp *sekaiapi.GetAnotherProfileResponse
+	// publicProfileSoftTimeout records that publicProfileResp is nil because
+	// the profile missed the soft deadline.
+	publicProfileSoftTimeout atomic.Bool
 
 	// Lazy profile resolution
 	profileOnce     sync.Once
@@ -130,6 +135,13 @@ func (rc *RequestContext) resolveGameTarget(p userQueryParams, region string, re
 // through the profile cache.
 func (rc *RequestContext) fetchSekaiProfile(region, userID string) (*sekaiapi.GetAnotherProfileResponse, error) {
 	return rc.svc().sekaiProfiles.fetch(rc.Ctx, region, userID)
+}
+
+// fetchSekaiProfileWait is fetchSekaiProfile for callers that fall back to
+// the suite snapshot, waiting as wait picks; see
+// sekaiProfileFetcher.fetchWait.
+func (rc *RequestContext) fetchSekaiProfileWait(region, userID string, wait profileWait) (*sekaiapi.GetAnotherProfileResponse, error) {
+	return rc.svc().sekaiProfiles.fetchWait(rc.Ctx, region, userID, wait)
 }
 
 func (rc *RequestContext) requestScopedSelfQuery() userQueryParams {
@@ -282,7 +294,18 @@ func (rc *RequestContext) GetSelfTarget() *ResolvedGameTarget {
 	return rc.selfTarget
 }
 
+// GetPublicProfileResponse returns the memoized public profile of the
+// requester, nil when it is missing. An uncached profile is waited for at
+// most the soft deadline unless an earlier publicProfileResponse call chose
+// otherwise.
 func (rc *RequestContext) GetPublicProfileResponse() *sekaiapi.GetAnotherProfileResponse {
+	return rc.publicProfileResponse(profileWait{})
+}
+
+// publicProfileResponse is GetPublicProfileResponse waiting as wait picks.
+// The profile is fetched once per request, so only the first call's wait
+// counts; callers that need a particular wait make the first call.
+func (rc *RequestContext) publicProfileResponse(wait profileWait) *sekaiapi.GetAnotherProfileResponse {
 	rc.publicProfileOnce.Do(func() {
 		tProfile := time.Now()
 		defer func() {
@@ -293,8 +316,12 @@ func (rc *RequestContext) GetPublicProfileResponse() *sekaiapi.GetAnotherProfile
 			return
 		}
 		region := resolvedTargetRegion(rc.RegionStr, *target)
-		resp, err := rc.fetchSekaiProfile(region, target.PJSKUserID)
+		// Every consumer of the memoized profile falls back to the suite
+		// snapshot without it, so by default it waits at most the soft
+		// deadline.
+		resp, err := rc.fetchSekaiProfileWait(region, target.PJSKUserID, wait)
 		if err != nil {
+			rc.publicProfileSoftTimeout.Store(errors.Is(err, sekaiapi.ErrProfileSoftTimeout))
 			return
 		}
 		rc.publicProfileResp = resp
@@ -309,7 +336,9 @@ func (rc *RequestContext) resolveProfiles() {
 			recordCommandStage(rc.Ctx, "profile.resolve", time.Since(startedAt))
 		}()
 		rc.resolveProfilesFromTarget()
-		if rc.detailedProfile == nil && rc.profileCard == nil {
+		// After a soft timeout the same account's profile is still being
+		// fetched; asking again would only wait another soft deadline.
+		if rc.detailedProfile == nil && rc.profileCard == nil && !rc.publicProfileSoftTimeout.Load() {
 			rc.detailedProfile, rc.profileCard = buildPublicMusicProfiles(rc)
 		}
 		// Only fall back to the full suite snapshot when the cheaper public
@@ -387,9 +416,14 @@ func (rc *RequestContext) warmSuiteAndPublicProfile(needMySekai bool) {
 	if binding == nil || !binding.SuiteVisible {
 		return
 	}
+	snapshotDone := make(chan struct{})
 	var warm errgroup.Group
-	warm.Go(func() error { rc.ResolveSnapshot(needMySekai); return nil })
-	warm.Go(func() error { rc.GetPublicProfileResponse(); return nil })
+	warm.Go(func() error {
+		defer close(snapshotDone)
+		rc.ResolveSnapshot(needMySekai)
+		return nil
+	})
+	warm.Go(func() error { rc.publicProfileResponse(profileWait{sibling: snapshotDone}); return nil })
 	_ = warm.Wait()
 }
 

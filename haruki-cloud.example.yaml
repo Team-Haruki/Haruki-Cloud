@@ -110,6 +110,7 @@ sekai:
     pg_restore_path: "pg_restore"
 
 redis:
+  # Live pool stats: /debug/vars "redis_pools" on the diagnostics listener.
   host: "localhost"
   port: 6379
   password: ""
@@ -328,6 +329,22 @@ sekai_api:
     max_wait: "2s"
     budget: "0s"
     mode: "transient"
+  # In-process cache of public player profiles (/api/<region>/<user id>/profile). Its TTL is
+  # backend.api_cache_ttl (<= 0 disables the whole cache). Failed lookups are cached too: a 404
+  # (no such player) for not_found_ttl, a transport failure, timeout or 5xx (503 maintenance
+  # included) for failure_ttl (capped at api_cache_ttl); meanwhile the same key returns the same
+  # error at once. A lookup that never reached the upstream (local queue full) is not cached.
+  # Commands that can fall back to the suite snapshot wait at most soft_deadline for an uncached
+  # profile (when fetched alongside the snapshot, at least until the snapshot is done + 200 ms);
+  # the shared fetch then finishes in the background (10 s cap) and fills the cache. /profile,
+  # the custom profile card, arrest, MySekai and decks with use_current_deck always wait.
+  # 0 = default; a negative duration turns that feature off (max_entries <= 0 keeps the default).
+  # Env: HARUKI_SEKAI_API_PROFILE_CACHE_MAX_ENTRIES / _NOT_FOUND_TTL / _FAILURE_TTL / _SOFT_DEADLINE.
+  profile_cache:
+    max_entries: 4096             # LRU capacity, failure entries included
+    not_found_ttl: "30m"
+    failure_ttl: "2m"
+    soft_deadline: "1.5s"
 
 toolbox:
   base_url: "https://toolbox.haruki.example.com"
@@ -372,6 +389,11 @@ pjsk_render:
   #     righttop: static_images/custom_frames/my_frame/vertical/frame_righttop.png
   #     leftbottom: static_images/custom_frames/my_frame/vertical/frame_leftbottom.png
   #     rightbottom: static_images/custom_frames/my_frame/vertical/frame_rightbottom.png
+  # Toolbox 赞助头像框查询的缓存（env HARUKI_PJSK_RENDER_SPONSOR_FRAME_{CACHE_TTL,NOT_FOUND_TTL}）。
+  # 失败的查询只缓存 10s（且不超过 not_found_ttl）；单次查询上限 1.5s。
+  sponsor_frame:
+    cache_ttl: "60s"      # 有头像框；也是更换/解绑/封禁/转移生效的最长延迟
+    not_found_ttl: "30s"  # 无头像框；不应超过 cache_ttl
   enabled: true
   drawing_base_url: "http://INTERNAL_IP_1:28000"
   # drawing_targets:
@@ -493,6 +515,21 @@ pjsk_render:
     mysekai_json: ""
     # music_meta_json is the legacy local fallback path; leave empty when music_meta loader is active
     music_meta_json: ""
+    # 进程内 Toolbox 快照缓存（只影响内存，每次使用仍经 Toolbox 条件读取校验）。
+    # 零或负值取默认；idle_ttl 为空闲 TTL（写入或被使用后刷新）。
+    # env HARUKI_PJSK_RENDER_USER_SNAPSHOT_{PRIVATE_DATA,BUILT}_CACHE_{MAX_BYTES,MAX_ENTRIES,IDLE_TTL}
+    private_data_cache:       # 原始数据，zstd 响应体按压缩字节保存
+      max_bytes: 402653184    # 384 MiB
+      max_entries: 50000
+      idle_ttl: "6h"
+    built_cache:              # 已构建 Snapshot（按源 JSON 1.3 倍估算）
+      max_bytes: 536870912    # 512 MiB
+      max_entries: 2048
+      idle_ttl: "6h"
+    # Toolbox 拒绝答复（未绑定、平台用户无权、账号主被封禁）按完整请求身份
+    # （请求者平台与用户 + 区服 + 数据类型 + 游戏账号 + 字段集/profile）复用的时长；未上传数据
+    # （用户上传后会立即重试）、传输错误与本地错误不缓存。0 = 20s，负值关闭（env HARUKI_PJSK_RENDER_USER_SNAPSHOT_NEGATIVE_CACHE_TTL）
+    negative_cache_ttl: "20s"
   image_cache:
     uri: ""         # CDN base URL for generic image cache, e.g. "https://image-cache.example.com" (env HARUKI_PJSK_RENDER_IMAGE_CACHE_URI)
     dir: ""         # local filesystem directory for cached images (env HARUKI_PJSK_RENDER_IMAGE_CACHE_DIR)
@@ -674,7 +711,12 @@ pjsk_render:
     # target instead. 0 = 3, negative disables.
     max_retries: 3
     retry_wait_time: "1s"     # first backoff; doubles per retry up to 8x, jittered
-    default_algs: ["dfs", "ga"]
+    # Algorithms an explicit "all" expands to (dfs is skipped there): dfs, ga, dfs_ga, rl, xbb.
+    # Default (unset or empty) is [xbb]. Requests without an algorithm always run a
+    # single xbb request (bonus target lists run dfs), whatever this list says.
+    # xbb needs deck-service >= 0.8.0 on every target. Production configs that still
+    # list dfs/ga/dfs_ga/rl must change to [xbb] as well.
+    default_algs: ["xbb"]
 
 security:
   # Security events (auth_failed, replay_detected, rate_limited,
@@ -719,7 +761,8 @@ diagnostics:
   # tunnel or a 127.0.0.1-only port publish. Empty disables it.
   # Env: HARUKI_DIAGNOSTICS_LISTEN_ADDR / HARUKI_DIAGNOSTICS_ALLOW_NON_LOOPBACK.
   # Recommended in production: "127.0.0.1:6060" (the repo docker-compose.yml sets it via
-  # HARUKI_DIAGNOSTICS_LISTEN_ADDR). /debug/vars also carries db_pools and
-  # access_log_probes_suppressed.
+  # HARUKI_DIAGNOSTICS_LISTEN_ADDR). /debug/vars also carries db_pools,
+  # access_log_probes_suppressed, log_writers (async log queue depth,
+  # overflow wait and batching counters per sink) and redis_pools.
   listen_addr: ""             # e.g. "127.0.0.1:6060"
   allow_non_loopback: false   # a non-loopback host is refused (logged, service keeps running) unless true

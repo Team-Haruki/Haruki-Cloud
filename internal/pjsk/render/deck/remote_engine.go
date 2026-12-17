@@ -66,7 +66,7 @@ func (p *remoteEngineProvider) Get(region string) (PjskDeckRecommender, error) {
 
 	algs := normalizeRecommendAlgorithmsForService(p.cfg.DefaultAlgs)
 	if len(algs) == 0 {
-		algs = []string{"ga", "dfs_ga", "rl"}
+		algs = []string{defaultRecommendAlgorithm}
 	}
 
 	// max_retries: unset (0) is the default, negative disables retries.
@@ -186,7 +186,7 @@ func (r *RemoteDeckRecommender) acquireExecution(ctx context.Context) (*remoteEx
 func (r *RemoteDeckRecommender) acquireExecutionFor(ctx context.Context, userdataKey *[32]byte, exclude []string) (*remoteExecution, error) {
 	ctx = normalizeRecommendContext(ctx)
 	return r.acquireExecutionWith(ctx, userdataKey, func(target upstream.TargetConfig) bool {
-		return !slices.Contains(exclude, remoteTargetKey(target)) && r.targetAcceptsAssignment(ctx, target)
+		return !slices.Contains(exclude, remoteTargetKey(target)) && r.targetAcceptsAssignment(ctx, target, exclude)
 	})
 }
 
@@ -246,11 +246,18 @@ func (r *RemoteDeckRecommender) acquireExecutionWith(ctx context.Context, userda
 	return exec, nil
 }
 
-func (r *RemoteDeckRecommender) targetAcceptsAssignment(ctx context.Context, target upstream.TargetConfig) bool {
+// targetAcceptsAssignment admits target unless a recent failure benches it.
+// A benched target whose health probe is due is probed in the background
+// when some other target outside exclude is healthy, so the command leases
+// that one at once instead of waiting on the probe; a successful probe
+// readmits the target for later commands. Only when no healthy target is
+// left does the command probe inline, since it has nowhere else to go.
+func (r *RemoteDeckRecommender) targetAcceptsAssignment(ctx context.Context, target upstream.TargetConfig, exclude []string) bool {
 	if err := normalizeRecommendContext(ctx).Err(); err != nil {
 		return false
 	}
-	state := r.targetStates[remoteTargetKey(target)]
+	key := remoteTargetKey(target)
+	state := r.targetStates[key]
 	if state == nil {
 		return true
 	}
@@ -262,6 +269,10 @@ func (r *RemoteDeckRecommender) targetAcceptsAssignment(ctx context.Context, tar
 		return true
 	}
 	if r.shouldProbeTargetHealth(state) {
+		if r.otherTargetHealthy(key, exclude) {
+			r.probeTargetInBackground(ctx, state, failures)
+			return false
+		}
 		if r.tryResetCircuitBreakerOnHealthyService(ctx, state, failures) {
 			return true
 		}
@@ -281,6 +292,55 @@ func (r *RemoteDeckRecommender) targetAcceptsAssignment(ctx context.Context, tar
 		)
 	}
 	return false
+}
+
+// otherTargetHealthy reports that a target other than key and outside
+// exclude has no recent failure, so a command can be served without key.
+func (r *RemoteDeckRecommender) otherTargetHealthy(key string, exclude []string) bool {
+	for other, state := range r.targetStates {
+		if other == key || slices.Contains(exclude, other) {
+			continue
+		}
+		if state == nil || state.consecutiveFailures.Load() < targetAssignmentSkipFailures {
+			return true
+		}
+	}
+	return false
+}
+
+// probeTargetInBackground starts the health probe of a benched target
+// without holding up the command that found it due. At most one probe per
+// target is in flight (probeInFlight); shouldProbeTargetHealth already
+// spaces probes by targetHealthProbeInterval, and healthCheck bounds each
+// one by circuitBreakerHealthCheckTimeout. The probe keeps the request's log
+// attributes but not its cancellation or trace, and stops with the
+// recommender's lifecycle.
+func (r *RemoteDeckRecommender) probeTargetInBackground(ctx context.Context, state *remoteTargetState, failures int64) {
+	if lifecycleEnded(r.lifecycle) || !state.probeInFlight.CompareAndSwap(false, true) {
+		return
+	}
+	commandtrace.RecordOperation(ctx, "deck.target_probe_background", 0)
+	probeCtx, cancel := context.WithCancel(logger.DetachedContext(ctx))
+	stop := func() bool { return false }
+	if r.lifecycle != nil {
+		stop = context.AfterFunc(r.lifecycle, cancel)
+	}
+	go func() {
+		defer state.probeInFlight.Store(false)
+		defer cancel()
+		defer stop()
+		if r.tryResetCircuitBreakerOnHealthyService(probeCtx, state, failures) {
+			return
+		}
+		if r.logger != nil && probeCtx.Err() == nil {
+			r.logger.WarnContext(probeCtx, "deck target health probe failed",
+				"target", state.target.Name,
+				"consecutive_failures", failures,
+				"assignment_skipped", true,
+				"background", true,
+			)
+		}
+	}()
 }
 
 // otherTargetMayAccept reports that some target outside exclude could take

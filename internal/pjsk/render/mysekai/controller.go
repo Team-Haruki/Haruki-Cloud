@@ -282,6 +282,7 @@ func (c *Controller) WithSnapshot(s snapshot.Snapshot) *Controller {
 	}
 	clone := *c
 	clone.snapshot = s
+	clone.decoded = &snapshotDecodeMemo{}
 	return &clone
 }
 
@@ -295,6 +296,7 @@ func (c *Controller) WithMySekaiData(data []byte) *Controller {
 	}
 	clone := *c
 	clone.rawMySekaiJSON = data
+	clone.decoded = &snapshotDecodeMemo{}
 	return &clone
 }
 

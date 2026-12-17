@@ -226,7 +226,7 @@ func TestNewRuntimeWiresAccountServices(t *testing.T) {
 	t.Cleanup(func() { _ = db.Close() })
 	bindings := newHandlerTestBindingService(t)
 	client := sekaiapi.NewSekaiAPIClient(&harukiConfig.SekaiAPIConfig{BaseURL: "http://sekai.invalid"})
-	cache := sekaiapi.NewProfileCache(time.Minute)
+	cache := sekaiapi.NewProfileCache(sekaiapi.ProfileCacheConfig{TTL: time.Minute})
 	app := &renderapp.App{
 		PJSK:          db,
 		Bindings:      bindings,

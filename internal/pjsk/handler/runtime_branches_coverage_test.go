@@ -251,7 +251,7 @@ func TestEventPlannerExecutionAndRequestBranches(t *testing.T) {
 	base := buildEventPlannerBaseDeckQuery(renderregion.TW, deckAutoQueryParams{UseCurrentDeck: true})
 	{
 		testutil.Require(t, base.UseExactCardState, "planner base defaults = %+v", base)
-		testutil.Require(t, !(base.Algorithm != "rl"), "planner base defaults = %+v", base)
+		testutil.Require(t, !(base.Algorithm != "xbb"), "planner base defaults = %+v", base)
 		testutil.Require(t, !(base.LiveType != "multi"), "planner base defaults = %+v", base)
 		testutil.Require(t, !(base.Target != "score"), "planner base defaults = %+v", base)
 	}

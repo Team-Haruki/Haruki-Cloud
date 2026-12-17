@@ -208,6 +208,11 @@ func TestVerifyBotOwnerNotBannedFailureAndPassThroughBranches(t *testing.T) {
 	if err := usersClient.Close(); err != nil {
 		t.Fatalf("close users client: %v", err)
 	}
+	// A fresh ban service: the first one answers from its owner ban cache.
+	app = fiber.New()
+	app.Get("/bot/:botId", verifyBotOwnerNotBanned(botClient, accountdata.NewBanService(usersClient)), func(c fiber.Ctx) error {
+		return c.SendStatus(fiber.StatusNoContent)
+	})
 	response, err := app.Test(httptest.NewRequest(http.MethodGet, fmt.Sprintf("/bot/%d", botID), nil))
 	if err != nil {
 		t.Fatalf("closed users DB request: %v", err)

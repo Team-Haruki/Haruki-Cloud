@@ -175,7 +175,7 @@ func TestResolveDeckRenderProfileSnapshotAndPublicReturnsSelectedPublicProfile(t
 		RequesterUserID:   "42",
 	})
 
-	detail, snap, region, resp, err := rt.families.deck.resolveRenderProfileSnapshotAndPublic(rc, "u1")
+	detail, snap, region, resp, err := rt.families.deck.resolveRenderProfileSnapshotAndPublic(rc, "u1", false)
 	if err != nil {
 		t.Fatalf("resolveDeckRenderProfileSnapshotAndPublic() error = %v", err)
 	}

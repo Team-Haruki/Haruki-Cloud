@@ -71,13 +71,7 @@ func assertRecommendAlgorithmSubsetHelpers(t *testing.T) {
 	if normalizeRecommendAlgorithmSubset("ga") != nil {
 		t.Fatal("unexpected subset for scalar")
 	}
-	applyRecommendAlgorithmSubset(nil, []string{"ga"})
-	option := map[string]any{recommendAlgorithmSubsetKey: []string{"ga"}}
-	applyRecommendAlgorithmSubset(option, nil)
-	if _, ok := option[recommendAlgorithmSubsetKey]; ok {
-		t.Fatal("empty subset was not removed")
-	}
-	applyRecommendAlgorithmSubset(option, []string{"ga", "ga", "bad"})
+	option := map[string]any{recommendAlgorithmSubsetKey: []string{"ga", "ga", "bad"}}
 	if got := selectRecommendAlgorithmSubset(option, []string{"rl", "ga"}); !reflect.DeepEqual(got, []string{"ga"}) {
 		t.Fatalf("selected subset = %#v", got)
 	}

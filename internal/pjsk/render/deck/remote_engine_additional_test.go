@@ -483,13 +483,13 @@ func TestRemoteCircuitGateAndErrorRecording(t *testing.T) {
 
 func TestRemoteReadyInputAndFlightErrorHelpers(t *testing.T) {
 	r := &RemoteDeckRecommender{region: "jp"}
-	region, path, hash, err := r.normalizeReadyInputs(context.Background(), " ", nil, " /tmp/meta.json ")
+	region, path, hash, err := r.normalizeReadyInputs(context.Background(), " ", nil, "", " /tmp/meta.json ")
 	if err != nil || region != "jp" || path != "/tmp/meta.json" || hash != "path:/tmp/meta.json" {
 		t.Fatalf("normalized ready inputs = %q, %q, %q, %v", region, path, hash, err)
 	}
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, _, _, err := r.normalizeReadyInputs(canceled, "jp", nil, ""); !errors.Is(err, context.Canceled) {
+	if _, _, _, err := r.normalizeReadyInputs(canceled, "jp", nil, "", ""); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled ready inputs error = %v", err)
 	}
 	if retry, err := classifyReadyFlightError(context.Background(), context.DeadlineExceeded); !retry || err != nil {

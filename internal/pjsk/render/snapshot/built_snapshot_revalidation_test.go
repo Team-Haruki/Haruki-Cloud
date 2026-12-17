@@ -10,6 +10,7 @@ import (
 
 	"haruki-cloud/internal/observability/commandtrace"
 	renderregion "haruki-cloud/internal/pjsk/region"
+	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 )
 
 const revalidationMySekaiJSON = `{"upload_time":1710000000,"updatedResources":{}}`
@@ -118,10 +119,10 @@ type evictingClient struct {
 	evict func()
 }
 
-func (c evictingClient) GetSuiteDataConditionalContext(ctx context.Context, server string, uid int64, platform, platformUserID string, known int64) ([]byte, bool, error) {
-	data, notModified, err := c.fakePrivateDataClient.GetSuiteDataConditionalContext(ctx, server, uid, platform, platformUserID, known)
+func (c evictingClient) GetSuiteDataBodyConditionalContext(ctx context.Context, server string, uid int64, platform, platformUserID string, known int64) (sekaiapi.PrivateDataBody, bool, error) {
+	body, notModified, err := c.fakePrivateDataClient.GetSuiteDataBodyConditionalContext(ctx, server, uid, platform, platformUserID, known)
 	c.evict()
-	return data, notModified, err
+	return body, notModified, err
 }
 
 func TestToolboxProviderRevalidationKeepsUpstreamErrors(t *testing.T) {
@@ -197,33 +198,33 @@ func TestBuiltSnapshotLatestKeyFollowsPutsAndRemovals(t *testing.T) {
 
 func TestPrivateDataCacheVersionOnlyRequiresFallback(t *testing.T) {
 	cache := NewPrivateDataCache()
-	payload, hit, err := cache.fetchPayloadWithFallback(context.Background(), suiteKey(), 42, func(known int64) ([]byte, bool, error) {
+	payload, hit, err := cache.fetchPayloadWithFallback(context.Background(), suiteKey(), 42, plainPrivateDataFetcher(func(known int64) ([]byte, bool, error) {
 		if known != 42 {
 			t.Fatalf("known = %d, want the fallback", known)
 		}
 		return nil, true, nil
-	})
+	}))
 	if err != nil || hit || !payload.versionOnly || payload.uploadTime != 42 || payload.data != nil {
 		t.Fatalf("version-only payload = %+v, %t, %v", payload, hit, err)
 	}
-	if entry := cache.load(suiteKey()); entry != nil {
+	if _, found, _ := cache.load(suiteKey()); found {
 		t.Fatal("a version-only payload must not be stored")
 	}
-	if _, _, err := cache.fetchPayloadWithFallback(context.Background(), suiteKey(), 0, func(int64) ([]byte, bool, error) { return nil, true, nil }); err == nil {
+	if _, _, err := cache.fetchPayloadWithFallback(context.Background(), suiteKey(), 0, plainPrivateDataFetcher(func(int64) ([]byte, bool, error) { return nil, true, nil })); err == nil {
 		t.Fatal("not-modified without any known version must still fail")
 	}
 	// A raw entry takes precedence over the fallback version.
-	if _, _, err := cache.fetchPayloadWithFallback(context.Background(), suiteKey(), 0, func(int64) ([]byte, bool, error) {
+	if _, _, err := cache.fetchPayloadWithFallback(context.Background(), suiteKey(), 0, plainPrivateDataFetcher(func(int64) ([]byte, bool, error) {
 		return []byte(`{"upload_time":7}`), false, nil
-	}); err != nil {
+	})); err != nil {
 		t.Fatal(err)
 	}
-	payload, hit, err = cache.fetchPayloadWithFallback(context.Background(), suiteKey(), 42, func(known int64) ([]byte, bool, error) {
+	payload, hit, err = cache.fetchPayloadWithFallback(context.Background(), suiteKey(), 42, plainPrivateDataFetcher(func(known int64) ([]byte, bool, error) {
 		if known != 7 {
 			t.Fatalf("known = %d, want the raw entry's version", known)
 		}
 		return nil, true, nil
-	})
+	}))
 	if err != nil || !hit || payload.versionOnly || string(payload.data) != `{"upload_time":7}` {
 		t.Fatalf("raw hit = %+v, %t, %v", payload, hit, err)
 	}
@@ -248,11 +249,11 @@ func TestToolboxProviderRevalidationRefetchFailures(t *testing.T) {
 			provider.WithBuiltSnapshotCache(NewBuiltSnapshotCache())
 			suiteRequest := privateDataRequest{server: "jp", dataType: "suite", uid: 123456789, platform: "qq", imUserID: "10001"}
 			tc.mutate(client)
-			_, _, err := provider.refetchVersionOnly(WithRequestCache(context.Background()), suiteRequest, func(known int64) ([]byte, bool, error) {
-				return client.GetSuiteDataConditionalContext(context.Background(), "jp", 123456789, "qq", "10001", known)
-			}, toolboxPrivateDataResult{privateDataPayload: privateDataPayload{uploadTime: 1710000000, versionOnly: true}}, privateDataPayload{uploadTime: 1710000000, versionOnly: true})
+			_, _, err := provider.refetchPayloads(WithRequestCache(context.Background()), suiteRequest, func(known int64) (sekaiapi.PrivateDataBody, bool, error) {
+				return client.GetSuiteDataBodyConditionalContext(context.Background(), "jp", 123456789, "qq", "10001", known)
+			}, toolboxPrivateDataResult{privateDataPayload: privateDataPayload{uploadTime: 1710000000, versionOnly: true}}, privateDataPayload{uploadTime: 1710000000, versionOnly: true}, true, true)
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-				t.Fatalf("refetchVersionOnly() error = %v, want %q", err, tc.wantErr)
+				t.Fatalf("refetchPayloads() error = %v, want %q", err, tc.wantErr)
 			}
 		})
 	}

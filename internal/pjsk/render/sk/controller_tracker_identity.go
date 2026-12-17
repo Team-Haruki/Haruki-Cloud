@@ -8,7 +8,7 @@ import (
 )
 
 func (c *Controller) buildSingleRankFromTracker(server string, eventID, rank int, wlCharacterID *int) (drawing.RankInfo, error) {
-	info, _, _, err := c.buildSingleRankBaseFromTracker(server, eventID, rank, wlCharacterID)
+	info, err := c.buildSingleRankLatestFromTracker(server, eventID, rank, wlCharacterID)
 	if err != nil {
 		return drawing.RankInfo{}, err
 	}
@@ -18,28 +18,20 @@ func (c *Controller) buildSingleRankFromTracker(server string, eventID, rank int
 	return info, nil
 }
 
+// buildSingleRankLatestFromTracker reads one rank row. The row already
+// carries the user id, so it does not re-query the same rank to resolve it.
 func (c *Controller) buildSingleRankLatestFromTracker(server string, eventID, rank int, wlCharacterID *int) (drawing.RankInfo, error) {
-	info, _, _, err := c.buildSingleRankBaseFromTracker(server, eventID, rank, wlCharacterID)
-	return info, err
-}
-
-func (c *Controller) buildSingleRankBaseFromTracker(server string, eventID, rank int, wlCharacterID *int) (drawing.RankInfo, int64, bool, error) {
 	infos, _, _, ok, err := c.buildRanksFromTrackerV2(server, eventID, []int{rank}, wlCharacterID, false, false)
 	if !ok {
-		return drawing.RankInfo{}, 0, false, errTrackerSourceNotConfigured
+		return drawing.RankInfo{}, errTrackerSourceNotConfigured
 	}
 	if err != nil {
-		return drawing.RankInfo{}, 0, false, err
+		return drawing.RankInfo{}, err
 	}
 	if len(infos) == 0 {
-		return drawing.RankInfo{}, 0, false, sekaiapi.ErrRankingNotFound
+		return drawing.RankInfo{}, sekaiapi.ErrRankingNotFound
 	}
-	info := infos[0]
-	uid, hasUID, uidErr := c.resolveTrackerUserIDByRankFromCloudV2(server, eventID, info.Rank, wlCharacterID)
-	if uidErr != nil {
-		return drawing.RankInfo{}, 0, false, uidErr
-	}
-	return info, uid, hasUID, nil
+	return infos[0], nil
 }
 
 func (c *Controller) buildSingleUserFromTracker(server string, eventID int, userID int64, wlCharacterID *int) (drawing.RankInfo, error) {

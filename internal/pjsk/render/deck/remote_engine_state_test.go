@@ -150,7 +150,7 @@ func TestEnsureReadySkipsPushWhenTargetHoldsSameMusicMetas(t *testing.T) {
 			ctx, trace := commandtrace.WithNewTrace(context.Background())
 			exec := testRemoteExecution(t, recommender)
 			defer exec.Release()
-			if err := recommender.ensureReady(ctx, exec, "jp", meta, ""); err != nil {
+			if err := recommender.ensureReady(ctx, exec, "jp", meta, "", ""); err != nil {
 				t.Fatalf("ensureReady() error = %v", err)
 			}
 			if fake.musicPushes != 0 || fake.stateProbes != 1 {
@@ -160,7 +160,7 @@ func TestEnsureReadySkipsPushWhenTargetHoldsSameMusicMetas(t *testing.T) {
 				t.Fatal("skip must be recorded in the trace")
 			}
 			// Ready now: a second call neither probes nor pushes.
-			if err := recommender.ensureReady(ctx, exec, "jp", meta, ""); err != nil {
+			if err := recommender.ensureReady(ctx, exec, "jp", meta, "", ""); err != nil {
 				t.Fatalf("repeat ensureReady() error = %v", err)
 			}
 			if fake.musicPushes != 0 || fake.stateProbes != 1 {
@@ -187,7 +187,7 @@ func TestEnsureReadyPushesWhenTargetStateDiffersOrIsUnavailable(t *testing.T) {
 			recommender, _ := newFakeDeckRecommender(t, fake, false)
 			exec := testRemoteExecution(t, recommender)
 			defer exec.Release()
-			if err := recommender.ensureReady(context.Background(), exec, "jp", meta, ""); err != nil {
+			if err := recommender.ensureReady(context.Background(), exec, "jp", meta, "", ""); err != nil {
 				t.Fatalf("ensureReady() error = %v", err)
 			}
 			if fake.musicPushes != 1 {
@@ -227,7 +227,7 @@ func TestEnsureReadyNeverPushesMusicMetasToRegistryOwnedRegion(t *testing.T) {
 			ctx, trace := commandtrace.WithNewTrace(context.Background())
 			exec := testRemoteExecution(t, recommender)
 			defer exec.Release()
-			if err := recommender.ensureReady(ctx, exec, "jp", tc.meta, tc.path); err != nil {
+			if err := recommender.ensureReady(ctx, exec, "jp", tc.meta, "", tc.path); err != nil {
 				t.Fatalf("ensureReady() error = %v", err)
 			}
 			if fake.musicPushes != 0 {
@@ -244,7 +244,7 @@ func TestEnsureReadyNeverPushesMusicMetasToRegistryOwnedRegion(t *testing.T) {
 				t.Fatal("registry ownership must be recorded in the trace")
 			}
 			// Ready for this copy now: the next call neither probes nor pushes.
-			if err := recommender.ensureReady(ctx, exec, "jp", tc.meta, tc.path); err != nil {
+			if err := recommender.ensureReady(ctx, exec, "jp", tc.meta, "", tc.path); err != nil {
 				t.Fatalf("repeat ensureReady() error = %v", err)
 			}
 			if fake.stateProbes != 1 || fake.musicPushes != 0 || len(fake.registryBodies) != 1 {
@@ -258,7 +258,7 @@ func TestEnsureReadyNeverPushesMusicMetasToRegistryOwnedRegion(t *testing.T) {
 		recommender, _ := newFakeDeckRecommender(t, fake, true)
 		exec := testRemoteExecution(t, recommender)
 		defer exec.Release()
-		if err := recommender.ensureReady(context.Background(), exec, "jp", meta, ""); err != nil {
+		if err := recommender.ensureReady(context.Background(), exec, "jp", meta, "", ""); err != nil {
 			t.Fatalf("ensureReady() error = %v", err)
 		}
 		if fake.musicPushes != 1 || len(fake.registryBodies) != 0 {
@@ -271,7 +271,7 @@ func TestEnsureReadyNeverPushesMusicMetasToRegistryOwnedRegion(t *testing.T) {
 		recommender, _ := newFakeDeckRecommender(t, fake, true)
 		exec := testRemoteExecution(t, recommender)
 		defer exec.Release()
-		if err := recommender.ensureReady(context.Background(), exec, "jp", meta, ""); err != nil {
+		if err := recommender.ensureReady(context.Background(), exec, "jp", meta, "", ""); err != nil {
 			t.Fatalf("ensureReady() error = %v", err)
 		}
 		if got := recommender.currentRegistryContentHash(); got != "remote-hash" {
@@ -285,7 +285,7 @@ func TestEnsureReadyNeverSkipsFilePathMusicMetas(t *testing.T) {
 	recommender, _ := newFakeDeckRecommender(t, fake, false)
 	exec := testRemoteExecution(t, recommender)
 	defer exec.Release()
-	if err := recommender.ensureReady(context.Background(), exec, "jp", nil, "/data/metas.json"); err != nil {
+	if err := recommender.ensureReady(context.Background(), exec, "jp", nil, "", "/data/metas.json"); err != nil {
 		t.Fatalf("ensureReady() error = %v", err)
 	}
 	if fake.musicPushes != 1 {
@@ -304,7 +304,7 @@ func TestEnsureReadyAdoptsCurrentRegistryMasterdata(t *testing.T) {
 		target.masterdataReady = false
 		exec := testRemoteExecution(t, recommender)
 		defer exec.Release()
-		if err := recommender.ensureReady(context.Background(), exec, "jp", meta, ""); err != nil {
+		if err := recommender.ensureReady(context.Background(), exec, "jp", meta, "", ""); err != nil {
 			t.Fatalf("ensureReady() error = %v", err)
 		}
 		if fake.masterPushes != 0 || fake.musicPushes != 0 {
@@ -323,7 +323,7 @@ func TestEnsureReadyAdoptsCurrentRegistryMasterdata(t *testing.T) {
 		target.masterdataReady = false
 		exec := testRemoteExecution(t, recommender)
 		defer exec.Release()
-		if err := recommender.ensureReady(context.Background(), exec, "jp", meta, ""); err != nil {
+		if err := recommender.ensureReady(context.Background(), exec, "jp", meta, "", ""); err != nil {
 			t.Fatalf("ensureReady() error = %v", err)
 		}
 		if fake.masterPushes != 1 {
@@ -339,7 +339,7 @@ func TestEnsureReadyAdoptsCurrentRegistryMasterdata(t *testing.T) {
 		target.masterdataReady = false
 		exec := testRemoteExecution(t, recommender)
 		defer exec.Release()
-		if err := recommender.ensureReady(context.Background(), exec, "jp", meta, ""); err != nil {
+		if err := recommender.ensureReady(context.Background(), exec, "jp", meta, "", ""); err != nil {
 			t.Fatalf("ensureReady() error = %v", err)
 		}
 		if fake.masterPushes != 1 || fake.musicPushes != 0 {

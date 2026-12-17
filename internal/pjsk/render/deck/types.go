@@ -128,6 +128,14 @@ type MusicMetaSource interface {
 	Get(region string) []byte
 }
 
+// MusicMetaDigestSource is a MusicMetaSource that already knows the hex
+// SHA-256 of the payload it returns (meta.Loader). The deck engine compares
+// that digest with what a target holds; a source without it is hashed on
+// every request.
+type MusicMetaDigestSource interface {
+	GetWithDigest(region string) ([]byte, string)
+}
+
 type PjskDeckRecommender interface {
 	Enabled() bool
 	ExpandAlgorithms(option map[string]any) []map[string]any
@@ -147,6 +155,9 @@ type RecommendRequest struct {
 	MusicMeta         []byte
 	MusicMetaFilePath string
 	BatchOption       []map[string]any
+	// musicMetaDigest is the hex SHA-256 of MusicMeta when its source
+	// already had it; empty means the engine hashes MusicMeta itself.
+	musicMetaDigest string
 }
 
 type RecommendResult struct {
@@ -257,6 +268,9 @@ type remoteTargetState struct {
 	consecutiveFailures    atomic.Int64
 	lastFailureAtNanos     atomic.Int64
 	lastHealthProbeAtNanos atomic.Int64
+	// probeInFlight is set while a background health probe of this target
+	// runs (probeTargetInBackground).
+	probeInFlight atomic.Bool
 }
 
 type remoteExecution struct {

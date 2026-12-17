@@ -8,6 +8,7 @@ import (
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/onebot11"
+	"haruki-cloud/internal/pjsk/accountdata"
 	"haruki-cloud/internal/pjsk/displaytime"
 	"haruki-cloud/internal/pjsk/parser"
 	rendersnapshot "haruki-cloud/internal/pjsk/render/snapshot"
@@ -24,8 +25,8 @@ type ExecutionRuntime struct {
 	families *commandFamilies
 }
 
-// prepare is the request-level preflight of Execute: requester time zone,
-// requester ban, region, request snapshot cache, forced render and the
+// prepare is the request-level preflight of Execute: the request account
+// scope, requester time zone, requester ban, region, request snapshot cache, forced render and the
 // RequestContext.
 //
 // When a short-circuit response should be returned immediately (for example the
@@ -38,6 +39,9 @@ func (rt *Runtime) prepare(ctx context.Context, resolved *CommandRequest) (runti
 		return nil, nil, fmt.Errorf("bridge: nil render app")
 	}
 
+	// One account read serves the whole request: the time zone, ban check,
+	// region and every binding lookup after them share it.
+	ctx = accountdata.WithRequestAccounts(ctx)
 	// The time zone is resolved first so a ban reply shows the expiry in the
 	// requester's time zone.
 	ctx = rt.WithRequesterTimeZone(ctx, resolved.RequesterPlatform, resolved.RequesterUserID)
@@ -60,8 +64,11 @@ func (rt *Runtime) prepare(ctx context.Context, resolved *CommandRequest) (runti
 }
 
 // WithRequesterTimeZone returns ctx carrying the requester's display time
-// zone, so replies (for example a ban expiry) are shown in it.
+// zone, so replies (for example a ban expiry) are shown in it. It opens the
+// request account scope (accountdata.WithRequestAccounts) when ctx has none,
+// so the ban check after it reuses the requester's account read.
 func (rt *Runtime) WithRequesterTimeZone(ctx context.Context, platform, userID string) context.Context {
+	ctx = accountdata.WithRequestAccounts(ctx)
 	finishTimeZone := commandtrace.MeasureOperation(ctx, "runtime.timezone_resolve")
 	timeZone := rt.svc().prefs.requesterTimeZone(ctx, platform, userID)
 	finishTimeZone()

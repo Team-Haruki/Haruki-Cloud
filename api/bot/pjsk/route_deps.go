@@ -40,7 +40,19 @@ type BirthdayDeps struct {
 	PublicBaseURL string
 }
 
-// ownerBanChecker reports whether a bot owner is globally banned.
+// ownerBanChecker reports whether the owner of a bot is globally banned
+// (accountdata.BanService, which caches the bot's owner and the owner's ban
+// per bot for up to 30 seconds). owner reads the bot's owner identity; its
+// error is returned as is.
+//
+// This process drops a cached entry on Kill/Back of the owner, when login
+// reads the bot row, and when verify-session finds it missing
+// (BotAuthOptions.BotRows).
+// Changes made elsewhere are seen only after the TTL: Kill/Back on another
+// node, scripts/provision_bot creating or re-binding a bot, or a bot row
+// deleted by hand. Until then a deleted bot with a live session still passes
+// the guard instead of getting 401 bot_session_invalid, and a bot_id moved to
+// a new owner that has not logged in yet is judged by the old owner's ban.
 type ownerBanChecker interface {
-	IsGloballyBanned(ctx context.Context, platform, userID string) (bool, error)
+	BotOwnerBanned(ctx context.Context, botID int, owner func(ctx context.Context, botID int) (platform, userID string, err error)) (bool, error)
 }

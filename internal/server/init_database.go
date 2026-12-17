@@ -98,6 +98,7 @@ func initRedis(ctx context.Context, mainLogger *harukiLogger.Logger) *redis.Clie
 	if err := redisClient.Ping(ctx).Err(); err != nil {
 		fatalStartup(mainLogger, "failed to connect Redis", "error_type", fmt.Sprintf("%T", err))
 	}
+	observeRedisPool(redisPoolMain, redisClient)
 	return redisClient
 }
 

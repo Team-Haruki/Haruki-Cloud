@@ -3,6 +3,7 @@ package music
 import (
 	"haruki-cloud/internal/i18n"
 	json "haruki-cloud/internal/jsonutil"
+	"haruki-cloud/internal/observability/commandtrace"
 	"os"
 	"path/filepath"
 	"strings"
@@ -255,5 +256,39 @@ func TestBuildMusicDetailRequestLeavesAliasEmptyWithoutApprovedAliases(t *testin
 	}
 	if !strings.Contains(string(payload), `"alias":[]`) {
 		t.Fatalf("expected serialized request to include empty alias array, got=%s", string(payload))
+	}
+}
+
+func TestBuildMusicDetailRequestTracesStages(t *testing.T) {
+	source := &detailMetaTestSource{
+		musics: map[int]*masterdata.Music{
+			1: {ID: 1, Title: "Song A", AssetBundleName: "jacket_a", PublishedAt: 1700000000000},
+		},
+		difficulties: map[int][]*masterdata.MusicDifficulty{
+			1: {{MusicID: 1, MusicDifficulty: "master", PlayLevel: 31, TotalNoteCount: 999}},
+		},
+	}
+	ctx, trace := commandtrace.WithTrace(t.Context())
+	controller := NewController(source, nil, assets.NewAssetHelper("", nil), nil, nil).WithContext(ctx)
+	if _, err := controller.BuildMusicDetailRequest(Query{Query: "Song A", Region: "jp"}); err != nil {
+		t.Fatalf("BuildMusicDetailRequest() error = %v", err)
+	}
+	counts := map[string]int{}
+	for _, operation := range trace.Snapshot().Operations {
+		counts[operation.Name] = operation.Count
+	}
+	for _, name := range []string{
+		"music.detail_resolve_source",
+		"music.detail_query_parse",
+		"music.detail_search",
+		"music.detail_base_build",
+		"music.detail_aliases",
+		"music.detail_length",
+		"music.detail_bpm",
+		"music.detail_leaderboard",
+	} {
+		if counts[name] != 1 {
+			t.Errorf("%s count = %d, want 1 (ops %v)", name, counts[name], counts)
+		}
 	}
 }

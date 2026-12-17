@@ -80,6 +80,40 @@ func (s *Service) RawValue(key string) ([]byte, error) {
 	return slices.Clone(value), nil
 }
 
+// RawTopLevelViewer is implemented by snapshots that memoize the top-level
+// member index of their raw JSON (see IndexJSONObject).
+type RawTopLevelViewer interface {
+	RawTopLevelView() (map[string]json.RawMessage, error)
+}
+
+// RawTopLevelView returns the top-level member index of the snapshot's raw
+// JSON for read-only use: a RawTopLevelViewer shares its memoized index (the
+// map and every value alias the shared raw buffer), any other snapshot is
+// indexed from RawBytesView. Callers must modify neither the map nor the
+// values.
+func RawTopLevelView(s Snapshot) (map[string]json.RawMessage, error) {
+	if s == nil {
+		return nil, fmt.Errorf("raw user snapshot is unavailable")
+	}
+	if viewer, ok := s.(RawTopLevelViewer); ok {
+		return viewer.RawTopLevelView()
+	}
+	data, err := RawBytesView(s)
+	if err != nil {
+		return nil, err
+	}
+	return IndexJSONObject(data)
+}
+
+// RawTopLevelView returns the memoized top-level member index of the raw
+// JSON; see the package function RawTopLevelView.
+func (s *Service) RawTopLevelView() (map[string]json.RawMessage, error) {
+	if s == nil || len(s.rawJSON) == 0 {
+		return nil, fmt.Errorf("raw user snapshot is unavailable")
+	}
+	return s.topLevelValues()
+}
+
 // topLevelValues returns the memoized top-level member index of the raw JSON.
 // Values alias the shared raw buffer and must not be modified.
 func (s *Service) topLevelValues() (map[string]json.RawMessage, error) {

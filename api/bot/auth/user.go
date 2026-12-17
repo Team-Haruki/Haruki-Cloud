@@ -27,6 +27,7 @@ func registerUserRoutes(app *fiber.App, dbClient *ent.Client, redisClient *redis
 	}
 	svc := NewUserService(dbClient, redisClient).
 		WithGlobalBanChecker(opts.BanChecker).
+		WithBotRowCache(opts.BotRows).
 		WithBuildPolicy(opts.BuildPolicy).
 		WithSecurityReporter(opts.Security).
 		WithReadOnly(opts.ReadOnly).

@@ -70,7 +70,7 @@ func TestCheckRoomOverlapsTraceAndAdjacentLookups(t *testing.T) {
 	if err != nil || payload.PrevRank != nil || payload.NextRank == nil || payload.NextRank.Rank != 2 {
 		t.Fatalf("rank 1 payload = %+v, %v", payload, err)
 	}
-	if calls := tracker.calls.Load(); calls != 3 {
-		t.Fatalf("rank 1 tracker calls = %d, want trace + next rank (2 queries)", calls)
+	if calls := tracker.calls.Load(); calls != 2 {
+		t.Fatalf("rank 1 tracker calls = %d, want trace + one next-rank query", calls)
 	}
 }

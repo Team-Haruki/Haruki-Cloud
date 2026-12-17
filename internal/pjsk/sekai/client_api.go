@@ -113,30 +113,39 @@ func (c *HarukiSekaiAPIClient) authReq() *resty.Request {
 //
 // Returns ErrUserNotFound on HTTP 404.
 func (c *HarukiSekaiAPIClient) GetUserProfile(server, userID string) (*GetAnotherProfileResponse, error) {
+	_, result, err := c.getUserProfileRaw(server, userID)
+	return result, err
+}
+
+// getUserProfileRaw is GetUserProfile that also returns the upstream body
+// exactly as received. The body has been decoded into the returned
+// response, so it is known to be a valid profile; ProfileCache stores it
+// as is instead of encoding the response again.
+func (c *HarukiSekaiAPIClient) getUserProfileRaw(server, userID string) ([]byte, *GetAnotherProfileResponse, error) {
 	if c == nil {
-		return nil, ErrClientNotConfigured
+		return nil, nil, ErrClientNotConfigured
 	}
 	serverSegment, err := serverPathSegment(upstreamerr.ServiceGameData, server)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// A user id that is not a number names no player.
 	userSegment, err := numericPathSegment(upstreamerr.ServiceGameData, "user_id", userID)
 	if err != nil {
-		return nil, ErrUserNotFound
+		return nil, nil, ErrUserNotFound
 	}
 	body, err := c.get("/api/" + serverSegment + "/" + userSegment + "/profile")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var result GetAnotherProfileResponse
 	finishDecode := commandtrace.MeasureOperation(c.requestContext(), sekaiDecodeStage)
 	decodeErr := json.Unmarshal(body, &result)
 	finishDecode()
 	if decodeErr != nil {
-		return nil, upstreamerr.Tag(upstreamerr.ServiceGameData, upstreamerr.KindBadResponse, "", fmt.Errorf("sekai api: failed to unmarshal profile response: %w", decodeErr))
+		return nil, nil, upstreamerr.Tag(upstreamerr.ServiceGameData, upstreamerr.KindBadResponse, "", fmt.Errorf("sekai api: failed to unmarshal profile response: %w", decodeErr))
 	}
-	return &result, nil
+	return body, &result, nil
 }
 
 // GetUserProfileContext is GetUserProfile with request cancellation and tracing.

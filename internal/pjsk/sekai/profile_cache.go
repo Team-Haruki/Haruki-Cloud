@@ -97,12 +97,11 @@ type profileCacheEntry struct {
 }
 
 type profileFlightResult struct {
-	raw           []byte
-	err           error
-	httpElapsed   time.Duration
-	encodeElapsed time.Duration
-	operations    []commandtrace.Stats
-	leader        *profileFlightToken
+	raw         []byte
+	err         error
+	httpElapsed time.Duration
+	operations  []commandtrace.Stats
+	leader      *profileFlightToken
 }
 
 type profileFlightToken byte
@@ -274,7 +273,10 @@ func (c *ProfileCache) runFlight(
 		return complete(profileFlightResult{raw: raw, err: cachedErr, leader: callerToken})
 	}
 	startedAt := time.Now()
-	resp, err := client.WithContext(sharedCtx).GetUserProfile(region, userID)
+	// The upstream body is cached as received: the client has decoded it
+	// once (so it is a valid profile), and every caller decodes its own
+	// response from it, so it is never encoded again.
+	raw, _, err := client.WithContext(sharedCtx).getUserProfileRaw(region, userID)
 	result := profileFlightResult{httpElapsed: time.Since(startedAt), leader: callerToken}
 	if err != nil {
 		if negativeTTL := c.negativeTTL(err); negativeTTL > 0 {
@@ -282,13 +284,6 @@ func (c *ProfileCache) runFlight(
 			c.storeError(key, err, finishedAt.Add(negativeTTL), finishedAt, ttl)
 		}
 		result.err = err
-		return complete(result)
-	}
-	startedAt = time.Now()
-	raw, err := json.Marshal(resp)
-	result.encodeElapsed = time.Since(startedAt)
-	if err != nil {
-		result.err = fmt.Errorf("sekai api: failed to encode profile response for cache: %w", err)
 		return complete(result)
 	}
 	storedAt := c.now()
@@ -391,9 +386,6 @@ func recordProfileFlightStats(ctx context.Context, result profileFlightResult, c
 	commandtrace.MergeOperations(ctx, result.operations)
 	if result.httpElapsed > 0 {
 		commandtrace.RecordOperation(ctx, "sekai.profile_fetch", result.httpElapsed)
-	}
-	if result.encodeElapsed > 0 {
-		commandtrace.RecordOperation(ctx, "sekai.profile_encode", result.encodeElapsed)
 	}
 	if result.leader != callerToken {
 		commandtrace.RecordOperation(ctx, "sekai.profile_cache_shared", 0)

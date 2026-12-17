@@ -254,7 +254,7 @@ func TestFetchCachedSekaiUserProfileColdFlightReturnsIndependentResponses(t *tes
 	}
 	sharedCount := 0
 	for index, trace := range traces {
-		for _, operation := range []string{"sekai.http", "sekai.decode", "sekai.profile_fetch", "sekai.profile_encode", "sekai.profile_decode"} {
+		for _, operation := range []string{"sekai.http", "sekai.decode", "sekai.profile_fetch", "sekai.profile_decode"} {
 			if count := handlerTraceOperationCount(trace, operation); count == 0 {
 				t.Fatalf("trace[%d] missing %s: %+v", index, operation, trace.Snapshot().Operations)
 			}

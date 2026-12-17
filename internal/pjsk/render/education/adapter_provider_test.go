@@ -142,34 +142,27 @@ func assertEmptyEducationMissions(t *testing.T, a *ProviderAdapter) {
 	}
 }
 
-func TestProviderAdapterConversions(t *testing.T) {
-	shop := convertShopItem(&provider.ShopItem{
-		ID: 1, ShopID: 2, Seq: 3, ResourceBoxID: 4, ReleaseConditionID: 5, StartAt: 6,
-		Costs: []provider.ShopItemCost{{ResourceType: "material", ResourceID: 7, Quantity: 8}},
-	})
-	if shop == nil || shop.ID != 1 || len(shop.Costs) != 1 || shop.Costs[0].Quantity != 8 {
-		t.Fatalf("converted shop = %#v", shop)
-	}
-	box := convertResourceBox(&provider.ResourceBox{
-		ID: 10, ResourceBoxPurpose: "challenge", ResourceBoxType: "expand", Description: "box",
-		Details: []provider.ResourceBoxDetail{{ResourceType: "coin", ResourceID: 11, ResourceLevel: 12, ResourceQuantity: 13}},
-	})
-	if box == nil || box.ID != 10 || len(box.Details) != 1 || box.Details[0].ResourceQuantity != 13 {
-		t.Fatalf("converted resource box = %#v", box)
-	}
-	area := convertAreaItem(&provider.AreaItem{ID: 20, AreaID: 21, Name: "area", AssetbundleName: "asset"})
-	if !reflect.DeepEqual(area, &AreaItem{ID: 20, AreaID: 21, Name: "area", AssetbundleName: "asset"}) {
-		t.Fatalf("converted area item = %#v", area)
-	}
-	level := convertAreaItemLevel(&provider.AreaItemLevel{
-		AreaItemID: 30, Level: 2, TargetUnit: "unit", TargetCardAttr: "cool", TargetGameCharacterID: 31, Power1BonusRate: 0.2,
-	})
-	if level == nil || level.AreaItemID != 30 || level.Power1BonusRate != 0.2 {
-		t.Fatalf("converted area level = %#v", level)
-	}
+type cachedAreaItemsProvider struct {
+	populatedEducationProvider
+	items []*provider.AreaItem
+}
 
-	if convertShopItem(nil) != nil || convertResourceBox(nil) != nil || convertAreaItem(nil) != nil || convertAreaItemLevel(nil) != nil {
-		t.Fatal("a conversion returned non-nil for nil input")
+func (p cachedAreaItemsProvider) GetAreaItems(context.Context) []*provider.AreaItem { return p.items }
+
+func TestProviderAdapterListsDoNotAliasProviderSlices(t *testing.T) {
+	cached := []*provider.AreaItem{{ID: 2}, {ID: 1}}
+	adapter := NewProviderAdapter(populatedEducationMasterProvider{education: cachedAreaItemsProvider{items: cached}})
+	got := adapter.GetAreaItems()
+	if !reflect.DeepEqual(got, cached) || got[0] != cached[0] {
+		t.Fatalf("area items = %#v", got)
+	}
+	// A builder sorting its result must not reorder the provider's cache.
+	got[0], got[1] = got[1], got[0]
+	if cached[0].ID != 2 {
+		t.Fatal("reordering the adapter result reordered the provider slice")
+	}
+	if empty := cloneList[*AreaItem](nil); empty == nil || len(empty) != 0 {
+		t.Fatalf("cloneList(nil) = %#v, want an empty non-nil slice", empty)
 	}
 }
 

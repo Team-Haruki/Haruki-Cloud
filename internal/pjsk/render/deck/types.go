@@ -257,6 +257,9 @@ type remoteTargetState struct {
 	consecutiveFailures    atomic.Int64
 	lastFailureAtNanos     atomic.Int64
 	lastHealthProbeAtNanos atomic.Int64
+	// probeInFlight is set while a background health probe of this target
+	// runs (probeTargetInBackground).
+	probeInFlight atomic.Bool
 }
 
 type remoteExecution struct {

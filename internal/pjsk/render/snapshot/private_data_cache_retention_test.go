@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"haruki-cloud/internal/observability/commandtrace"
+	"haruki-cloud/internal/pjsk/accountdata"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 
 	"github.com/klauspost/compress/zstd"
@@ -177,6 +178,119 @@ func TestPrivateDataCacheDropsUndecodableBody(t *testing.T) {
 	}
 	if _, found, _ := cache.load(suiteKey()); found {
 		t.Fatal("an undecodable body must be dropped")
+	}
+	// The next read is a full one and traces why the entry left.
+	ctx, trace := commandtrace.WithTrace(t.Context())
+	var known int64 = -1
+	if _, _, err := cache.fetchPayloadWithFallback(ctx, suiteKey(), 0, func(k int64) (sekaiapi.PrivateDataBody, bool, error) {
+		known = k
+		return packedFetch(payload)(k)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if ops := operationCounts(trace); known != 0 || ops["toolbox.cache_miss_corrupt"] != 1 || ops["toolbox.cache_miss_evicted"] != 0 {
+		t.Fatalf("read after drop: known=%d ops=%v", known, ops)
+	}
+}
+
+// corruptCachedBodies replaces every compressed cache body with bytes that
+// fail to decode, as a damaged entry would.
+func corruptCachedBodies(t *testing.T, cache *PrivateDataCache) {
+	t.Helper()
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	corrupted := 0
+	for _, el := range cache.items {
+		entry := el.Value.(*privateDataStoreEntry)
+		if !entry.packed {
+			continue
+		}
+		cache.accountLocked(entry, -1)
+		bad := *entry
+		bad.body = []byte("not zstd")
+		el.Value = &bad
+		cache.accountLocked(&bad, 1)
+		corrupted++
+	}
+	if corrupted == 0 {
+		t.Fatal("no compressed entries to corrupt")
+	}
+}
+
+func TestPrivateDataCacheFetchRecoversFromUndecodableBody(t *testing.T) {
+	cache := NewPrivateDataCache()
+	payload := uploadPayload(100, 64)
+	if _, _, err := cache.fetchPayloadWithFallback(t.Context(), suiteKey(), 0, packedFetch(payload)); err != nil {
+		t.Fatal(err)
+	}
+	corruptCachedBodies(t, cache)
+	var knownTimes []int64
+	data, hit, err := cache.Fetch(t.Context(), suiteKey(), func(known int64) ([]byte, bool, error) {
+		knownTimes = append(knownTimes, known)
+		if known > 0 {
+			return nil, true, nil
+		}
+		return bytes.Clone(payload), false, nil
+	})
+	if err != nil || hit || !bytes.Equal(data, payload) {
+		t.Fatalf("Fetch() = %t, %v", hit, err)
+	}
+	if len(knownTimes) != 2 || knownTimes[0] != 100 || knownTimes[1] != 0 {
+		t.Fatalf("known upload times = %v, want a 304 then a full read", knownTimes)
+	}
+}
+
+func TestToolboxProviderRecoversFromUndecodableCachedBody(t *testing.T) {
+	client := &fakePrivateDataClient{suiteJSON: []byte(minimalSuiteJSON), mysekaiJSON: []byte(revalidationMySekaiJSON), uploadTime: "1710000000", packBodies: true}
+	provider := newRevalidationProvider(client)
+	opts := ResolveOptions{NeedMySekai: true}
+	if _, err := provider.Resolve(WithRequestCache(context.Background()), validToolboxSelector(), opts); err != nil {
+		t.Fatalf("cold Resolve() error = %v", err)
+	}
+	corruptCachedBodies(t, provider.privateCache)
+	// Force a rebuild, which must decode the damaged bodies.
+	provider.WithBuiltSnapshotCache(NewBuiltSnapshotCache())
+	ctx, trace := commandtrace.WithTrace(WithRequestCache(context.Background()))
+	snap, err := provider.Resolve(ctx, validToolboxSelector(), opts)
+	if err != nil || snap == nil {
+		t.Fatalf("Resolve() after decode failure = %v", err)
+	}
+	ops := operationCounts(trace)
+	if ops["snapshot.raw_cache_corrupt_refetch"] != 1 || ops["toolbox.cache_miss_corrupt"] != 2 {
+		t.Fatalf("ops = %v", ops)
+	}
+	if len(client.suiteCalls) != 2 || len(client.mysekaiCalls) != 2 {
+		t.Fatalf("full transfers suite=%d mysekai=%d, want a second full read of each", len(client.suiteCalls), len(client.mysekaiCalls))
+	}
+	if got := client.suiteKnownTimes[len(client.suiteKnownTimes)-1]; got != 0 {
+		t.Fatalf("recovery read sent known upload_time %d, want 0", got)
+	}
+	// The recovered bodies are cached again and serve the next command.
+	if _, err := provider.Resolve(WithRequestCache(context.Background()), validToolboxSelector(), opts); err != nil {
+		t.Fatalf("warm Resolve() error = %v", err)
+	}
+	if len(client.suiteCalls) != 2 || len(client.mysekaiCalls) != 2 {
+		t.Fatalf("warm read transferred bodies again: suite=%d mysekai=%d", len(client.suiteCalls), len(client.mysekaiCalls))
+	}
+}
+
+func TestMySekaiPayloadProviderRecoversFromUndecodableCachedBody(t *testing.T) {
+	client := &fakePrivateDataClient{mysekaiJSON: []byte(revalidationMySekaiJSON), uploadTime: "1710000000", packBodies: true}
+	bindings := &fakeBindingLookup{bindings: map[string]*accountdata.ResolvedBinding{
+		"jp": {PJSKUserID: "123456789", Server: "jp", SuiteVisible: true, MySekaiVisible: true},
+	}}
+	payloads := NewToolboxMySekaiPayloadProvider(bindings, client).WithPrivateDataCache(NewPrivateDataCache())
+	if _, err := payloads.Resolve(t.Context(), validToolboxSelector(), false); err != nil {
+		t.Fatal(err)
+	}
+	corruptCachedBodies(t, payloads.privateCache)
+	ctx, trace := commandtrace.WithTrace(t.Context())
+	data, err := payloads.Resolve(ctx, validToolboxSelector(), false)
+	if err != nil || !bytes.Equal(data, []byte(revalidationMySekaiJSON)) {
+		t.Fatalf("Resolve() after decode failure = %v", err)
+	}
+	if ops := operationCounts(trace); ops["snapshot.raw_cache_corrupt_refetch"] != 1 || ops["toolbox.cache_miss_corrupt"] != 1 || len(client.mysekaiCalls) != 2 {
+		t.Fatalf("ops = %v, full reads = %d", ops, len(client.mysekaiCalls))
 	}
 }
 

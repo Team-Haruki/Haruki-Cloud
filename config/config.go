@@ -884,14 +884,15 @@ type UserSnapshotConfig struct {
 	// (compressed bodies); BuiltCache bounds the built-snapshot memo.
 	PrivateDataCache SnapshotCacheConfig `yaml:"private_data_cache"`
 	BuiltCache       SnapshotCacheConfig `yaml:"built_cache"`
-	// NegativeCacheTTL reuses a Toolbox private-data denial or not-found
-	// answer for the same requester and account; 0 = 20s, negative disables.
+	// NegativeCacheTTL reuses a Toolbox private-data denial (unbound, invalid
+	// platform user, banned owner; never not-uploaded) for the same requester
+	// and account; 0 = 20s, negative disables.
 	NegativeCacheTTL time.Duration `yaml:"negative_cache_ttl"`
 }
 
 // SponsorFrameConfig is pjsk_render.sponsor_frame: how long Toolbox
 // sponsor-frame answers are reused. Zero or negative fields select the
-// defaults (5m with a frame, 1m without one); failed lookups are kept 10s at
+// defaults (60s with a frame, 30s without one); failed lookups are kept 10s at
 // most and never longer than NotFoundTTL.
 type SponsorFrameConfig struct {
 	CacheTTL    time.Duration `yaml:"cache_ttl"`

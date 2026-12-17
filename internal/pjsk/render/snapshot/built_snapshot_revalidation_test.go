@@ -249,11 +249,11 @@ func TestToolboxProviderRevalidationRefetchFailures(t *testing.T) {
 			provider.WithBuiltSnapshotCache(NewBuiltSnapshotCache())
 			suiteRequest := privateDataRequest{server: "jp", dataType: "suite", uid: 123456789, platform: "qq", imUserID: "10001"}
 			tc.mutate(client)
-			_, _, err := provider.refetchVersionOnly(WithRequestCache(context.Background()), suiteRequest, func(known int64) (sekaiapi.PrivateDataBody, bool, error) {
+			_, _, err := provider.refetchPayloads(WithRequestCache(context.Background()), suiteRequest, func(known int64) (sekaiapi.PrivateDataBody, bool, error) {
 				return client.GetSuiteDataBodyConditionalContext(context.Background(), "jp", 123456789, "qq", "10001", known)
-			}, toolboxPrivateDataResult{privateDataPayload: privateDataPayload{uploadTime: 1710000000, versionOnly: true}}, privateDataPayload{uploadTime: 1710000000, versionOnly: true})
+			}, toolboxPrivateDataResult{privateDataPayload: privateDataPayload{uploadTime: 1710000000, versionOnly: true}}, privateDataPayload{uploadTime: 1710000000, versionOnly: true}, true, true)
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-				t.Fatalf("refetchVersionOnly() error = %v, want %q", err, tc.wantErr)
+				t.Fatalf("refetchPayloads() error = %v, want %q", err, tc.wantErr)
 			}
 		})
 	}

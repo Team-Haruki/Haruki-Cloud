@@ -2,6 +2,7 @@ package snapshot
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -177,11 +178,22 @@ func (p *ToolboxSnapshotProvider) Resolve(ctx context.Context, selector Selector
 		if snapshot := p.revalidatedSnapshot(ctx, snapshotRegion, uid, suiteResult.privateDataPayload, mysekaiJSON, suiteProfile, opts); snapshot != nil {
 			return snapshot, nil
 		}
-		if suiteResult, mysekaiJSON, err = p.refetchVersionOnly(ctx, suiteRequest, fetchSuite, suiteResult, mysekaiJSON); err != nil {
+		if suiteResult, mysekaiJSON, err = p.refetchPayloads(ctx, suiteRequest, fetchSuite, suiteResult, mysekaiJSON, suiteResult.versionOnly, mysekaiJSON.versionOnly); err != nil {
 			return nil, err
 		}
 	}
 	snapshotRegion, musicMetaJSON := p.resolveSupplementalData(region, binding.Server, opts)
+	snapshot, err := p.resolveBuiltSnapshot(ctx, tResolve, snapshotRegion, uid, suiteResult.privateDataPayload, mysekaiJSON, musicMetaJSON, suiteProfile, opts)
+	if !errors.Is(err, errCachedBodyUndecodable) {
+		return snapshot, err
+	}
+	// A cached body upstream confirmed failed to decode and was dropped, and
+	// this command's request cache holds the failure: read it again in full.
+	commandtrace.RecordOperation(ctx, "snapshot.raw_cache_corrupt_refetch", 0)
+	suiteBad, mysekaiBad := suiteResult.undecodable(ctx), mysekaiJSON.undecodable(ctx)
+	if suiteResult, mysekaiJSON, err = p.refetchPayloads(ctx, suiteRequest, fetchSuite, suiteResult, mysekaiJSON, suiteBad, mysekaiBad); err != nil {
+		return nil, err
+	}
 	return p.resolveBuiltSnapshot(ctx, tResolve, snapshotRegion, uid, suiteResult.privateDataPayload, mysekaiJSON, musicMetaJSON, suiteProfile, opts)
 }
 
@@ -216,17 +228,20 @@ func (p *ToolboxSnapshotProvider) revalidatedSnapshot(ctx context.Context, regio
 	return snapshot
 }
 
-// refetchVersionOnly replaces versionOnly results with full reads when no
-// built entry can be served for them (it was evicted since the lookup).
-func (p *ToolboxSnapshotProvider) refetchVersionOnly(
+// refetchPayloads replaces the selected results with full reads, replacing
+// this command's request-cache entries: versionOnly results no built entry
+// can be served for (it was evicted since the lookup), or cached bodies that
+// failed to decode.
+func (p *ToolboxSnapshotProvider) refetchPayloads(
 	ctx context.Context,
 	suiteRequest privateDataRequest,
 	fetchSuite conditionalPrivateDataFetcher,
 	suite toolboxPrivateDataResult,
 	mysekai privateDataPayload,
+	refetchSuite, refetchMySekai bool,
 ) (toolboxPrivateDataResult, privateDataPayload, error) {
 	var err error
-	if suite.versionOnly {
+	if refetchSuite {
 		if suite, err = p.refetchPrivateData(ctx, suiteRequest, fetchSuite); err != nil {
 			return suite, mysekai, err
 		}
@@ -235,7 +250,7 @@ func (p *ToolboxSnapshotProvider) refetchVersionOnly(
 			return suite, mysekai, fmt.Errorf("snapshot: suite snapshot is empty")
 		}
 	}
-	if mysekai.versionOnly {
+	if refetchMySekai {
 		mysekai, err = p.refetchMySekaiData(ctx, suiteRequest.server, suiteRequest.uid, suiteRequest.platform, suiteRequest.imUserID)
 	}
 	return suite, mysekai, err
@@ -302,7 +317,7 @@ func (p *ToolboxSnapshotProvider) fetchPrivateData(ctx context.Context, request 
 	return p.fetchPrivateDataMode(ctx, request, false, fetch)
 }
 
-// refetchPrivateData replaces a versionOnly result with a full read.
+// refetchPrivateData replaces this command's result with a full read.
 func (p *ToolboxSnapshotProvider) refetchPrivateData(ctx context.Context, request privateDataRequest, fetch conditionalPrivateDataFetcher) (toolboxPrivateDataResult, error) {
 	request.fallbackKnown = 0
 	return p.fetchPrivateDataMode(ctx, request, true, fetch)

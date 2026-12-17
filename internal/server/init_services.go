@@ -105,15 +105,15 @@ func newSekaiRuntimeServices(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Cli
 	return services
 }
 
-// profileBGStorageFor builds the profile background store on the user_upload
-// slot (E1), never on the asset primary root. An unset slot is Disabled and
-// reports "profile background storage is not configured".
 // snapshotCacheLimits carries one snapshot cache's configured bounds; zero
 // fields keep the cache defaults.
 func snapshotCacheLimits(c harukiConfig.SnapshotCacheConfig) rendersnapshot.CacheLimits {
 	return rendersnapshot.CacheLimits{MaxBytes: c.MaxBytes, MaxEntries: c.MaxEntries, IdleTTL: c.IdleTTL}
 }
 
+// profileBGStorageFor builds the profile background store on the user_upload
+// slot (E1), never on the asset primary root. An unset slot is Disabled and
+// reports "profile background storage is not configured".
 func profileBGStorageFor(stores storage.Set) *accountdata.ProfileBGStore {
 	return accountdata.NewProfileBGStore(stores.Normalized().UserUpload)
 }

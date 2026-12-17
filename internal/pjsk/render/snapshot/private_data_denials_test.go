@@ -49,7 +49,7 @@ func newDenialProvider(err error) (*ToolboxSnapshotProvider, *denyingClient) {
 }
 
 func TestToolboxProviderCachesDenialsPerRequestIdentity(t *testing.T) {
-	for _, denial := range []error{sekaiapi.ErrGameDataNotFound, sekaiapi.ErrAccountBindingNotFound, sekaiapi.ErrInvalidPlatformUser, sekaiapi.ErrAccountOwnerBanned} {
+	for _, denial := range []error{sekaiapi.ErrAccountBindingNotFound, sekaiapi.ErrInvalidPlatformUser, sekaiapi.ErrAccountOwnerBanned} {
 		t.Run(denial.Error(), func(t *testing.T) {
 			provider, client := newDenialProvider(denial)
 			resolve := func(requester string) (map[string]int, error) {
@@ -85,9 +85,9 @@ func TestPrivateDataDenialCacheExpiresAndSkipsFailures(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
 	cache.now = func() time.Time { return now }
 	key := privateDataCacheKey{Server: "jp", DataType: "suite", UserID: 1, Platform: "qq", PlatformUserID: "10001"}
-	cache.remember(key, sekaiapi.ErrGameDataNotFound)
+	cache.remember(key, sekaiapi.ErrAccountBindingNotFound)
 	now = now.Add(DefaultPrivateDataDenialTTL - time.Second)
-	if !errors.Is(cache.lookup(key), sekaiapi.ErrGameDataNotFound) {
+	if !errors.Is(cache.lookup(key), sekaiapi.ErrAccountBindingNotFound) {
 		t.Fatal("denial must be served within its TTL")
 	}
 	now = now.Add(2 * time.Second)
@@ -117,16 +117,38 @@ func TestPrivateDataDenialCacheExpiresAndSkipsFailures(t *testing.T) {
 		t.Fatal("a negative TTL disables the cache")
 	}
 	var disabled *PrivateDataDenialCache
-	disabled.remember(key, sekaiapi.ErrGameDataNotFound)
+	disabled.remember(key, sekaiapi.ErrAccountBindingNotFound)
 	if disabled.lookup(key) != nil {
 		t.Fatal("a nil cache never serves")
+	}
+}
+
+func TestToolboxProviderDoesNotCacheDataNotUploaded(t *testing.T) {
+	provider, client := newDenialProvider(sekaiapi.ErrGameDataNotFound)
+	for attempt := 1; attempt <= 2; attempt++ {
+		ctx, trace := commandtrace.WithTrace(WithRequestCache(context.Background()))
+		_, err := provider.Resolve(ctx, validToolboxSelector(), ResolveOptions{})
+		if !errors.Is(err, sekaiapi.ErrGameDataNotFound) || client.reads["10001"] != attempt || operationCounts(trace)["toolbox.negative_cache_hit"] != 0 {
+			t.Fatalf("attempt %d: err=%v reads=%v", attempt, err, client.reads)
+		}
+	}
+	// The user uploads and retries at once: the next read succeeds.
+	client.denied = ""
+	if _, err := provider.Resolve(WithRequestCache(context.Background()), validToolboxSelector(), ResolveOptions{}); err != nil {
+		t.Fatalf("after upload: %v", err)
+	}
+	cache := NewPrivateDataDenialCache(0)
+	key := privateDataCacheKey{Server: "jp", DataType: "suite", UserID: 1, Platform: "qq", PlatformUserID: "10001"}
+	cache.remember(key, fmt.Errorf("toolbox: %w", sekaiapi.ErrGameDataNotFound))
+	if cache.lookup(key) != nil {
+		t.Fatal("not-uploaded must not be cached")
 	}
 }
 
 func TestPrivateDataDenialCacheStaysBounded(t *testing.T) {
 	cache := NewPrivateDataDenialCache(0)
 	for uid := range int64(privateDataDenialMaxEntries + 10) {
-		cache.remember(privateDataCacheKey{Server: "jp", DataType: "suite", UserID: uid}, sekaiapi.ErrGameDataNotFound)
+		cache.remember(privateDataCacheKey{Server: "jp", DataType: "suite", UserID: uid}, sekaiapi.ErrAccountBindingNotFound)
 	}
 	if len(cache.items) > privateDataDenialMaxEntries {
 		t.Fatalf("entries = %d", len(cache.items))
@@ -185,7 +207,7 @@ func TestPrivateDataErrorKind(t *testing.T) {
 }
 
 func TestMySekaiPayloadProviderSharesDenialCache(t *testing.T) {
-	client := &fakePrivateDataClient{suiteJSON: []byte(minimalSuiteJSON), mysekaiErr: sekaiapi.ErrGameDataNotFound, uploadTime: "1710000000"}
+	client := &fakePrivateDataClient{suiteJSON: []byte(minimalSuiteJSON), mysekaiErr: sekaiapi.ErrAccountBindingNotFound, uploadTime: "1710000000"}
 	denials := NewPrivateDataDenialCache(0)
 	bindings := &fakeBindingLookup{bindings: map[string]*accountdata.ResolvedBinding{
 		"jp": {PJSKUserID: "123456789", Server: "jp", SuiteVisible: true, MySekaiVisible: true},
@@ -193,20 +215,20 @@ func TestMySekaiPayloadProviderSharesDenialCache(t *testing.T) {
 	payloads := NewToolboxMySekaiPayloadProvider(bindings, client).WithPrivateDataCache(NewPrivateDataCache()).WithDenialCache(denials)
 	snapshots := newValidToolboxProvider(client).WithDenialCache(denials)
 	selector := Selector{IMPlatform: "qq", IMUserID: "10001", Region: renderregion.JP}
-	if _, err := payloads.Resolve(t.Context(), selector, false); !errors.Is(err, sekaiapi.ErrGameDataNotFound) {
+	if _, err := payloads.Resolve(t.Context(), selector, false); !errors.Is(err, sekaiapi.ErrAccountBindingNotFound) {
 		t.Fatalf("payload Resolve() error = %v", err)
 	}
-	if _, err := payloads.Resolve(t.Context(), selector, false); !errors.Is(err, sekaiapi.ErrGameDataNotFound) {
+	if _, err := payloads.Resolve(t.Context(), selector, false); !errors.Is(err, sekaiapi.ErrAccountBindingNotFound) {
 		t.Fatalf("payload Resolve() error = %v", err)
 	}
-	if _, err := snapshots.Resolve(WithRequestCache(t.Context()), selector, ResolveOptions{NeedMySekai: true}); !errors.Is(err, sekaiapi.ErrGameDataNotFound) {
+	if _, err := snapshots.Resolve(WithRequestCache(t.Context()), selector, ResolveOptions{NeedMySekai: true}); !errors.Is(err, sekaiapi.ErrAccountBindingNotFound) {
 		t.Fatalf("snapshot Resolve() error = %v", err)
 	}
 	if got := len(client.mysekaiKnownTimes); got != 1 {
 		t.Fatalf("mysekai reads = %d, want 1 shared denial", got)
 	}
 	selector.IMUserID = "10002"
-	if _, err := payloads.Resolve(t.Context(), selector, false); !errors.Is(err, sekaiapi.ErrGameDataNotFound) || len(client.mysekaiKnownTimes) != 2 {
+	if _, err := payloads.Resolve(t.Context(), selector, false); !errors.Is(err, sekaiapi.ErrAccountBindingNotFound) || len(client.mysekaiKnownTimes) != 2 {
 		t.Fatalf("another requester must be asked: %v, reads %d", err, len(client.mysekaiKnownTimes))
 	}
 }

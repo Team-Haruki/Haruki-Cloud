@@ -42,8 +42,12 @@ type PreferencesConfig struct {
 }
 
 const (
-	DefaultPreferenceCacheTTL    = 5 * time.Minute
-	DefaultPreferenceNotFoundTTL = time.Minute
+	// DefaultPreferenceCacheTTL is short because a cached frame keeps
+	// rendering on the account's images after a ban, unlink or transfer.
+	DefaultPreferenceCacheTTL = time.Minute
+	// DefaultPreferenceNotFoundTTL stays below DefaultPreferenceCacheTTL so
+	// a newly selected frame shows up sooner than a removed one disappears.
+	DefaultPreferenceNotFoundTTL = 30 * time.Second
 	// preferenceErrorTTL keeps a failed lookup (transport error, timeout,
 	// unexpected answer) only briefly, so an outage costs one timeout per
 	// account and window rather than one per render, and recovery is quick.

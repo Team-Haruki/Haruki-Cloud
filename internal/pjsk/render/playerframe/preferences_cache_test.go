@@ -117,8 +117,8 @@ func TestPreferencesCacheLifetimes(t *testing.T) {
 		err   error
 		ttl   time.Duration
 	}{
-		{"frame", validSponsorFrame(), nil, 5 * time.Minute},
-		{"no frame", nil, nil, time.Minute},
+		{"frame", validSponsorFrame(), nil, time.Minute},
+		{"no frame", nil, nil, 30 * time.Second},
 		{"failure", nil, errors.New("connection refused"), preferenceErrorTTL},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

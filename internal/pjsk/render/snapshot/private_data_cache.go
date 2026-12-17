@@ -3,6 +3,7 @@ package snapshot
 import (
 	"container/list"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -133,6 +134,21 @@ func (p privateDataPayload) bytes(ctx context.Context) ([]byte, error) {
 	return p.packed.decode(ctx)
 }
 
+// errCachedBodyUndecodable marks a compressed cache body that failed to
+// decode. The entry is already dropped, so a fresh full read recovers.
+var errCachedBodyUndecodable = errors.New("snapshot: cached private data body is undecodable")
+
+// undecodable reports whether p is a compressed cache body that fails to
+// decode. It decodes p if no request has yet, so it may be called after an
+// error from a build that decoded another request's copy of the same body.
+func (p privateDataPayload) undecodable(ctx context.Context) bool {
+	if p.packed == nil {
+		return false
+	}
+	_, err := p.packed.decode(ctx)
+	return err != nil
+}
+
 // ownedBytes returns a private copy of the decoded JSON.
 func (p privateDataPayload) ownedBytes(ctx context.Context) ([]byte, error) {
 	data, err := p.bytes(ctx)
@@ -150,6 +166,7 @@ func (p *packedPayload) decode(ctx context.Context) ([]byte, error) {
 		if p.err != nil {
 			// A body that cannot be decoded is useless to every later request.
 			p.cache.dropBody(p.key, p.body)
+			p.err = fmt.Errorf("%w: %w", errCachedBodyUndecodable, p.err)
 		}
 	})
 	return p.data, p.err
@@ -170,6 +187,8 @@ const (
 	privateDataMissNew     = "new"
 	privateDataMissExpired = "expired"
 	privateDataMissEvicted = "evicted"
+	// privateDataMissCorrupt follows a drop of a body that failed to decode.
+	privateDataMissCorrupt = "corrupt"
 )
 
 type privateDataGhost struct {
@@ -279,6 +298,7 @@ func (c *PrivateDataCache) accountLocked(entry *privateDataStoreEntry, sign int)
 //   - warm, changed:   fetch(ts) returns the new payload; refresh the entry.
 //   - any fetch error is returned as-is and the cached payload is never
 //     served: the error may be an authorization revocation, not just a blip.
+//   - a cached body that fails to decode is dropped and read again in full.
 //
 // A nil receiver bypasses caching entirely and always calls fetch(0), so the
 // cache is an optional dependency.
@@ -292,6 +312,13 @@ func (c *PrivateDataCache) Fetch(
 		return nil, false, err
 	}
 	data, err := payload.ownedBytes(ctx)
+	if errors.Is(err, errCachedBodyUndecodable) {
+		// The undecodable body is dropped; read the payload again in full.
+		if payload, hit, err = c.fetchPayloadContext(ctx, key, fetch); err != nil {
+			return nil, false, err
+		}
+		data, err = payload.ownedBytes(ctx)
+	}
 	if err != nil {
 		return nil, false, err
 	}
@@ -471,7 +498,7 @@ func (c *PrivateDataCache) storePayload(ctx context.Context, key PrivateDataKey,
 	}
 }
 
-// dropBody removes key's entry if it still holds body.
+// dropBody removes key's entry if it still holds body, which failed to decode.
 func (c *PrivateDataCache) dropBody(key PrivateDataKey, body []byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -480,7 +507,7 @@ func (c *PrivateDataCache) dropBody(key PrivateDataKey, body []byte) {
 		return
 	}
 	if stored := el.Value.(*privateDataStoreEntry).body; len(stored) > 0 && len(body) > 0 && &stored[0] == &body[0] {
-		c.removeElementLocked(el, privateDataMissEvicted)
+		c.removeElementLocked(el, privateDataMissCorrupt)
 	}
 }
 

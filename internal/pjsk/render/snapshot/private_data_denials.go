@@ -12,16 +12,19 @@ import (
 )
 
 const (
-	// DefaultPrivateDataDenialTTL is how long a Toolbox denial or not-found
-	// answer is reused for the same request identity.
+	// DefaultPrivateDataDenialTTL is how long a Toolbox denial is reused for
+	// the same request identity.
 	DefaultPrivateDataDenialTTL = 20 * time.Second
 	privateDataDenialMaxEntries = 10_000
 )
 
 // PrivateDataDenialCache briefly remembers Toolbox private-data answers that
-// refuse a read (ErrGameDataNotFound, ErrAccountBindingNotFound,
-// ErrInvalidPlatformUser, ErrAccountOwnerBanned), so a user retrying a
-// command does not repeat a request whose answer cannot have changed yet.
+// refuse a read (ErrAccountBindingNotFound, ErrInvalidPlatformUser,
+// ErrAccountOwnerBanned), so a user retrying a command does not repeat a
+// request whose answer cannot have changed yet.
+//
+// ErrGameDataNotFound (data not uploaded yet) is never cached: users upload
+// and retry right away, and that answer changes with the upload.
 //
 // Entries are keyed by the full request identity — requester platform and
 // platform user, server, data type, game account and body shape — never by
@@ -110,11 +113,11 @@ func (c *PrivateDataDenialCache) fetch(ctx context.Context, key privateDataCache
 	return payload, false, err
 }
 
-// isPrivateDataDenial reports whether err is a Toolbox answer refusing the
-// read, as opposed to a failure to get an answer.
+// isPrivateDataDenial reports whether err is a cacheable Toolbox answer
+// refusing the read, as opposed to a failure to get an answer. A not-uploaded
+// answer is excluded: an upload changes it at once.
 func isPrivateDataDenial(err error) bool {
-	return errors.Is(err, sekaiapi.ErrGameDataNotFound) ||
-		errors.Is(err, sekaiapi.ErrAccountBindingNotFound) ||
+	return errors.Is(err, sekaiapi.ErrAccountBindingNotFound) ||
 		errors.Is(err, sekaiapi.ErrInvalidPlatformUser) ||
 		errors.Is(err, sekaiapi.ErrAccountOwnerBanned)
 }

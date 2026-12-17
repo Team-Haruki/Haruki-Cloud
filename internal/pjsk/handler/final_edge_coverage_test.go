@@ -70,23 +70,27 @@ func testFinalCustomProfileResolution(t *testing.T) {
 }
 
 func testFinalCustomProfileExecutionGuards(t *testing.T) {
-	if _, err := executeProfileCustomProfileCard(nil); err == nil {
+	family := newProfileFamily(profileDeps{configured: true})
+	if _, err := family.executeProfileCustomProfileCard(nil); err == nil {
 		t.Fatal("nil custom profile request accepted")
 	}
-	rc := withAppServices(&RequestContext{Ctx: context.Background(), Cmd: &CommandRequest{}, App: &renderapp.App{}})
-	if _, err := executeProfileCustomProfileCard(rc); err == nil || !strings.Contains(testutil.ErrorDetail(err), "sekai api") {
+	if _, err := newProfileFamily(profileDeps{}).executeProfileCustomProfileCard(newTestRequestContext(context.Background(), &CommandRequest{})); err == nil || !strings.Contains(testutil.ErrorDetail(err), "profile service unavailable") {
+		t.Fatalf("unconfigured custom profile error = %v", err)
+	}
+	rc := newTestRequestContext(context.Background(), &CommandRequest{})
+	if _, err := family.executeProfileCustomProfileCard(rc); err == nil || !strings.Contains(testutil.ErrorDetail(err), "sekai api") {
 		t.Fatalf("missing Sekai API error = %v", err)
 	}
-	rc.App.SekaiAPI = sekaiapi.NewSekaiAPIClient(nil)
-	if _, err := executeProfileCustomProfileCard(rc); err == nil || !strings.Contains(testutil.ErrorDetail(err), "drawing") {
+	family.hasSekaiAPI = true
+	if _, err := family.executeProfileCustomProfileCard(rc); err == nil || !strings.Contains(testutil.ErrorDetail(err), "drawing") {
 		t.Fatalf("missing drawing error = %v", err)
 	}
-	rc.App.Drawing = drawing.NewHarukiDrawingClient("")
-	if _, err := executeProfileCustomProfileCard(rc); err == nil || !strings.Contains(testutil.ErrorDetail(err), "profile controller") {
+	family.drawing = drawing.NewHarukiDrawingClient("")
+	if _, err := family.executeProfileCustomProfileCard(rc); err == nil || !strings.Contains(testutil.ErrorDetail(err), "profile controller") {
 		t.Fatalf("missing profile controller error = %v", err)
 	}
-	rc.App.Profiles = renderprofile.NewController(nil, rc.App.Drawing, nil, nil)
-	if _, err := executeProfileCustomProfileCard(rc); !errors.Is(err, accountdata.ErrBindingServiceUnavailable) {
+	family.profiles = renderprofile.NewController(nil, family.drawing, nil, nil)
+	if _, err := family.executeProfileCustomProfileCard(rc); !errors.Is(err, accountdata.ErrBindingServiceUnavailable) {
 		t.Fatalf("missing binding error = %v", err)
 	}
 }

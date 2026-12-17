@@ -89,7 +89,7 @@ func resolveSelfOnlyQueryParams(ctx HarrukiSekaiHandlerContext) (UserQueryParams
 }
 
 func (sekaiHandlers) ArrestHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		ParseUIDArg: common.BoolPtr(true),
 		Commands: []string{
 			"/逮捕", "/pjsk逮捕", "/pjsk arrest",
@@ -102,7 +102,7 @@ func (sekaiHandlers) ArrestHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleArrest, "arrest", p), nil
 		},
-	}, executeArrest)
+	}, func(fs *commandFamilies) *profileFamily { return fs.profile }, (*profileFamily).executeArrest)
 }
 
 func (sekaiHandlers) RegTimeHandle() HarukiSekaiCommandHandler {
@@ -121,7 +121,7 @@ func (sekaiHandlers) RegTimeHandle() HarukiSekaiCommandHandler {
 	}, executeRegTime)
 }
 
-func executeArrest(rc *RequestContext) (onebot11.Message, error) {
+func (f *profileFamily) executeArrest(rc *RequestContext) (onebot11.Message, error) {
 	var p userQueryParams
 	mergeParams(rc.Cmd.Params, &p)
 
@@ -141,8 +141,8 @@ func executeArrest(rc *RequestContext) (onebot11.Message, error) {
 		return nil, playerProfileFetchError(err)
 	}
 
-	if rc.App.Censor != nil {
-		if !rc.App.Censor.CensorName(rc.Ctx, harukiUserID, pjskUserID, resp.User.Name, region) {
+	if f.hasCensor {
+		if !f.censor.CensorName(rc.Ctx, harukiUserID, pjskUserID, resp.User.Name, region) {
 			resp.User.Name = ""
 		}
 	}

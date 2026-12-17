@@ -184,7 +184,7 @@ func parseProfileDifficultyToggles(raw string) ([]accountdata.ProfileDifficultyT
 }
 
 func (sekaiHandlers) ProfileHideSuiteHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Commands: []string{
 			"/pjsk hide suite", "/pjsk隐藏抓包", "/隐藏抓包",
 		},
@@ -196,11 +196,11 @@ func (sekaiHandlers) ProfileHideSuiteHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleProfile, accountdata.ProfileModeHideSuite, newProfileSettingsParams(ctx, selector)), nil
 		},
-	}, executeProfile)
+	}, func(fs *commandFamilies) *profileFamily { return fs.profile }, (*profileFamily).executeProfile)
 }
 
 func (sekaiHandlers) ProfileShowSuiteHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Commands: []string{
 			"/pjsk show suite", "/pjsk显示抓包", "/pjsk展示抓包", "/展示抓包",
 		},
@@ -212,11 +212,11 @@ func (sekaiHandlers) ProfileShowSuiteHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleProfile, accountdata.ProfileModeShowSuite, newProfileSettingsParams(ctx, selector)), nil
 		},
-	}, executeProfile)
+	}, func(fs *commandFamilies) *profileFamily { return fs.profile }, (*profileFamily).executeProfile)
 }
 
 func (sekaiHandlers) ProfileHideMySekaiHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Commands: []string{
 			"/pjsk hide mysekai", "/pjsk隐藏烤森抓包", "/隐藏烤森抓包", "/隐藏烤森",
 		},
@@ -228,11 +228,11 @@ func (sekaiHandlers) ProfileHideMySekaiHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleProfile, accountdata.ProfileModeHideMySekai, newProfileSettingsParams(ctx, selector)), nil
 		},
-	}, executeProfile)
+	}, func(fs *commandFamilies) *profileFamily { return fs.profile }, (*profileFamily).executeProfile)
 }
 
 func (sekaiHandlers) ProfileShowMySekaiHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Commands: []string{
 			"/pjsk show mysekai", "/pjsk显示烤森抓包", "/pjsk展示烤森抓包", "/展示烤森抓包", "/显示烤森",
 		},
@@ -244,14 +244,14 @@ func (sekaiHandlers) ProfileShowMySekaiHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleProfile, accountdata.ProfileModeShowMySekai, newProfileSettingsParams(ctx, selector)), nil
 		},
-	}, executeProfile)
+	}, func(fs *commandFamilies) *profileFamily { return fs.profile }, (*profileFamily).executeProfile)
 }
 
 // visibilitySettingHandler is a command that changes (or, for
 // ProfileModeVisibility, lists) the visibility settings of one of the
 // requester's own bindings, chosen with an optional u序号.
 func visibilitySettingHandler(path, mode string, commands ...string) HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Commands: commands,
 		Path:     path,
 		handleFunc: func(ctx HarrukiSekaiHandlerContext) (*CommandRequest, error) {
@@ -261,7 +261,7 @@ func visibilitySettingHandler(path, mode string, commands ...string) HarukiSekai
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleProfile, mode, newProfileSettingsParams(ctx, selector)), nil
 		},
-	}, executeProfile)
+	}, func(fs *commandFamilies) *profileFamily { return fs.profile }, (*profileFamily).executeProfile)
 }
 
 // ProfileHideIDHandle masks the game UID in replies and images. It used to
@@ -335,7 +335,7 @@ func (sekaiHandlers) ProfileVisibilityHandle() HarukiSekaiCommandHandler {
 }
 
 func (sekaiHandlers) ProfileTimeZoneHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Commands:    profileTimeZoneCommands(),
 		Path:        "profile/timezone",
 		ParseUIDArg: common.BoolPtr(false),
@@ -348,11 +348,11 @@ func (sekaiHandlers) ProfileTimeZoneHandle() HarukiSekaiCommandHandler {
 			params.TimeZone = args
 			return makeCommandRequestWithParams(ctx, parser.ModuleProfile, accountdata.ProfileModeSetTimeZone, params), nil
 		},
-	}, executeProfile)
+	}, func(fs *commandFamilies) *profileFamily { return fs.profile }, (*profileFamily).executeProfile)
 }
 
 func (sekaiHandlers) ProfileChartStyleHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Commands: []string{
 			"/pjsk chart style",
 			"/谱面样式", "/谱面底色", "/设置谱面样式", "/设置谱面底色",
@@ -368,11 +368,11 @@ func (sekaiHandlers) ProfileChartStyleHandle() HarukiSekaiCommandHandler {
 			params.ChartStyle = args
 			return makeCommandRequestWithParams(ctx, parser.ModuleProfile, accountdata.ProfileModeSetChartStyle, params), nil
 		},
-	}, executeProfile)
+	}, func(fs *commandFamilies) *profileFamily { return fs.profile }, (*profileFamily).executeProfile)
 }
 
 func (sekaiHandlers) ProfileSKLayoutHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Commands: []string{
 			"/sk style", "/pjsk sk style",
 			"/sk样式", "/sk版本", "/设置sk样式", "/冲榜样式", "/查榜样式", //copylint:ignore 指令触发词
@@ -388,11 +388,11 @@ func (sekaiHandlers) ProfileSKLayoutHandle() HarukiSekaiCommandHandler {
 			params.SKLayout = args
 			return makeCommandRequestWithParams(ctx, parser.ModuleProfile, accountdata.ProfileModeSetSKLayout, params), nil
 		},
-	}, executeProfile)
+	}, func(fs *commandFamilies) *profileFamily { return fs.profile }, (*profileFamily).executeProfile)
 }
 
 func (sekaiHandlers) ProfileArrestDifficultyHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Commands: []string{
 			"/逮捕难度", "/pjsk逮捕难度", "/pjsk arrest difficulty",
 		},
@@ -413,11 +413,11 @@ func (sekaiHandlers) ProfileArrestDifficultyHandle() HarukiSekaiCommandHandler {
 			params.DifficultyToggles = toggles
 			return makeCommandRequestWithParams(ctx, parser.ModuleProfile, accountdata.ProfileModeSetArrestDiff, params), nil
 		},
-	}, executeProfile)
+	}, func(fs *commandFamilies) *profileFamily { return fs.profile }, (*profileFamily).executeProfile)
 }
 
 func (sekaiHandlers) ProfileCheckDataHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Commands: []string{
 			"/pjsk check data", "/pjsk抓包", "/pjsk抓包状态", "/pjsk抓包数据", "/pjsk抓包查询",
 			"/抓包数据", "/抓包状态", "/抓包信息", "/sud", "/检查数据",
@@ -430,11 +430,11 @@ func (sekaiHandlers) ProfileCheckDataHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleCheckData, "suite", p), nil
 		},
-	}, executeCheckData)
+	}, func(fs *commandFamilies) *profileFamily { return fs.profile }, (*profileFamily).executeCheckData)
 }
 
 func (sekaiHandlers) MsdHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Commands: []string{
 			"/msd",
 			"/pjsk check mysekai data",
@@ -448,11 +448,11 @@ func (sekaiHandlers) MsdHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleCheckData, "mysekai", p), nil
 		},
-	}, executeCheckData)
+	}, func(fs *commandFamilies) *profileFamily { return fs.profile }, (*profileFamily).executeCheckData)
 }
 
 func (sekaiHandlers) ProfileVerifyHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Commands: []string{
 			"/pjsk verify", "/pjsk验证",
 		},
@@ -464,11 +464,11 @@ func (sekaiHandlers) ProfileVerifyHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleProfile, accountdata.ProfileModeVerify, newProfileSettingsParams(ctx, selector)), nil
 		},
-	}, executeProfile)
+	}, func(fs *commandFamilies) *profileFamily { return fs.profile }, (*profileFamily).executeProfile)
 }
 
 func (sekaiHandlers) ProfileVerifyListHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Commands: []string{
 			"/pjsk verify list", "/pjsk验证列表", "/pjsk验证状态",
 		},
@@ -480,10 +480,10 @@ func (sekaiHandlers) ProfileVerifyListHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleProfile, accountdata.ProfileModeVerifyList, newProfileSettingsParams(ctx)), nil
 		},
-	}, executeProfile)
+	}, func(fs *commandFamilies) *profileFamily { return fs.profile }, (*profileFamily).executeProfile)
 }
 
-func executeCheckData(rc *RequestContext) (onebot11.Message, error) {
+func (f *profileFamily) executeCheckData(rc *RequestContext) (onebot11.Message, error) {
 	var p userQueryParams
 	mergeParams(rc.Cmd.Params, &p)
 
@@ -575,7 +575,7 @@ func executeCheckData(rc *RequestContext) (onebot11.Message, error) {
 		bindingServer = region
 	}
 
-	raw, err := rc.App.Toolbox.GetUploadTimeContext(rc.Ctx, bindingServer, dataType, uid, platform, platformUserID)
+	raw, err := f.toolbox.GetUploadTimeContext(rc.Ctx, bindingServer, dataType, uid, platform, platformUserID)
 	if err != nil {
 		return nil, normalizeToolboxDataFetchError(err, label, currentBinding, rc.tempBindingNotice())
 	}

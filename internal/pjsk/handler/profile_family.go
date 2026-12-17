@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/accountdata"
+	"haruki-cloud/internal/pjsk/drawing"
 	"haruki-cloud/internal/pjsk/parser"
 	"haruki-cloud/internal/pjsk/render/common"
 	"haruki-cloud/internal/pjsk/render/profile"
@@ -20,7 +22,7 @@ import (
 )
 
 func (sekaiHandlers) ProfileBindHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Commands: []string{
 			"/pjsk bind", "/pjsk id",
 			"/绑定", "/pjsk 绑定",
@@ -37,7 +39,7 @@ func (sekaiHandlers) ProfileBindHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleProfile, accountdata.ProfileModeBind, newProfileBindingParams(ctx, args, "")), nil
 		},
-	}, executeProfile)
+	}, func(fs *commandFamilies) *profileFamily { return fs.profile }, (*profileFamily).executeProfile)
 }
 
 func tryRerouteProfileBindCommand(ctx HarrukiSekaiHandlerContext, args string) (*CommandRequest, bool, error) {
@@ -89,7 +91,7 @@ func buildProfileBindDerivedTrigger(ctx HarrukiSekaiHandlerContext, mode string)
 }
 
 func (sekaiHandlers) ProfileBindListHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Commands: []string{
 			"/绑定列表", "/pjsk bind list", "/pjsk绑定列表",
 		},
@@ -105,11 +107,11 @@ func (sekaiHandlers) ProfileBindListHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleProfile, accountdata.ProfileModeBindList, params), nil
 		},
-	}, executeProfile)
+	}, func(fs *commandFamilies) *profileFamily { return fs.profile }, (*profileFamily).executeProfile)
 }
 
 func (sekaiHandlers) ProfileUIDHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Commands: []string{
 			"/查uid", "/uid", "/查id", "/id",
 		},
@@ -133,7 +135,7 @@ func (sekaiHandlers) ProfileUIDHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleProfile, accountdata.ProfileModeQueryUID, params), nil
 		},
-	}, executeProfile)
+	}, func(fs *commandFamilies) *profileFamily { return fs.profile }, (*profileFamily).executeProfile)
 }
 
 func profileUIDUsageError() error {
@@ -141,7 +143,7 @@ func profileUIDUsageError() error {
 }
 
 func (sekaiHandlers) ProfileBindSwapHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Commands: []string{
 			"/绑定交换", "/pjsk bind swap", "/pjsk绑定交换", "/交换绑定",
 		},
@@ -160,11 +162,11 @@ func (sekaiHandlers) ProfileBindSwapHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleProfile, accountdata.ProfileModeBindSwap, params), nil
 		},
-	}, executeProfile)
+	}, func(fs *commandFamilies) *profileFamily { return fs.profile }, (*profileFamily).executeProfile)
 }
 
 func (sekaiHandlers) ProfileUnbindHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Commands: []string{
 			"/pjsk unbind", "/pjsk解绑", "/解绑", "/取消绑定",
 		},
@@ -183,11 +185,11 @@ func (sekaiHandlers) ProfileUnbindHandle() HarukiSekaiCommandHandler {
 			params.Server = scope
 			return makeCommandRequestWithParams(ctx, parser.ModuleProfile, accountdata.ProfileModeUnbind, params), nil
 		},
-	}, executeProfile)
+	}, func(fs *commandFamilies) *profileFamily { return fs.profile }, (*profileFamily).executeProfile)
 }
 
 func (sekaiHandlers) ProfileSetMainHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Commands: []string{
 			"/pjsk set main", "/pjsk主账号", "/设置主账号", "/主账号",
 			"/设置默认绑定", "/默认绑定",
@@ -208,11 +210,11 @@ func (sekaiHandlers) ProfileSetMainHandle() HarukiSekaiCommandHandler {
 			params.Server = scope // selector searches all bindings when no explicit region
 			return makeCommandRequestWithParams(ctx, parser.ModuleProfile, accountdata.ProfileModeDefaultSet, params), nil
 		},
-	}, executeProfile)
+	}, func(fs *commandFamilies) *profileFamily { return fs.profile }, (*profileFamily).executeProfile)
 }
 
 func (sekaiHandlers) ProfileClearDefaultBindingHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Commands: []string{
 			"/取消默认绑定", "/清除默认绑定", "/取消主账号", "/清除主账号",
 		},
@@ -229,27 +231,89 @@ func (sekaiHandlers) ProfileClearDefaultBindingHandle() HarukiSekaiCommandHandle
 			params.Server = scope // selector searches all bindings when no explicit region
 			return makeCommandRequestWithParams(ctx, parser.ModuleProfile, accountdata.ProfileModeDefaultClear, params), nil
 		},
-	}, executeProfile)
+	}, func(fs *commandFamilies) *profileFamily { return fs.profile }, (*profileFamily).executeProfile)
 }
 
-func executeProfile(rc *RequestContext) (onebot11.Message, error) {
+// nameCensor is the censor service as the profile family uses it: it
+// reports whether a player name or short bio may be shown.
+type nameCensor interface {
+	CensorName(ctx context.Context, harukiUserID int, userID string, name string, server string) bool
+	CensorShortBio(ctx context.Context, harukiUserID int, userID string, content string, server string) bool
+}
+
+// uploadTimeReader is the Toolbox client as the data status commands use it.
+type uploadTimeReader interface {
+	GetUploadTimeContext(ctx context.Context, server string, dataType sekaiapi.ToolboxDataType, userID int64, platform, platformUserID string) ([]byte, error)
+}
+
+// profileDeps are the dependencies of the profile family.
+type profileDeps struct {
+	// configured reports whether the runtime was built from an App.
+	configured bool
+	// bindings runs the binding and settings commands; the domain entry
+	// points take the concrete service, and nil replies that the binding
+	// service is unavailable.
+	bindings *accountdata.BindingService
+	// censor filters player names and short bios, assigned as is.
+	censor nameCensor
+	// hasCensor reports whether a censor service is configured.
+	hasCensor bool
+	// toolbox reads the upload time of the private data, assigned as is (a
+	// nil client keeps its nil-receiver error).
+	toolbox uploadTimeReader
+	// profiles renders the profile and custom profile cards.
+	profiles *profile.Controller
+	// drawing is the Drawing client the custom profile card requires.
+	drawing *drawing.HarukiDrawingClient
+	// hasSekaiAPI reports whether a SekaiAPI client is configured.
+	hasSekaiAPI bool
+}
+
+// profileFamily executes the account commands: the profile card, bindings,
+// profile settings and background, the custom profile card, arrest and the
+// data status checks.
+type profileFamily struct {
+	configured  bool
+	bindings    *accountdata.BindingService
+	censor      nameCensor
+	hasCensor   bool
+	toolbox     uploadTimeReader
+	profiles    *profile.Controller
+	drawing     *drawing.HarukiDrawingClient
+	hasSekaiAPI bool
+}
+
+func newProfileFamily(deps profileDeps) *profileFamily {
+	return &profileFamily{
+		configured:  deps.configured,
+		bindings:    deps.bindings,
+		censor:      deps.censor,
+		hasCensor:   deps.hasCensor,
+		toolbox:     deps.toolbox,
+		profiles:    deps.profiles,
+		drawing:     deps.drawing,
+		hasSekaiAPI: deps.hasSekaiAPI,
+	}
+}
+
+func (f *profileFamily) executeProfile(rc *RequestContext) (onebot11.Message, error) {
 	switch rc.Cmd.Mode {
 	case accountdata.ProfileModeRender:
 		var p userQueryParams
 		mergeParams(rc.Cmd.Params, &p)
-		_, message, err := renderProfileMessageForQuery(rc, p, rc.Cmd.Region, rc.Cmd.RegionExplicit)
+		_, message, err := f.renderProfileMessageForQuery(rc, p, rc.Cmd.Region, rc.Cmd.RegionExplicit)
 		return message, err
 	case profileModeCustomProfileCard:
-		return executeProfileCustomProfileCard(rc)
+		return f.executeProfileCustomProfileCard(rc)
 	case accountdata.ProfileModeBind, accountdata.ProfileModeBindList, accountdata.ProfileModeBindSwap, accountdata.ProfileModeUnbind, accountdata.ProfileModeDefaultSet, accountdata.ProfileModeDefaultClear, accountdata.ProfileModeQueryUID:
-		if rc.App.Bindings == nil {
+		if f.bindings == nil {
 			return nil, accountdata.ErrBindingServiceUnavailable
 		}
 		params, err := accountdata.DecodeProfileBindingParams(rc.Cmd.Params)
 		if err != nil {
 			return nil, err
 		}
-		data, err := accountdata.ExecuteProfileBindingCommand(rc.Ctx, rc.App.Bindings, rc.Cmd.Mode, params)
+		data, err := accountdata.ExecuteProfileBindingCommand(rc.Ctx, f.bindings, rc.Cmd.Mode, params)
 		if err != nil {
 			return nil, err
 		}
@@ -268,27 +332,27 @@ func executeProfile(rc *RequestContext) (onebot11.Message, error) {
 		accountdata.ProfileModeSetChartStyle,
 		accountdata.ProfileModeSetSKLayout,
 		accountdata.ProfileModeBGUpload, accountdata.ProfileModeBGClear:
-		if rc.App.Bindings == nil {
+		if f.bindings == nil {
 			return nil, accountdata.ErrBindingServiceUnavailable
 		}
 		params, err := accountdata.DecodeProfileSettingsParams(rc.Cmd.Params)
 		if err != nil {
 			return nil, err
 		}
-		data, err := accountdata.ExecuteProfileSettingsCommand(rc.Ctx, rc.App.Bindings, rc.Cmd.Mode, params)
+		data, err := accountdata.ExecuteProfileSettingsCommand(rc.Ctx, f.bindings, rc.Cmd.Mode, params)
 		if err != nil {
 			return nil, err
 		}
 		return onebot11.Message{onebot11.Text(string(data))}, nil
 	case accountdata.ProfileModeBGAdjust:
-		if rc.App.Bindings == nil {
+		if f.bindings == nil {
 			return nil, accountdata.ErrBindingServiceUnavailable
 		}
 		params, err := accountdata.DecodeProfileSettingsParams(rc.Cmd.Params)
 		if err != nil {
 			return nil, err
 		}
-		data, err := accountdata.ExecuteProfileSettingsCommand(rc.Ctx, rc.App.Bindings, rc.Cmd.Mode, params)
+		data, err := accountdata.ExecuteProfileSettingsCommand(rc.Ctx, f.bindings, rc.Cmd.Mode, params)
 		if err != nil {
 			return nil, err
 		}
@@ -302,7 +366,7 @@ func executeProfile(rc *RequestContext) (onebot11.Message, error) {
 			PlatformUserID: params.PlatformUserID,
 			Selector:       params.Selector,
 		}
-		_, image, renderErr := renderProfileMessageForQuery(rc, query, params.Server, params.RegionExplicit)
+		_, image, renderErr := f.renderProfileMessageForQuery(rc, query, params.Server, params.RegionExplicit)
 		if renderErr != nil {
 			text := strings.TrimSpace(string(data))
 			if text == "" {
@@ -336,13 +400,13 @@ func playerProfileFetchError(err error) error {
 	return usererror.Wrap(usererror.CodeUnavailable, i18n.M("profile.fetch_failed"), err)
 }
 
-func renderProfileMessageForQuery(rc *RequestContext, p userQueryParams, region string, regionExplicit bool) (ResolvedGameTarget, onebot11.Message, error) {
+func (f *profileFamily) renderProfileMessageForQuery(rc *RequestContext, p userQueryParams, region string, regionExplicit bool) (ResolvedGameTarget, onebot11.Message, error) {
 	var zeroTarget ResolvedGameTarget
-	if rc == nil || rc.App == nil || rc.App.Profiles == nil || rc.App.SekaiAPI == nil {
+	if rc == nil || f.profiles == nil || !f.hasSekaiAPI {
 		return zeroTarget, nil, usererror.Misconfigured(errors.New("profile service unavailable"))
 	}
 
-	profileCtrl := rc.App.Profiles.WithContext(rc.Ctx)
+	profileCtrl := f.profiles.WithContext(rc.Ctx)
 	region = regionWithDefault(region)
 
 	target, err := rc.resolveGameTarget(p, region, regionExplicit, accountdata.ExposureProfile)
@@ -356,12 +420,12 @@ func renderProfileMessageForQuery(rc *RequestContext, p userQueryParams, region 
 		return zeroTarget, nil, playerProfileFetchError(err)
 	}
 
-	if rc.App.Censor != nil {
+	if f.hasCensor {
 		harukiID := target.HarukiUserID
-		if !rc.App.Censor.CensorName(rc.Ctx, harukiID, target.PJSKUserID, resp.User.Name, region) {
+		if !f.censor.CensorName(rc.Ctx, harukiID, target.PJSKUserID, resp.User.Name, region) {
 			resp.User.Name = ""
 		}
-		if !rc.App.Censor.CensorShortBio(rc.Ctx, harukiID, target.PJSKUserID, resp.UserProfile.Word, region) {
+		if !f.censor.CensorShortBio(rc.Ctx, harukiID, target.PJSKUserID, resp.UserProfile.Word, region) {
 			resp.UserProfile.Word = ""
 		}
 	}

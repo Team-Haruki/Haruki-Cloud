@@ -415,12 +415,12 @@ func (rt *Runtime) Execute(ctx context.Context, resolved *CommandRequest) (messa
 
 ### 11.6 `profile` 执行分发要求
 
-`internal/pjsk/handler/profile.go` 中的 `executeProfile(...)` 同时支持：
+`internal/pjsk/handler/profile_family.go` 中的 `executeProfile(...)`（`profileFamily` 的方法，持有具体的 `*accountdata.BindingService`）同时支持：
 
 1. 传统资料卡类图片模式
 2. 账号绑定相关文本模式
 
-也就是说，绑定 service 的实际调用位置在 `executeProfile(...)` 对应分发中，或其继续调用的 profile 执行层中，而不是在 `profile.go` 的 handler 解析函数内。
+也就是说，绑定 service 的实际调用位置在 `executeProfile(...)` 对应分发中，或其继续调用的 profile 执行层中，而不是在 `profile_family.go` 的 handler 解析函数内。
 
 ### 11.7 验收标准
 

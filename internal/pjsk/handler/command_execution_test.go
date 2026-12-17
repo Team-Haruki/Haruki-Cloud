@@ -160,7 +160,8 @@ func TestExecuteCheckDataMySekaiRequiresVisibleMySekaiSnapshot(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	_, err = executeCheckData(NewRuntime(&renderapp.App{Bindings: service}).NewRequestContext(ctx, &CommandRequest{
+	rt := NewRuntime(&renderapp.App{Bindings: service})
+	_, err = rt.families.profile.executeCheckData(rt.NewRequestContext(ctx, &CommandRequest{
 		Module: parser.ModuleCheckData,
 		Mode:   "mysekai",
 		Region: "jp",
@@ -188,7 +189,8 @@ func TestExecuteCheckDataMySekaiWarnsOnCNWhenNotAllowed(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeCheckData(NewRuntime(&renderapp.App{}).NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(&renderapp.App{})
+	message, err := rt.families.profile.executeCheckData(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleCheckData,
 		Mode:              "mysekai",
 		Region:            "cn",
@@ -1561,7 +1563,7 @@ func TestExecuteProfileBGAdjustReturnsPreviewImage(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeProfile(NewRuntime(&renderapp.App{
+	rt := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -1569,7 +1571,8 @@ func TestExecuteProfileBGAdjustReturnsPreviewImage(t *testing.T) {
 		Profiles:   profileController,
 		SekaiAPI:   sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI),
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
-	}).NewRequestContext(ctx, &CommandRequest{
+	})
+	message, err := rt.families.profile.executeProfile(rt.NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleProfile,
 		Mode:              accountdata.ProfileModeBGAdjust,
 		Region:            "jp",
@@ -1713,12 +1716,13 @@ func TestExecuteProfileUsesSupportedRenderer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal params: %v", err)
 	}
-	message, err := executeProfile(NewRuntime(&renderapp.App{
+	rt := NewRuntime(&renderapp.App{
 		Bindings:   service,
 		Profiles:   profileController,
 		SekaiAPI:   sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI),
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
-	}).NewRequestContext(ctx, &CommandRequest{
+	})
+	message, err := rt.families.profile.executeProfile(rt.NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleProfile,
 		Mode:              accountdata.ProfileModeRender,
 		Region:            "cn",
@@ -4312,7 +4316,8 @@ func TestExecuteProfileCustomProfileCard(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeProfile(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.profile.executeProfile(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleProfile,
 		Mode:              profileModeCustomProfileCard,
 		Region:            "jp",
@@ -4390,7 +4395,8 @@ func TestExecuteProfileCustomProfileCardSelectsSeq(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeProfile(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.profile.executeProfile(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleProfile,
 		Mode:              profileModeCustomProfileCard,
 		Region:            "jp",

@@ -28,11 +28,13 @@ import (
 	renderinventory "haruki-cloud/internal/pjsk/render/inventory"
 	rendermisc "haruki-cloud/internal/pjsk/render/misc"
 	rendermusic "haruki-cloud/internal/pjsk/render/music"
+	renderprofile "haruki-cloud/internal/pjsk/render/profile"
 	renderprovider "haruki-cloud/internal/pjsk/render/provider"
 	renderscore "haruki-cloud/internal/pjsk/render/score"
 	renderstamp "haruki-cloud/internal/pjsk/render/stamp"
 	rendervlive "haruki-cloud/internal/pjsk/render/vlive"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
+	"haruki-cloud/utils/censor"
 	"haruki-cloud/utils/imagecache"
 )
 
@@ -208,6 +210,7 @@ func TestNewRuntimeWiresAccountServices(t *testing.T) {
 		"Runtime.services.prefs.hasBindings":   true,
 		"Runtime.services.prefs.hasSettings":   true,
 		"Runtime.services.targets.hasBindings": true,
+		"Runtime.families.profile.hasSekaiAPI": true,
 	})
 	services := rt.services
 	if services.prefs.bindings != preferenceBindings(bindings) || services.targets.bindings != bindingLookup(bindings) {
@@ -443,6 +446,57 @@ func TestNewRuntimeWiresMusicScoreAliasMiscAndModerationFamilies(t *testing.T) {
 		}
 		if err := fs.moderation.moderator.Back(t.Context(), "1"); err == nil {
 			t.Fatal("an unset ban service must refuse back")
+		}
+	}
+}
+
+// A populated App wires the binding service, censor, Toolbox client, profile
+// controller and Drawing client into the profile family and sets hasCensor
+// and hasSekaiAPI; without them the family keeps the typed-nil censor and
+// Toolbox client and reports them unset.
+func TestNewRuntimeWiresProfileFamily(t *testing.T) {
+	bindings := newHandlerTestBindingService(t)
+	censorService := &censor.Service{}
+	toolbox := sekaiapi.NewToolboxClient(&harukiConfig.ToolboxConfig{BaseURL: "http://toolbox.invalid"})
+	drawingClient := drawing.NewHarukiDrawingClient("http://drawing.invalid")
+	profiles := renderprofile.NewController(nil, drawingClient, nil, nil)
+	app := &renderapp.App{
+		Bindings: bindings,
+		Censor:   censorService,
+		Toolbox:  toolbox,
+		Profiles: profiles,
+		Drawing:  drawingClient,
+		SekaiAPI: sekaiapi.NewSekaiAPIClient(&harukiConfig.SekaiAPIConfig{BaseURL: "http://sekai.invalid"}),
+	}
+	rt := NewRuntime(app)
+	requireRuntimeWiring(t, "profile app", rt, map[string]bool{
+		"Runtime.services.prefs.hasBindings":   true,
+		"Runtime.services.targets.hasBindings": true,
+		"Runtime.families.profile.hasCensor":   true,
+		"Runtime.families.profile.hasSekaiAPI": true,
+	})
+	family := rt.families.profile
+	if !family.configured || family.bindings != bindings || family.censor != nameCensor(censorService) ||
+		family.toolbox != uploadTimeReader(toolbox) || family.profiles != profiles || family.drawing != drawingClient {
+		t.Fatalf("profile family = %+v", family)
+	}
+
+	for _, tt := range []struct {
+		name string
+		app  *renderapp.App
+	}{
+		{name: "nil app", app: nil},
+		{name: "empty app", app: &renderapp.App{}},
+	} {
+		empty := NewRuntime(tt.app).families.profile
+		if empty == nil || empty.configured != (tt.app != nil) || empty.bindings != nil || empty.profiles != nil || empty.drawing != nil {
+			t.Fatalf("%s: profile family = %+v", tt.name, empty)
+		}
+		if _, ok := empty.censor.(*censor.Service); !ok {
+			t.Fatalf("%s: censor = %T, want a typed-nil *censor.Service", tt.name, empty.censor)
+		}
+		if _, err := empty.toolbox.GetUploadTimeContext(t.Context(), "jp", sekaiapi.ToolboxDataTypeSuite, 1, "qq", "1"); !errors.Is(err, sekaiapi.ErrClientNotConfigured) {
+			t.Fatalf("%s: unset Toolbox client error = %v", tt.name, err)
 		}
 	}
 }

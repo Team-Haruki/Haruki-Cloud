@@ -18,6 +18,8 @@ import (
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/render/profile"
 	"haruki-cloud/internal/pjsk/render/snapshot"
+	sekaiapi "haruki-cloud/internal/pjsk/sekai"
+	"haruki-cloud/utils/censor"
 	"haruki-cloud/utils/imagecache"
 )
 
@@ -152,6 +154,9 @@ func newCommandFamilies(app *renderapp.App) *commandFamilies {
 		misc      miscDeps
 		moderator moderationDeps
 		bans      *accountdata.BanService
+		profiles  = profileDeps{configured: app != nil}
+		censorSvc *censor.Service
+		toolbox   *sekaiapi.HarukiToolboxClient
 	)
 	if app != nil {
 		costumes.costumes = app.Costumes
@@ -171,8 +176,17 @@ func newCommandFamilies(app *renderapp.App) *commandFamilies {
 		misc.aliases = app.Aliases
 		bans = app.BanChecker
 		moderator.hasModerator = app.BanChecker != nil
+		profiles.bindings = app.Bindings
+		censorSvc = app.Censor
+		profiles.hasCensor = app.Censor != nil
+		toolbox = app.Toolbox
+		profiles.profiles = app.Profiles
+		profiles.drawing = app.Drawing
+		profiles.hasSekaiAPI = app.SekaiAPI != nil
 	}
 	moderator.moderator = bans
+	profiles.censor = censorSvc
+	profiles.toolbox = toolbox
 	return &commandFamilies{
 		costume:    newCostumeFamily(costumes),
 		card:       newCardFamily(cards),
@@ -186,5 +200,6 @@ func newCommandFamilies(app *renderapp.App) *commandFamilies {
 		alias:      newAliasFamily(alias),
 		misc:       newMiscFamily(misc),
 		moderation: newModerationFamily(moderator),
+		profile:    newProfileFamily(profiles),
 	}
 }

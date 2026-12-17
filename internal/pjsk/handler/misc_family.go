@@ -54,7 +54,7 @@ func buildMiscBirthdayParams(args string) (miscBirthdayParams, error) {
 }
 
 func (sekaiHandlers) ProfileHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "profile",
 		Commands: []string{
 			"/个人中心", "/profile", "/个人信息", "/个人资料",
@@ -67,7 +67,7 @@ func (sekaiHandlers) ProfileHandle() HarukiSekaiCommandHandler {
 			p.ProfileVertical, _ = extractProfileVerticalArg(ctx.GetArgs())
 			return makeCommandRequestWithParams(ctx, parser.ModuleProfile, accountdata.ProfileModeRender, p), nil
 		},
-	}, executeProfile)
+	}, func(fs *commandFamilies) *profileFamily { return fs.profile }, (*profileFamily).executeProfile)
 }
 
 // miscDeps are the dependencies of the misc family.

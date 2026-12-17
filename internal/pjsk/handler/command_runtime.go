@@ -73,6 +73,7 @@ type commandFamilies struct {
 	alias      *aliasFamily
 	misc       *miscFamily
 	moderation *moderationFamily
+	profile    *profileFamily
 }
 
 // svc returns the runtime's shared request services, or the unconfigured

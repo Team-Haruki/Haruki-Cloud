@@ -172,10 +172,11 @@ func TestExecuteScorePrefilledRequestsCoverage(t *testing.T) {
 
 func TestExecuteProfileArrestAndRegTimeCoverage(t *testing.T) {
 	app, _ := newExecutionCoverageApp(t)
+	profile := appFamilies(app).profile
 	const userID = "12345678901234"
 	query := userQueryParams{Mode: "uid", PJSKUserID: userID}
 
-	arrestMessage, err := executeArrest(executionCoverageContext(t, app, "arrest", query))
+	arrestMessage, err := profile.executeArrest(executionCoverageContext(t, app, "arrest", query))
 	if err != nil {
 		t.Fatalf("executeArrest: %v", err)
 	}
@@ -199,16 +200,16 @@ func TestExecuteProfileArrestAndRegTimeCoverage(t *testing.T) {
 		t.Fatalf("registration message = %#v", regMessage)
 	}
 
-	profileMessage, err := executeProfile(executionCoverageContext(t, app, "profile", query))
+	profileMessage, err := profile.executeProfile(executionCoverageContext(t, app, "profile", query))
 	assertExecutionCoverageOutcome(t, profileMessage, err)
 
 	for _, mode := range []string{
 		"profile-bind", "profile-hide-id", "profile-bg-adjust", "profile-unknown",
 	} {
-		message, err := executeProfile(executionCoverageContext(t, app, mode, nil))
+		message, err := profile.executeProfile(executionCoverageContext(t, app, mode, nil))
 		assertExecutionCoverageOutcome(t, message, err)
 	}
-	customMessage, customErr := executeProfile(executionCoverageContext(t, app, profileModeCustomProfileCard, query))
+	customMessage, customErr := profile.executeProfile(executionCoverageContext(t, app, profileModeCustomProfileCard, query))
 	assertExecutionCoverageOutcome(t, customMessage, customErr)
 }
 

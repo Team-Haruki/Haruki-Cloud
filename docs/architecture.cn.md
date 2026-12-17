@@ -88,7 +88,7 @@ Haruki-Cloud/
 │       └── pjsk/                 #     Bot 指令端点（由 handler registry 动态注册）→ /api/v2/bot/:botId/pjsk/*
 │
 ├── internal/                     # ── 内部业务逻辑（不对外暴露） ──
-│   ├── archtest/                 #   分层守护测试（go list 导入图，见 §2.1）
+│   ├── archtest/                 #   分层守护测试（go list 导入图、import 别名、handler 装配，见 §2.1）
 │   ├── cluster/                  #   只读写保护（EnsureWritable）；node.read_only 只在 internal/server 读取后注入
 │   ├── commandregistry/          #   统一命令注册表（Registry 值：trie + bot route；PJSK 命令表见 pjsk/handler.Commands()）
 │   ├── core/crypto/              #   Noise NK 协议加密工具（含多 key 密钥环）
@@ -167,7 +167,7 @@ Haruki-Cloud/
 |------|-----------|
 | `internal/**` 不依赖传输层 | `api/**` |
 | `internal/pjsk/render/**` 不依赖上层 | `internal/pjsk/handler/**`、`api/**`、`internal/server/**` |
-| `internal/pjsk/handler/**`、`internal/pjsk/requestbuilder/**` 经 App 上的服务与 `render/provider` 读数据，不直接用生成的数据库客户端 | `database/**` |
+| `internal/pjsk/handler/**`、`internal/pjsk/requestbuilder/**` 经注入的服务与 `render/provider` 读数据，不直接用生成的数据库客户端 | `database/**` |
 | `internal/pjsk/requestbuilder/**` 只接收显式依赖（`provider.RegionSet`、具体的控制器与服务），不依赖 render 组合根 | `internal/pjsk/render/app` |
 | 生成的 `database/**` 不依赖 PJSK 领域 | `internal/pjsk/**` |
 | `internal/core/**` 是通用基础层 | `internal/pjsk/**`、`api/**` |
@@ -176,7 +176,7 @@ Haruki-Cloud/
 
 - `internal/server` → `api/**`（prod 与 test）：进程启动包负责挂载 api 路由组并注入依赖，是唯一位于 api 之上的 internal 包。
 - `internal/pjsk/handler`、`internal/pjsk/requestbuilder` → `database/sekai/**`（仅 test）：测试用 `enttest` 建内存主数据库，作为 DB provider 的数据源。
-- `internal/pjsk/handler`、`internal/pjsk/requestbuilder` → `database/pjsk/enttest`（仅 test）：测试建内存 pjsk 库，供 `App.PJSK`、绑定服务与别名服务使用。
+- `internal/pjsk/handler`、`internal/pjsk/requestbuilder` → `database/pjsk/enttest`（仅 test）：测试建内存 pjsk 库，供绑定服务、用户设置与别名服务使用。
 - `internal/pjsk/handler` → `database/users/enttest`（仅 test）：测试建内存 users 库，供身份解析与封禁服务使用。
 
 这两个包的非测试代码不 import 任何 `database/*` 包。
@@ -184,6 +184,8 @@ Haruki-Cloud/
 不再被任何导入使用的例外也会让测试失败，需要同步删除。`ent/` schema 与 `database/` 不得 import 应用包的更严格约束由 `ent/persistence_layering_test.go` 检查。
 
 同包的 `TestPinnedImportAliases` 用 `go/parser` 解析模块内全部手写 `.go` 文件（跳过生成文件）的 import，`internal/pjsk/sekai` 只要不是以 `sekaiapi` 别名导入（含不写别名）即失败。
+
+同包的 `wiring_test.go` 守护 handler 装配：`internal/pjsk/handler` 与 `internal/pjsk/requestbuilder` 的非测试手写文件中，只有允许名单里的 `handler/wire.go` 可以 import `internal/pjsk/render/app`（名单条目不再 import 或一个文件都没扫到也会失败）；在 `wire.go` 内，`renderapp` 限定的标识符只能出现在 `NewRuntime` 的参数列表与函数体的局部表达式里，不能出现在结构体字段、函数返回值、函数字面量签名、包级声明或其他函数中。
 
 ---
 
@@ -809,15 +811,15 @@ internal/pjsk/handler/            # PJSK 功能命令（已扁平化，无子包
 ├── command_request.go            # 类型化命令输入
 ├── execute_prelude.go            # 统一执行前置（封禁检查、区服默认值、时区、上下文构建）
 ├── execution_helpers.go          # 执行辅助函数（mergeParams）
-├── wire.go                       # NewRuntime：由 *renderapp.App 装配 Runtime 的共享请求服务与命令族
+├── wire.go                       # NewRuntime：由 *renderapp.App 装配 Runtime 的共享请求服务与命令族；handler 与 requestbuilder 中唯一 import render/app 的非测试文件
 ├── command_runtime.go            # Runtime / requestServices / commandFamilies 与 bindFamily
 ├── services_*.go                 # 共享请求服务（images 出图、help 帮助、mysekai_gate 国服烤森策略、targets 绑定/目标/默认区服、preferences 时区/谱面样式/SK 样式/难度、sekai_profiles SekaiAPI 个人信息抓取、snapshots 请求快照链与头像框、public_profiles 公开个人信息名片、characters 角色/World Link/角色名解析）
-├── *_family.go                   # 命令族（alias、card、costume、education、gacha、inventory、misc、moderation、music（含 chart.go 谱面预览）、mysekai（mysekai_family.go 与 mysekai.go、mysekai_convert.go、mysekai_housing.go、profile_info_panel.go 的执行器：烤森各指令、合成表、家园评比、个人信息面板与 Suite 信息面板，两者互相分发；mysekai_data.go 为该族私有的 mysekaiData，解析烤森渲染上下文；`Runtime.RenderMySekaiMap` 供生日监听渲染地图）、profile（profile_family.go 与 profile_settings.go、profile_bg.go、profile_custom_profile_card.go、arrest.go 的执行器：资料卡、绑定、设置、背景、自定义资料卡、逮捕、抓包状态）、score、stamp、vlive）：xFamily + xDeps + newXFamily，执行器为方法
+├── *_family.go                   # 命令族（alias、card、costume、education、gacha、inventory、misc、moderation、music（含 chart.go 谱面预览）、mysekai（mysekai_family.go 与 mysekai.go、mysekai_convert.go、mysekai_housing.go、profile_info_panel.go 的执行器：烤森各指令、合成表、家园评比、个人信息面板与 Suite 信息面板，两者互相分发；mysekai_data.go 为该族私有的 mysekaiData，解析烤森渲染上下文；`Runtime.RenderMySekaiMap` 供生日监听渲染地图）、profile（profile_family.go 与 profile_settings.go、profile_bg.go、profile_custom_profile_card.go、arrest.go 的执行器：资料卡、绑定、设置、背景、自定义资料卡、逮捕、抓包状态）、score、sk（sk_family.go 与 sk.go 的冲榜执行器）、stamp、vlive；deck、event 与 event_planner 见下）：xFamily + xDeps + newXFamily，执行器为方法
 ├── context.go                    # Event, Context 接口, HandlerContext
 ├── runtime.go                    # 运行时装配
 ├── messages.go                   # 消息构建辅助
 ├── helpers.go                    # 工具函数
-├── deck.go ... sk.go             # 其余功能命令，尚未拆成命令族（解析 + 执行一体化）
+├── deck.go / event.go / event_planner.go # 组卡、活动与活动规划的命令与执行器（deck_family.go、event_family.go、event_planner_family.go；event 族持有 event_planner 族并向其分发）
 ├── deck_*.go                     # 组卡相关（builder, config, extractor, helpers, types 等）
 ├── sk_*.go                       # 冲榜相关（params, parse）
 ├── score_*.go                    # 分数相关（board_params 等）

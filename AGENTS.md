@@ -68,7 +68,7 @@ Haruki-Cloud/
 │   └── trust/              # GET /api/v3/trust/keyset (serves the offline-signed keyset)
 │
 ├── internal/
-│   ├── archtest/           # layering guard test over the `go list` import graph + pinned import aliases (§3 Layering rules)
+│   ├── archtest/           # layering guard test over the `go list` import graph + pinned import aliases + handler wiring (§3 Layering rules)
 │   ├── cachepersist/       # bounded background writer for rebuildable cache snapshots
 │   ├── cluster/            # read-only write guard (EnsureWritable/ErrReadOnly); node.read_only is read once in internal/server and injected
 │   ├── commandregistry/    # command trie + bot routes as a Registry value (no package-level state)
@@ -177,8 +177,11 @@ Redis client, and runtime config.
   `App` fields or call setters on its controllers after `New` returns, and do
   not rebind dependencies per request (`Runtime.NewRequestContext` only
   rebinds the asset helper and music controller to the request context).
-- Handlers receive an `*App` (typically as `rc.App`) and must access shared
-  dependencies via fields on it. **Do not introduce package-level singletons.**
+- Handlers never see the `App`: `handler.NewRuntime(app)`
+  (`internal/pjsk/handler/wire.go`) copies its dependencies once into the
+  Runtime's request services and command families, and request code reaches
+  them through `rc.svc()`, `rc.Assets()` / `rc.Music()` and its family's
+  fields. **Do not introduce package-level singletons.**
 - Only the bootstrap (`internal/server`) and the `api/` auth/secret helpers
   (session and credential signing tokens, AuthV3 session TTL, internal API
   authorization in `api/helper.go`, plus that file's default public cache
@@ -202,7 +205,7 @@ Redis client, and runtime config.
   `App.ProviderForRegion` / `App.RegionProvider` (strict, never another
   region) / `App.OrderedProviders` (in request services, the matching
   `provider.RegionSet` methods) and the `render/provider` interfaces, and
-  rendering goes through a controller (`rc.App.<Controller>.WithContext(ctx)`).
+  rendering goes through the family's controller (`.WithContext(ctx)`).
 - Tests can construct `&renderapp.App{...}` literals and only set the fields
   they need; the unset clients are nil-safe.
 
@@ -227,8 +230,8 @@ Current exceptions: `internal/server` -> `api/**` (prod and test; the
 bootstrap mounts the api route groups), and these test-only `enttest`
 fixture edges: `internal/pjsk/handler`, `internal/pjsk/requestbuilder` ->
 `database/sekai/**` (in-memory masterdata behind the DB provider) and
-`database/pjsk/enttest` (in-memory pjsk DB behind `App.PJSK`, the binding
-service and the alias service), plus `internal/pjsk/handler` ->
+`database/pjsk/enttest` (in-memory pjsk DB behind the binding service, the
+user settings store and the alias service), plus `internal/pjsk/handler` ->
 `database/users/enttest` (in-memory users DB behind the identity resolver and
 the ban service). Non-test code in those two packages imports no
 `database/*` package. Fix a new violation by moving the code to the right
@@ -237,6 +240,15 @@ layer, not by widening the allowlist.
 The same package also runs `TestPinnedImportAliases`: it parses the imports
 of every hand-written `.go` file (generated files are skipped) and fails when
 `internal/pjsk/sekai` is imported under any name other than `sekaiapi`.
+
+`wiring_test.go` guards the handler wiring: among the non-test,
+hand-written files of `internal/pjsk/handler` and
+`internal/pjsk/requestbuilder`, only the allowlisted `handler/wire.go` may
+import `internal/pjsk/render/app` (a stale entry or an empty scan fails),
+and inside `wire.go` a `renderapp`-qualified identifier may appear only in
+`NewRuntime`'s parameter list and its local expressions, never in a struct
+field, a result type, a func literal signature, a package-level declaration
+or another function.
 
 ### Sekai / Toolbox / Tracker clients
 

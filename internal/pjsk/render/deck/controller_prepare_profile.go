@@ -13,7 +13,7 @@ import (
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	"haruki-cloud/internal/pjsk/render/snapshot"
-	"haruki-cloud/internal/pjsk/sekai"
+	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/utils/usererror"
 )
 
@@ -459,7 +459,7 @@ func upsertMaxProfileProfileHonor(items []snapshot.RawUserProfileHonor, honorID 
 	return result
 }
 
-func publicProfileCurrentDeck(resp *sekai.GetAnotherProfileResponse) *snapshot.RawUserDeck {
+func publicProfileCurrentDeck(resp *sekaiapi.GetAnotherProfileResponse) *snapshot.RawUserDeck {
 	if resp == nil {
 		return nil
 	}

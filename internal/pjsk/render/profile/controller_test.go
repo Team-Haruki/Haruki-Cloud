@@ -13,7 +13,7 @@ import (
 	"haruki-cloud/internal/pjsk/render/assets"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	"haruki-cloud/internal/pjsk/render/snapshot"
-	"haruki-cloud/internal/pjsk/sekai"
+	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 )
 
 type profileContextKey string
@@ -147,17 +147,17 @@ func TestBuildProfileRequestFromAPIUsesRequestedRegionAssetPaths(t *testing.T) {
 		honorGroups: source.honorGroups,
 	})
 
-	resp := &sekai.GetAnotherProfileResponse{
-		User:        sekai.AnotherUser{UserID: 12345, Name: "CN User", Rank: 100},
-		UserProfile: sekai.UserProfile{ProfileImageType: "default"},
-		UserDeck:    sekai.UserDeck{DeckID: 1, Leader: 1001, Member1: 1001},
-		UserCards: []sekai.AnotherUserCard{
+	resp := &sekaiapi.GetAnotherProfileResponse{
+		User:        sekaiapi.AnotherUser{UserID: 12345, Name: "CN User", Rank: 100},
+		UserProfile: sekaiapi.UserProfile{ProfileImageType: "default"},
+		UserDeck:    sekaiapi.UserDeck{DeckID: 1, Leader: 1001, Member1: 1001},
+		UserCards: []sekaiapi.AnotherUserCard{
 			{CardID: 1001, Level: 60, MasterRank: 5, SpecialTrainingStatus: "done", DefaultImage: "special_training"},
 		},
-		UserProfileHonors: []sekai.UserProfileHonor{
+		UserProfileHonors: []sekaiapi.UserProfileHonor{
 			{Seq: 1, ProfileHonorType: "normal", HonorID: 10052, HonorLevel: 1},
 		},
-		UserHonors: []sekai.UserHonor{
+		UserHonors: []sekaiapi.UserHonor{
 			{HonorID: 10052, Level: 1},
 		},
 	}
@@ -201,14 +201,14 @@ func TestBuildProfileRequestFromAPIFollowsLeaderCardInsteadOfCustomProfileImage(
 
 	controller := NewController(source, nil, assets.NewAssetHelper("", nil), nil)
 
-	resp := &sekai.GetAnotherProfileResponse{
-		User: sekai.AnotherUser{UserID: 12345, Name: "Miku User", Rank: 100},
-		UserProfile: sekai.UserProfile{
+	resp := &sekaiapi.GetAnotherProfileResponse{
+		User: sekaiapi.AnotherUser{UserID: 12345, Name: "Miku User", Rank: 100},
+		UserProfile: sekaiapi.UserProfile{
 			ProfileImageType: "normal",
 			ProfileImageID:   1002,
 		},
-		UserDeck: sekai.UserDeck{DeckID: 1, Leader: 1001, Member1: 1001},
-		UserCards: []sekai.AnotherUserCard{
+		UserDeck: sekaiapi.UserDeck{DeckID: 1, Leader: 1001, Member1: 1001},
+		UserCards: []sekaiapi.AnotherUserCard{
 			{CardID: 1001, Level: 60, MasterRank: 5, SpecialTrainingStatus: "done", DefaultImage: "special_training"},
 			{CardID: 1002, Level: 50, MasterRank: 0, SpecialTrainingStatus: "done", DefaultImage: "special_training"},
 		},
@@ -235,10 +235,10 @@ func TestBuildProfileRequestFromAPIIncludesMultiLiveTopScoreCounts(t *testing.T)
 
 	controller := NewController(source, nil, assets.NewAssetHelper("", nil), nil)
 
-	resp := &sekai.GetAnotherProfileResponse{
-		User:        sekai.AnotherUser{UserID: 12345, Name: "Multi User", Rank: 100},
-		UserProfile: sekai.UserProfile{ProfileImageType: "default"},
-		UserMultiLiveTopScoreCount: sekai.AnotherUserMultiLiveTopScoreCount{
+	resp := &sekaiapi.GetAnotherProfileResponse{
+		User:        sekaiapi.AnotherUser{UserID: 12345, Name: "Multi User", Rank: 100},
+		UserProfile: sekaiapi.UserProfile{ProfileImageType: "default"},
+		UserMultiLiveTopScoreCount: sekaiapi.AnotherUserMultiLiveTopScoreCount{
 			MVP:       12,
 			SuperStar: 34,
 		},
@@ -272,11 +272,11 @@ func TestBuildProfileRequestFromAPIUsesCurrentCardDisplayState(t *testing.T) {
 	}
 
 	controller := NewController(source, nil, assets.NewAssetHelper("", nil), nil)
-	resp := &sekai.GetAnotherProfileResponse{
-		User:        sekai.AnotherUser{UserID: 12345, Name: "Before Art User", Rank: 100},
-		UserProfile: sekai.UserProfile{ProfileImageType: "leader"},
-		UserDeck:    sekai.UserDeck{DeckID: 1, Leader: 1001, Member1: 1001},
-		UserCards: []sekai.AnotherUserCard{
+	resp := &sekaiapi.GetAnotherProfileResponse{
+		User:        sekaiapi.AnotherUser{UserID: 12345, Name: "Before Art User", Rank: 100},
+		UserProfile: sekaiapi.UserProfile{ProfileImageType: "leader"},
+		UserDeck:    sekaiapi.UserDeck{DeckID: 1, Leader: 1001, Member1: 1001},
+		UserCards: []sekaiapi.AnotherUserCard{
 			{CardID: 1001, Level: 60, MasterRank: 5, SpecialTrainingStatus: "done", DefaultImage: "normal"},
 		},
 	}
@@ -323,20 +323,20 @@ func TestBuildProfileRequestFromAPIUsesActualFcApCountsForHonorBadges(t *testing
 	}
 
 	controller := NewController(source, nil, assets.NewAssetHelper("", nil), nil)
-	resp := &sekai.GetAnotherProfileResponse{
-		User:        sekai.AnotherUser{UserID: 12345, Name: "Honor User", Rank: 100},
-		UserProfile: sekai.UserProfile{ProfileImageType: "default"},
-		UserDeck:    sekai.UserDeck{DeckID: 1, Leader: 1001, Member1: 1001},
-		UserCards: []sekai.AnotherUserCard{
+	resp := &sekaiapi.GetAnotherProfileResponse{
+		User:        sekaiapi.AnotherUser{UserID: 12345, Name: "Honor User", Rank: 100},
+		UserProfile: sekaiapi.UserProfile{ProfileImageType: "default"},
+		UserDeck:    sekaiapi.UserDeck{DeckID: 1, Leader: 1001, Member1: 1001},
+		UserCards: []sekaiapi.AnotherUserCard{
 			{CardID: 1001, Level: 60, MasterRank: 5, SpecialTrainingStatus: "done", DefaultImage: "special_training"},
 		},
-		UserProfileHonors: []sekai.UserProfileHonor{
+		UserProfileHonors: []sekaiapi.UserProfileHonor{
 			{Seq: 1, ProfileHonorType: "normal", HonorID: 3013, HonorLevel: 20},
 		},
-		UserHonors: []sekai.UserHonor{
+		UserHonors: []sekaiapi.UserHonor{
 			{HonorID: 3013, Level: 20},
 		},
-		UserMusicDifficultyClearCount: []sekai.AnotherUserMusicDifficultyClearCount{
+		UserMusicDifficultyClearCount: []sekaiapi.AnotherUserMusicDifficultyClearCount{
 			{MusicDifficultyType: "master", LiveClear: 30, FullCombo: 15, AllPerfect: 2},
 		},
 	}
@@ -376,11 +376,11 @@ func TestBuildProfileRequestFromAPIFallsBackToJPCardMetadataForNonJPProfileCards
 	controller := NewController(jpSource, nil, assets.NewAssetHelper("", nil), nil)
 	controller.RegisterSource(twSource)
 
-	resp := &sekai.GetAnotherProfileResponse{
-		User:        sekai.AnotherUser{UserID: 12345, Name: "TW User", Rank: 100},
-		UserProfile: sekai.UserProfile{ProfileImageType: "leader"},
-		UserDeck:    sekai.UserDeck{DeckID: 4, Leader: 764, Member1: 764, Member2: 585},
-		UserCards: []sekai.AnotherUserCard{
+	resp := &sekaiapi.GetAnotherProfileResponse{
+		User:        sekaiapi.AnotherUser{UserID: 12345, Name: "TW User", Rank: 100},
+		UserProfile: sekaiapi.UserProfile{ProfileImageType: "leader"},
+		UserDeck:    sekaiapi.UserDeck{DeckID: 4, Leader: 764, Member1: 764, Member2: 585},
+		UserCards: []sekaiapi.AnotherUserCard{
 			{CardID: 764, Level: 60, MasterRank: 5, SpecialTrainingStatus: "done", DefaultImage: "special_training"},
 			{CardID: 585, Level: 60, MasterRank: 5, SpecialTrainingStatus: "done", DefaultImage: "special_training"},
 		},
@@ -469,11 +469,11 @@ func TestBuildProfileRequestFromAPIWithSnapshotUsesUserFrames(t *testing.T) {
 		},
 	}
 
-	resp := &sekai.GetAnotherProfileResponse{
-		User:        sekai.AnotherUser{UserID: 12345, Name: "Frame User", Rank: 100},
-		UserProfile: sekai.UserProfile{ProfileImageType: "default"},
-		UserDeck:    sekai.UserDeck{DeckID: 1, Leader: 1001, Member1: 1001},
-		UserCards: []sekai.AnotherUserCard{
+	resp := &sekaiapi.GetAnotherProfileResponse{
+		User:        sekaiapi.AnotherUser{UserID: 12345, Name: "Frame User", Rank: 100},
+		UserProfile: sekaiapi.UserProfile{ProfileImageType: "default"},
+		UserDeck:    sekaiapi.UserDeck{DeckID: 1, Leader: 1001, Member1: 1001},
+		UserCards: []sekaiapi.AnotherUserCard{
 			{CardID: 1001, Level: 60, MasterRank: 5, SpecialTrainingStatus: "done", DefaultImage: "special_training"},
 		},
 	}
@@ -566,11 +566,11 @@ func TestBuildDetailedProfileCardFromAPIWithSnapshotInheritsSnapshotMetadata(t *
 		},
 	}
 
-	resp := &sekai.GetAnotherProfileResponse{
-		User:        sekai.AnotherUser{UserID: 12345, Name: "API User", Rank: 100},
-		UserProfile: sekai.UserProfile{ProfileImageType: "default"},
-		UserDeck:    sekai.UserDeck{DeckID: 1, Leader: 1001, Member1: 1001},
-		UserCards: []sekai.AnotherUserCard{
+	resp := &sekaiapi.GetAnotherProfileResponse{
+		User:        sekaiapi.AnotherUser{UserID: 12345, Name: "API User", Rank: 100},
+		UserProfile: sekaiapi.UserProfile{ProfileImageType: "default"},
+		UserDeck:    sekaiapi.UserDeck{DeckID: 1, Leader: 1001, Member1: 1001},
+		UserCards: []sekaiapi.AnotherUserCard{
 			{CardID: 1001, Level: 60, MasterRank: 5, SpecialTrainingStatus: "done", DefaultImage: "special_training"},
 		},
 	}
@@ -641,11 +641,11 @@ func TestBuildProfileCardFromAPIWithSnapshotInheritsSnapshotDataSources(t *testi
 		},
 	}
 
-	resp := &sekai.GetAnotherProfileResponse{
-		User:        sekai.AnotherUser{UserID: 12345, Name: "API User", Rank: 100},
-		UserProfile: sekai.UserProfile{ProfileImageType: "default"},
-		UserDeck:    sekai.UserDeck{DeckID: 1, Leader: 1001, Member1: 1001},
-		UserCards: []sekai.AnotherUserCard{
+	resp := &sekaiapi.GetAnotherProfileResponse{
+		User:        sekaiapi.AnotherUser{UserID: 12345, Name: "API User", Rank: 100},
+		UserProfile: sekaiapi.UserProfile{ProfileImageType: "default"},
+		UserDeck:    sekaiapi.UserDeck{DeckID: 1, Leader: 1001, Member1: 1001},
+		UserCards: []sekaiapi.AnotherUserCard{
 			{CardID: 1001, Level: 60, MasterRank: 5, SpecialTrainingStatus: "done", DefaultImage: "special_training"},
 		},
 	}
@@ -708,14 +708,14 @@ func TestBuildProfileRequestFromAPIWithSnapshotKeepsAPILeaderDisplayState(t *tes
 		},
 	}
 
-	resp := &sekai.GetAnotherProfileResponse{
-		User: sekai.AnotherUser{UserID: 12345, Name: "Snapshot Leader", Rank: 100},
-		UserProfile: sekai.UserProfile{
+	resp := &sekaiapi.GetAnotherProfileResponse{
+		User: sekaiapi.AnotherUser{UserID: 12345, Name: "Snapshot Leader", Rank: 100},
+		UserProfile: sekaiapi.UserProfile{
 			ProfileImageType: "normal",
 			ProfileImageID:   1002,
 		},
-		UserDeck: sekai.UserDeck{DeckID: 1, Leader: 1001, Member1: 1001},
-		UserCards: []sekai.AnotherUserCard{
+		UserDeck: sekaiapi.UserDeck{DeckID: 1, Leader: 1001, Member1: 1001},
+		UserCards: []sekaiapi.AnotherUserCard{
 			{CardID: 1001, Level: 60, MasterRank: 5, SpecialTrainingStatus: "done", DefaultImage: "special_training"},
 			{CardID: 1002, Level: 60, MasterRank: 5, SpecialTrainingStatus: "done", DefaultImage: "special_training"},
 		},
@@ -762,10 +762,10 @@ func TestBuildProfileRequestFromAPIWithSnapshotFallsBackToSnapshotDeckWhenAPIDec
 		},
 	}
 
-	resp := &sekai.GetAnotherProfileResponse{
-		User:        sekai.AnotherUser{UserID: 12345, Name: "Snapshot Fallback", Rank: 100},
-		UserProfile: sekai.UserProfile{ProfileImageType: "default"},
-		UserDeck:    sekai.UserDeck{},
+	resp := &sekaiapi.GetAnotherProfileResponse{
+		User:        sekaiapi.AnotherUser{UserID: 12345, Name: "Snapshot Fallback", Rank: 100},
+		UserProfile: sekaiapi.UserProfile{ProfileImageType: "default"},
+		UserDeck:    sekaiapi.UserDeck{},
 	}
 
 	payload, err := controller.BuildProfileRequestFromAPIWithSnapshot(Query{Region: "jp", Visible: true}, resp, snap)
@@ -811,10 +811,10 @@ func TestBuildProfileRequestFromAPIWithSnapshotUsesSnapshotLeaderArtWhenAPICardS
 		},
 	}
 
-	resp := &sekai.GetAnotherProfileResponse{
-		User:        sekai.AnotherUser{UserID: 12345, Name: "Leader Art Fallback", Rank: 100},
-		UserProfile: sekai.UserProfile{ProfileImageType: "default"},
-		UserDeck:    sekai.UserDeck{DeckID: 1, Leader: 1001, Member1: 1001},
+	resp := &sekaiapi.GetAnotherProfileResponse{
+		User:        sekaiapi.AnotherUser{UserID: 12345, Name: "Leader Art Fallback", Rank: 100},
+		UserProfile: sekaiapi.UserProfile{ProfileImageType: "default"},
+		UserDeck:    sekaiapi.UserDeck{DeckID: 1, Leader: 1001, Member1: 1001},
 	}
 
 	payload, err := controller.BuildProfileRequestFromAPIWithSnapshot(Query{Region: "jp", Visible: true}, resp, snap)
@@ -850,11 +850,11 @@ func TestControllerWithContextClonesProfileSource(t *testing.T) {
 	}
 
 	controller := NewController(source, nil, assets.NewAssetHelper("", nil), nil)
-	resp := &sekai.GetAnotherProfileResponse{
-		User:        sekai.AnotherUser{UserID: 12345, Name: "Ctx User", Rank: 100},
-		UserProfile: sekai.UserProfile{ProfileImageType: "default"},
-		UserDeck:    sekai.UserDeck{DeckID: 1, Leader: 1001, Member1: 1001},
-		UserCards: []sekai.AnotherUserCard{
+	resp := &sekaiapi.GetAnotherProfileResponse{
+		User:        sekaiapi.AnotherUser{UserID: 12345, Name: "Ctx User", Rank: 100},
+		UserProfile: sekaiapi.UserProfile{ProfileImageType: "default"},
+		UserDeck:    sekaiapi.UserDeck{DeckID: 1, Leader: 1001, Member1: 1001},
+		UserCards: []sekaiapi.AnotherUserCard{
 			{CardID: 1001, Level: 60, MasterRank: 5, SpecialTrainingStatus: "done", DefaultImage: "special_training"},
 		},
 	}

@@ -3,7 +3,7 @@ package profile
 import (
 	"haruki-cloud/config"
 	renderregion "haruki-cloud/internal/pjsk/region"
-	"haruki-cloud/internal/pjsk/sekai"
+	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"testing"
 )
 
@@ -35,7 +35,7 @@ func TestProfileBuildersUseActualAccountInsteadOfQueryUID(t *testing.T) {
 	p := config.PlayerFrameParts{Base: "static_images/base.png", CenterTop: "static_images/ct.png", LeftTop: "static_images/lt.png", RightTop: "static_images/rt.png", LeftBottom: "static_images/lb.png", RightBottom: "static_images/rb.png"}
 	c.SetFrameOverrides([]config.PlayerFrameOverride{{Server: "cn", UserID: "12345", Horizontal: p}})
 	query := Query{UserID: "99999", Region: "cn", Visible: true}
-	resp := &sekai.GetAnotherProfileResponse{User: sekai.AnotherUser{UserID: 12345, Name: "test"}}
+	resp := &sekaiapi.GetAnotherProfileResponse{User: sekaiapi.AnotherUser{UserID: 12345, Name: "test"}}
 	full, err := c.BuildProfileRequestFromAPI(query, resp, nil)
 	if err != nil {
 		t.Fatal(err)

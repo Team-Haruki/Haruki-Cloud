@@ -26,7 +26,7 @@ import (
 	"haruki-cloud/internal/pjsk/render/assets"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	"haruki-cloud/internal/pjsk/render/snapshot"
-	"haruki-cloud/internal/pjsk/sekai"
+	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/internal/testutil"
 
 	"github.com/klauspost/compress/zstd"
@@ -2154,8 +2154,8 @@ func TestBuildAutoRecommendRequestEventCurrentDeckPrefersPublicProfileDeck(t *te
 		EventID:        new(7),
 		UseCurrentDeck: true,
 		Algorithm:      "ga",
-		PublicProfileResp: &sekai.GetAnotherProfileResponse{
-			UserDeck: sekai.UserDeck{
+		PublicProfileResp: &sekaiapi.GetAnotherProfileResponse{
+			UserDeck: sekaiapi.UserDeck{
 				DeckID:    99,
 				Leader:    1001,
 				SubLeader: 1002,

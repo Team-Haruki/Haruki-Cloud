@@ -15,7 +15,7 @@ import (
 	renderhonor "haruki-cloud/internal/pjsk/render/honor"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	"haruki-cloud/internal/pjsk/render/snapshot"
-	"haruki-cloud/internal/pjsk/sekai"
+	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 )
 
 func resolveProfileBGSettings(settings *drawing.ProfileBgSettings) *drawing.ProfileBgSettings {
@@ -37,7 +37,7 @@ func applyProfileBGVerticalOverride(settings *drawing.ProfileBgSettings, overrid
 	return resolved
 }
 
-func buildAPIUserCardEntries(cards []sekai.AnotherUserCard, deck sekai.UserDeck) []any {
+func buildAPIUserCardEntries(cards []sekaiapi.AnotherUserCard, deck sekaiapi.UserDeck) []any {
 	entries := make([]any, 0, len(cards))
 	seen := make(map[int]struct{}, len(cards))
 	for _, card := range cards {

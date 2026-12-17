@@ -28,7 +28,7 @@ import (
 	pjskalias "haruki-cloud/internal/pjsk/alias"
 	"haruki-cloud/internal/pjsk/drawing"
 	"haruki-cloud/internal/pjsk/meta"
-	sekaiAPI "haruki-cloud/internal/pjsk/sekai"
+	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/internal/pjsk/subscription"
 	"haruki-cloud/internal/realtime"
 	"haruki-cloud/internal/storage"
@@ -71,7 +71,7 @@ type sekaiRuntimeServices struct {
 // newSekaiRuntimeServices builds the single alias service of the process and,
 // with the users database, the identity resolver and binding service. Without
 // the PJSK database there are none.
-func newSekaiRuntimeServices(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Client, deps renderRuntimeServices, sekaiAPIClient *sekaiAPI.HarukiSekaiAPIClient, toolboxClient *sekaiAPI.HarukiToolboxClient, stores storage.Set) sekaiRuntimeServices {
+func newSekaiRuntimeServices(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Client, deps renderRuntimeServices, sekaiAPIClient *sekaiapi.HarukiSekaiAPIClient, toolboxClient *sekaiapi.HarukiToolboxClient, stores storage.Set) sekaiRuntimeServices {
 	var services sekaiRuntimeServices
 	if pjskClient == nil {
 		return services
@@ -154,9 +154,9 @@ func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logge
 	metaLoader.PublishStatus()
 	mainLogger.Info("music meta loader started", "refresh_interval", metaRefreshInterval, "has_output_dir", strings.TrimSpace(metaOutputDir) != "", "persisted", cacheTargets.musicMeta != nil, "source", strings.TrimSpace(metaSource), "has_base_url", strings.TrimSpace(metaBaseURL) != "")
 
-	sekaiAPIClient := sekaiAPI.NewSekaiAPIClient(&harukiConfig.Cfg.SekaiAPI)
-	toolboxClient := sekaiAPI.NewToolboxClient(&harukiConfig.Cfg.Toolbox)
-	trackerClient := sekaiAPI.NewTrackerClient(&harukiConfig.Cfg.Tracker)
+	sekaiAPIClient := sekaiapi.NewSekaiAPIClient(&harukiConfig.Cfg.SekaiAPI)
+	toolboxClient := sekaiapi.NewToolboxClient(&harukiConfig.Cfg.Toolbox)
+	trackerClient := sekaiapi.NewTrackerClient(&harukiConfig.Cfg.Tracker)
 
 	imageHosts, assetHosts, err := buildRenderHosts(harukiConfig.Cfg.PJSKRender, mainLogger)
 	if errors.Is(err, errAssetHostsRequired) {

@@ -68,7 +68,7 @@ Haruki-Cloud/
 │   └── trust/              # GET /api/v3/trust/keyset (serves the offline-signed keyset)
 │
 ├── internal/
-│   ├── archtest/           # layering guard test over the `go list` import graph (§3 Layering rules)
+│   ├── archtest/           # layering guard test over the `go list` import graph + pinned import aliases (§3 Layering rules)
 │   ├── cachepersist/       # bounded background writer for rebuildable cache snapshots
 │   ├── cluster/            # read-only write guard (EnsureWritable/ErrReadOnly); node.read_only is read once in internal/server and injected
 │   ├── commandregistry/    # command trie + bot routes as a Registry value (no package-level state)
@@ -226,6 +226,10 @@ bootstrap mounts the api route groups) and `internal/pjsk/handler`,
 `internal/pjsk/requestbuilder` -> `database/sekai/**` (test only; `enttest`
 fixtures back the DB provider). Fix a new violation by moving the code to the
 right layer, not by widening the allowlist.
+
+The same package also runs `TestPinnedImportAliases`: it parses the imports
+of every hand-written `.go` file (generated files are skipped) and fails when
+`internal/pjsk/sekai` is imported under any name other than `sekaiapi`.
 
 ### Sekai / Toolbox / Tracker clients
 

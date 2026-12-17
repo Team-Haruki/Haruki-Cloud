@@ -178,6 +178,8 @@ Haruki-Cloud/
 
 不再被任何导入使用的例外也会让测试失败，需要同步删除。`ent/` schema 与 `database/` 不得 import 应用包的更严格约束由 `ent/persistence_layering_test.go` 检查。
 
+同包的 `TestPinnedImportAliases` 用 `go/parser` 解析模块内全部手写 `.go` 文件（跳过生成文件）的 import，`internal/pjsk/sekai` 只要不是以 `sekaiapi` 别名导入（含不写别名）即失败。
+
 ---
 
 ## 3. 配置系统

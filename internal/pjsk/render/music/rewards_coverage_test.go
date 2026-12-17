@@ -14,7 +14,7 @@ import (
 	"haruki-cloud/internal/pjsk/render/assets"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	"haruki-cloud/internal/pjsk/render/snapshot"
-	"haruki-cloud/internal/pjsk/sekai"
+	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/internal/testutil"
 )
 
@@ -98,9 +98,9 @@ func TestBuildMusicRewardsBasicEstimateCoversEligibilityAndClamping(t *testing.T
 	controller, _ := buildRewardsCoverageController(t)
 	payload, err := controller.BuildMusicRewardsBasicEstimateRequest(
 		RewardsBasicQuery{Region: "jp"},
-		[]sekai.AnotherUserMusicDifficultyClearCount{
-			{MusicDifficultyType: sekai.MusicDifficultyHard, LiveClear: 99, FullCombo: 1},
-			{MusicDifficultyType: sekai.MusicDifficultyAppend, FullCombo: 99},
+		[]sekaiapi.AnotherUserMusicDifficultyClearCount{
+			{MusicDifficultyType: sekaiapi.MusicDifficultyHard, LiveClear: 99, FullCombo: 1},
+			{MusicDifficultyType: sekaiapi.MusicDifficultyAppend, FullCombo: 99},
 			{MusicDifficultyType: "  ", LiveClear: 99, FullCombo: 99},
 		},
 		"Suite unavailable",
@@ -120,7 +120,7 @@ func TestBuildMusicRewardsBasicEstimateCoversEligibilityAndClamping(t *testing.T
 
 	defaultMessage, err := controller.BuildMusicRewardsBasicEstimateRequest(
 		RewardsBasicQuery{Region: "jp"},
-		[]sekai.AnotherUserMusicDifficultyClearCount{{MusicDifficultyType: sekai.MusicDifficultyAppend, FullCombo: -2}},
+		[]sekaiapi.AnotherUserMusicDifficultyClearCount{{MusicDifficultyType: sekaiapi.MusicDifficultyAppend, FullCombo: -2}},
 		"",
 	)
 	testutil.Require(t, !(err != nil), "default-message estimate error = %v", err)

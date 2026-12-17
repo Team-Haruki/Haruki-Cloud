@@ -16,7 +16,7 @@ import (
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	"haruki-cloud/internal/pjsk/render/provider"
 	"haruki-cloud/internal/pjsk/render/snapshot"
-	"haruki-cloud/internal/pjsk/sekai"
+	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/internal/testutil"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -33,10 +33,10 @@ func minimalProfileController(drawingClient *drawing.HarukiDrawingClient) *Contr
 	}, drawingClient, assets.NewAssetHelper("", nil), nil)
 }
 
-func minimalProfileResponse() *sekai.GetAnotherProfileResponse {
-	return &sekai.GetAnotherProfileResponse{
-		User:        sekai.AnotherUser{UserID: 42, Name: "Coverage User", Rank: 88},
-		UserProfile: sekai.UserProfile{Word: "hello"},
+func minimalProfileResponse() *sekaiapi.GetAnotherProfileResponse {
+	return &sekaiapi.GetAnotherProfileResponse{
+		User:        sekaiapi.AnotherUser{UserID: 42, Name: "Coverage User", Rank: 88},
+		UserProfile: sekaiapi.UserProfile{Word: "hello"},
 	}
 }
 
@@ -221,14 +221,14 @@ func TestProfileAggregationHelperBranches(t *testing.T) {
 	testutil.RequireArgs(t, !(buildSoloLive(nil, nil) != nil), "empty solo-live results returned a rank")
 	{
 
-		got := adaptAPIChallengeLiveResult(sekai.UserChallengeLiveSoloResult{CharacterID: 2, HighScore: 40})
+		got := adaptAPIChallengeLiveResult(sekaiapi.UserChallengeLiveSoloResult{CharacterID: 2, HighScore: 40})
 		{
 			testutil.Require(t, !(len(got) != 1), "adapted solo-live result = %#v", got)
 			testutil.Require(t, !(got[0].HighScore != 40), "adapted solo-live result = %#v", got)
 		}
 	}
 
-	stages := adaptAPIChallengeLiveStages([]sekai.AnotherUserChallengeLiveSoloStage{{CharacterID: 2, Rank: 7}})
+	stages := adaptAPIChallengeLiveStages([]sekaiapi.AnotherUserChallengeLiveSoloStage{{CharacterID: 2, Rank: 7}})
 	{
 		testutil.Require(t, !(len(stages) != 1), "adapted solo-live stages = %#v", stages)
 		testutil.Require(t, !(stages[0].Rank != 7), "adapted solo-live stages = %#v", stages)
@@ -243,11 +243,11 @@ func TestProfileAggregationHelperBranches(t *testing.T) {
 		}
 	}
 
-	entries := buildAPIUserCardEntries([]sekai.AnotherUserCard{
+	entries := buildAPIUserCardEntries([]sekaiapi.AnotherUserCard{
 		{},
 		{CardID: 8, Level: 1},
 		{CardID: 8, Level: 2},
-	}, sekai.UserDeck{})
+	}, sekaiapi.UserDeck{})
 	testutil.Require(t, !(len(entries) != 1), "deduplicated API card entries = %#v", entries)
 	{
 
@@ -259,7 +259,7 @@ func TestProfileAggregationHelperBranches(t *testing.T) {
 	}
 	{
 
-		chars := adaptAPICharacters([]sekai.AnotherUserCharacter{{CharacterID: 11, CharacterRank: 12}})
+		chars := adaptAPICharacters([]sekaiapi.AnotherUserCharacter{{CharacterID: 11, CharacterRank: 12}})
 		{
 			testutil.Require(t, !(len(chars) != 1), "adapted characters = %#v", chars)
 			testutil.Require(t, !(chars[0].CharacterRank != 12), "adapted characters = %#v", chars)

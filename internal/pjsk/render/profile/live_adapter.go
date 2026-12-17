@@ -5,14 +5,14 @@ import (
 	"strings"
 
 	"haruki-cloud/internal/pjsk/render/snapshot"
-	"haruki-cloud/internal/pjsk/sekai"
+	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 
 	json "haruki-cloud/internal/jsonutil"
 )
 
 // adaptAPICards converts GetAnotherProfileResponse card list to the raw type used by the
 // existing buildPCards helper.
-func adaptAPICards(cards []sekai.AnotherUserCard) []snapshot.RawUserCard {
+func adaptAPICards(cards []sekaiapi.AnotherUserCard) []snapshot.RawUserCard {
 	result := make([]snapshot.RawUserCard, len(cards))
 	for i, c := range cards {
 		result[i] = snapshot.RawUserCard{
@@ -28,7 +28,7 @@ func adaptAPICards(cards []sekai.AnotherUserCard) []snapshot.RawUserCard {
 
 // adaptAPIDeckAsList wraps the singular UserDeck from the API into the slice form
 // expected by buildPCards / findActiveDeck.
-func adaptAPIDeckAsList(deck sekai.UserDeck) []snapshot.RawUserDeck {
+func adaptAPIDeckAsList(deck sekaiapi.UserDeck) []snapshot.RawUserDeck {
 	return []snapshot.RawUserDeck{{
 		DeckID:  deck.DeckID,
 		Leader:  deck.Leader,
@@ -41,7 +41,7 @@ func adaptAPIDeckAsList(deck sekai.UserDeck) []snapshot.RawUserDeck {
 }
 
 // adaptAPIUserHonors converts the public UserHonor list to the raw type.
-func adaptAPIUserHonors(honors []sekai.UserHonor) []snapshot.RawUserHonor {
+func adaptAPIUserHonors(honors []sekaiapi.UserHonor) []snapshot.RawUserHonor {
 	result := make([]snapshot.RawUserHonor, len(honors))
 	for i, h := range honors {
 		result[i] = snapshot.RawUserHonor{
@@ -54,7 +54,7 @@ func adaptAPIUserHonors(honors []sekai.UserHonor) []snapshot.RawUserHonor {
 
 // adaptAPIProfileHonors converts the profile-slot honors to the raw type.
 // HonorId2 (dual bonds-honor fallback) is not present in the API response and defaults to 0.
-func adaptAPIProfileHonors(honors []sekai.UserProfileHonor) []snapshot.RawUserProfileHonor {
+func adaptAPIProfileHonors(honors []sekaiapi.UserProfileHonor) []snapshot.RawUserProfileHonor {
 	result := make([]snapshot.RawUserProfileHonor, len(honors))
 	for i, h := range honors {
 		result[i] = snapshot.RawUserProfileHonor{
@@ -72,7 +72,7 @@ func adaptAPIProfileHonors(honors []sekai.UserProfileHonor) []snapshot.RawUserPr
 }
 
 // adaptAPICharacters converts the public character rank list to the raw type.
-func adaptAPICharacters(chars []sekai.AnotherUserCharacter) []snapshot.RawUserCharacter {
+func adaptAPICharacters(chars []sekaiapi.AnotherUserCharacter) []snapshot.RawUserCharacter {
 	result := make([]snapshot.RawUserCharacter, len(chars))
 	for i, c := range chars {
 		result[i] = snapshot.RawUserCharacter{
@@ -85,7 +85,7 @@ func adaptAPICharacters(chars []sekai.AnotherUserCharacter) []snapshot.RawUserCh
 
 // adaptAPIMusicClearCount converts the aggregate clear counts to the raw type used by
 // buildMusicCounts.
-func adaptAPIMusicClearCount(counts []sekai.AnotherUserMusicDifficultyClearCount) []snapshot.RawMusicClear {
+func adaptAPIMusicClearCount(counts []sekaiapi.AnotherUserMusicDifficultyClearCount) []snapshot.RawMusicClear {
 	result := make([]snapshot.RawMusicClear, len(counts))
 	for i, c := range counts {
 		result[i] = snapshot.RawMusicClear{
@@ -100,7 +100,7 @@ func adaptAPIMusicClearCount(counts []sekai.AnotherUserMusicDifficultyClearCount
 
 // adaptAPIChallengeLiveResult wraps the singular best-character result into the slice
 // form expected by buildSoloLive.  Returns nil when CharacterID is 0 (no data).
-func adaptAPIChallengeLiveResult(result sekai.UserChallengeLiveSoloResult) []snapshot.RawChallengeLiveResult {
+func adaptAPIChallengeLiveResult(result sekaiapi.UserChallengeLiveSoloResult) []snapshot.RawChallengeLiveResult {
 	if result.CharacterID == 0 {
 		return nil
 	}
@@ -111,7 +111,7 @@ func adaptAPIChallengeLiveResult(result sekai.UserChallengeLiveSoloResult) []sna
 }
 
 // adaptAPIChallengeLiveStages converts Challenge Live stage rank entries to the raw type.
-func adaptAPIChallengeLiveStages(stages []sekai.AnotherUserChallengeLiveSoloStage) []snapshot.RawChallengeLiveStage {
+func adaptAPIChallengeLiveStages(stages []sekaiapi.AnotherUserChallengeLiveSoloStage) []snapshot.RawChallengeLiveStage {
 	result := make([]snapshot.RawChallengeLiveStage, len(stages))
 	for i, s := range stages {
 		result[i] = snapshot.RawChallengeLiveStage{
@@ -122,7 +122,7 @@ func adaptAPIChallengeLiveStages(stages []sekai.AnotherUserChallengeLiveSoloStag
 	return result
 }
 
-func adaptAPIMultiLiveTopScoreCount(count sekai.AnotherUserMultiLiveTopScoreCount) snapshot.RawUserMultiLiveTopScoreCount {
+func adaptAPIMultiLiveTopScoreCount(count sekaiapi.AnotherUserMultiLiveTopScoreCount) snapshot.RawUserMultiLiveTopScoreCount {
 	return snapshot.RawUserMultiLiveTopScoreCount{
 		MVP:       count.MVP,
 		SuperStar: count.SuperStar,
@@ -178,7 +178,7 @@ type profileRenderState struct {
 	detailedUserCards []any
 }
 
-func resolveProfileRenderState(resp *sekai.GetAnotherProfileResponse, snap snapshot.Snapshot) profileRenderState {
+func resolveProfileRenderState(resp *sekaiapi.GetAnotherProfileResponse, snap snapshot.Snapshot) profileRenderState {
 	state := profileRenderState{
 		leaderCardID:      resp.UserDeck.Leader,
 		leaderTrainedArt:  isAPICardTrainedArt(findAPIUserCard(resp.UserCards, resp.UserDeck.Leader)),
@@ -274,7 +274,7 @@ func buildSnapshotUserCardEntries(cards []snapshot.RawUserCard) []any {
 }
 
 // findAPIUserCard returns the first AnotherUserCard whose CardID matches, or nil.
-func findAPIUserCard(cards []sekai.AnotherUserCard, cardID int) *sekai.AnotherUserCard {
+func findAPIUserCard(cards []sekaiapi.AnotherUserCard, cardID int) *sekaiapi.AnotherUserCard {
 	for i := range cards {
 		if cards[i].CardID == cardID {
 			return &cards[i]
@@ -287,7 +287,7 @@ func findAPIUserCard(cards []sekai.AnotherUserCard, cardID int) *sekai.AnotherUs
 // after-training art. We intentionally key this off defaultImage only so the
 // avatar stays in sync with the actual selected art, rather than the unlock
 // state of the card.
-func isAPICardTrainedArt(card *sekai.AnotherUserCard) bool {
+func isAPICardTrainedArt(card *sekaiapi.AnotherUserCard) bool {
 	if card == nil {
 		return false
 	}

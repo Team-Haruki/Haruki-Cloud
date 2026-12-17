@@ -508,7 +508,7 @@ func (c *HarukiSekaiAPIClient) acquireTarget(tried []string) (upstream.TargetCon
 		}
 		finishQueue()
 		if err != nil {
-			return upstream.TargetConfig{}, nil, upstreamerr.Tag(upstreamerr.ServiceGameData, upstreamerr.KindUnavailable, "", fmt.Errorf("sekai api: upstream unavailable: %w", err))
+			return upstream.TargetConfig{}, nil, upstreamerr.Tag(upstreamerr.ServiceGameData, upstreamerr.KindUnavailable, "", fmt.Errorf("sekai api: upstream unavailable: %w", &requestNotSentError{err: err}))
 		}
 		return lease.Target, lease, nil
 	}

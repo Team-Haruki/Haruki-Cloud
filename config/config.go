@@ -1417,7 +1417,7 @@ type SekaiProfileCacheConfig struct {
 	// NotFoundTTL caches a 404 (no such player). Default 30m.
 	NotFoundTTL time.Duration `yaml:"not_found_ttl"`
 	// FailureTTL caches a transport failure, timeout or 5xx answer.
-	// Default 2m.
+	// Default 2m, capped at backend.api_cache_ttl.
 	FailureTTL time.Duration `yaml:"failure_ttl"`
 	// SoftDeadline is how long commands that can fall back to the suite
 	// snapshot wait for an uncached profile. Default 1.5s.

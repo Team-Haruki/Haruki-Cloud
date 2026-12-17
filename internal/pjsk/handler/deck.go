@@ -240,7 +240,7 @@ func (f *deckFamily) executeStandardDeck(rc *RequestContext, recommendType strin
 	mergeParams(rc.Cmd.Params, &q)
 	var targetParams deckUserTargetParams
 	mergeParams(rc.Cmd.Params, &targetParams)
-	detail, snapshot, region, publicResp, err := f.resolveRenderProfileSnapshotAndPublic(rc, targetParams.Selector)
+	detail, snapshot, region, publicResp, err := f.resolveRenderProfileSnapshotAndPublic(rc, targetParams.Selector, q.UseCurrentDeck)
 	if err != nil {
 		return nil, err
 	}
@@ -353,7 +353,10 @@ func hasExplicitMySekaiEventSelection(query deck.AutoQuery) bool {
 }
 
 func (f *deckFamily) applyMySekaiDeckProfile(rc *RequestContext, query *deck.AutoQuery, target ResolvedGameTarget, regionStr string, targetSnapshot rendersnapshot.Snapshot) {
-	resp := resolveDeckPublicProfileForTarget(rc, target, regionStr)
+	// The snapshot is already resolved, so the profile wait is alone on the
+	// critical path: it gets the soft deadline unless the current deck,
+	// which only the live profile has, is wanted.
+	resp := resolveDeckPublicProfileForTarget(rc, target, regionStr, profileWait{full: query.UseCurrentDeck})
 	if resp == nil {
 		return
 	}

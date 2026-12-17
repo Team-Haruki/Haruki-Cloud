@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"haruki-cloud/config"
+	"haruki-cloud/internal/core/upstream"
 	"haruki-cloud/internal/observability/commandtrace"
 )
 
@@ -73,7 +74,9 @@ func TestProfileCacheFailureIsCachedUntilFailureTTL(t *testing.T) {
 		}
 		profileOK(w, r)
 	})
-	cache := NewProfileCache(ProfileCacheConfig{TTL: time.Minute, FailureTTL: 80 * time.Millisecond})
+	cache := NewProfileCache(ProfileCacheConfig{TTL: 10 * time.Minute, FailureTTL: time.Minute})
+	clock := time.Now()
+	cache.now = func() time.Time { return clock }
 
 	_, firstErr := cache.GetUserProfile(context.Background(), client, "tw", "2002")
 	apiErr, ok := errors.AsType[*APIError](firstErr)
@@ -89,7 +92,11 @@ func TestProfileCacheFailureIsCachedUntilFailureTTL(t *testing.T) {
 	}
 
 	fail.Store(false)
-	time.Sleep(120 * time.Millisecond)
+	clock = clock.Add(59 * time.Second)
+	if _, err := cache.GetUserProfile(context.Background(), client, "tw", "2002"); err != firstErr {
+		t.Fatalf("lookup inside failure TTL error = %v, want the cached %v", err, firstErr)
+	}
+	clock = clock.Add(2 * time.Second)
 	resp, err := cache.GetUserProfile(context.Background(), client, "tw", "2002")
 	if err != nil || resp.User.Name != "fresh" {
 		t.Fatalf("lookup after failure TTL = %+v, %v; want a fresh fetch", resp, err)
@@ -100,7 +107,7 @@ func TestProfileCacheFailureIsCachedUntilFailureTTL(t *testing.T) {
 }
 
 func TestProfileCacheNegativeTTLClassification(t *testing.T) {
-	cache := NewProfileCache(ProfileCacheConfig{TTL: time.Minute})
+	cache := NewProfileCache(ProfileCacheConfig{TTL: 10 * time.Minute})
 	cases := []struct {
 		name string
 		err  error
@@ -120,9 +127,61 @@ func TestProfileCacheNegativeTTLClassification(t *testing.T) {
 			t.Errorf("%s: negativeTTL = %v, want %v", tc.name, got, tc.want)
 		}
 	}
-	disabled := NewProfileCache(ProfileCacheConfig{TTL: time.Minute, NotFoundTTL: -1, FailureTTL: -1})
+	disabled := NewProfileCache(ProfileCacheConfig{TTL: 10 * time.Minute, NotFoundTTL: -1, FailureTTL: -1})
 	if disabled.negativeTTL(ErrUserNotFound) != 0 || disabled.negativeTTL(ErrServerMaintenance) != 0 {
 		t.Fatal("negative TTLs < 0 must disable negative caching")
+	}
+}
+
+func TestProfileCacheQueueSaturationIsNotCached(t *testing.T) {
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		profileOK(w, r)
+	}))
+	t.Cleanup(server.Close)
+	client := NewSekaiAPIClient(&config.SekaiAPIConfig{Targets: []upstream.TargetConfig{
+		{Name: "only", BaseURL: server.URL, Concurrency: 1},
+	}})
+	// Hold the only slot so the lookup waits in the local queue until its
+	// deadline, as under a burst of commands.
+	lease, err := client.pool.Acquire(context.Background())
+	if err != nil {
+		t.Fatalf("acquire: %v", err)
+	}
+	defer lease.Release()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	_, queueErr := client.WithContext(ctx).GetUserProfile("jp", "1001")
+	if !errors.Is(queueErr, context.DeadlineExceeded) {
+		t.Fatalf("queued lookup error = %v, want a deadline", queueErr)
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("upstream calls = %d, want none", hits.Load())
+	}
+	cache := NewProfileCache(ProfileCacheConfig{TTL: 10 * time.Minute})
+	if got := cache.negativeTTL(queueErr); got != 0 {
+		t.Fatalf("negativeTTL(queue saturation) = %v, want 0 (never cached)", got)
+	}
+	// A timeout of a request that did reach the upstream is still cached.
+	if got := cache.negativeTTL(requestContextError("", context.DeadlineExceeded)); got != DefaultProfileFailureTTL {
+		t.Fatalf("negativeTTL(sent timeout) = %v, want %v", got, DefaultProfileFailureTTL)
+	}
+}
+
+func TestProfileCacheFailureTTLIsCappedAtTTL(t *testing.T) {
+	short := NewProfileCache(ProfileCacheConfig{TTL: 30 * time.Second})
+	if short.failureTTL != 30*time.Second {
+		t.Fatalf("failureTTL = %v, want it capped at the 30s TTL", short.failureTTL)
+	}
+	if short.notFoundTTL != DefaultProfileNotFoundTTL {
+		t.Fatalf("notFoundTTL = %v, want the uncapped default %v", short.notFoundTTL, DefaultProfileNotFoundTTL)
+	}
+	if got := NewProfileCache(ProfileCacheConfig{TTL: 30 * time.Second, FailureTTL: 10 * time.Second}).failureTTL; got != 10*time.Second {
+		t.Fatalf("failureTTL below TTL = %v, want 10s", got)
+	}
+	if got := NewProfileCache(ProfileCacheConfig{TTL: 30 * time.Second, FailureTTL: -1}).failureTTL; got != 0 {
+		t.Fatalf("disabled failureTTL = %v, want 0", got)
 	}
 }
 
@@ -223,6 +282,98 @@ func TestProfileCacheSoftDeadlineFallsBackAndFillsInBackground(t *testing.T) {
 	}
 }
 
+// newBlockedProfileClient answers profile requests once release is closed.
+func newBlockedProfileClient(t *testing.T, release <-chan struct{}) (*HarukiSekaiAPIClient, *atomic.Int32) {
+	t.Helper()
+	return newProfileCacheTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+			return
+		}
+		profileOK(w, r)
+	})
+}
+
+type profileLookupResult struct {
+	resp *GetAnotherProfileResponse
+	err  error
+}
+
+func startProfileLookup(cache *ProfileCache, client *HarukiSekaiAPIClient, userID string, opts ...ProfileLookupOption) <-chan profileLookupResult {
+	done := make(chan profileLookupResult, 1)
+	go func() {
+		resp, err := cache.GetUserProfile(context.Background(), client, "jp", userID, opts...)
+		done <- profileLookupResult{resp, err}
+	}()
+	return done
+}
+
+func TestProfileCacheSoftDeadlineWaitsForSibling(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	client, _ := newBlockedProfileClient(t, release)
+	cache := NewProfileCache(ProfileCacheConfig{TTL: time.Minute, SoftDeadline: 10 * time.Millisecond})
+	sibling := make(chan struct{})
+
+	done := startProfileLookup(cache, client, "6006", WithSoftDeadline(cache.SoftDeadline()), WithSoftDeadlineAfterSibling(sibling, 0))
+	// Well past the soft deadline the lookup still waits for the sibling.
+	select {
+	case got := <-done:
+		t.Fatalf("lookup returned %+v before the sibling finished", got)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(sibling)
+	select {
+	case got := <-done:
+		if !errors.Is(got.err, ErrProfileSoftTimeout) {
+			t.Fatalf("lookup error = %v, want ErrProfileSoftTimeout once the sibling is done", got.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("lookup kept waiting after the sibling finished")
+	}
+}
+
+func TestProfileCacheSoftDeadlineSiblingGraceGetsProfile(t *testing.T) {
+	release := make(chan struct{})
+	client, _ := newBlockedProfileClient(t, release)
+	cache := NewProfileCache(ProfileCacheConfig{TTL: time.Minute, SoftDeadline: 10 * time.Millisecond})
+	sibling := make(chan struct{})
+	close(sibling)
+
+	// The sibling is done but its grace (far longer than the test) is not
+	// over, so a profile arriving after the soft deadline is still used.
+	done := startProfileLookup(cache, client, "6007", WithSoftDeadline(cache.SoftDeadline()), WithSoftDeadlineAfterSibling(sibling, time.Minute))
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	select {
+	case got := <-done:
+		if got.err != nil || got.resp.User.Name != "fresh" {
+			t.Fatalf("lookup = %+v, %v; want the profile within the grace", got.resp, got.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("lookup never returned")
+	}
+}
+
+func TestProfileCacheFinishedSiblingKeepsSoftDeadline(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	client, _ := newBlockedProfileClient(t, release)
+	cache := NewProfileCache(ProfileCacheConfig{TTL: time.Minute, SoftDeadline: 50 * time.Millisecond})
+	sibling := make(chan struct{})
+	close(sibling)
+
+	startedAt := time.Now()
+	_, err := cache.GetUserProfile(context.Background(), client, "jp", "6008", WithSoftDeadline(cache.SoftDeadline()), WithSoftDeadlineAfterSibling(sibling, 0))
+	if !errors.Is(err, ErrProfileSoftTimeout) {
+		t.Fatalf("lookup error = %v, want ErrProfileSoftTimeout", err)
+	}
+	if elapsed := time.Since(startedAt); elapsed < 50*time.Millisecond {
+		t.Fatalf("lookup gave up after %v, before the 50ms soft deadline", elapsed)
+	}
+}
+
 func TestProfileCacheWithoutSoftDeadlineWaitsForSlowFetch(t *testing.T) {
 	client, hits := newProfileCacheTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(150 * time.Millisecond)
@@ -240,12 +391,12 @@ func TestProfileCacheWithoutSoftDeadlineWaitsForSlowFetch(t *testing.T) {
 }
 
 func TestProfileCacheConfigDefaults(t *testing.T) {
-	cache := NewProfileCache(ProfileCacheConfig{TTL: time.Minute})
+	cache := NewProfileCache(ProfileCacheConfig{TTL: 10 * time.Minute})
 	if cache.notFoundTTL != DefaultProfileNotFoundTTL || cache.failureTTL != DefaultProfileFailureTTL ||
 		cache.SoftDeadline() != DefaultProfileSoftDeadline || cache.maxEntries != DefaultProfileCacheMaxEntries {
 		t.Fatalf("defaults = %+v", cache)
 	}
-	off := NewProfileCache(ProfileCacheConfig{TTL: time.Minute, SoftDeadline: -1})
+	off := NewProfileCache(ProfileCacheConfig{TTL: 10 * time.Minute, SoftDeadline: -1})
 	if off.SoftDeadline() != 0 {
 		t.Fatalf("negative soft deadline = %v, want 0", off.SoftDeadline())
 	}

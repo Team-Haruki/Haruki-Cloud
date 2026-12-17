@@ -320,11 +320,13 @@ sekai_api:
   # In-process cache of public player profiles (/api/<region>/<user id>/profile). Its TTL is
   # backend.api_cache_ttl (<= 0 disables the whole cache). Failed lookups are cached too: a 404
   # (no such player) for not_found_ttl, a transport failure, timeout or 5xx (503 maintenance
-  # included) for failure_ttl; meanwhile the same key returns the same error at once. Commands that
-  # can fall back to the suite snapshot wait at most soft_deadline for an uncached profile; the
-  # shared fetch then finishes in the background (10 s cap) and fills the cache. /profile, the
-  # custom profile card, arrest and MySekai always wait. 0 = default; a negative duration turns
-  # that feature off (max_entries <= 0 keeps the default).
+  # included) for failure_ttl (capped at api_cache_ttl); meanwhile the same key returns the same
+  # error at once. A lookup that never reached the upstream (local queue full) is not cached.
+  # Commands that can fall back to the suite snapshot wait at most soft_deadline for an uncached
+  # profile (when fetched alongside the snapshot, at least until the snapshot is done + 200 ms);
+  # the shared fetch then finishes in the background (10 s cap) and fills the cache. /profile,
+  # the custom profile card, arrest, MySekai and decks with use_current_deck always wait.
+  # 0 = default; a negative duration turns that feature off (max_entries <= 0 keeps the default).
   # Env: HARUKI_SEKAI_API_PROFILE_CACHE_MAX_ENTRIES / _NOT_FOUND_TTL / _FAILURE_TTL / _SOFT_DEADLINE.
   profile_cache:
     max_entries: 4096             # LRU capacity, failure entries included

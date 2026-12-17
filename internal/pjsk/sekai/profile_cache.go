@@ -43,9 +43,10 @@ const (
 // in the background and fills the cache for the next lookup.
 var ErrProfileSoftTimeout error = upstreamerr.NewSentinel(upstreamerr.ServiceGameData, upstreamerr.KindTimeout, 0, "sekai api: profile not ready within the soft deadline")
 
-// ProfileCacheConfig configures a ProfileCache. For the durations and
-// MaxEntries, zero picks the default; a negative value disables the feature
-// (TTL <= 0 disables the whole cache, negative caching included).
+// ProfileCacheConfig configures a ProfileCache. For the durations, zero
+// picks the default and a negative value disables the feature (TTL <= 0
+// disables the whole cache, negative caching included). MaxEntries <= 0
+// keeps the default.
 type ProfileCacheConfig struct {
 	// TTL is how long a profile stays fresh (backend.api_cache_ttl).
 	TTL time.Duration
@@ -55,7 +56,9 @@ type ProfileCacheConfig struct {
 	// NotFoundTTL is how long a 404 answer is cached.
 	NotFoundTTL time.Duration
 	// FailureTTL is how long a transport failure, timeout or 5xx answer is
-	// cached.
+	// cached. It is capped at TTL: a failure never outlives the good
+	// profiles it stands in for. NotFoundTTL is not capped, since a 404
+	// (no such player) is a stable answer rather than an outage.
 	FailureTTL time.Duration
 	// SoftDeadline is what SoftDeadline reports: the wait callers with a
 	// fallback pass to WithSoftDeadline.
@@ -74,6 +77,8 @@ type ProfileCache struct {
 	failureTTL   time.Duration
 	softDeadline time.Duration
 	maxEntries   int
+	// now is the clock of entry expiry; tests replace it.
+	now func() time.Time
 
 	mu          sync.Mutex
 	entries     map[string]*list.Element
@@ -107,6 +112,8 @@ type ProfileLookupOption func(*profileLookupOptions)
 
 type profileLookupOptions struct {
 	softDeadline time.Duration
+	siblingDone  <-chan struct{}
+	siblingGrace time.Duration
 }
 
 // WithSoftDeadline bounds how long the caller waits for a profile that is
@@ -118,14 +125,31 @@ func WithSoftDeadline(d time.Duration) ProfileLookupOption {
 	return func(o *profileLookupOptions) { o.softDeadline = d }
 }
 
+// WithSoftDeadlineAfterSibling keeps a WithSoftDeadline lookup that runs
+// alongside another fetch (the suite snapshot) from giving up before that
+// fetch is done: the soft deadline then expires no sooner than grace after
+// done is closed. Giving up earlier would save no latency, since the caller
+// waits for the sibling anyway. It has no effect without a soft deadline.
+func WithSoftDeadlineAfterSibling(done <-chan struct{}, grace time.Duration) ProfileLookupOption {
+	return func(o *profileLookupOptions) {
+		o.siblingDone = done
+		o.siblingGrace = max(grace, 0)
+	}
+}
+
 // NewProfileCache returns a profile cache configured by cfg.
 func NewProfileCache(cfg ProfileCacheConfig) *ProfileCache {
+	failureTTL := durationOrDefault(cfg.FailureTTL, DefaultProfileFailureTTL)
+	if cfg.TTL > 0 {
+		failureTTL = min(failureTTL, cfg.TTL)
+	}
 	return &ProfileCache{
 		ttl:          cfg.TTL,
 		notFoundTTL:  durationOrDefault(cfg.NotFoundTTL, DefaultProfileNotFoundTTL),
-		failureTTL:   durationOrDefault(cfg.FailureTTL, DefaultProfileFailureTTL),
+		failureTTL:   failureTTL,
 		softDeadline: durationOrDefault(cfg.SoftDeadline, DefaultProfileSoftDeadline),
 		maxEntries:   intOrDefault(cfg.MaxEntries, DefaultProfileCacheMaxEntries),
+		now:          time.Now,
 		entries:      make(map[string]*list.Element),
 		lru:          list.New(),
 	}
@@ -196,7 +220,7 @@ func (c *ProfileCache) GetUserProfile(ctx context.Context, client *HarukiSekaiAP
 
 	key := region + ":" + userID
 	finishLookup := commandtrace.MeasureOperation(ctx, "sekai.profile_cache_lookup")
-	resp, ok, cachedErr := c.load(key, time.Now())
+	resp, ok, cachedErr := c.load(key, c.now())
 	finishLookup()
 	if ok {
 		if cachedErr != nil {
@@ -210,7 +234,7 @@ func (c *ProfileCache) GetUserProfile(ctx context.Context, client *HarukiSekaiAP
 	resultCh := c.flight.DoChan(key, func() (any, error) {
 		return c.runFlight(ctx, client, region, userID, key, ttl, callerToken), nil
 	})
-	resolved, err := waitProfileFlight(ctx, resultCh, lookup.softDeadline)
+	resolved, err := waitProfileFlight(ctx, resultCh, lookup)
 	if err != nil {
 		if errors.Is(err, ErrProfileSoftTimeout) {
 			commandtrace.RecordOperation(ctx, "sekai.profile_soft_timeout", lookup.softDeadline)
@@ -246,8 +270,7 @@ func (c *ProfileCache) runFlight(
 		return result
 	}
 
-	now := time.Now()
-	if raw, ok, cachedErr := c.loadRaw(key, now); ok {
+	if raw, ok, cachedErr := c.loadRaw(key, c.now()); ok {
 		return complete(profileFlightResult{raw: raw, err: cachedErr, leader: callerToken})
 	}
 	startedAt := time.Now()
@@ -255,7 +278,7 @@ func (c *ProfileCache) runFlight(
 	result := profileFlightResult{httpElapsed: time.Since(startedAt), leader: callerToken}
 	if err != nil {
 		if negativeTTL := c.negativeTTL(err); negativeTTL > 0 {
-			finishedAt := time.Now()
+			finishedAt := c.now()
 			c.storeError(key, err, finishedAt.Add(negativeTTL), finishedAt, ttl)
 		}
 		result.err = err
@@ -268,7 +291,8 @@ func (c *ProfileCache) runFlight(
 		result.err = fmt.Errorf("sekai api: failed to encode profile response for cache: %w", err)
 		return complete(result)
 	}
-	c.store(key, raw, now.Add(ttl), now, ttl)
+	storedAt := c.now()
+	c.store(key, raw, storedAt.Add(ttl), storedAt, ttl)
 	result.raw = raw
 	return complete(result)
 }
@@ -276,9 +300,12 @@ func (c *ProfileCache) runFlight(
 // negativeTTL reports how long the failed fetch err is cached: NotFoundTTL
 // for a 404, FailureTTL for a transport failure, timeout or 5xx answer
 // (maintenance included), and 0 (not cached) for anything else. A
-// cancellation is never cached: it says nothing about the upstream.
+// cancellation, or a failure before any request reached the upstream (a
+// saturated local queue, no healthy target), is never cached: it says
+// nothing about this player's profile, and caching it would turn a local
+// burst into failures for every user looked up during it.
 func (c *ProfileCache) negativeTTL(err error) time.Duration {
-	if err == nil || errors.Is(err, context.Canceled) {
+	if err == nil || errors.Is(err, context.Canceled) || isRequestNotSent(err) {
 		return 0
 	}
 	if errors.Is(err, ErrUserNotFound) {
@@ -302,31 +329,61 @@ func (c *ProfileCache) negativeTTL(err error) time.Duration {
 }
 
 // waitProfileFlight waits for the shared fetch, the caller's cancellation or
-// the soft deadline (when positive), whichever comes first. Giving up never
-// stops the fetch.
-func waitProfileFlight(ctx context.Context, resultCh <-chan singleflight.Result, softDeadline time.Duration) (profileFlightResult, error) {
+// the soft deadline (when positive), whichever comes first. With a sibling
+// (WithSoftDeadlineAfterSibling) the soft deadline also waits for the
+// sibling to finish plus its grace. Giving up never stops the fetch.
+func waitProfileFlight(ctx context.Context, resultCh <-chan singleflight.Result, lookup profileLookupOptions) (profileFlightResult, error) {
 	finishWait := commandtrace.MeasureOperation(ctx, "sekai.profile_cache_wait")
 	defer finishWait()
-	var softExpired <-chan time.Time
-	if softDeadline > 0 {
-		timer := time.NewTimer(softDeadline)
+	var (
+		softExpired  <-chan time.Time
+		siblingDone  <-chan struct{}
+		graceExpired <-chan time.Time
+		// deadlinePassed and siblingSettled must both hold to give up.
+		deadlinePassed bool
+		siblingSettled = true
+	)
+	if lookup.softDeadline > 0 {
+		timer := time.NewTimer(lookup.softDeadline)
 		defer timer.Stop()
 		softExpired = timer.C
+		if lookup.siblingDone != nil {
+			siblingDone = lookup.siblingDone
+			siblingSettled = false
+		}
 	}
-	select {
-	case <-ctx.Done():
-		return profileFlightResult{}, ctx.Err()
-	case <-softExpired:
-		return profileFlightResult{}, ErrProfileSoftTimeout
-	case result := <-resultCh:
-		if result.Err != nil {
-			return profileFlightResult{}, result.Err
+	for {
+		select {
+		case <-ctx.Done():
+			return profileFlightResult{}, ctx.Err()
+		case <-softExpired:
+			softExpired = nil
+			deadlinePassed = true
+		case <-siblingDone:
+			siblingDone = nil
+			if lookup.siblingGrace > 0 {
+				grace := time.NewTimer(lookup.siblingGrace)
+				defer grace.Stop()
+				graceExpired = grace.C
+			} else {
+				siblingSettled = true
+			}
+		case <-graceExpired:
+			graceExpired = nil
+			siblingSettled = true
+		case result := <-resultCh:
+			if result.Err != nil {
+				return profileFlightResult{}, result.Err
+			}
+			resolved, ok := result.Val.(profileFlightResult)
+			if !ok {
+				return profileFlightResult{}, fmt.Errorf("sekai api: unexpected cached profile result type %T", result.Val)
+			}
+			return resolved, nil
 		}
-		resolved, ok := result.Val.(profileFlightResult)
-		if !ok {
-			return profileFlightResult{}, fmt.Errorf("sekai api: unexpected cached profile result type %T", result.Val)
+		if deadlinePassed && siblingSettled {
+			return profileFlightResult{}, ErrProfileSoftTimeout
 		}
-		return resolved, nil
 	}
 }
 

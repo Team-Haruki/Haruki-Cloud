@@ -810,13 +810,16 @@ The files in `.github/workflows` are thin callers:
 - `ci.yml` (`CI`) runs on `main` pushes, pull requests targeting `main`, and manual
   dispatch:
   - `go-ci`: `gofmt`, `go mod tidy -diff`, `go build` / `go vet` (`-mod=readonly`),
-    staticcheck (pinned in `.github/tools/go.mod`), then the tests **once**:
+    staticcheck (pinned in `.github/tools/go.mod`), govulncheck (fails on any known
+    vulnerability reachable from the code, including the stdlib of go.mod's `toolchain`
+    line), then the tests **once**:
     `go test -race -count=1 ./...` with coverage (`-coverpkg` leaves out `database/` and
     `ent/`, minimum 90%) and a Postgres service exposed as `HARUKI_IMAGECACHE_TEST_DSN`.
   - `sonar` scans that coverage (skipped green on Dependabot/fork PRs); the suite is not
     run a second time for Sonar.
   - `docker` does not wait for the tests. PRs build only, and only when Go sources,
-    `go.mod`/`go.sum`, the Dockerfile or the workflows change. On `main` it runs in
+    `go.mod`/`go.sum`, the Dockerfile or the workflows change (`pr-paths`, including
+    `**/*.go`). On `main` it runs in
     parallel with the tests and pushes the immutable
     `ghcr.io/team-haruki/haruki-cloud:sha-<full sha>` and `:sha-<7 chars>` as soon as the
     build finishes. The `Docker tags` job (template `docker-retag.yml`, after `CI OK`) then moves
@@ -846,7 +849,8 @@ The files in `.github/workflows` are thin callers:
   (production pulls `:<version>`, e.g. `3.7.5`); and the GitHub Release is published with
   `SHA256SUMS-<tag>.txt`. Manual dispatch is a dry run: it builds the binaries as
   `v0.0.0-dev.<sha7>` and publishes nothing, also when started on a tag.
-- Dockerfile: modules are downloaded in their own layer, `ARG VERSION` is declared right
+- Dockerfile: both base images are pinned as `<version tag>@sha256:<index digest>`
+  (Dependabot's `docker` ecosystem bumps them), modules are downloaded in their own layer, `ARG VERSION` is declared right
   before `go build` so its per-commit value does not invalidate that layer, and the binary
   is built with `CGO_ENABLED=0` like the release binaries (the server's SQLite driver is
   `modernc.org/sqlite`; `mattn/go-sqlite3` is only used by tests).
@@ -865,7 +869,8 @@ Workflow maintenance rules:
 - Third-party actions in caller-side custom steps are pinned to a full commit SHA with a
   `# vX.Y.Z` comment; Dependabot (`github-actions`) updates them and the template refs.
 - CI uses the Go version in `go.mod` exactly (`GOTOOLCHAIN=local`); keep
-  `.github/tools/go.mod` and the Dockerfile's `golang` image on the same version.
+  `.github/tools/go.mod` and the Dockerfile's `golang` image on the same version, and
+  bump the `toolchain` line when govulncheck reports a stdlib fix.
 
 ## Release notes
 

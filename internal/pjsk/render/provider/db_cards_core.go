@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	sekaiDB "haruki-cloud/database/sekai"
@@ -206,7 +207,7 @@ func (p *dbCardProvider) cardMatchesFilter(ctx context.Context, filter *CardFilt
 	if !p.matchesUnitFilter(ctx, filter, model) {
 		return false
 	}
-	if len(filter.SkillIDs) > 0 && !containsInt(filter.SkillIDs, model.SkillID) {
+	if len(filter.SkillIDs) > 0 && !slices.Contains(filter.SkillIDs, model.SkillID) {
 		return false
 	}
 	if filter.SkillType != "" {

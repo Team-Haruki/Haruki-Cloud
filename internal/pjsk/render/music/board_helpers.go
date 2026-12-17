@@ -100,10 +100,3 @@ func appendUniqueString(values []string, item string) []string {
 func float64Ptr(value float64) *float64 {
 	return &value
 }
-
-func minInt(left, right int) int {
-	if left < right {
-		return left
-	}
-	return right
-}

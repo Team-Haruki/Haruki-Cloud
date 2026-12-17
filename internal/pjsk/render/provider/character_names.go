@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 
@@ -35,21 +36,12 @@ func CharacterNames(ch *masterdata.Character) []string {
 	values := make([]string, 0, len(candidates))
 	for _, value := range candidates {
 		value = strings.TrimSpace(value)
-		if value == "" || containsFold(values, value) {
+		if value == "" || slices.ContainsFunc(values, func(existing string) bool { return strings.EqualFold(existing, value) }) {
 			continue
 		}
 		values = append(values, value)
 	}
 	return values
-}
-
-func containsFold(values []string, value string) bool {
-	for _, existing := range values {
-		if strings.EqualFold(existing, value) {
-			return true
-		}
-	}
-	return false
 }
 
 // NormalizeCharacterName lowercases text and drops all whitespace, the form

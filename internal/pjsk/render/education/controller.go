@@ -60,7 +60,7 @@ func (c *Controller) BuildChallengeLiveDetailsRequest(query ChallengeLiveQuery) 
 	}
 	scores, ranks, claimedRewards := challengeLiveLookups(challenge)
 	characterChallenges, maxScore := c.buildCharacterChallenges(source, scores, ranks, claimedRewards)
-	displayMax := maxInt(c.estimateChallengeMaxScore(region, source), maxScore)
+	displayMax := max(c.estimateChallengeMaxScore(region, source), maxScore)
 	request := &drawing.ChallengeLiveDetailsRequest{
 		Profile:             *profile,
 		CharacterChallenges: characterChallenges,

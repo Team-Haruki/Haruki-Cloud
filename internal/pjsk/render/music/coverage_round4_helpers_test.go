@@ -310,7 +310,7 @@ func TestMusicBoardTextQueryAndSmallHelpers(t *testing.T) {
 	if got := appendUniqueString(values, "b"); len(got) != 2 {
 		t.Fatalf("new append = %#v", got)
 	}
-	if minInt(1, 2) != 1 || minInt(2, 1) != 1 || musicBoardKey(3, "MAS") != "3:mas" {
+	if musicBoardKey(3, "MAS") != "3:mas" {
 		t.Fatal("small board helper mismatch")
 	}
 

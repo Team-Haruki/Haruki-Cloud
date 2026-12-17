@@ -314,15 +314,6 @@ func compactQuery(parts ...string) string {
 	return strings.Join(clean, " ")
 }
 
-func containsString(values []string, target string) bool {
-	for _, value := range values {
-		if value == target {
-			return true
-		}
-	}
-	return false
-}
-
 func uniqueCostumeSourceCardIDs(variants []*masterdata.Costume3d, sourceCards map[int][]int) []int {
 	seen := make(map[int]struct{})
 	for _, variant := range variants {

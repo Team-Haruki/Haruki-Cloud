@@ -223,7 +223,7 @@ func buildCharacterMissionAllSection(ctx *resolvedSnapshotContext, cid int, sect
 
 func buildCharacterMissionAllDisplayRows(groups []*CharacterMissionParameterGroup, base drawing.CharacterMissionOverviewRow) []drawing.CharacterMissionAllTableRow {
 	if base.IsEx {
-		return buildCharacterMissionExDisplayRows(groups, maxInt(derefInt(base.CurrentRound), characterMissionMaxExplicitSeq(groups)))
+		return buildCharacterMissionExDisplayRows(groups, max(derefInt(base.CurrentRound), characterMissionMaxExplicitSeq(groups)))
 	}
 	result := make([]drawing.CharacterMissionAllTableRow, 0, len(groups))
 	accExp := 0
@@ -317,7 +317,7 @@ func resolveCharacterMissionLevelProgress(ctx *resolvedSnapshotContext, cid int,
 			baseTotalExp = levelStart + currentExp
 		}
 	}
-	finalLevel, finalExp := characterMissionFinalLevel(levels, maxInt(baseTotalExp, 0)+pendingExp, currentLevel, currentExp+pendingExp)
+	finalLevel, finalExp := characterMissionFinalLevel(levels, max(baseTotalExp, 0)+pendingExp, currentLevel, currentExp+pendingExp)
 	return characterMissionLevelProgress{currentLevel, currentExp, pendingExp, finalLevel, finalExp}, nil
 }
 
@@ -380,12 +380,12 @@ func newCharacterMissionProgressIndex(raw *rendersnapshot.RawUserData, cid int, 
 	result := characterMissionProgressIndex{make(map[string]int), make(map[int]int), make(map[int]int)}
 	for _, mission := range raw.UserCharacterMissionV2s {
 		if mission.CharacterID == cid {
-			result.byType[mission.CharacterMissionType] = maxInt(result.byType[mission.CharacterMissionType], mission.Progress)
+			result.byType[mission.CharacterMissionType] = max(result.byType[mission.CharacterMissionType], mission.Progress)
 		}
 	}
 	for _, status := range statuses {
-		result.byMissionID[status.MissionID] = maxInt(result.byMissionID[status.MissionID], status.Seq)
-		result.byGroupID[status.ParameterGroupID] = maxInt(result.byGroupID[status.ParameterGroupID], status.Seq)
+		result.byMissionID[status.MissionID] = max(result.byMissionID[status.MissionID], status.Seq)
+		result.byGroupID[status.ParameterGroupID] = max(result.byGroupID[status.ParameterGroupID], status.Seq)
 	}
 	return result
 }
@@ -414,13 +414,13 @@ func buildCharacterMissionOverviewRow(source DataSource, mission *CharacterMissi
 
 func resolveCharacterMissionCurrent(mission *CharacterMission, groups []*CharacterMissionParameterGroup, isEx bool, index characterMissionProgressIndex) int {
 	current := index.byType[mission.CharacterMissionType]
-	receivedSeq := maxInt(index.byMissionID[mission.ID], index.byGroupID[mission.ParameterGroupID])
+	receivedSeq := max(index.byMissionID[mission.ID], index.byGroupID[mission.ParameterGroupID])
 	if isEx {
 		clearedTotal := characterMissionClearedTotal(groups, receivedSeq)
 		if current > 0 && current < clearedTotal {
 			return clearedTotal + current
 		}
-		return maxInt(current, clearedTotal)
+		return max(current, clearedTotal)
 	}
 	if current <= 0 && receivedSeq > 0 {
 		return characterMissionRequirementBySeq(groups, receivedSeq)
@@ -676,7 +676,7 @@ func characterMissionUpper(groups []*CharacterMissionParameterGroup, isEx bool) 
 }
 
 func characterMissionCurrentRound(groups []*CharacterMissionParameterGroup, total int) (int, int, int) {
-	total = maxInt(total, 0)
+	total = max(total, 0)
 	roundNo := 1
 	for {
 		requirement := characterMissionRequirementForRound(groups, roundNo)
@@ -694,7 +694,7 @@ func characterMissionNextTarget(groups []*CharacterMissionParameterGroup, curren
 		if roundNeed <= 0 {
 			return nil, nil
 		}
-		nextNeed := current + maxInt(roundNeed-inRoundProgress, 0)
+		nextNeed := current + max(roundNeed-inRoundProgress, 0)
 		nextExp := characterMissionExpForRound(groups, roundNo)
 		return characterMissionNextPtr(nextNeed), characterMissionNextPtr(nextExp)
 	}
@@ -775,11 +775,4 @@ func derefInt(value *int) int {
 		return 0
 	}
 	return *value
-}
-
-func maxInt(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
 }

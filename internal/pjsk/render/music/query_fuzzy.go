@@ -337,8 +337,8 @@ func scoreMusicFuzzySubstring(queryRunes []rune, candidateRunes []rune) (musicFu
 	}
 
 	limit := fuzzyDistanceLimit(queryLen)
-	minWindowLen := maxFuzzyInt(1, queryLen-limit)
-	maxWindowLen := minFuzzyInt(candidateLen, queryLen+limit)
+	minWindowLen := max(1, queryLen-limit)
+	maxWindowLen := min(candidateLen, queryLen+limit)
 	var scratch [128]int
 	rows := scratch[:]
 	if needed := 2 * (maxWindowLen + 1); needed > len(rows) {
@@ -465,20 +465,6 @@ func min3Int(left, middle, right int) int {
 		best = right
 	}
 	return best
-}
-
-func minFuzzyInt(left, right int) int {
-	if left < right {
-		return left
-	}
-	return right
-}
-
-func maxFuzzyInt(left, right int) int {
-	if left > right {
-		return left
-	}
-	return right
 }
 
 func absInt(value int) int {

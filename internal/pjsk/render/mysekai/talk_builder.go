@@ -2,6 +2,7 @@ package mysekai
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -218,7 +219,7 @@ func addTalkArchiveRead(
 		return
 	}
 	groupCuids := extractGroupCuids(group)
-	if !containsInt(groupCuids, characterUnitID) {
+	if !slices.Contains(groupCuids, characterUnitID) {
 		return
 	}
 	archiveID := intNumberFrom(talk, 0, "characterArchiveMysekaiCharacterTalkGroupId", "character_archive_mysekai_character_talk_group_id")
@@ -231,7 +232,7 @@ func addTalkArchiveRead(
 		read = &talkRead{}
 		archiveReads[archiveID] = read
 	}
-	if !containsInt(read.fixtureIDs, fixtureID) {
+	if !slices.Contains(read.fixtureIDs, fixtureID) {
 		read.fixtureIDs = append(read.fixtureIDs, fixtureID)
 	}
 	read.cuids = groupCuids
@@ -272,18 +273,9 @@ func mergeTalkRead(target map[string]*talkRead, key string, item *talkRead) {
 		grouped.read++
 		return
 	}
-	if len(item.cuids) > 1 && !containsCUIDGroup(grouped.cuidsSet, item.cuids) {
+	if len(item.cuids) > 1 && !slices.ContainsFunc(grouped.cuidsSet, func(existing []int) bool { return slices.Equal(existing, item.cuids) }) {
 		grouped.cuidsSet = append(grouped.cuidsSet, item.cuids)
 	}
-}
-
-func containsCUIDGroup(groups [][]int, candidate []int) bool {
-	for _, existing := range groups {
-		if intsEqual(existing, candidate) {
-			return true
-		}
-	}
-	return false
 }
 
 func (c *Controller) buildSingleTalkGenres(

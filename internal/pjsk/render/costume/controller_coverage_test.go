@@ -470,9 +470,6 @@ func testControllerCoverageAssetHelpers(t *testing.T) {
 	if got := compactQuery(" ", " one ", "two", ""); got != "one two" {
 		t.Fatalf("compactQuery = %q", got)
 	}
-	if containsString([]string{"a", "b"}, "c") {
-		t.Fatal("containsString reported a missing value")
-	}
 	if got := uniqueCostumeSourceCardIDs([]*masterdata.Costume3d{nil, {ID: 1}, {ID: 2}}, map[int][]int{1: {3, 2}, 2: {2, 1}}); !reflect.DeepEqual(got, []int{1, 2, 3}) {
 		t.Fatalf("unique source cards = %v", got)
 	}

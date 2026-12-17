@@ -2,6 +2,7 @@ package handler
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -95,7 +96,7 @@ func extractMusicBoardDiffFilters(args string) ([]string, string) {
 		if diff == "" || strings.TrimSpace(rest) != "" {
 			continue
 		}
-		if !containsMusicBoardString(diffFilter, diff) {
+		if !slices.ContainsFunc(diffFilter, func(value string) bool { return strings.EqualFold(value, diff) }) {
 			diffFilter = append(diffFilter, diff)
 		}
 		remaining = removeMusicBoardToken(remaining, token)
@@ -116,15 +117,6 @@ func removeMusicBoardSpan(args string, start, length int) string {
 		return strings.TrimSpace(args)
 	}
 	return strings.TrimSpace(args[:start] + args[start+length:])
-}
-
-func containsMusicBoardString(values []string, target string) bool {
-	for _, value := range values {
-		if strings.EqualFold(value, target) {
-			return true
-		}
-	}
-	return false
 }
 
 func parseMusicBoardPage(token string) (int, bool) {

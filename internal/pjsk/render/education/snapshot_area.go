@@ -228,7 +228,7 @@ func areaItemVisibleLevels(showFull bool, currentLevel, releasedCap int, levels 
 	if releasedCap > 0 && currentLevel > releasedCap {
 		currentLevel = releasedCap
 	}
-	return currentLevel, maxInt(currentLevel, releasedCap)
+	return currentLevel, max(currentLevel, releasedCap)
 }
 
 func (c *Controller) buildAreaItemDrawingRows(opts areaItemBuildOptions, states []areaItemRenderState, minCurrentLevel int) []drawing.AreaItemInfo {

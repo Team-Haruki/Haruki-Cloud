@@ -2,6 +2,7 @@ package costume
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -508,7 +509,7 @@ func orderedCostumePartTypes[T any](groups map[string][]T, encountered []string)
 		}
 	}
 	for _, partType := range encountered {
-		if !containsString(ordered, partType) {
+		if !slices.Contains(ordered, partType) {
 			ordered = append(ordered, partType)
 		}
 	}

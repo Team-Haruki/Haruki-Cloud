@@ -207,12 +207,6 @@ func testFixtureGroupingAndAvailabilityHelpers(t *testing.T) {
 	if got := extractGroupCuids(group); !reflect.DeepEqual(got, []int{1, 2, 3}) {
 		t.Fatalf("extractGroupCuids = %v", got)
 	}
-	if !containsInt([]int{1, 2}, 2) || containsInt([]int{1, 2}, 3) {
-		t.Fatal("containsInt mismatch")
-	}
-	if !intsEqual([]int{1, 2}, []int{1, 2}) || intsEqual([]int{1}, []int{1, 2}) || intsEqual([]int{1, 3}, []int{1, 2}) {
-		t.Fatal("intsEqual mismatch")
-	}
 	if !hasFixture(map[int]struct{}{7: {}}, 7) || hasFixture(nil, 7) || percent(1, 0) != 0 || percent(1, 4) != 25 {
 		t.Fatal("fixture helper edge mismatch")
 	}

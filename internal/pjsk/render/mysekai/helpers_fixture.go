@@ -206,27 +206,6 @@ func extractGroupCuids(group map[string]any) []int {
 	return result
 }
 
-func containsInt(items []int, target int) bool {
-	for _, item := range items {
-		if item == target {
-			return true
-		}
-	}
-	return false
-}
-
-func intsEqual(a, b []int) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
 func hasFixture(obtained map[int]struct{}, fixtureID int) bool {
 	_, ok := obtained[fixtureID]
 	return ok

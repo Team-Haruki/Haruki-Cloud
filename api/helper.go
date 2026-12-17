@@ -106,14 +106,46 @@ func CachedJSONResponse(
 	return SendCachedJSON(c, status, encoded)
 }
 
-func VerifyAPIAuthorization() fiber.Handler {
-	return func(c fiber.Ctx) error {
-		expectedAuth := configuredInternalAPIAuthorization()
-		expectedUserAgent := strings.TrimSpace(config.Cfg.Backend.AcceptUserAgent)
+// InternalAuthConfig is the internal API authorization settings:
+// backend.accept_authorization (falling back to harukibot_db.internal_api_token
+// with a Bearer prefix), backend.accept_user_agent and
+// backend.allow_insecure_internal_api.
+type InternalAuthConfig struct {
+	AcceptAuthorization string
+	InternalAPIToken    string
+	AcceptUserAgent     string
+	AllowInsecure       bool
+}
 
+// InternalAuth guards Cloud's internal API routes and supplies the
+// Authorization value Cloud's own calls between its roles send. The zero
+// value has no token configured and, unless AllowInsecure, rejects every
+// request with 503.
+type InternalAuth struct {
+	authorization string
+	userAgent     string
+	allowInsecure bool
+}
+
+// NewInternalAuth resolves cfg once; the result is immutable.
+func NewInternalAuth(cfg InternalAuthConfig) InternalAuth {
+	return InternalAuth{
+		authorization: internalAPIAuthorization(cfg),
+		userAgent:     strings.TrimSpace(cfg.AcceptUserAgent),
+		allowInsecure: cfg.AllowInsecure,
+	}
+}
+
+// Middleware checks the Authorization header (constant time) and, when
+// configured, that the User-Agent contains the accepted value.
+func (a InternalAuth) Middleware() fiber.Handler {
+	expectedAuth := a.authorization
+	expectedUserAgent := a.userAgent
+	allowInsecure := a.allowInsecure
+	return func(c fiber.Ctx) error {
 		// Require at least an Authorization token to be configured.
 		// User-Agent alone is not sufficient as it can be trivially forged.
-		if expectedAuth == "" && !config.Cfg.Backend.AllowInsecureInternalAPI {
+		if expectedAuth == "" && !allowInsecure {
 			return JSONResponse(c, fiber.StatusServiceUnavailable, "Internal API authorization is not configured")
 		}
 
@@ -132,17 +164,17 @@ func VerifyAPIAuthorization() fiber.Handler {
 	}
 }
 
-// InternalAPIAuthorization is the Authorization value VerifyAPIAuthorization
-// expects, for Cloud's own calls between its roles.
-func InternalAPIAuthorization() string {
-	return configuredInternalAPIAuthorization()
+// Authorization is the Authorization value Middleware expects, for Cloud's
+// own calls between its roles.
+func (a InternalAuth) Authorization() string {
+	return a.authorization
 }
 
-func configuredInternalAPIAuthorization() string {
-	if authorization := strings.TrimSpace(config.Cfg.Backend.AcceptAuthorization); authorization != "" {
+func internalAPIAuthorization(cfg InternalAuthConfig) string {
+	if authorization := strings.TrimSpace(cfg.AcceptAuthorization); authorization != "" {
 		return authorization
 	}
-	token := strings.TrimSpace(config.Cfg.HarukiBotDB.InternalAPIToken)
+	token := strings.TrimSpace(cfg.InternalAPIToken)
 	if token == "" || strings.HasPrefix(strings.ToLower(token), strings.ToLower(AuthBearerPrefix)) {
 		return token
 	}
@@ -182,21 +214,14 @@ func SendCachedJSON(c fiber.Ctx, status int, encoded []byte) error {
 	return c.Status(status).Send(encoded)
 }
 
-// WithCache is a convenience wrapper that handles the cache-check boilerplate
-// for a route whose response depends on nothing but its route template (no
-// path or query parameters). fetchFn receives the cache key and should return
-// (data, error). On success the data is written as a cached JSON response; on
-// cache hit the handler returns immediately. If fetchFn returns a
-// *CacheBypassError the handler returns that error's response directly (for
-// 404 / 400 cases).
-func WithCache(c fiber.Ctx, redisClient *redis.Client, namespace string, fetchFn func(key string) (any, error)) error {
-	return WithCacheOptions(c, redisClient, namespace, CacheOptions{}, fetchFn)
-}
-
 // CacheOptions tunes WithCacheOptions.
 type CacheOptions struct {
-	// TTL of a 200 response; <= 0 uses backend.api_cache_ttl.
+	// TTL of a 200 response; <= 0 uses FallbackTTL.
 	TTL time.Duration
+	// FallbackTTL is backend.api_cache_ttl, the TTL of a 200 response when
+	// TTL is unset. When both are <= 0 the response is sent uncached rather
+	// than written without expiry.
+	FallbackTTL time.Duration
 	// NotFoundTTL caches a negative answer (a *CacheableStatusError or an
 	// EmptyResult) under the same key, capped at
 	// config.MaxAPINegativeCacheTTL; <= 0 sends it uncached.
@@ -260,8 +285,12 @@ func cachedResponseStatus(cached []byte) int {
 	return envelope.Status
 }
 
-// WithCacheOptions is WithCache with per-namespace TTLs and optional
-// caching of *CacheableStatusError answers.
+// WithCacheOptions handles the cache-check boilerplate of a public route.
+// fetchFn receives the cache key and returns (data, error). On success the
+// data is written as a cached JSON response; on a cache hit the handler
+// returns immediately. A *CacheBypassError returns its response directly
+// (for 404 / 400 cases) and a *CacheableStatusError is cached for
+// opts.NotFoundTTL.
 func WithCacheOptions(c fiber.Ctx, redisClient *redis.Client, namespace string, opts CacheOptions, fetchFn func(key string) (any, error)) error {
 	ctx := c.Context()
 	key, cached, hit, err := CacheQuery(ctx, c, redisClient, namespace, opts.KeyParams)
@@ -295,7 +324,10 @@ func WithCacheOptions(c fiber.Ctx, redisClient *redis.Client, namespace string, 
 	}
 	ttl := opts.TTL
 	if ttl <= 0 {
-		ttl = config.Cfg.Backend.APICacheTTL
+		ttl = opts.FallbackTTL
+	}
+	if ttl <= 0 {
+		redisClient = nil
 	}
 	return CachedJSONResponse(ctx, c, redisClient, ttl, key, fiber.StatusOK, ResponseOK, data)
 }
@@ -316,7 +348,7 @@ func sendStatusResponse(ctx context.Context, c fiber.Ctx, redisClient *redis.Cli
 	return SendCachedJSON(c, status.Status, encoded)
 }
 
-// CacheBypassError wraps a pre-built fiber response for WithCache fetch functions
+// CacheBypassError wraps a pre-built fiber response for WithCacheOptions fetch functions
 // that need to return non-200 responses (e.g., 404).
 type CacheBypassError struct {
 	Response error

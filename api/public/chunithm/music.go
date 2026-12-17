@@ -23,7 +23,7 @@ const errInvalidMusicID = "invalid music_id"
 
 func (h *MusicHandler) GetAllMusic(c fiber.Ctx) error {
 	now := time.Now()
-	return api.WithCacheOptions(c, h.svc.redisClient, CacheNSMusic, api.CacheOptions{TTL: h.svc.cache.TTL}, func(_ string) (any, error) {
+	return api.WithCacheOptions(c, h.svc.redisClient, CacheNSMusic, api.CacheOptions{TTL: h.svc.cache.TTL, FallbackTTL: h.svc.cache.FallbackTTL}, func(_ string) (any, error) {
 		rows, err := h.svc.client.ChunithmMusic.
 			Query().
 			Where(

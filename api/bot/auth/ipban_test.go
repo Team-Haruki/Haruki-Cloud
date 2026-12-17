@@ -52,7 +52,7 @@ func newIPBanTestEnv(t *testing.T, cfg authban.Config) *ipBanTestEnv {
 		TrustProxyConfig:   fiber.TrustProxyConfig{Proxies: []string{"0.0.0.0/32"}},
 	})
 	registerAuthV3Routes(app, NewUserHandler(base.svc), secure.Config{KeyRing: base.ring}, guard)
-	registerIPBanAdminRoutes(app, guard)
+	registerIPBanAdminRoutes(app, guard, testInternalAuth())
 	return &ipBanTestEnv{authV3TestEnv: base, app: app, guard: guard, mr: mr}
 }
 
@@ -302,7 +302,7 @@ func TestIPBanAdminRoutes(t *testing.T) {
 
 func TestIPBanAdminRoutesNeedAGuard(t *testing.T) {
 	app := fiber.New()
-	registerIPBanAdminRoutes(app, nil)
+	registerIPBanAdminRoutes(app, nil, testInternalAuth())
 	resp := sendRawRequest(t, app, http.MethodGet, IPBanAdminPath, nil)
 	resp.Body.Close()
 	if resp.StatusCode != fiber.StatusNotFound {

@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"time"
 
-	"haruki-cloud/config"
 	"haruki-cloud/internal/middleware/secure"
 
 	"github.com/gofiber/fiber/v3"
@@ -78,7 +77,7 @@ func (h *UserHandler) AuthV3(c fiber.Ctx) error {
 	}
 
 	now := time.Now()
-	sessionTTL := getAuthV3SessionTTL()
+	sessionTTL := authV3SessionTTL(h.svc.authV3SessionTTL)
 	expiresAt := now.Add(sessionTTL).Unix()
 	sessionID, err := randomHex(AuthV3NonceSize)
 	if err != nil {
@@ -94,7 +93,7 @@ func (h *UserHandler) AuthV3(c fiber.Ctx) error {
 		"ver":    3,
 		"bid":    payload.BuildID,
 		"cv":     payload.ClientVersion,
-	}).SignedString([]byte(config.Cfg.HarukiBotDB.SessionSignToken))
+	}).SignedString([]byte(h.svc.sessionSignToken))
 	if err != nil {
 		return c.SendStatus(fiber.StatusInternalServerError)
 	}
@@ -304,9 +303,8 @@ func (h *UserHandler) recordLoginV3(ctx context.Context, userID int, clientIP st
 	_ = loginUpdate.Exec(ctx)
 }
 
-// getAuthV3SessionTTL 读取 AuthV3 session 有效期，限制在 [1m, 30d]，默认 1h。
-func getAuthV3SessionTTL() time.Duration {
-	ttl := config.Cfg.HarukiBotDB.AuthV3SessionTTL
+// authV3SessionTTL 把配置的 AuthV3 session 有效期限制在 [1m, 30d]，默认 1h。
+func authV3SessionTTL(ttl time.Duration) time.Duration {
 	switch {
 	case ttl <= 0:
 		return DefaultAuthV3SessionTTL

@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"haruki-cloud/config"
 	json "haruki-cloud/internal/jsonutil"
 	"haruki-cloud/internal/testutil"
 	harukiRedis "haruki-cloud/utils/redis"
@@ -81,9 +80,6 @@ func TestResponseHelpersAndValidation(t *testing.T) {
 }
 
 func TestCacheQueryAndWithCachePaths(t *testing.T) {
-	original := config.Cfg
-	config.Cfg.Backend.APICacheTTL = time.Minute
-	t.Cleanup(func() { config.Cfg = original })
 
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
@@ -97,16 +93,16 @@ func TestCacheQueryAndWithCachePaths(t *testing.T) {
 		if got := GetHarukiUserIDFromQuery(c); got != 7 {
 			return fmt.Errorf("query id = %d", got)
 		}
-		return WithCache(c, client, "additional", func(_ string) (any, error) {
+		return WithCacheOptions(c, client, "additional", CacheOptions{FallbackTTL: time.Minute}, func(_ string) (any, error) {
 			fetches++
 			return fiber.Map{"value": "fresh"}, nil
 		})
 	})
 	app.Get("/failure", func(c fiber.Ctx) error {
-		return WithCache(c, nil, "failure", func(_ string) (any, error) { return nil, errors.New("fetch failed") })
+		return WithCacheOptions(c, nil, "failure", CacheOptions{FallbackTTL: time.Minute}, func(_ string) (any, error) { return nil, errors.New("fetch failed") })
 	})
 	app.Get("/bypass", func(c fiber.Ctx) error {
-		return WithCache(c, nil, "bypass", func(_ string) (any, error) {
+		return WithCacheOptions(c, nil, "bypass", CacheOptions{FallbackTTL: time.Minute}, func(_ string) (any, error) {
 			return nil, &CacheBypassError{Response: JSONResponse(c, http.StatusNotFound, "missing")}
 		})
 	})
@@ -189,16 +185,12 @@ func signSessionTokenForTest(t *testing.T, method jwt.SigningMethod, botID strin
 }
 
 func TestVerifyBotSessionAllBranches(t *testing.T) {
-	original := config.Cfg
-	config.Cfg.HarukiBotDB.SessionSignToken = "session-secret"
-	t.Cleanup(func() { config.Cfg = original })
-
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
 	t.Cleanup(func() { _ = client.Close() })
 	makeApp := func(redisClient *redis.Client) *fiber.App {
 		app := fiber.New()
-		app.Get("/bots/:botId", VerifyBotSession(redisClient), func(c fiber.Ctx) error { return c.SendStatus(204) })
+		app.Get("/bots/:botId", BotSessionVerifier{Redis: redisClient, SigningKey: []byte("session-secret")}.Middleware(), func(c fiber.Ctx) error { return c.SendStatus(204) })
 		return app
 	}
 	request := func(app *fiber.App, botID, headerID, token string) int {

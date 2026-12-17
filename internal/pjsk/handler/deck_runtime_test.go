@@ -159,14 +159,7 @@ func TestResolveDeckRenderProfileSnapshotAndPublicReturnsSelectedPublicProfile(t
 	}))
 	defer server.Close()
 
-	oldBaseURL := harukiConfig.Cfg.SekaiAPI.BaseURL
-	oldToken := harukiConfig.Cfg.SekaiAPI.Token
-	harukiConfig.Cfg.SekaiAPI.BaseURL = server.URL
-	harukiConfig.Cfg.SekaiAPI.Token = "test-token"
-	t.Cleanup(func() {
-		harukiConfig.Cfg.SekaiAPI.BaseURL = oldBaseURL
-		harukiConfig.Cfg.SekaiAPI.Token = oldToken
-	})
+	sekaiCfg := &harukiConfig.SekaiAPIConfig{BaseURL: server.URL, Token: "test-token"}
 
 	rt := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
@@ -174,7 +167,7 @@ func TestResolveDeckRenderProfileSnapshotAndPublicReturnsSelectedPublicProfile(t
 		},
 		Bindings:  service,
 		Snapshots: provider,
-		SekaiAPI:  sekaiapi.NewSekaiAPIClient(&harukiConfig.Cfg.SekaiAPI),
+		SekaiAPI:  sekaiapi.NewSekaiAPIClient(sekaiCfg),
 	})
 	rc := rt.NewRequestContext(ctx, &CommandRequest{
 		Region:            "jp",

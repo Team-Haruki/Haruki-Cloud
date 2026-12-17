@@ -117,6 +117,26 @@ func (s *UserService) WithReadOnly(readOnly bool) *UserService {
 	return s
 }
 
+// WithSigningKeys installs the HS256 keys of the issued session JWT
+// (harukibot_db.session_sign_token) and of the bot credential JWT
+// (harukibot_db.credential_sign_token).
+func (s *UserService) WithSigningKeys(sessionSignToken, credentialSignToken string) *UserService {
+	if s != nil {
+		s.sessionSignToken = sessionSignToken
+		s.credentialSignToken = credentialSignToken
+	}
+	return s
+}
+
+// WithAuthV3SessionTTL installs harukibot_db.auth_v3_session_ttl; login
+// clamps it to [1m, 30d] and uses 1h when it is <= 0.
+func (s *UserService) WithAuthV3SessionTTL(ttl time.Duration) *UserService {
+	if s != nil {
+		s.authV3SessionTTL = ttl
+	}
+	return s
+}
+
 func (s *InternalService) WithGlobalBanChecker(checker GlobalBanChecker) *InternalService {
 	if s != nil {
 		s.globalBanChecker = checker
@@ -131,6 +151,15 @@ func (s *InternalService) WithSessionPolicy(policy api.SessionPolicy, reporter s
 	if s != nil {
 		s.sessionPolicy = policy
 		s.security = reporter
+	}
+	return s
+}
+
+// WithSessionSignToken installs the HS256 key of the session JWT
+// (harukibot_db.session_sign_token) that verify-session checks.
+func (s *InternalService) WithSessionSignToken(token string) *InternalService {
+	if s != nil {
+		s.sessionSignToken = token
 	}
 	return s
 }

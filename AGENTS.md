@@ -55,7 +55,7 @@ Haruki-Cloud/
 │   └── image-cache-reconcile/ # render-cache index vs. object store check (--repair)
 │
 ├── api/
-│   ├── helper.go           # shared response helpers, VerifyAPIAuthorization
+│   ├── helper.go           # shared response helpers, InternalAuth, WithCacheOptions
 │   ├── struct.go           # shared response/error types
 │   ├── bot_session_middleware.go
 │   ├── public/             # unauthenticated endpoints (/api/v2/public/...)
@@ -68,7 +68,7 @@ Haruki-Cloud/
 │   └── trust/              # GET /api/v3/trust/keyset (serves the offline-signed keyset)
 │
 ├── internal/
-│   ├── archtest/           # layering guard test over the `go list` import graph + pinned import aliases + handler wiring + election placement (§3 Layering rules)
+│   ├── archtest/           # layering guard test over the `go list` import graph + pinned import aliases + handler wiring + election placement + config.Cfg readers (§3 Layering rules)
 │   ├── bot/election/       # bot response election + request guard (Redis scripts, keys, roster); frozen dual-run contract, see ContractParts
 │   ├── cachepersist/       # bounded background writer for rebuildable cache snapshots
 │   ├── cluster/            # read-only write guard (EnsureWritable/ErrReadOnly); node.read_only is read once in internal/server and injected
@@ -191,11 +191,17 @@ Redis client, and runtime config.
   `api/bot/pjsk` only decodes and forwards; command-level rules such as the
   explicit region rewrite (`CommandRequest.ApplyExplicitRegion`) live in the
   handler.
-- Only the bootstrap (`internal/server`) and the `api/` auth/secret helpers
-  (session and credential signing tokens, AuthV3 session TTL, internal API
-  authorization in `api/helper.go`, plus that file's default public cache
-  TTL fallback) read `config.Cfg`. Everything else under `internal/`,
-  `utils/` and `api/` receives its settings: render and handler settings
+- Only `internal/server`, `config` and `cmd/` read `config.Cfg` (production
+  and test files; `internal/archtest` enforces it). Everything else under
+  `internal/`, `utils/` and `api/` receives its settings: the internal API
+  authorization as one `api.InternalAuth` built by `internal/server`
+  (`newInternalAuth`) and handed to every internal route group and to the
+  events closer; the bot session and credential signing tokens and the
+  AuthV3 session TTL through `BotAuthOptions` / `BotRouteOptions` (session
+  checks go through `api.BotSessionVerifier`); `backend.api_cache_ttl` as
+  the `FallbackTTL` of the public route cache configs
+  (`api.CacheOptions.FallbackTTL`; with no positive TTL a response is not
+  cached); render and handler settings
   through `renderapp.Config` (read back as `App.Config`, e.g.
   `DrawingForceCooldown`, `AllowCNMySekai`, `HMES`,
   `MySekaiFixtureFriendcodes`, `SKForecast`, `TempProfile` for the
@@ -271,6 +277,12 @@ declare no struct type whose name contains `election` or `requestguard`
 `BotCommandRequest` onto `election.Request` and injects its 500 panic
 envelope through `election.Options.PanicResult`.
 
+`config_test.go` keeps the process-wide config at the edge: a `<name>.Cfg`
+selector on the file's import of `haruki-cloud/config` may appear only under
+`internal/server/**`, `config/**` and `cmd/**`, in production and test files
+alike. There is no allowlist; pass the value in through a constructor,
+options struct or route config instead.
+
 ### Sekai / Toolbox / Tracker clients
 
 - Constructors:
@@ -301,10 +313,11 @@ envelope through `election.Options.PanicResult`.
   a failover that finds none repeats on the same target with full retries.
 - All methods are **nil-receiver safe**; nil clients return
   `ErrClientNotConfigured` (defined in `internal/pjsk/sekai/errors.go`).
-- When writing tests that exercise a real Sekai HTTP server
-  (`httptest.NewServer` + `config.Cfg.SekaiAPI.BaseURL`), remember to populate
-  `SekaiAPI: sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI)` in the App
-  literal — see `TestExecuteMysekaiPhoto` and
+- When writing tests that exercise a real Sekai HTTP server, build a local
+  `sekaiCfg := &config.SekaiAPIConfig{BaseURL: srv.URL, ...}` and populate
+  `SekaiAPI: sekaiapi.NewSekaiAPIClient(sekaiCfg)` in the App literal (the
+  client keeps the pointer, so later tweaks go through `sekaiCfg`, never
+  `config.Cfg`) — see `TestExecuteMysekaiPhoto` and
   `TestBuildPublicMusicProfilesUsesSelectorFromRequestParams` for reference.
 
 ### Snapshot pipeline (PJSK)
@@ -548,13 +561,14 @@ the code wins; please update the doc in the same change.
 - `parser/parser.go` no longer exists; do not re-import the deleted
   `CardParser` type.
 - Older branches may bring back removed shapes: `internal/handler/` (now
-  `internal/commandregistry/`), `config.Cfg` reads under `internal/pjsk/`
+  `internal/commandregistry/`), `config.Cfg` reads under `internal/` or `api/`
   (see §3), a package-level SekaiAPI profile cache or HMES `http.Client`,
   the `sekai.mysekai_pool` setting (the provider pool serves MySekai), the
   URL-keyed `image_mod_cache` ent schema (now `image_mod_verdict`), and
   `utils/redis` `ClearCache` (public cache keys come from `api.BuildCacheKey`).
-  `internal/archtest` and `ent/persistence_layering_test.go` catch only the
-  import-graph cases.
+  `internal/archtest` and `ent/persistence_layering_test.go` catch the
+  import-graph cases and any `config.Cfg` read outside `internal/server`,
+  `config` and `cmd`.
 - Server entry: only `main.go` at the repo root, build with `go build .`.
   Init logic (`init_*.go`, `fiber.go`, `run.go`) lives in `internal/server/`.
   Do not bring back `cmd/server/main.go`.

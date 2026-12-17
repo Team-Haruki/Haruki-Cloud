@@ -5,7 +5,6 @@ import (
 	"strconv"
 
 	"haruki-cloud/api"
-	"haruki-cloud/config"
 	ent "haruki-cloud/database/bot"
 	"haruki-cloud/database/bot/user"
 	"haruki-cloud/internal/i18n"
@@ -70,7 +69,7 @@ func (h *UserHandler) authenticateBot(ctx context.Context, botID int, botIDStrin
 		}
 		return authenticatedBot{}, credentialRejected("unknown bot")
 	}
-	decoded, err := parseCredentialJWT(credential, config.Cfg.HarukiBotDB.CredentialSignToken)
+	decoded, err := parseCredentialJWT(credential, h.svc.credentialSignToken)
 	if err != nil || !decoded.Valid {
 		return authenticatedBot{}, credentialRejected("invalid credential token")
 	}

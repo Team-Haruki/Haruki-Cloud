@@ -15,7 +15,7 @@ func TestPayloadSessionPhaseEndsBeforeDownstream(t *testing.T) {
 		return c.Next()
 	})
 	reached := false
-	app.Post("/api/v2/bot/:botId/pjsk/test", verifyBotSessionFromPayload(client, nil, nil), func(c fiber.Ctx) error {
+	app.Post("/api/v2/bot/:botId/pjsk/test", verifyBotSessionFromPayload(payloadSessionVerifier(client)), func(c fiber.Ctx) error {
 		reached = true
 		snapshot := commandtrace.FromContext(c.Context()).Snapshot()
 		for _, phase := range snapshot.Phases {

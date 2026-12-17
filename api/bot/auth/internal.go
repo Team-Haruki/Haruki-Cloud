@@ -5,7 +5,6 @@ import (
 	"strconv"
 
 	"haruki-cloud/api"
-	"haruki-cloud/config"
 	ent "haruki-cloud/database/bot"
 	"haruki-cloud/database/bot/user"
 	"haruki-cloud/internal/i18n"
@@ -29,8 +28,9 @@ func (h *InternalHandler) VerifySession(c fiber.Ctx) error {
 	}
 
 	// 验证 JWT session token
+	signingKey := []byte(h.svc.sessionSignToken)
 	decoded, err := jwt.Parse(req.SessionToken, func(_ *jwt.Token) (any, error) {
-		return []byte(config.Cfg.HarukiBotDB.SessionSignToken), nil
+		return signingKey, nil
 	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}))
 	if err != nil || !decoded.Valid {
 		return api.JSONResponse(c, fiber.StatusOK, api.ResponseOK, InternalVerifyResponse{Valid: false})
@@ -95,14 +95,16 @@ func (h *InternalHandler) VerifySession(c fiber.Ctx) error {
 }
 
 func registerInternalRoutes(app *fiber.App, dbClient *ent.Client, redisClient *redis.Client, opts BotAuthOptions) {
-	svc := NewInternalService(dbClient, redisClient).WithGlobalBanChecker(opts.BanChecker)
+	svc := NewInternalService(dbClient, redisClient).
+		WithGlobalBanChecker(opts.BanChecker).
+		WithSessionSignToken(opts.SessionSignToken)
 	if opts.BuildPolicy != nil {
 		svc = svc.WithSessionPolicy(opts.BuildPolicy, opts.Security)
 	}
 	h := NewInternalHandler(svc)
 
 	// 内部 API（使用统一的 API 鉴权）
-	internal := app.Group("/internal/bot", api.VerifyAPIAuthorization())
+	internal := app.Group("/internal/bot", opts.InternalAuth.Middleware())
 
 	internal.Post("/verify-session", h.VerifySession)
 }

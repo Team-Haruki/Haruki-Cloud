@@ -76,9 +76,9 @@ Haruki-Cloud/
 │   └── extractor/main.go         #   Schema 提取工具
 │
 ├── api/                          # ── API 层（路由 + Handler） ──
-│   ├── helper.go                 #   通用响应构建、VerifyAPIAuthorization 中间件
+│   ├── helper.go                 #   通用响应构建、InternalAuth（内部 API 鉴权）、WithCacheOptions
 │   ├── struct.go                 #   通用结构体、错误常量
-│   ├── bot_session_middleware.go  #   VerifyBotSession 中间件（JWT+Redis）
+│   ├── bot_session_middleware.go  #   BotSessionVerifier（JWT+Redis 会话校验）
 │   ├── groupguard/               #   群组管理端点
 │   ├── public/                   #   公开端点（无鉴权）
 │   │   ├── pjsk/                 #     PJSK 别名查询 → /api/v2/public/pjsk/alias/*
@@ -88,7 +88,7 @@ Haruki-Cloud/
 │       └── pjsk/                 #     Bot 指令端点（由 handler registry 动态注册）→ /api/v2/bot/:botId/pjsk/*
 │
 ├── internal/                     # ── 内部业务逻辑（不对外暴露） ──
-│   ├── archtest/                 #   分层守护测试（go list 导入图、import 别名、handler 装配，见 §2.1）
+│   ├── archtest/                 #   分层守护测试（go list 导入图、import 别名、handler 装配、config.Cfg 读取位置，见 §2.1）
 │   ├── cluster/                  #   只读写保护（EnsureWritable）；node.read_only 只在 internal/server 读取后注入
 │   ├── commandregistry/          #   统一命令注册表（Registry 值：trie + bot route；PJSK 命令表见 pjsk/handler.Commands()）
 │   ├── core/crypto/              #   Noise NK 协议加密工具（含多 key 密钥环）
@@ -186,6 +186,8 @@ Haruki-Cloud/
 不再被任何导入使用的例外也会让测试失败，需要同步删除。`ent/` schema 与 `database/` 不得 import 应用包的更严格约束由 `ent/persistence_layering_test.go` 检查。
 
 同包的 `TestPinnedImportAliases` 用 `go/parser` 解析模块内全部手写 `.go` 文件（跳过生成文件）的 import，`internal/pjsk/sekai` 只要不是以 `sekaiapi` 别名导入（含不写别名）即失败。
+
+同包的 `config_test.go` 把进程级配置限制在启动边缘：文件对 `haruki-cloud/config` 的导入名上的 `<name>.Cfg` 选择器只能出现在 `internal/server/**`、`config/**`、`cmd/**` 下（生产与测试文件一致，无例外名单）。其余代码通过构造参数、选项结构体或路由配置接收配置值：内部 API 鉴权是 `internal/server` 构建一次的 `api.InternalAuth`；Bot 会话 / 凭据签名密钥与 AuthV3 会话 TTL 经 `BotAuthOptions` / `BotRouteOptions` 传入（会话校验走 `api.BotSessionVerifier`）；`backend.api_cache_ttl` 作为公开路由缓存配置的 `FallbackTTL` 传入。
 
 同包的 `wiring_test.go` 守护 handler 装配：`internal/pjsk/handler` 与 `internal/pjsk/requestbuilder` 的非测试手写文件中，只有允许名单里的 `handler/wire.go` 可以 import `internal/pjsk/render/app`（名单条目不再 import 或一个文件都没扫到也会失败）；在 `wire.go` 内，`renderapp` 限定的标识符只能出现在 `NewRuntime` 的参数列表与函数体的局部表达式里，不能出现在结构体字段、函数返回值、函数字面量签名、包级声明或其他函数中。
 
@@ -314,7 +316,7 @@ diagnostics:               # 可选的运维诊断监听（独立于公网 Fiber
 
 项目中存在 **三套鉴权机制**，适用于不同场景：
 
-### 4.1 VerifyAPIAuthorization — 内部服务间调用
+### 4.1 InternalAuth — 内部服务间调用
 
 ```
 适用路径：/internal/bot/*（以及未来其他内部服务路由）
@@ -325,12 +327,13 @@ diagnostics:               # 可选的运维诊断监听（独立于公网 Fiber
 默认行为：
   - 当 Authorization 与 User-Agent 两种约束都未配置时，默认拒绝访问
   - 只有显式设置 `backend.allow_insecure_internal_api=true` 时，才允许“无内部鉴权”放行
-实现：api/helper.go
+实现：api/helper.go（`api.NewInternalAuth` 在启动时由 internal/server 按配置构建一次，
+      `Middleware()` 挂到各内部路由组，`Authorization()` 供 Cloud 角色间调用）
 ```
 
 ### 4.2 Bot 会话鉴权 — Bot 客户端直调
 
-会话校验规则只有一套（`api.VerifyBotSessionToken`）：JWT 签名有效且未过期、
+会话校验规则只有一套（`api.BotSessionVerifier.VerifyToken`，签名密钥由 `BotRouteOptions.SessionSignToken` 注入）：JWT 签名有效且未过期、
 JWT `bot_id` claim == URL `:botId`、Redis (`hdb:bot:session:<botId>`) 中 token 一致。
 token 的携带方式按路由分两种：
 
@@ -344,7 +347,7 @@ GET  /api/v2/bot/:botId/command/manifests （无请求体，不在 Noise 之内�
   请求头：
     - X-Haruki-Bot-Id            → Bot 数字 ID，必须 == URL :botId
     - X-Haruki-Bot-Session-Token → JWT 会话令牌
-  实现：api/bot_session_middleware.go（VerifyBotSession）
+  实现：api/bot_session_middleware.go（BotSessionVerifier.Middleware）
 ```
 
 Noise 通道内的回复由 `internal/middleware/secure` 加密；加密失败时（例如回复超过单条
@@ -367,7 +370,9 @@ query 参数、路径大小写、末尾斜杠和数字前导零都不会产生�
 `api.BuildCacheKey` 按同一路由模板重建键（PJSK 别名见
 `api/public/pjsk/alias_cache.go`）。否定结果（`CacheableStatusError` 404、
 `EmptyResult` 空列表）只按 `NotFoundTTL` 缓存，且不超过
-`config.MaxAPINegativeCacheTTL`（10m）；未设置则不缓存。CHUNITHM
+`config.MaxAPINegativeCacheTTL`（10m）；未设置则不缓存。200 响应按路由的 `TTL`
+缓存，未设置时用注入的 `FallbackTTL`（`backend.api_cache_ttl`）；两者都不为正时
+不写缓存（绝不写入无过期的键）。CHUNITHM
 `difficulty-info` 请求的版本不存在时返回最新版本，该结果按曲目 ID 缓存，
 不按请求的版本字符串缓存。
 
@@ -530,7 +535,7 @@ domain ∈ { "haruki-cloud/keyset/v1", "haruki-cloud/manifest/v1", "haruki-cloud
 | GET | `/api/v2/public/chunithm/music/:music_id/chart-data` | 谱面数据 |
 | POST | `/api/v2/public/chunithm/music/query-batch` | 批量查询 |
 
-### 5.6 内部端点（VerifyAPIAuthorization 鉴权）
+### 5.6 内部端点（InternalAuth 鉴权）
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
@@ -581,7 +586,7 @@ Bot 客户端
          Noise NK + MsgPack(BotCommandRequest)
          （session_token / timestamp / nonce 均在密文内）
        │
-       ▼ VerifyBotSession middleware
+       ▼ verifyBotSessionFromPayload（api.BotSessionVerifier）
        │
        ▼ parseBotRequest()  ←── MsgPack / JSON 解码 → 校验 server（非空时须为五区服之一，否则 400）→ 恢复消息段
        │
@@ -939,9 +944,9 @@ go test ./internal/pjsk/render/...          # 渲染子系统
 
 | 文件 | 职责 |
 |------|------|
-| `helper.go` | 通用响应构建、`VerifyAPIAuthorization` 中间件 |
+| `helper.go` | 通用响应构建、`InternalAuth`（内部 API 鉴权）、`WithCacheOptions` |
 | `struct.go` | 通用结构体、错误常量 |
-| `bot_session_middleware.go` | `VerifyBotSession` 中间件（JWT+Redis），适用于 `/api/v2/bot/:botId/*` |
+| `bot_session_middleware.go` | `BotSessionVerifier`（JWT+Redis 会话校验），适用于 `/api/v2/bot/:botId/*` |
 
 ### api/public/pjsk/（package pjsk）
 

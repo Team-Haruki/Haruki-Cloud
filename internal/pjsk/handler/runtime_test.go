@@ -496,14 +496,7 @@ func TestBuildPublicMusicProfilesUsesSelectorFromRequestParams(t *testing.T) {
 	}))
 	defer server.Close()
 
-	oldBaseURL := config.Cfg.SekaiAPI.BaseURL
-	oldToken := config.Cfg.SekaiAPI.Token
-	config.Cfg.SekaiAPI.BaseURL = server.URL
-	config.Cfg.SekaiAPI.Token = "test-token"
-	defer func() {
-		config.Cfg.SekaiAPI.BaseURL = oldBaseURL
-		config.Cfg.SekaiAPI.Token = oldToken
-	}()
+	sekaiCfg := &config.SekaiAPIConfig{BaseURL: server.URL, Token: "test-token"}
 
 	profileController := renderprofile.NewController(runtimeProfileDataSourceStub{region: renderregion.JP}, nil, nil, nil)
 	profileController.RegisterSource(runtimeProfileDataSourceStub{region: renderregion.CN})
@@ -511,7 +504,7 @@ func TestBuildPublicMusicProfilesUsesSelectorFromRequestParams(t *testing.T) {
 	rc := NewRuntime(&renderapp.App{
 		Bindings: service,
 		Profiles: profileController,
-		SekaiAPI: sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI),
+		SekaiAPI: sekaiapi.NewSekaiAPIClient(sekaiCfg),
 	}).NewRequestContext(ctx, &CommandRequest{
 		Region:            "jp",
 		Params:            params,
@@ -587,14 +580,7 @@ func testRequestContextPrefersAPIPublicProfile(t *testing.T, defaultImage string
 	}))
 	defer server.Close()
 
-	oldBaseURL := config.Cfg.SekaiAPI.BaseURL
-	oldToken := config.Cfg.SekaiAPI.Token
-	config.Cfg.SekaiAPI.BaseURL = server.URL
-	config.Cfg.SekaiAPI.Token = "test-token"
-	defer func() {
-		config.Cfg.SekaiAPI.BaseURL = oldBaseURL
-		config.Cfg.SekaiAPI.Token = oldToken
-	}()
+	sekaiCfg := &config.SekaiAPIConfig{BaseURL: server.URL, Token: "test-token"}
 
 	profileController := renderprofile.NewController(runtimeProfileDataSourceStub{
 		region: renderregion.JP,
@@ -612,7 +598,7 @@ func testRequestContextPrefersAPIPublicProfile(t *testing.T, defaultImage string
 		},
 		Bindings: service,
 		Profiles: profileController,
-		SekaiAPI: sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI),
+		SekaiAPI: sekaiapi.NewSekaiAPIClient(sekaiCfg),
 		Snapshots: &runtimeSnapshotProviderStub{
 			snapshot: &runtimeSnapshotStub{
 				detail: &drawing.DetailedProfileCardRequest{

@@ -122,15 +122,11 @@ func TestMySekaiRegionAllowedAppliesTheCNAllowlist(t *testing.T) {
 	}
 }
 
-// The allowlist is the App's: the process-wide config is never consulted,
-// and an App without one (or no App) opens CN to nobody.
+// The allowlist is the App's: an App without one (or no App) opens CN to
+// nobody.
 func TestMySekaiRegionAllowedReadsTheInjectedAllowlistOnly(t *testing.T) {
-	original := harukiConfig.Cfg.PJSK.AllowCNMySekai
-	harukiConfig.Cfg.PJSK.AllowCNMySekai = []harukiConfig.MySekaiCNWhitelistEntry{{Platform: "qq", GroupID: "123456"}}
-	t.Cleanup(func() { harukiConfig.Cfg.PJSK.AllowCNMySekai = original })
-
 	if NewRuntime(cnMySekaiApp()).MySekaiRegionAllowed("qq", "123456", "1", "cn") {
-		t.Fatal("global allow_cn_mysekai leaked into an App without an allowlist")
+		t.Fatal("an App without an allowlist opened CN")
 	}
 	if NewRuntime(nil).MySekaiRegionAllowed("qq", "123456", "1", "cn") || !NewRuntime(nil).MySekaiRegionAllowed("qq", "123456", "1", "jp") {
 		t.Fatal("a nil App must refuse CN only")

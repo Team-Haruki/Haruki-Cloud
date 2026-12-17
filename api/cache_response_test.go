@@ -11,7 +11,6 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gofiber/fiber/v3"
 	"github.com/redis/go-redis/v9"
-	"haruki-cloud/config"
 	json "haruki-cloud/internal/jsonutil"
 )
 
@@ -23,16 +22,13 @@ func (p countedCachePayload) MarshalJSON() ([]byte, error) {
 }
 
 func TestCachedResponseEncodedOnceAndReplayedExactly(t *testing.T) {
-	original := config.Cfg
-	config.Cfg.Backend.APICacheTTL = time.Minute
-	t.Cleanup(func() { config.Cfg = original })
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
 	defer client.Close()
 	calls, fetches := 0, 0
 	app := fiber.New(fiber.Config{JSONEncoder: json.Marshal, JSONDecoder: json.Unmarshal})
 	app.Get("/cached", func(c fiber.Ctx) error {
-		return WithCache(c, client, "wire", func(string) (any, error) { fetches++; return countedCachePayload{calls: &calls}, nil })
+		return WithCacheOptions(c, client, "wire", CacheOptions{FallbackTTL: time.Minute}, func(string) (any, error) { fetches++; return countedCachePayload{calls: &calls}, nil })
 	})
 	var first []byte
 	for i := range 2 {
@@ -75,7 +71,7 @@ func TestCachedResponseRejectsInvalidEnvelope(t *testing.T) {
 	defer client.Close()
 	app := fiber.New()
 	app.Get("/cached", func(c fiber.Ctx) error {
-		return WithCache(c, client, "invalid", func(string) (any, error) { t.Error("corrupt cache must not run fetch"); return nil, nil })
+		return WithCacheOptions(c, client, "invalid", CacheOptions{FallbackTTL: time.Minute}, func(string) (any, error) { t.Error("corrupt cache must not run fetch"); return nil, nil })
 	})
 	for _, raw := range []string{"", "{", "[]", "true", "123", `"text"`, `{} {}`} {
 		t.Run(fmt.Sprintf("%q", raw), func(t *testing.T) {

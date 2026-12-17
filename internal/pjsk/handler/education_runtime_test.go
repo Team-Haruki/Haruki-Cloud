@@ -501,14 +501,7 @@ func TestExecuteEducationAreaPrefersAPIProfileOverSuiteSnapshotProfile(t *testin
 	}))
 	defer server.Close()
 
-	oldBaseURL := config.Cfg.SekaiAPI.BaseURL
-	oldToken := config.Cfg.SekaiAPI.Token
-	config.Cfg.SekaiAPI.BaseURL = server.URL
-	config.Cfg.SekaiAPI.Token = "test-token"
-	defer func() {
-		config.Cfg.SekaiAPI.BaseURL = oldBaseURL
-		config.Cfg.SekaiAPI.Token = oldToken
-	}()
+	sekaiCfg := &config.SekaiAPIConfig{BaseURL: server.URL, Token: "test-token"}
 
 	snapshot := mustBridgeEducationSnapshot(t)
 
@@ -546,7 +539,7 @@ func TestExecuteEducationAreaPrefersAPIProfileOverSuiteSnapshotProfile(t *testin
 		Edu:        controller,
 		Profiles:   profileController,
 		Bindings:   service,
-		SekaiAPI:   sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI),
+		SekaiAPI:   sekaiapi.NewSekaiAPIClient(sekaiCfg),
 		Snapshots:  rendersnapshot.NewStaticSnapshotProvider(snapshot),
 		ImageCache: imagecache.New("https://example.com", cacheDir),
 	}

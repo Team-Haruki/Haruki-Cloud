@@ -96,7 +96,7 @@ var birthdayMonitorManifestCommandPrefixes = buildBirthdayMonitorManifestCommand
 // sit outside the command registry, so each handler applies the guards that
 // makeBotHandler and command execution apply to registry commands: the Noise
 // replay guard, the requester ban check and the CN MySekai region policy.
-func registerBirthdayMonitorRoutes(pjsk fiber.Router, app *fiber.App, deps BotRouteDeps, guard botelection.RequestGuard, replay *replayGuard) {
+func registerBirthdayMonitorRoutes(pjsk fiber.Router, app *fiber.App, deps BotRouteDeps, guard botelection.RequestGuard, replay *replayGuard, internalAuth api.InternalAuth) {
 	if deps.Commands == nil {
 		return
 	}
@@ -104,7 +104,7 @@ func registerBirthdayMonitorRoutes(pjsk fiber.Router, app *fiber.App, deps BotRo
 	pjsk.Post("/"+birthdayMonitorCommandPath+"/render", makeBirthdayMonitorRenderHandler(deps, replay))
 	pjsk.Post("/"+birthdayMonitorCommandPath+"/ack", makeBirthdayMonitorAckHandler(deps, replay))
 
-	internal := app.Group("/internal", api.VerifyAPIAuthorization())
+	internal := app.Group("/internal", internalAuth.Middleware())
 	internal.Get("/subscriptions/mysekai-birthday/active", makeBirthdayMonitorActiveHandler(deps))
 	internal.Get("/subscriptions/mysekai-birthday/validate", makeBirthdayMonitorTokenValidateHandler(deps))
 	internal.Post("/subscription-events/mysekai-birthday", makeBirthdayMonitorEventWriteHandler(deps))

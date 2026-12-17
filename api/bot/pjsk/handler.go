@@ -96,6 +96,13 @@ type BotRouteOptions struct {
 	// profile a recovered panic is also logged with its goroutine stack.
 	LatestHarukiClientVersion string
 	Profile                   harukiConfig.Profile
+
+	// SessionSignToken is harukibot_db.session_sign_token, the HS256 key of
+	// the bot session JWT checked on the manifest and command routes.
+	SessionSignToken string
+	// InternalAuth guards the /internal birthday subscription routes. The
+	// zero value rejects them with 503.
+	InternalAuth api.InternalAuth
 }
 
 // RegisterPJSKBotRoutes registers per-feature bot endpoints under
@@ -122,7 +129,7 @@ type BotRouteOptions struct {
 //   - /pjsk POST routes read session_token from the decrypted body
 //     (verifyBotSessionFromPayload), so the token never leaves the ciphertext.
 //   - GET /command/manifests has no body and is not behind Noise; it keeps the
-//     X-Haruki-Bot-Id / X-Haruki-Bot-Session-Token headers (api.VerifyBotSession).
+//     X-Haruki-Bot-Id / X-Haruki-Bot-Session-Token headers (api.BotSessionVerifier).
 //
 // Pass nil for redisClient in unit tests (session auth is skipped).
 //
@@ -166,7 +173,13 @@ func RegisterPJSKBotRoutesWithOptions(initCtx context.Context, app *fiber.App, d
 		LatestHarukiClientVersion: opts.LatestHarukiClientVersion,
 		Profile:                   string(opts.Profile),
 	}, opts.ManifestSigner))
-	bot.Get("/command/manifests", headerSessionMiddleware(redisClient, opts.SessionPolicy, opts.Security), manifestChain...)
+	sessions := api.BotSessionVerifier{
+		Redis:      redisClient,
+		Policy:     opts.SessionPolicy,
+		Reporter:   opts.Security,
+		SigningKey: []byte(opts.SessionSignToken),
+	}
+	bot.Get("/command/manifests", headerSessionMiddleware(sessions), manifestChain...)
 
 	guard := botelection.NewGuard(redisClient)
 	replay := newBotReplayGuard(redisClient, opts)
@@ -183,11 +196,11 @@ func RegisterPJSKBotRoutesWithOptions(initCtx context.Context, app *fiber.App, d
 	}
 	// Session and owner checks run after Noise so the token is read from the
 	// decrypted body and rejections are encrypted on the way out.
-	pjsk.Use(verifyBotSessionFromPayload(redisClient, opts.SessionPolicy, opts.Security))
+	pjsk.Use(verifyBotSessionFromPayload(sessions))
 	for _, guard := range ownerGuard {
 		pjsk.Use(guard)
 	}
-	registerBirthdayMonitorRoutes(pjsk, app, deps, guard, replay)
+	registerBirthdayMonitorRoutes(pjsk, app, deps, guard, replay, opts.InternalAuth)
 	if !registerBotCommandRoutes(pjsk, rt, commandElection, telemetry, replay, preview3DEnabled) {
 		// Keep the retired endpoint alive so older manifests can continue posting
 		// /msb until they refresh to the canonical mysekai/talk-list path.
@@ -213,11 +226,11 @@ func seedBotCommandManifests(ctx context.Context, client *botDB.Client, readOnly
 
 // headerSessionMiddleware authenticates body-less routes (the manifest GET)
 // from the X-Haruki-Bot-Id / X-Haruki-Bot-Session-Token headers.
-func headerSessionMiddleware(redisClient *redis.Client, policy api.SessionPolicy, reporter secevent.Reporter) fiber.Handler {
-	if redisClient == nil {
+func headerSessionMiddleware(verifier api.BotSessionVerifier) fiber.Handler {
+	if verifier.Redis == nil {
 		return api.VerifyBotSessionTestBypass()
 	}
-	return api.VerifyBotSessionWithPolicy(redisClient, policy, reporter)
+	return verifier.Middleware()
 }
 
 // botOwnerGuardMiddleware rejects bots whose owner is globally banned. It is

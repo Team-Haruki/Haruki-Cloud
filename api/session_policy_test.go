@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"haruki-cloud/config"
 	"haruki-cloud/internal/core/buildpolicy"
 	"haruki-cloud/internal/core/secevent"
 
@@ -38,17 +37,15 @@ func (r *collectingReporter) Report(_ context.Context, ev secevent.Event) {
 	r.events = append(r.events, ev)
 }
 
-func TestVerifyBotSessionTokenWithPolicy(t *testing.T) {
-	prev := config.Cfg
-	config.Cfg.HarukiBotDB.SessionSignToken = "policy-session-sign"
-	t.Cleanup(func() { config.Cfg = prev })
+func TestBotSessionVerifierWithPolicy(t *testing.T) {
+	signingKey := []byte("policy-session-sign")
 
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
 	t.Cleanup(func() { _ = client.Close() })
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
 		"bot_id": "7", "exp": time.Now().Add(time.Hour).Unix(), "bid": "build-1", "cv": "3.1.0",
-	}).SignedString([]byte(config.Cfg.HarukiBotDB.SessionSignToken))
+	}).SignedString(signingKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,14 +54,15 @@ func TestVerifyBotSessionTokenWithPolicy(t *testing.T) {
 	}
 
 	// No policy: unchanged behaviour.
-	if failure := VerifyBotSessionToken(context.Background(), client, "7", token); failure != nil {
+	if failure := (BotSessionVerifier{Redis: client, SigningKey: signingKey}).VerifyToken(context.Background(), "7", token); failure != nil {
 		t.Fatalf("no policy: %+v", failure)
 	}
 
 	// Enforced revocation: 403 with the revocation message, event enforced.
 	policy := &fixedSessionPolicy{decision: buildpolicy.Decision{Allowed: false, Passed: false, Code: buildpolicy.CodeBuildRevoked, Reason: "pulled", Enforce: true}}
 	reporter := &collectingReporter{}
-	failure := VerifyBotSessionTokenWithPolicy(context.Background(), client, policy, reporter, "7", token)
+	verifier := BotSessionVerifier{Redis: client, Policy: policy, Reporter: reporter, SigningKey: signingKey}
+	failure := verifier.VerifyToken(context.Background(), "7", token)
 	if failure == nil || failure.Status != fiber.StatusForbidden || failure.Message != ErrSessionRevokedByPolicy {
 		t.Fatalf("revoked session = %+v", failure)
 	}
@@ -78,7 +76,7 @@ func TestVerifyBotSessionTokenWithPolicy(t *testing.T) {
 	// Log-only revocation: admitted, reported as not enforced.
 	policy.decision = buildpolicy.Decision{Allowed: true, Passed: false, Code: buildpolicy.CodeVersionRevoked, Reason: "old"}
 	reporter.events = nil
-	if failure := VerifyBotSessionTokenWithPolicy(context.Background(), client, policy, reporter, "7", token); failure != nil {
+	if failure := verifier.VerifyToken(context.Background(), "7", token); failure != nil {
 		t.Fatalf("log-only session = %+v", failure)
 	}
 	if len(reporter.events) != 1 || reporter.events[0].Enforced {
@@ -88,7 +86,7 @@ func TestVerifyBotSessionTokenWithPolicy(t *testing.T) {
 	// Unavailable policy: silent pass.
 	policy.decision = buildpolicy.Decision{Allowed: true, Passed: false, Code: buildpolicy.CodePolicyUnavailable, Enforce: true}
 	reporter.events = nil
-	if failure := VerifyBotSessionTokenWithPolicy(context.Background(), client, policy, reporter, "7", token); failure != nil || len(reporter.events) != 0 {
+	if failure := verifier.VerifyToken(context.Background(), "7", token); failure != nil || len(reporter.events) != 0 {
 		t.Fatalf("unavailable policy = %+v events %+v", failure, reporter.events)
 	}
 
@@ -96,7 +94,7 @@ func TestVerifyBotSessionTokenWithPolicy(t *testing.T) {
 	// reaches the policy.
 	server.Del(fmt.Sprintf(RedisKeyBotSession, "7"))
 	policy.calls = nil
-	if failure := VerifyBotSessionTokenWithPolicy(context.Background(), client, policy, reporter, "7", token); failure == nil || failure.Status != fiber.StatusUnauthorized || len(policy.calls) != 0 {
+	if failure := verifier.VerifyToken(context.Background(), "7", token); failure == nil || failure.Status != fiber.StatusUnauthorized || len(policy.calls) != 0 {
 		t.Fatalf("deleted session = %+v calls %v", failure, policy.calls)
 	}
 }

@@ -135,6 +135,13 @@ type UserService struct {
 	security         secevent.Reporter
 	// readOnly skips the login bookkeeping writes on a read-only node.
 	readOnly bool
+	// sessionSignToken and credentialSignToken are the HS256 keys of the
+	// issued session JWT and of the bot credential JWT.
+	sessionSignToken    string
+	credentialSignToken string
+	// authV3SessionTTL is harukibot_db.auth_v3_session_ttl, clamped at login
+	// (see authV3SessionTTL).
+	authV3SessionTTL time.Duration
 }
 
 type InternalService struct {
@@ -145,6 +152,8 @@ type InternalService struct {
 	// revocations, like the command and manifest routes; nil = no policy.
 	sessionPolicy api.SessionPolicy
 	security      secevent.Reporter
+	// sessionSignToken is the HS256 key of the session JWT.
+	sessionSignToken string
 }
 
 type StatisticsService struct {

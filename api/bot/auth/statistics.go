@@ -67,9 +67,9 @@ func incrementStatisticCounter(create func() error, update func() (int, error)) 
 	return nil
 }
 
-func registerStatisticsRoutes(app *fiber.App, client *bot.Client, readOnly bool) {
+func registerStatisticsRoutes(app *fiber.App, client *bot.Client, readOnly bool, auth api.InternalAuth) {
 	svc := NewStatisticsService(client).WithReadOnly(readOnly)
 	h := NewStatisticsHandler(svc)
 
-	app.Post("/internal/bot/statistics/record/:botID", api.VerifyAPIAuthorization(), h.RecordStatistics)
+	app.Post("/internal/bot/statistics/record/:botID", auth.Middleware(), h.RecordStatistics)
 }

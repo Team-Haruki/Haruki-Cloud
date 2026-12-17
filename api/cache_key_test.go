@@ -42,9 +42,6 @@ func TestBuildCacheKeyCanonicalizesRouteAndParams(t *testing.T) {
 // parsed id in the key, the way the public routes do.
 func keyedCacheApp(t *testing.T, fetch func(id int) (any, error)) (*fiber.App, *miniredis.Miniredis, *[]string) {
 	t.Helper()
-	original := config.Cfg
-	config.Cfg.Backend.APICacheTTL = time.Minute
-	t.Cleanup(func() { config.Cfg = original })
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
 	t.Cleanup(func() { _ = client.Close() })
@@ -56,7 +53,7 @@ func keyedCacheApp(t *testing.T, fetch func(id int) (any, error)) (*fiber.App, *
 			return JSONResponse(c, fiber.StatusBadRequest, "invalid id")
 		}
 		keys = append(keys, CacheKey(c, "keyed", url.Values{"id": {strconv.Itoa(id)}}))
-		opts := CacheOptions{NotFoundTTL: time.Hour, KeyParams: url.Values{"id": {strconv.Itoa(id)}}}
+		opts := CacheOptions{NotFoundTTL: time.Hour, FallbackTTL: time.Minute, KeyParams: url.Values{"id": {strconv.Itoa(id)}}}
 		return WithCacheOptions(c, client, "keyed", opts, func(string) (any, error) { return fetch(id) })
 	})
 	return app, server, &keys
@@ -160,16 +157,13 @@ func TestWithCacheOptionsEmptyResultUsesNegativeTTL(t *testing.T) {
 }
 
 func TestWithCacheOptionsEmptyResultUncachedWithoutNegativeTTL(t *testing.T) {
-	original := config.Cfg
-	config.Cfg.Backend.APICacheTTL = time.Minute
-	t.Cleanup(func() { config.Cfg = original })
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
 	t.Cleanup(func() { _ = client.Close() })
 	fetches := 0
 	app := fiber.New(fiber.Config{JSONEncoder: json.Marshal, JSONDecoder: json.Unmarshal})
 	app.Get("/empty", func(c fiber.Ctx) error {
-		return WithCacheOptions(c, client, "empty", CacheOptions{}, func(string) (any, error) {
+		return WithCacheOptions(c, client, "empty", CacheOptions{FallbackTTL: time.Minute}, func(string) (any, error) {
 			fetches++
 			return EmptyResult{Data: []int{}}, nil
 		})

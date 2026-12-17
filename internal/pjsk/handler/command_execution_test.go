@@ -1345,14 +1345,7 @@ func TestExecuteMusicListPrefersAPIProfileOverSuiteSnapshotProfile(t *testing.T)
 	}))
 	defer server.Close()
 
-	oldBaseURL := config.Cfg.SekaiAPI.BaseURL
-	oldToken := config.Cfg.SekaiAPI.Token
-	config.Cfg.SekaiAPI.BaseURL = server.URL
-	config.Cfg.SekaiAPI.Token = "test-token"
-	defer func() {
-		config.Cfg.SekaiAPI.BaseURL = oldBaseURL
-		config.Cfg.SekaiAPI.Token = oldToken
-	}()
+	sekaiCfg := &config.SekaiAPIConfig{BaseURL: server.URL, Token: "test-token"}
 
 	root := t.TempDir()
 	jacketPath := filepath.Join(root, "music", "jacket", "jacket_a", "jacket_a.png")
@@ -1404,7 +1397,7 @@ func TestExecuteMusicListPrefersAPIProfileOverSuiteSnapshotProfile(t *testing.T)
 		Music:    music.NewController(source, drawing.NewHarukiDrawingClient(drawingServer.URL), assets.NewAssetHelper(root, nil), nil, nil),
 		Profiles: profileController,
 		Bindings: service,
-		SekaiAPI: sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI),
+		SekaiAPI: sekaiapi.NewSekaiAPIClient(sekaiCfg),
 		Snapshots: snapshot.NewStaticSnapshotProvider(&runtimeSnapshotStub{
 			detail: &drawing.DetailedProfileCardRequest{
 				Nickname:        "SnapshotUser",
@@ -1513,14 +1506,7 @@ func TestExecuteProfileBGAdjustReturnsPreviewImage(t *testing.T) {
 	}))
 	defer apiServer.Close()
 
-	oldBaseURL := config.Cfg.SekaiAPI.BaseURL
-	oldToken := config.Cfg.SekaiAPI.Token
-	config.Cfg.SekaiAPI.BaseURL = apiServer.URL
-	config.Cfg.SekaiAPI.Token = "test-token"
-	defer func() {
-		config.Cfg.SekaiAPI.BaseURL = oldBaseURL
-		config.Cfg.SekaiAPI.Token = oldToken
-	}()
+	sekaiCfg := &config.SekaiAPIConfig{BaseURL: apiServer.URL, Token: "test-token"}
 
 	var captured drawing.ProfileRequest
 	drawingServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1569,7 +1555,7 @@ func TestExecuteProfileBGAdjustReturnsPreviewImage(t *testing.T) {
 		},
 		Bindings:   service,
 		Profiles:   profileController,
-		SekaiAPI:   sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI),
+		SekaiAPI:   sekaiapi.NewSekaiAPIClient(sekaiCfg),
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	})
 	message, err := rt.families.profile.executeProfile(rt.NewRequestContext(ctx, &CommandRequest{
@@ -1670,14 +1656,7 @@ func TestExecuteProfileUsesSupportedRenderer(t *testing.T) {
 	}))
 	defer apiServer.Close()
 
-	oldBaseURL := config.Cfg.SekaiAPI.BaseURL
-	oldToken := config.Cfg.SekaiAPI.Token
-	config.Cfg.SekaiAPI.BaseURL = apiServer.URL
-	config.Cfg.SekaiAPI.Token = "test-token"
-	defer func() {
-		config.Cfg.SekaiAPI.BaseURL = oldBaseURL
-		config.Cfg.SekaiAPI.Token = oldToken
-	}()
+	sekaiCfg := &config.SekaiAPIConfig{BaseURL: apiServer.URL, Token: "test-token"}
 
 	var captured drawing.ProfileRequest
 	drawingServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1719,7 +1698,7 @@ func TestExecuteProfileUsesSupportedRenderer(t *testing.T) {
 	rt := NewRuntime(&renderapp.App{
 		Bindings:   service,
 		Profiles:   profileController,
-		SekaiAPI:   sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI),
+		SekaiAPI:   sekaiapi.NewSekaiAPIClient(sekaiCfg),
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	})
 	message, err := rt.families.profile.executeProfile(rt.NewRequestContext(ctx, &CommandRequest{
@@ -4182,14 +4161,7 @@ func TestExecuteMysekaiPhoto(t *testing.T) {
 	}))
 	defer server.Close()
 
-	oldBaseURL := config.Cfg.SekaiAPI.BaseURL
-	oldToken := config.Cfg.SekaiAPI.Token
-	config.Cfg.SekaiAPI.BaseURL = server.URL
-	config.Cfg.SekaiAPI.Token = "test-token"
-	t.Cleanup(func() {
-		config.Cfg.SekaiAPI.BaseURL = oldBaseURL
-		config.Cfg.SekaiAPI.Token = oldToken
-	})
+	sekaiCfg := &config.SekaiAPIConfig{BaseURL: server.URL, Token: "test-token"}
 
 	root := t.TempDir()
 	userPath := filepath.Join(root, "user.json")
@@ -4221,7 +4193,7 @@ func TestExecuteMysekaiPhoto(t *testing.T) {
 	app := &renderapp.App{
 		MySekai:    rendermysekai.NewController(nil, snap, renderregion.JP, nil, rendermysekai.MasterdataOptions{AllowFallback: true}),
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
-		SekaiAPI:   sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI),
+		SekaiAPI:   sekaiapi.NewSekaiAPIClient(sekaiCfg),
 	}
 
 	params, err := json.Marshal(rendermysekai.PhotoQuery{Seq: 1})
@@ -4275,14 +4247,7 @@ func TestExecuteProfileCustomProfileCard(t *testing.T) {
 	}))
 	defer sekaiServer.Close()
 
-	oldBaseURL := config.Cfg.SekaiAPI.BaseURL
-	oldToken := config.Cfg.SekaiAPI.Token
-	config.Cfg.SekaiAPI.BaseURL = sekaiServer.URL
-	config.Cfg.SekaiAPI.Token = "test-token"
-	t.Cleanup(func() {
-		config.Cfg.SekaiAPI.BaseURL = oldBaseURL
-		config.Cfg.SekaiAPI.Token = oldToken
-	})
+	sekaiCfg := &config.SekaiAPIConfig{BaseURL: sekaiServer.URL, Token: "test-token"}
 
 	drawingServer := newCustomProfileDrawingServer(t, customProfileDrawingServerConfig{
 		profileID: 1, cardID: 1, seq: 1, validateContext: true,
@@ -4299,7 +4264,7 @@ func TestExecuteProfileCustomProfileCard(t *testing.T) {
 		Drawing:    drawingClient,
 		Profiles:   renderprofile.NewController(nil, drawingClient, nil, nil),
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
-		SekaiAPI:   sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI),
+		SekaiAPI:   sekaiapi.NewSekaiAPIClient(sekaiCfg),
 	}
 
 	params, err := json.Marshal(profileCustomProfileCardParams{
@@ -4347,11 +4312,7 @@ func TestExecuteProfileCustomProfileCardSelectsSeq(t *testing.T) {
 	}))
 	defer sekaiServer.Close()
 
-	oldBaseURL := config.Cfg.SekaiAPI.BaseURL
-	config.Cfg.SekaiAPI.BaseURL = sekaiServer.URL
-	t.Cleanup(func() {
-		config.Cfg.SekaiAPI.BaseURL = oldBaseURL
-	})
+	sekaiCfg := &config.SekaiAPIConfig{BaseURL: sekaiServer.URL}
 
 	drawingServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/pjsk/profile/custom-profile-card" {
@@ -4378,7 +4339,7 @@ func TestExecuteProfileCustomProfileCardSelectsSeq(t *testing.T) {
 		Drawing:    drawingClient,
 		Profiles:   renderprofile.NewController(nil, drawingClient, nil, nil),
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
-		SekaiAPI:   sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI),
+		SekaiAPI:   sekaiapi.NewSekaiAPIClient(sekaiCfg),
 	}
 
 	params, err := json.Marshal(profileCustomProfileCardParams{

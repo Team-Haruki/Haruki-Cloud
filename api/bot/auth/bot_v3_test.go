@@ -13,14 +13,16 @@ import (
 	"time"
 
 	"haruki-cloud/api"
-	"haruki-cloud/config"
 	ent "haruki-cloud/database/bot"
 	"haruki-cloud/database/bot/user"
 	"haruki-cloud/internal/core/crypto"
 	json "haruki-cloud/internal/jsonutil"
 	"haruki-cloud/internal/middleware/secure"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/gofiber/fiber/v3"
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/redis/go-redis/v9"
 	noiseMP "github.com/shamaton/msgpack/v3"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -40,6 +42,19 @@ type authV3TestEnv struct {
 	internal *InternalService
 }
 
+// Signing keys and internal API authorization of the auth test fixtures
+// (harukibot_db.session_sign_token / credential_sign_token and
+// backend.accept_authorization).
+const (
+	testSessionSignToken    = "session-sign-token"
+	testCredentialSignToken = "credential-sign-token"
+	testInternalAuthHeader  = "Bearer internal-test"
+)
+
+func testInternalAuth() api.InternalAuth {
+	return api.NewInternalAuth(api.InternalAuthConfig{AcceptAuthorization: testInternalAuthHeader})
+}
+
 func newAuthV3TestEnv(t *testing.T) *authV3TestEnv {
 	t.Helper()
 	ctx := context.Background()
@@ -48,14 +63,6 @@ func newAuthV3TestEnv(t *testing.T) *authV3TestEnv {
 	if err := client.Schema.Create(ctx); err != nil {
 		t.Fatalf("create schema: %v", err)
 	}
-
-	prev := config.Cfg
-	config.Cfg.HarukiBotDB.CredentialSignToken = "credential-sign-token"
-	config.Cfg.HarukiBotDB.SessionSignToken = "session-sign-token"
-	config.Cfg.HarukiBotDB.AuthV3SessionTTL = 0 // default 1h
-	config.Cfg.Backend.AcceptAuthorization = "Bearer internal-test"
-	config.Cfg.Backend.AcceptUserAgent = ""
-	t.Cleanup(func() { config.Cfg = prev })
 
 	current, err := crypto.GenerateKeyPair()
 	if err != nil {
@@ -75,16 +82,21 @@ func newAuthV3TestEnv(t *testing.T) *authV3TestEnv {
 
 	store := newMemoryRedisStore()
 	ban := &stubGlobalBanChecker{}
-	svc := NewUserServiceWithDependencies(client, store).WithGlobalBanChecker(ban)
+	// No AuthV3 session TTL: the default 1h.
+	svc := NewUserServiceWithDependencies(client, store).
+		WithGlobalBanChecker(ban).
+		WithSigningKeys(testSessionSignToken, testCredentialSignToken)
 	userHandler := NewUserHandler(svc)
-	internalSvc := NewInternalServiceWithStore(client, store).WithGlobalBanChecker(ban)
+	internalSvc := NewInternalServiceWithStore(client, store).
+		WithGlobalBanChecker(ban).
+		WithSessionSignToken(testSessionSignToken)
 	internalHandler := NewInternalHandler(internalSvc)
 
 	app := fiber.New()
 	registerAuthV3Routes(app, userHandler, secure.Config{KeyRing: ring}, nil)
 	// Deliberately unwrapped mount to prove the handler refuses plaintext.
 	app.Post("/unwrapped/:bot_id/auth", userHandler.AuthV3)
-	app.Group("/internal/bot", api.VerifyAPIAuthorization()).Post("/verify-session", internalHandler.VerifySession)
+	app.Group("/internal/bot", testInternalAuth().Middleware()).Post("/verify-session", internalHandler.VerifySession)
 
 	const botID = 30042042
 	credential := "v3-credential-value"
@@ -360,9 +372,7 @@ func TestAuthV3SharesRateLimitBucketWithV2(t *testing.T) {
 	}
 }
 
-func TestGetAuthV3SessionTTLClamps(t *testing.T) {
-	prev := config.Cfg
-	t.Cleanup(func() { config.Cfg = prev })
+func TestAuthV3SessionTTLClamps(t *testing.T) {
 	for _, tc := range []struct {
 		in, want time.Duration
 	}{
@@ -372,8 +382,7 @@ func TestGetAuthV3SessionTTLClamps(t *testing.T) {
 		{45 * time.Minute, 45 * time.Minute},
 		{400 * 24 * time.Hour, MaxAuthV3SessionTTL},
 	} {
-		config.Cfg.HarukiBotDB.AuthV3SessionTTL = tc.in
-		if got := getAuthV3SessionTTL(); got != tc.want {
+		if got := authV3SessionTTL(tc.in); got != tc.want {
 			t.Fatalf("ttl(%v) = %v, want %v", tc.in, got, tc.want)
 		}
 	}
@@ -403,5 +412,54 @@ func TestRegisterBotRoutesMountsAuthV3OnlyWithKeyRing(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != fiber.StatusBadRequest {
 		t.Fatalf("v3 route with key ring: status %d, want 400 from Noise middleware", resp.StatusCode)
+	}
+}
+
+// RegisterBotRoutesWithOptions hands the signing keys, the AuthV3 session
+// TTL and the internal API authorization to the services it builds.
+func TestRegisterBotRoutesWithOptionsInjectsAuthSettings(t *testing.T) {
+	env := newAuthV3TestEnv(t)
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	const sessionKey = "injected-session-key"
+	app := fiber.New()
+	RegisterBotRoutesWithOptions(app, env.client, rdb, BotAuthOptions{
+		NoiseKeys:           env.ring,
+		InternalAuth:        api.NewInternalAuth(api.InternalAuthConfig{InternalAPIToken: "opts-test"}),
+		SessionSignToken:    sessionKey,
+		CredentialSignToken: testCredentialSignToken,
+		AuthV3SessionTTL:    45 * time.Minute,
+	})
+	env.app = app
+
+	before := time.Now()
+	status, body := env.send(t, env.current, "", env.basePayload(t))
+	if status != fiber.StatusOK {
+		t.Fatalf("login: status %d body %q", status, body)
+	}
+	var login AuthResponseV3
+	if err := noiseMP.Unmarshal(body, &login); err != nil {
+		t.Fatalf("decode login: %v", err)
+	}
+	if want := before.Add(45 * time.Minute).Unix(); login.ExpiresAt < want-5 || login.ExpiresAt > want+5 {
+		t.Fatalf("expires_at = %d, want about %d (the injected TTL)", login.ExpiresAt, want)
+	}
+	if _, err := jwt.Parse(login.SessionToken, func(*jwt.Token) (any, error) { return []byte(sessionKey), nil }); err != nil {
+		t.Fatalf("session token is not signed with the injected key: %v", err)
+	}
+
+	verifyBody := fmt.Sprintf(`{"bot_id":"%s","session_token":"%s"}`, env.botStr, login.SessionToken)
+	if resp := sendJSONRequest(t, app, http.MethodPost, "/internal/bot/verify-session", verifyBody, map[string]string{
+		"Authorization": testInternalAuthHeader,
+	}); resp.Status != fiber.StatusUnauthorized {
+		t.Fatalf("verify-session with another token = %d, want 401", resp.Status)
+	}
+	resp := sendJSONRequest(t, app, http.MethodPost, "/internal/bot/verify-session", verifyBody, map[string]string{
+		"Authorization": "Bearer opts-test",
+	})
+	var verified InternalVerifyResponse
+	if err := json.Unmarshal(resp.Data, &verified); err != nil || resp.Status != fiber.StatusOK || !verified.Valid {
+		t.Fatalf("verify-session = %d %+v (%v), want a valid session", resp.Status, verified, err)
 	}
 }

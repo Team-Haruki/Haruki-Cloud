@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	json "haruki-cloud/internal/jsonutil"
+	renderregion "haruki-cloud/internal/pjsk/region"
 )
 
 func TestNormalizeRecommendAlgorithmAcceptsXBB(t *testing.T) {
@@ -72,11 +73,19 @@ func TestExpandRecommendBatchOptionsXBB(t *testing.T) {
 		{"explicit challenge", "challenge", map[string]any{"algorithm": "xbb", "live_type": "challenge", "target": "score"}, []string{"xbb"}},
 		{"explicit mysekai", "mysekai", map[string]any{"algorithm": "xbb", "live_type": "mysekai", "target": "score"}, []string{"xbb"}},
 		{"explicit event keeps xbb", "event", map[string]any{"algorithm": "xbb", "live_type": "multi", "target": "score"}, []string{"xbb"}},
-		{"event all still rl", "event", map[string]any{"algorithm": "all", "live_type": "multi", "target": "score"}, []string{"rl"}},
+		{"event all runs xbb", "event", map[string]any{"algorithm": "all", "live_type": "multi", "target": "score"}, []string{"xbb"}},
+		{"event no choice runs xbb", "event", map[string]any{"live_type": "multi", "target": "score"}, []string{"xbb"}},
+		{"event explicit dfs_ga runs rl", "event", map[string]any{"algorithm": "dfs_ga", "live_type": "multi", "target": "score"}, []string{"rl"}},
+		{"event explicit ga runs rl", "event", map[string]any{"algorithm": "ga", "live_type": "multi", "target": "score"}, []string{"rl"}},
+		{"event explicit dfs runs rl", "event", map[string]any{"algorithm": "dfs", "live_type": "multi", "target": "score"}, []string{"rl"}},
+		{"event explicit rl", "event", map[string]any{"algorithm": "rl", "live_type": "multi", "target": "score"}, []string{"rl"}},
+		{"explicit non-event dfs_ga kept", "no_event", map[string]any{"algorithm": "dfs_ga", "live_type": "multi", "target": "score"}, []string{"dfs_ga"}},
+		{"explicit challenge rl kept", "challenge", map[string]any{"algorithm": "rl", "live_type": "challenge", "target": "score"}, []string{"rl"}},
+		{"bonus default xbb collapses to dfs", "bonus", map[string]any{"algorithm": "xbb", "live_type": "solo", "target": "bonus", "target_bonus_list": []int{120}}, []string{"dfs"}},
 		// "all" drops dfs from the configured defaults and keeps xbb.
 		{"all from default_algs", "no_event", map[string]any{"algorithm": "all", "live_type": "multi", "target": "score"}, []string{"xbb", "dfs_ga", "rl"}},
 		{"all skill target", "no_event", map[string]any{"algorithm": "all", "live_type": "solo", "target": "skill"}, []string{"xbb", "dfs_ga", "rl"}},
-		{"challenge all subset", "challenge", map[string]any{"algorithm": "all", "live_type": "challenge", "target": "score", recommendAlgorithmSubsetKey: []string{"dfs_ga", "rl"}}, []string{"dfs_ga", "rl"}},
+		{"all honors a subset key", "challenge", map[string]any{"algorithm": "all", "live_type": "challenge", "target": "score", recommendAlgorithmSubsetKey: []string{"dfs_ga", "rl"}}, []string{"dfs_ga", "rl"}},
 		{"mysekai rl fallback", "mysekai", map[string]any{"algorithm": "rl", "live_type": "mysekai", "target": "score"}, []string{"rl", "ga", "dfs_ga"}},
 		{"bonus list collapses to dfs", "bonus", map[string]any{"algorithm": "xbb", "live_type": "multi", "target": "bonus", "target_bonus_list": []int{150}}, []string{"dfs"}},
 		{"bonus all collapses to dfs", "bonus", map[string]any{"algorithm": "all", "live_type": "multi", "target": "bonus", recommendAlgorithmSubsetKey: []string{"xbb", "rl"}}, []string{"dfs"}},
@@ -186,5 +195,54 @@ func TestBuildAutoRecommendRequestSendsExplicitXBB(t *testing.T) {
 		if len(request.ModelName) != 1 || request.ModelName[0] != "XBB" {
 			t.Fatalf("target %s: ModelName = %v, want [XBB]", target, request.ModelName)
 		}
+	}
+}
+
+// Every recommendation type runs a single xbb request when the caller names no
+// algorithm, even with the legacy production default_algs; bonus target lists
+// stay on DFS. Explicit choices follow the per-type rules.
+func TestRecommendTypeAlgorithmDefaults(t *testing.T) {
+	legacyAlgs := []string{"dfs", "ga", "dfs_ga", "rl"}
+	controller := newTestDeckController(t, RecommendConfig{DefaultAlgs: legacyAlgs})
+	recommender := newXBBTestRecommender(t, legacyAlgs)
+	tests := []struct {
+		name    string
+		recType string
+		query   AutoQuery
+		want    []string
+	}{
+		{"event marathon", "event", AutoQuery{EventID: new(7)}, []string{"xbb"}},
+		{"event world bloom chapter", "event", AutoQuery{EventID: new(180), WorldBloomCharacterID: new(20)}, []string{"xbb"}},
+		{"event world bloom finale", "event", AutoQuery{EventID: new(999), MetadataWorldBloomFinale: true}, []string{"xbb"}},
+		{"event skill target", "event", AutoQuery{Target: "skill"}, []string{"xbb"}},
+		{"event explicit all", "event", AutoQuery{Algorithm: "all"}, []string{"xbb"}},
+		{"event explicit dfs_ga", "event", AutoQuery{Algorithm: "dfs_ga"}, []string{"rl"}},
+		{"event explicit xbb", "event", AutoQuery{Algorithm: "xbb"}, []string{"xbb"}},
+		{"challenge", "challenge", AutoQuery{}, []string{"xbb"}},
+		{"challenge character", "challenge", AutoQuery{ChallengeLiveCharacterID: new(21)}, []string{"xbb"}},
+		{"challenge explicit dfs_ga", "challenge", AutoQuery{Algorithm: "dfs_ga"}, []string{"dfs_ga"}},
+		{"challenge explicit all", "challenge", AutoQuery{Algorithm: "all"}, []string{"ga", "dfs_ga", "rl"}},
+		{"no_event", "no_event", AutoQuery{}, []string{"xbb"}},
+		{"no_event skill target", "no_event", AutoQuery{Target: "skill"}, []string{"xbb"}},
+		{"no_event explicit rl", "no_event", AutoQuery{Algorithm: "rl"}, []string{"rl"}},
+		{"mysekai", "mysekai", AutoQuery{}, []string{"xbb"}},
+		{"mysekai explicit rl keeps fallback", "mysekai", AutoQuery{Algorithm: "rl"}, []string{"rl", "ga", "dfs_ga"}},
+		{"bonus list", "bonus", AutoQuery{Args: "150 160"}, []string{"dfs"}},
+		{"bonus explicit xbb", "bonus", AutoQuery{Algorithm: "xbb", TargetBonuses: []int{150}}, []string{"dfs"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			query := tt.query
+			query.Region = "jp"
+			query.RecommendType = tt.recType
+			option, err := controller.buildRecommendOption(renderregion.JP, tt.recType, query)
+			if err != nil {
+				t.Fatalf("buildRecommendOption() error = %v", err)
+			}
+			options := expandRecommendBatchOptions(recommender, tt.recType, option)
+			if got := batchAlgorithms(options); !slices.Equal(got, tt.want) {
+				t.Fatalf("batch algorithms = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }

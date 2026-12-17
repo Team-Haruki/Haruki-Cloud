@@ -93,6 +93,17 @@ func TestApplyProfileDefaultsDoesNotOverrideExplicit(t *testing.T) {
 
 }
 
+func TestApplyProfileDefaultsDeckRecommendAlgorithms(t *testing.T) {
+	cfg := &Config{Profile: ProfileProduction}
+	ApplyProfileDefaults(cfg)
+	testutil.Check(t, slices.Equal(cfg.PJSKRender.DeckRecommend.DefaultAlgs, []string{"xbb"}), "default_algs = %v, want [xbb]", cfg.PJSKRender.DeckRecommend.DefaultAlgs)
+
+	cfg = &Config{Profile: ProfileProduction}
+	cfg.PJSKRender.DeckRecommend.DefaultAlgs = []string{"rl", "dfs_ga"}
+	ApplyProfileDefaults(cfg)
+	testutil.Check(t, slices.Equal(cfg.PJSKRender.DeckRecommend.DefaultAlgs, []string{"rl", "dfs_ga"}), "explicit default_algs overridden: %v", cfg.PJSKRender.DeckRecommend.DefaultAlgs)
+}
+
 func TestEnforceProfilePolicyProductionForcesInsecureOff(t *testing.T) {
 	cfg := &Config{
 		Profile: ProfileProduction,

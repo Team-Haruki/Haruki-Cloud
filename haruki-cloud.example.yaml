@@ -700,10 +700,12 @@ pjsk_render:
     # target instead. 0 = 3, negative disables.
     max_retries: 3
     retry_wait_time: "1s"     # first backoff; doubles per retry up to 8x, jittered
-    # Algorithms "all" expands to (dfs is skipped there): dfs, ga, dfs_ga, rl, xbb.
-    # xbb (exact branch-and-bound) needs deck-service >= 0.8.0 on every target;
-    # older nodes reject it, so upgrade all deck nodes before listing it here.
-    default_algs: ["dfs", "ga"]
+    # Algorithms an explicit "all" expands to (dfs is skipped there): dfs, ga, dfs_ga, rl, xbb.
+    # Default (unset or empty) is [xbb]. Requests without an algorithm always run a
+    # single xbb request (bonus target lists run dfs), whatever this list says.
+    # xbb needs deck-service >= 0.8.0 on every target. Production configs that still
+    # list dfs/ga/dfs_ga/rl must change to [xbb] as well.
+    default_algs: ["xbb"]
 
 security:
   # Security events (auth_failed, replay_detected, rate_limited,

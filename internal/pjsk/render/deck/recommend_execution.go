@@ -9,7 +9,7 @@ func expandRecommendBatchOptions(recommender PjskDeckRecommender, recType string
 	if recommender == nil || option == nil {
 		return nil
 	}
-	option = normalizeEventRecommendRLOption(recType, option)
+	option = normalizeEventRecommendOption(recType, option)
 	option = normalizeBonusExactSolverOption(recType, option)
 	if shouldTuneMysekaiRLGaOptions(recommender, recType, option) {
 		option = applyMysekaiRLTunedGaOptions(option)
@@ -48,29 +48,35 @@ func expandRecommendBatchOptions(recommender PjskDeckRecommender, recType string
 	return result
 }
 
-// applyEventRecommendRLDowngrade runs event recommendations as a single
-// cheap algorithm: RL, unless xbb was asked for explicitly. xbb is exact and
-// at least as fast as RL, so it is kept; "all" and every other choice still
-// become RL.
-func applyEventRecommendRLDowngrade(option map[string]any, recType string) {
+// defaultRecommendAlgorithm is what every recommendation type runs when the
+// caller names no algorithm: one exact xbb request. Bonus decks still collapse
+// to DFS in normalizeBonusExactSolverOption.
+const defaultRecommendAlgorithm = "xbb"
+
+// applyEventRecommendAlgorithmPolicy keeps event recommendations to a single
+// cheap request. No choice, "all" and xbb run xbb (exact and at least as fast
+// as RL). Any other explicit choice (dfs, ga, dfs_ga, rl) runs RL: the
+// load protection from the event RL downgrade stays for those.
+func applyEventRecommendAlgorithmPolicy(option map[string]any, recType string) {
 	if option == nil || recType != "event" {
 		return
 	}
-	if normalizeRecommendAlgorithmForService(optionString(option, "algorithm")) == "xbb" {
+	switch normalizeRecommendAlgorithmForService(optionString(option, "algorithm")) {
+	case "", "all", "xbb":
 		option["algorithm"] = "xbb"
-	} else {
+	default:
 		option["algorithm"] = "rl"
 	}
 	delete(option, recommendAlgorithmSubsetKey)
 	delete(option, "ga_options")
 }
 
-func normalizeEventRecommendRLOption(recType string, option map[string]any) map[string]any {
+func normalizeEventRecommendOption(recType string, option map[string]any) map[string]any {
 	if option == nil || recType != "event" {
 		return option
 	}
 	copied := cloneRecommendOption(option)
-	applyEventRecommendRLDowngrade(copied, recType)
+	applyEventRecommendAlgorithmPolicy(copied, recType)
 	return copied
 }
 

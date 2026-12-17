@@ -69,7 +69,6 @@ func (c *Controller) prepareAutoRecommendExecution(ctx context.Context, query Au
 	if err != nil {
 		return autoRecommendExecution{}, err
 	}
-	applyRecommendChallengeAllDefaults(option, resources.recType, query)
 	query, option = c.applyWorldBloomSimulationFallbackIfMasterdataMissing(resources.region, resources.recType, query, option)
 	if resources.recType == "challenge" {
 		if err := c.prepareChallengeRecommend(query, option); err != nil {
@@ -274,7 +273,7 @@ func (c *Controller) buildRecommendOption(region renderregion.Value, recType str
 
 	option := map[string]any{
 		"region":                    region.String(),
-		"algorithm":                 "all",
+		"algorithm":                 defaultRecommendAlgorithm,
 		"timeout_ms":                c.recommendTimeoutMs(),
 		"limit":                     limit,
 		"target":                    "score",
@@ -297,11 +296,9 @@ func (c *Controller) buildRecommendOption(region renderregion.Value, recType str
 		option["live_type"] = "challenge"
 		option["event_id"] = nil
 	case "no_event":
-		option["algorithm"] = "all"
 		option["live_type"] = "multi"
 		option["event_id"] = nil
 	case "bonus":
-		option["algorithm"] = "all"
 		option["live_type"] = "solo"
 		option["target"] = "bonus"
 		option["target_bonus_list"] = pickBonusTargets(query.TargetBonuses, query.Args)
@@ -314,7 +311,6 @@ func (c *Controller) buildRecommendOption(region renderregion.Value, recType str
 			option["event_id"] = eventID
 		}
 	case "mysekai":
-		option["algorithm"] = "all"
 		option["live_type"] = "mysekai"
 		if eventID > 0 {
 			option["event_id"] = eventID
@@ -333,7 +329,7 @@ func (c *Controller) buildRecommendOption(region renderregion.Value, recType str
 	applyRecommendOptionOverrides(option, recType, query)
 	normalizeRecommendLiveOptions(option)
 	applyRecommendStrategyDefaults(option, recType)
-	applyEventRecommendRLDowngrade(option, recType)
+	applyEventRecommendAlgorithmPolicy(option, recType)
 	return option, nil
 }
 

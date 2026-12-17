@@ -66,7 +66,7 @@ func (p *remoteEngineProvider) Get(region string) (PjskDeckRecommender, error) {
 
 	algs := normalizeRecommendAlgorithmsForService(p.cfg.DefaultAlgs)
 	if len(algs) == 0 {
-		algs = []string{"ga", "dfs_ga", "rl"}
+		algs = []string{defaultRecommendAlgorithm}
 	}
 
 	// max_retries: unset (0) is the default, negative disables retries.

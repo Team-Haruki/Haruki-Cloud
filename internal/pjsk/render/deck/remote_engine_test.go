@@ -636,7 +636,7 @@ func TestExpandAlgorithmsNormalizesConfiguredAndRequestedAlgorithms(t *testing.T
 	}
 }
 
-func TestExpandAlgorithmsSkillDefaultsExcludeDFS(t *testing.T) {
+func TestExpandAlgorithmsUnconfiguredDefaultsToXBB(t *testing.T) {
 	provider := newRemoteEngineProvider(RecommendConfig{
 		ServiceBaseURL: "http://example.com",
 		MasterdataDir:  "/masterdata",
@@ -651,15 +651,12 @@ func TestExpandAlgorithmsSkillDefaultsExcludeDFS(t *testing.T) {
 	if !ok {
 		t.Fatalf("unexpected recommender type: %T", recommender)
 	}
-	if strings.Join(remote.defaultAlgs, ",") != "ga,dfs_ga,rl" {
+	if strings.Join(remote.defaultAlgs, ",") != "xbb" {
 		t.Fatalf("unexpected default algorithms: %+v", remote.defaultAlgs)
 	}
 
 	skill := remote.ExpandAlgorithms(map[string]any{"algorithm": "all", "target": "skill"})
-	if len(skill) != 3 {
-		t.Fatalf("unexpected skill algorithm count: %+v", skill)
-	}
-	if skill[0]["algorithm"] != "ga" || skill[1]["algorithm"] != "dfs_ga" || skill[2]["algorithm"] != "rl" {
+	if len(skill) != 1 || skill[0]["algorithm"] != "xbb" {
 		t.Fatalf("unexpected expanded skill algorithms: %+v", skill)
 	}
 }

@@ -172,18 +172,6 @@ func normalizeRecommendAlgorithmSubset(raw any) []string {
 	}
 }
 
-func applyRecommendAlgorithmSubset(option map[string]any, algorithms []string) {
-	if option == nil {
-		return
-	}
-	normalized := normalizeRecommendAlgorithmsForService(algorithms)
-	if len(normalized) == 0 {
-		delete(option, recommendAlgorithmSubsetKey)
-		return
-	}
-	option[recommendAlgorithmSubsetKey] = normalized
-}
-
 func selectRecommendAlgorithmSubset(option map[string]any, available []string) []string {
 	if option == nil || len(available) == 0 {
 		return nil

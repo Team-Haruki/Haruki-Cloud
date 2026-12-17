@@ -72,8 +72,8 @@ pjsk:
   # one). Unset fields take the defaults shown; max_idle defaults to max_open,
   # because database/sql's default of 2 idle connections opens and closes a
   # backend per extra concurrent query during bursts. Per-process worst case
-  # with five regions: sekai 16 + 5x3 mysekai + 5x1 provider, pjsk 10,
-  # users 8, bot 10, censor 4, chunithm 2x4, image_cache 8 = 84 connections,
+  # with five regions: sekai 16 + 5x3 provider, pjsk 10, users 8, bot 10,
+  # censor 4, chunithm 2x4, image_cache 8 = 79 connections,
   # well under PostgreSQL max_connections (shared with the tracker).
   # Live stats: /debug/vars "db_pools" on the diagnostics listener.
   # Env: HARUKI_PJSK_DB_MAX_OPEN / _MAX_IDLE / _CONN_MAX_LIFETIME / _CONN_MAX_IDLE_TIME.

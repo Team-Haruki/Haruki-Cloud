@@ -274,12 +274,9 @@ func cloneRenderBytes(data []byte) []byte {
 	return append([]byte(nil), data...)
 }
 
-// Render returns cached bytes for identical requests; otherwise calls render() and stores the result.
-// Concurrent calls with the same key are deduplicated via singleflight.
-func (lc *localRenderCache) Render(endpoint string, request any, render func() ([]byte, error)) ([]byte, error) {
-	return lc.RenderContext(context.Background(), endpoint, request, render)
-}
-
+// RenderContext returns cached bytes for identical requests; otherwise calls
+// render() and stores the result. Concurrent calls with the same key are
+// deduplicated via singleflight.
 func (lc *localRenderCache) RenderContext(ctx context.Context, endpoint string, request any, render func() ([]byte, error)) ([]byte, error) {
 	return lc.RenderSharedContext(ctx, endpoint, request, func(context.Context) ([]byte, error) {
 		return render()
@@ -362,10 +359,6 @@ func NewRenderCacheClient(cfg RenderCacheConfig) *RenderCacheClient {
 		client.placeholder.placeholderTTL = client.placeholderTTL
 	}
 	return client
-}
-
-func (c *RenderCacheClient) Render(endpoint string, request any, render func() ([]byte, error)) ([]byte, error) {
-	return c.RenderContext(context.Background(), endpoint, request, render)
 }
 
 func (c *RenderCacheClient) RenderContext(ctx context.Context, endpoint string, request any, render func() ([]byte, error)) ([]byte, error) {

@@ -91,6 +91,7 @@ func New(store storage.Store, cfg Config, onChange func()) *Manager {
 	if !cfg.Enabled || store == nil || store == storage.Disabled() {
 		return nil
 	}
+	// Lifecycle root: Start links it to the caller; Close cancels it.
 	lifecycle, cancel := context.WithCancel(context.Background())
 	return &Manager{store: store, cfg: cfg.defaults(), onChange: onChange, now: time.Now, done: make(chan struct{}), lifecycle: lifecycle, cancel: cancel}
 }

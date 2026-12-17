@@ -29,6 +29,7 @@ func (c *forecastDataCache) loadPersisted() {
 	if c == nil || c.store == nil {
 		return
 	}
+	// Lifecycle: the persisted cache is loaded once at construction.
 	ctx, cancel := context.WithTimeout(storage.WithBackgroundIO(context.Background()), 10*time.Second)
 	defer cancel()
 	_ = c.loadPersistedContext(ctx, c.storeKey, false)

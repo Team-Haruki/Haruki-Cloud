@@ -327,7 +327,7 @@ options struct or route config instead.
 - Cloud no longer mirrors snapshots — there is no `pjsk_user_snapshots` table
   and no `snapshot/upload` route. **Toolbox is the source of truth.**
 - Handlers must consume snapshots via `ResolveSnapshot` → controller; do not
-  call `GetPrivateDataValue(...)` for single-key lookups in handlers.
+  call `GetPrivateDataValueContext(...)` for single-key lookups in handlers.
 
 ### Context plumbing
 

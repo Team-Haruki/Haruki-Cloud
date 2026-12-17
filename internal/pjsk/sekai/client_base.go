@@ -206,6 +206,7 @@ func isNoRouteFailure(resp *resty.Response, err error) bool {
 
 func logRestyRetry(resp *resty.Response, err error) {
 	if resp == nil || resp.Request == nil {
+		// No request to take a context from: log without request attrs.
 		restyLogger.WarnContext(context.Background(), "resty request retry",
 			"error_type", fmt.Sprintf("%T", err),
 		)
@@ -266,9 +267,12 @@ func logRestyResponse(_ *resty.Client, resp *resty.Response) error {
 
 func logRestyError(req *resty.Request, err error) {
 	method, attempt := restyRequestDebug(req)
-	ctx := context.Background()
+	var ctx context.Context
 	if req != nil {
 		ctx = req.Context()
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	restyLogger.ErrorContext(ctx, "resty request failed",
 		"http_method", method,

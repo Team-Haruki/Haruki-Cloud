@@ -28,6 +28,7 @@ type remoteReadyFlightResult struct {
 }
 
 func (r *RemoteDeckRecommender) Recommend(req RecommendRequest) (*RecommendResult, error) {
+	// Interface adapter: PjskDeckRecommender.Recommend has no context.
 	return r.RecommendContext(context.Background(), req)
 }
 
@@ -44,6 +45,7 @@ func (r *RemoteDeckRecommender) RecommendContext(ctx context.Context, req Recomm
 }
 
 func (r *RemoteDeckRecommender) RecommendBatch(req RecommendRequest) ([]remoteBatchRecommendResult, error) {
+	// Interface adapter: rawBatchChallengeRecommender.RecommendBatch has no context.
 	return r.RecommendBatchContext(context.Background(), req)
 }
 
@@ -567,6 +569,7 @@ func remoteStateReady(state *remoteTargetState, hash string) bool {
 }
 
 func (r *RemoteDeckRecommender) runReadyFlight(exec *remoteExecution, region, hash string, musicMeta []byte, musicMetaPath string, leader *remoteReadyFlightToken) remoteReadyFlightResult {
+	// Shared work: the readiness flight serves every waiting requester.
 	detached := logger.WithContextAttrs(context.Background(), slog.Bool("shared_work", true))
 	sharedBase, cancel := context.WithTimeout(detached, r.readySharedTimeout())
 	defer cancel()

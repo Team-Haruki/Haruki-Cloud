@@ -407,7 +407,7 @@ func TestRenderCacheClientRemoteMissUsesSingleflight(t *testing.T) {
 	for i := 0; i < callers; i++ {
 		go func(idx int) {
 			defer wg.Done()
-			results[idx], errs[idx] = client.Render(endpoint, request, render)
+			results[idx], errs[idx] = client.RenderContext(t.Context(), endpoint, request, render)
 		}(i)
 	}
 	wg.Wait()

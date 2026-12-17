@@ -92,15 +92,15 @@ func (s *singleCostumeLookup) loadLogicalIDs() error {
 func (s *singleCostumeLookup) fetchLogicalIDs() error {
 	switch s.partType {
 	case "body":
-		ids, err := s.controller.preview3D.OutfitIDsForRole(s.controller.ctx, s.region.String(), s.query.Character3DID)
+		ids, err := s.controller.preview3D.OutfitIDsForRole(s.controller.contextOrBackground(), s.region.String(), s.query.Character3DID)
 		s.logicalIDs = wrapCostumeLogicalIDs(ids)
 		return err
 	case "head":
-		ids, err := s.controller.preview3D.AccessoryIDsForRole(s.controller.ctx, s.region.String(), s.query.Character3DID)
+		ids, err := s.controller.preview3D.AccessoryIDsForRole(s.controller.contextOrBackground(), s.region.String(), s.query.Character3DID)
 		s.logicalIDs = ids
 		return err
 	case "hair":
-		ids, err := s.controller.preview3D.HairIDsForRole(s.controller.ctx, s.region.String(), s.query.Character3DID)
+		ids, err := s.controller.preview3D.HairIDsForRole(s.controller.contextOrBackground(), s.region.String(), s.query.Character3DID)
 		s.logicalIDs = wrapCostumeLogicalIDs(ids)
 		return err
 	default:
@@ -231,11 +231,11 @@ func (s *singleCostumeLookup) resolveLogicalID(logicalID int) (*masterdata.Costu
 func (s *singleCostumeLookup) rawCostumeID(logicalID int) (int, error) {
 	switch s.partType {
 	case "body":
-		return s.controller.preview3D.OutfitCostume3DIDForRole(s.controller.ctx, s.region.String(), logicalID, s.filter.ColorID, s.query.Character3DID)
+		return s.controller.preview3D.OutfitCostume3DIDForRole(s.controller.contextOrBackground(), s.region.String(), logicalID, s.filter.ColorID, s.query.Character3DID)
 	case "head":
-		return s.controller.preview3D.AccessoryCostume3DIDForRole(s.controller.ctx, s.region.String(), logicalID, s.filter.ColorID, s.query.Character3DID)
+		return s.controller.preview3D.AccessoryCostume3DIDForRole(s.controller.contextOrBackground(), s.region.String(), logicalID, s.filter.ColorID, s.query.Character3DID)
 	case "hair":
-		return s.controller.preview3D.HairCostume3DIDForRole(s.controller.ctx, s.region.String(), logicalID, s.query.Character3DID)
+		return s.controller.preview3D.HairCostume3DIDForRole(s.controller.contextOrBackground(), s.region.String(), logicalID, s.query.Character3DID)
 	default:
 		return 0, fmt.Errorf("unsupported costume part type %q", s.partType)
 	}

@@ -113,6 +113,7 @@ func (s *Preview3DService) ensureCapture(ctx context.Context, endpoint preview3D
 		if timeout <= 0 {
 			timeout = 30 * time.Second
 		}
+		// Shared work: the singleflight capture serves every waiting requester.
 		detached := logger.WithContextAttrs(context.Background(), slog.Bool("shared_work", true))
 		sharedBase, cancel := context.WithTimeout(detached, timeout)
 		defer cancel()
@@ -429,6 +430,7 @@ func (s *Preview3DService) staticCaptureSharedContext() (context.Context, contex
 	if timeout <= 0 {
 		timeout = 45 * time.Second
 	}
+	// Shared work: the static capture object is published once for every requester.
 	shared := logger.WithContextAttrs(context.Background(), slog.Bool("shared_work", true))
 	return context.WithTimeout(shared, timeout)
 }

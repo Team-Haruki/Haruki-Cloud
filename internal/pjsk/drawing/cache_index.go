@@ -184,6 +184,7 @@ func (w *renderIndexWriter) flush() {
 		w.lastTouch = make(map[string]time.Time)
 	}
 	w.mu.Unlock()
+	// Shared work: one flush batches index writes from many requests.
 	ctx, cancel := context.WithTimeout(context.Background(), renderIndexFlushTimeout)
 	defer cancel()
 	if len(touches) > 0 {

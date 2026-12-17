@@ -105,7 +105,7 @@ func (c *HarukiToolboxClient) decompressContextLimit(ctx context.Context, resp *
 		return nil, ErrClientNotConfigured
 	}
 	if ctx == nil {
-		ctx = context.TODO()
+		ctx = context.Background()
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err

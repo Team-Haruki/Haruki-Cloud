@@ -198,7 +198,7 @@ func TestToolboxNilReceiverBirthdayMethods(t *testing.T) {
 func TestToolboxNilReceiverDataMethods(t *testing.T) {
 	var client *HarukiToolboxClient
 	ctx := context.Background()
-	if _, err := client.GetPrivateData("jp", ToolboxDataTypeSuite, 1, "qq", "2"); !errors.Is(err, ErrClientNotConfigured) {
+	if _, err := client.GetPrivateDataContext(t.Context(), "jp", ToolboxDataTypeSuite, 1, "qq", "2"); !errors.Is(err, ErrClientNotConfigured) {
 		t.Fatalf("private data error = %v", err)
 	}
 	if _, err := client.GetPrivateDataValueContext(ctx, "jp", ToolboxDataTypeSuite, 1, "qq", "2", "key"); !errors.Is(err, ErrClientNotConfigured) {

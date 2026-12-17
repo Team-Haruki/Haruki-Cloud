@@ -30,7 +30,7 @@ func TestToolboxResponsesClassifyByContract(t *testing.T) {
 	}
 	for _, tc := range cases {
 		client := newToolboxResponseClient(t, tc.status, tc.body)
-		_, err := client.GetSuiteData("jp", 1001, "qq", "10001")
+		_, err := client.GetSuiteDataContext(t.Context(), "jp", 1001, "qq", "10001")
 		class, ok := upstreamerr.Classify(err)
 		if !ok || class.Service != upstreamerr.ServiceToolbox || class.Kind != tc.kind {
 			t.Errorf("toolbox %d %s: Classify = %+v (ok %v), want %s", tc.status, tc.body, class, ok, tc.kind)
@@ -100,7 +100,7 @@ func TestTransportFailuresAreTaggedWithTheirService(t *testing.T) {
 
 	client := NewToolboxClient(&config.ToolboxConfig{BaseURL: url})
 	client.http.SetRetryCount(0)
-	_, err := client.GetSuiteData("jp", 1001, "qq", "10001")
+	_, err := client.GetSuiteDataContext(t.Context(), "jp", 1001, "qq", "10001")
 	class, ok := upstreamerr.Classify(err)
 	if !ok || class.Service != upstreamerr.ServiceToolbox || class.Kind != upstreamerr.KindUnavailable {
 		t.Fatalf("Classify(unreachable toolbox) = %+v (ok %v), error %v", class, ok, err)

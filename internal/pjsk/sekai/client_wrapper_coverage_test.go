@@ -53,10 +53,7 @@ func TestToolboxConvenienceWrappers(t *testing.T) {
 	}
 
 	assertToolboxBytesCall(t, "suite", func() ([]byte, error) {
-		return client.GetSuiteData("jp", 123, "qq", "456")
-	})
-	assertToolboxBytesCall(t, "mysekai", func() ([]byte, error) {
-		return client.GetMySekaiData("jp", 123, "qq", "456")
+		return client.GetSuiteDataContext(t.Context(), "jp", 123, "qq", "456")
 	})
 	assertToolboxBytesCall(t, "mysekai ctx", func() ([]byte, error) {
 		return client.GetMySekaiDataContext(ctx, "jp", 123, "qq", "456")
@@ -65,7 +62,7 @@ func TestToolboxConvenienceWrappers(t *testing.T) {
 		return client.GetPrivateDataValuesContext(ctx, "jp", ToolboxDataTypeSuite, 123, "qq", "456", "a", "b")
 	})
 	assertToolboxBytesCall(t, "upload wrapper", func() ([]byte, error) {
-		return client.GetUploadTime("jp", ToolboxDataTypeSuite, 123, "qq", "456")
+		return client.GetUploadTimeContext(t.Context(), "jp", ToolboxDataTypeSuite, 123, "qq", "456")
 	})
 }
 

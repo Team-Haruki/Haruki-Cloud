@@ -390,6 +390,7 @@ func (s *registryMasterdataRefreshState) scheduleSettleResets(region renderregio
 	timers := make([]*time.Timer, 0, len(s.settleDelays))
 	for _, delay := range s.settleDelays {
 		timers = append(timers, time.AfterFunc(delay, func() {
+			// Process-scoped: a settle timer fires after its poll returned; stop() cancels pending timers.
 			s.resetRegionIfChanged(context.Background(), region, "registry_settle", signal)
 		}))
 	}

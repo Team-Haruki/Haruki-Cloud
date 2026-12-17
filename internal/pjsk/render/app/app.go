@@ -675,6 +675,7 @@ func (a *App) Close() error {
 	if a.lifecycleCancel != nil {
 		a.lifecycleCancel()
 	}
+	// Lifecycle: Close has no caller context; shutdown is bounded by its own timeout.
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	if a.MySekai != nil {

@@ -86,7 +86,7 @@ func (c *Controller) applyCostumeDetailBodyRole(region renderregion.Value, costu
 	if c.preview3D == nil {
 		return nil
 	}
-	outfitIDs, err := c.preview3D.OutfitIDsForRole(c.ctx, region.String(), query.Character3DID)
+	outfitIDs, err := c.preview3D.OutfitIDsForRole(c.contextOrBackground(), region.String(), query.Character3DID)
 	if err != nil {
 		return err
 	}
@@ -105,7 +105,7 @@ func (c *Controller) applyCostumeDetailAccessoryRole(region renderregion.Value, 
 	if c.preview3D == nil {
 		return errPreview3DDisabled
 	}
-	accessoryIDs, err := c.preview3D.AccessoryIDsForRole(c.ctx, region.String(), query.Character3DID)
+	accessoryIDs, err := c.preview3D.AccessoryIDsForRole(c.contextOrBackground(), region.String(), query.Character3DID)
 	if err != nil {
 		return err
 	}
@@ -135,7 +135,7 @@ func (c *Controller) applyCostumeDetailHairRole(region renderregion.Value, costu
 	if c.preview3D == nil {
 		return errPreview3DDisabled
 	}
-	hairIDs, err := c.preview3D.HairIDsForRole(c.ctx, region.String(), query.Character3DID)
+	hairIDs, err := c.preview3D.HairIDsForRole(c.contextOrBackground(), region.String(), query.Character3DID)
 	if err != nil {
 		return err
 	}
@@ -151,10 +151,7 @@ func (c *Controller) resolve3DPreviewPath(ctx context.Context, region renderregi
 		return "", nil
 	}
 	if ctx == nil {
-		ctx = c.ctx
-		if ctx == nil {
-			ctx = context.Background()
-		}
+		ctx = c.contextOrBackground()
 	}
 	return c.preview3D.ResolveQueryPreviewPath(ctx, region.String(), costumeInfo.ID, query)
 }
@@ -164,10 +161,7 @@ func (c *Controller) ensure3DPreviewCapture(ctx context.Context, region renderre
 		return nil
 	}
 	if ctx == nil {
-		ctx = c.ctx
-		if ctx == nil {
-			ctx = context.Background()
-		}
+		ctx = c.contextOrBackground()
 	}
 	return c.preview3D.EnsureQueryPreviewCapture(ctx, region.String(), costumeInfo.ID, query)
 }
@@ -176,7 +170,7 @@ func (c *Controller) RenderCostumeDetailImage(query Query) (drawing.ImageResult,
 	if c == nil || c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.ctx, payloadBuildStage)
+	finishBuild := commandtrace.MeasureOperation(c.contextOrBackground(), payloadBuildStage)
 	region, source, err := c.resolveSource(query.Region)
 	if err != nil {
 		finishBuild()
@@ -300,7 +294,7 @@ func (c *Controller) resolveNormalizedHair(region renderregion.Value, source Dat
 	if c.preview3D == nil {
 		return nil, errPreview3DDisabled
 	}
-	rawID, err := c.preview3D.HairCostume3DIDForRole(c.ctx, region.String(), query.HairID, query.Character3DID)
+	rawID, err := c.preview3D.HairCostume3DIDForRole(c.contextOrBackground(), region.String(), query.HairID, query.Character3DID)
 	if err != nil {
 		return nil, err
 	}
@@ -311,7 +305,7 @@ func (c *Controller) resolveNormalizedAccessory(region renderregion.Value, sourc
 	if c.preview3D == nil {
 		return nil, errPreview3DDisabled
 	}
-	rawID, err := c.preview3D.AccessoryCostume3DIDForRole(c.ctx, region.String(), query.AccessoryID, colorID, query.Character3DID)
+	rawID, err := c.preview3D.AccessoryCostume3DIDForRole(c.contextOrBackground(), region.String(), query.AccessoryID, colorID, query.Character3DID)
 	if err != nil {
 		return nil, err
 	}
@@ -320,7 +314,7 @@ func (c *Controller) resolveNormalizedAccessory(region renderregion.Value, sourc
 
 func (c *Controller) resolveNormalizedOutfit(region renderregion.Value, source DataSource, query Query, characterID int, colorID int) (*masterdata.Costume3d, error) {
 	if c.preview3D != nil {
-		rawID, err := c.preview3D.OutfitCostume3DIDForRole(c.ctx, region.String(), query.OutfitID, colorID, query.Character3DID)
+		rawID, err := c.preview3D.OutfitCostume3DIDForRole(c.contextOrBackground(), region.String(), query.OutfitID, colorID, query.Character3DID)
 		if err != nil {
 			return nil, err
 		}

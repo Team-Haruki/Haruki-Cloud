@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"maps"
+	"slices"
 
 	json "haruki-cloud/internal/jsonutil"
 	"haruki-cloud/internal/observability/commandtrace"
@@ -64,11 +65,13 @@ func (c *Controller) prepareRecommendUserData(region renderregion.Value, recType
 }
 
 // encodePreparedRecommendUserData re-encodes the deck userdata payload
-// (projectDeckUserdata) with the three prepared arrays deck-service reads
-// swapped in. Only those members are decoded (shallowly, one object level per
-// element); every other member, and every unchanged field of a merged
-// element, keeps its original bytes, so fields the typed model does not know
-// survive the round trip. The result holds deckUserdataKeys members only.
+// (projectDeckUserdata) with the prepared arrays deck-service reads swapped
+// in: userCards, userAreas, userHonors, and the MySekai arrays preparation
+// changed. Only those members are decoded (shallowly, one object level per
+// element) or, for a changed MySekai array, re-encoded from the typed model;
+// every other member, and every unchanged field of a merged element, keeps
+// its original bytes, so fields the typed model does not know survive the
+// round trip. The result holds deckUserdataKeys members only.
 func encodePreparedRecommendUserData(originalBytes []byte, original, raw *snapshot.RawUserData) ([]byte, error) {
 	if raw == nil {
 		return nil, fmt.Errorf("raw user snapshot is unavailable")
@@ -107,11 +110,13 @@ func encodePreparedRecommendUserData(originalBytes []byte, original, raw *snapsh
 	}
 	// userProfileHonors is prepared on the typed model for the drawing
 	// request only; deck-service never reads it.
-	for key, value := range map[string]any{
+	replaced := map[string]any{
 		"userCards":  userCards,
 		"userAreas":  userAreas,
 		"userHonors": userHonors,
-	} {
+	}
+	addPreparedMysekaiArrays(replaced, original, raw)
+	for key, value := range replaced {
 		encoded, err := json.Marshal(value)
 		if err != nil {
 			return nil, fmt.Errorf("encode prepared user snapshot %s: %w", key, err)
@@ -120,6 +125,30 @@ func encodePreparedRecommendUserData(originalBytes []byte, original, raw *snapsh
 	}
 
 	return projectDeckUserdata(payload)
+}
+
+// addPreparedMysekaiArrays adds to replaced the MySekai arrays deck-service
+// reads that preparation changed (the max-profile preset replaces all three),
+// encoded from the typed model as encodeSyntheticAutoRecommendRawUserData
+// does. An unchanged array keeps its original bytes. The engine reads only
+// cardId of a canvas, mysekaiGateId and mysekaiGateLevel of a gate, and
+// gameCharacterId and totalBonusRate of a fixture bonus
+// (UserData::loadFromJson, MySekaiService), all of which the typed model
+// carries.
+func addPreparedMysekaiArrays(replaced map[string]any, original, raw *snapshot.RawUserData) {
+	var before snapshot.RawUserData
+	if original != nil {
+		before = *original
+	}
+	if !slices.Equal(before.UserMysekaiCanvases, raw.UserMysekaiCanvases) {
+		replaced["userMysekaiCanvases"] = sliceOrEmpty(raw.UserMysekaiCanvases)
+	}
+	if !slices.Equal(before.UserMysekaiGates, raw.UserMysekaiGates) {
+		replaced["userMysekaiGates"] = sliceOrEmpty(raw.UserMysekaiGates)
+	}
+	if !slices.Equal(before.UserMysekaiFixtureGameCharacterPerformanceBonuses, raw.UserMysekaiFixtureGameCharacterPerformanceBonuses) {
+		replaced["userMysekaiFixtureGameCharacterPerformanceBonuses"] = sliceOrEmpty(raw.UserMysekaiFixtureGameCharacterPerformanceBonuses)
+	}
 }
 
 // encodeTypedDeckUserdata encodes the typed model as deck userdata when no

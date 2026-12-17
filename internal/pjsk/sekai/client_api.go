@@ -389,16 +389,24 @@ func (c *HarukiSekaiAPIClient) send(method, path string, body any) ([]byte, erro
 		finishHTTP := commandtrace.MeasureOperation(c.requestContext(), "sekai.http")
 		resp, err := request.Execute(method, target.BaseURL+path)
 		finishHTTP()
-		lease.Release()
+		// Publish health before waking a queued caller. AcquireHealthy
+		// rechecks the target as soon as it obtains the released slot.
+		ctxErr := c.requestContext().Err()
+		noRoute := err != nil && ctxErr == nil && c.health != nil && isNoRouteFailure(resp, err)
 		if err == nil {
 			c.health.MarkUp(target.Name)
+		} else if noRoute {
+			c.health.MarkDown(target.Name)
+		}
+		lease.Release()
+
+		if err == nil {
 			return handleSekaiAPIResponse(resp)
 		}
-		if ctxErr := c.requestContext().Err(); ctxErr != nil {
+		if ctxErr != nil {
 			return nil, requestContextError(upstreamerr.ServiceGameData, ctxErr)
 		}
-		if c.health != nil && isNoRouteFailure(resp, err) {
-			c.health.MarkDown(target.Name)
+		if noRoute {
 			tried = append(tried, target.Name)
 			if failover && len(tried) < c.pool.Size() {
 				commandtrace.RecordOperation(c.requestContext(), "sekai.failover", 0)

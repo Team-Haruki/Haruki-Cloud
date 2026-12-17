@@ -353,33 +353,11 @@ func TestDBEventProviderQueriesCachesAndCombinesLocalEvents(t *testing.T) {
 		testutil.Require(t, !(banEvents[0].ID != 10), "box events for character 5 = %+v", banEvents)
 	}
 	{
-
-		unit, ok := eventProvider.getBonusUnit(ctx, 0)
-		{
-			testutil.Require(t, !(ok), "invalid bonus unit = %q, %t", unit, ok)
-			testutil.Require(t, !(unit != ""), "invalid bonus unit = %q, %t", unit, ok)
-		}
-	}
-	{
-
-		unit, ok := eventProvider.getBonusUnit(ctx, 501)
-		{
-			testutil.Require(t, ok, "bonus unit = %q, %t", unit, ok)
-			testutil.Require(t, !(unit != "idol"), "bonus unit = %q, %t", unit, ok)
-		}
-	}
-	{
-
-		unit, ok := eventProvider.getBonusUnit(ctx, 501)
-		{
-			testutil.Require(t, ok, "cached bonus unit = %q, %t", unit, ok)
-			testutil.Require(t, !(unit != "idol"), "cached bonus unit = %q, %t", unit, ok)
-		}
-	}
-	{
-
-		_, ok := eventProvider.getBonusUnit(ctx, 999)
-		testutil.RequireArgs(t, !(ok), "missing bonus unit should not resolve")
+		units, err := eventProvider.loadBonusUnits(ctx, []int64{501, 999})
+		testutil.Require(t, err == nil, "load bonus units: %v", err)
+		testutil.Require(t, units[501] == "idol", "normalised bonus unit = %+v", units)
+		_, found := units[999]
+		testutil.Require(t, !found, "missing bonus unit should not resolve: %+v", units)
 	}
 
 	chapters := eventProvider.GetWorldBloomChapters(ctx, 10)

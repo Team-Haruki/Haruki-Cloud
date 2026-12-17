@@ -12,6 +12,7 @@ import (
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/assets"
+	"haruki-cloud/internal/pjsk/render/common"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	"haruki-cloud/utils/usererror"
 )
@@ -92,25 +93,11 @@ func (c *Controller) BuildMusicDetailRequest(query Query) (*drawing.MusicDetailR
 	return req, nil
 }
 
-func (c *Controller) RenderMusicDetail(query Query) ([]byte, error) {
-	image, err := c.RenderMusicDetailImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.contextOrBackground())
-}
-
 func (c *Controller) RenderMusicDetailImage(query Query) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.contextOrBackground(), payloadBuildStage)
-	payload, err := c.BuildMusicDetailRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateMusicDetailImage(payload)
+	return common.RenderImage(c.contextOrBackground(), c.drawing, c.BuildMusicDetailRequest, query, c.drawing.GenerateMusicDetailImage)
 }
 
 func (c *Controller) BuildMusicBriefListRequest(query BriefListQuery) (*drawing.MusicBriefListRequest, error) {
@@ -136,25 +123,11 @@ func (c *Controller) BuildMusicBriefListRequest(query BriefListQuery) (*drawing.
 	return payload, nil
 }
 
-func (c *Controller) RenderMusicBriefList(query BriefListQuery) ([]byte, error) {
-	image, err := c.RenderMusicBriefListImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.contextOrBackground())
-}
-
 func (c *Controller) RenderMusicBriefListImage(query BriefListQuery) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.contextOrBackground(), payloadBuildStage)
-	payload, err := c.BuildMusicBriefListRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateMusicBriefListImage(payload)
+	return common.RenderImage(c.contextOrBackground(), c.drawing, c.BuildMusicBriefListRequest, query, c.drawing.GenerateMusicBriefListImage)
 }
 
 func (c *Controller) BuildMusicListRequest(query ListQuery) (*drawing.MusicListRequest, error) {
@@ -422,14 +395,6 @@ func listItemDifficulty(defaultDifficulty string, itemDifficulty string) string 
 		return defaultDifficulty
 	}
 	return normalizeDifficulty(itemDifficulty)
-}
-
-func (c *Controller) RenderMusicList(query ListQuery) ([]byte, error) {
-	image, err := c.RenderMusicListImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.contextOrBackground())
 }
 
 func (c *Controller) RenderMusicListImage(query ListQuery) (drawing.ImageResult, error) {

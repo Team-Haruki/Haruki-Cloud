@@ -38,6 +38,8 @@ import (
 	"haruki-cloud/internal/pjsk/render/snapshot"
 	"haruki-cloud/internal/pjsk/render/stamp"
 	"haruki-cloud/internal/pjsk/render/vlive"
+	sekaiapi "haruki-cloud/internal/pjsk/sekai"
+	"haruki-cloud/internal/pjsk/subscription"
 	"haruki-cloud/internal/storage"
 	"haruki-cloud/utils/imagecache"
 	"haruki-cloud/utils/logger"
@@ -61,19 +63,6 @@ func New(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Client, cfg Config) *Ap
 	localMasterdataFallback := dependencies.localMasterdataFallback
 	localMasterdataDir := dependencies.localMasterdataDir
 	inventoryMasterdataDir := dependencies.inventoryMasterdataDir
-	mysekaiController := mysekai.NewController(drawingClient, snapshotService, cfg.DefaultRegion, assetHelper, mysekai.MasterdataOptions{
-		RegistryURL:                       resolveMasterdataRegistryURL(cfg),
-		SekaiDSN:                          cfg.SekaiDSN,
-		SekaiPool:                         cfg.SekaiMySekaiPool,
-		LocalDir:                          localMasterdataDir,
-		AllowFallback:                     localMasterdataFallback && cfg.LocalMasterdata.AllowFallback,
-		AssetReader:                       dependencies.assetReader,
-		AssetHosts:                        cfg.AssetHosts,
-		HousingCompetitionStatsCachePath:  cfg.MySekaiHousingCompetitionCachePath,
-		HousingCompetitionCacheStore:      cfg.MySekaiHousingCompetitionCacheStore,
-		HousingCompetitionStatsCacheKey:   cfg.MySekaiHousingCompetitionCacheKey,
-		HousingCompetitionRefreshInterval: cfg.MySekaiHousingCompetitionRefreshInterval,
-	})
 	inventoryController := inventory.NewController(drawingClient, assetHelper, snapshotService, cfg.DefaultRegion, inventory.MasterdataOptions{
 		Sekai:    sekaiClient,
 		LocalDir: inventoryMasterdataDir,
@@ -106,24 +95,35 @@ func New(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Client, cfg Config) *Ap
 	vliveController := databaseControllers.virtual
 	masterProvider := databaseControllers.provider
 	providersByRegion := databaseControllers.providers
+	mysekaiController := mysekai.NewController(drawingClient, snapshotService, cfg.DefaultRegion, assetHelper, mysekai.MasterdataOptions{
+		RegistryURL:                       resolveMasterdataRegistryURL(cfg),
+		Databases:                         mysekaiDatabases(providersByRegion),
+		LocalDir:                          localMasterdataDir,
+		AllowFallback:                     localMasterdataFallback && cfg.LocalMasterdata.AllowFallback,
+		AssetReader:                       dependencies.assetReader,
+		AssetHosts:                        cfg.AssetHosts,
+		HousingCompetitionStatsCachePath:  cfg.MySekaiHousingCompetitionCachePath,
+		HousingCompetitionCacheStore:      cfg.MySekaiHousingCompetitionCacheStore,
+		HousingCompetitionStatsCacheKey:   cfg.MySekaiHousingCompetitionCacheKey,
+		HousingCompetitionRefreshInterval: cfg.MySekaiHousingCompetitionRefreshInterval,
+		FixtureFriendcodes:                cfg.MySekaiFixtureFriendcodes,
+	})
 
-	aliasService := pjskalias.NewService(sekaiClient, pjskClient, nil)
-	if aliasService != nil {
+	aliasService := cfg.Aliases
+	if aliasService == nil {
+		aliasService = pjskalias.NewService(sekaiClient, pjskClient, nil)
 		aliasService.SetReadOnly(cfg.ReadOnly)
 	}
 	if musicController != nil {
-		musicController.SetAliasResolver(aliasService)
+		if aliasService != nil {
+			musicController.SetAliasResolver(aliasService)
+		}
 		musicController.SetBPMIndexSource(dependencies.assetIndex, cfg.Stores.Assets)
 	}
-	if cardController != nil && aliasService != nil {
-		if nicknames, err := aliasService.ListApprovedCharacterAliasMap(initCtx); err != nil {
-			logger.WarnContext(initCtx, "approved character aliases load failed",
-				"consumer", "card_controller",
-				"error_type", fmt.Sprintf("%T", err),
-			)
-		} else {
-			cardController.MergeNicknames(nicknames)
-		}
+	cardNicknames := newCardNicknameRefresher(initCtx, cardController, aliasService)
+	if cardNicknames != nil {
+		cardNicknames.refresh(initCtx, "startup")
+		aliasService.AddChangeListener(cardNicknames.onAliasChange)
 	}
 
 	if cfg.CensorService != nil {
@@ -132,6 +132,7 @@ func New(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Client, cfg Config) *Ap
 			profileController.SetCensor(cfg.CensorService)
 		}
 	}
+	accounts := newAppAccountServices(sekaiClient, assetHelper, staticSnapshotProvider, cfg)
 
 	configureAppCachePersistence(initCtx, cfg.CachePersistenceNamespace, map[string]func(context.Context, string) error{
 		"sk":      skController.ConfigureCachePersistence,
@@ -140,48 +141,57 @@ func New(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Client, cfg Config) *Ap
 	skController.StartDefaultPredictWarmupContext(initCtx)
 
 	runtime := &App{
-		Sekai:            sekaiClient,
-		PJSK:             pjskClient,
-		Drawing:          drawingClient,
-		Assets:           assetHelper,
-		MetaLoader:       cfg.MetaLoader,
-		Provider:         masterProvider,
-		Providers:        providersByRegion,
-		Cards:            cardController,
-		Costumes:         costumeController,
-		Decks:            deckController,
-		Edu:              educationController,
-		Events:           eventController,
-		Gachas:           gachaController,
-		Honors:           honorController,
-		Inventory:        inventoryController,
-		Misc:             miscController,
-		MySekai:          mysekaiController,
-		Music:            musicController,
-		Aliases:          aliasService,
-		Profiles:         profileController,
-		FrameOverrides:   playerframe.NewOverrides(cfg.PlayerFrameOverrides),
-		FramePreferences: framePreferences,
-		Score:            scoreController,
-		SK:               skController,
-		Stamps:           stampController,
-		VLive:            vliveController,
-		Snapshots:        staticSnapshotProvider,
-		ImageCache:       newAppImageCache(initCtx, cfg, imgStore),
-		ImageIndex:       imgStore,
-		Censor:           cfg.CensorService,
-		SekaiAPI:         cfg.SekaiAPI,
-		Toolbox:          cfg.Toolbox,
-		Tracker:          cfg.Tracker,
-		Stores:           cfg.Stores,
-		ImageHosts:       cfg.ImageHosts,
-		AssetHosts:       cfg.AssetHosts,
-		AssetReader:      dependencies.assetReader,
-		AssetIndex:       dependencies.assetIndex,
-		lifecycleCancel:  lifecycleCancel,
-		masterdataWarm:   newMasterdataWarmup(),
-		Config:           cfg,
-		initErr:          dependencies.initErr,
+		Sekai:              sekaiClient,
+		PJSK:               pjskClient,
+		Drawing:            drawingClient,
+		Assets:             assetHelper,
+		MetaLoader:         cfg.MetaLoader,
+		Provider:           masterProvider,
+		Providers:          providersByRegion,
+		Cards:              cardController,
+		Costumes:           costumeController,
+		Decks:              deckController,
+		Edu:                educationController,
+		Events:             eventController,
+		Gachas:             gachaController,
+		Honors:             honorController,
+		Inventory:          inventoryController,
+		Misc:               miscController,
+		MySekai:            mysekaiController,
+		Music:              musicController,
+		Aliases:            aliasService,
+		Profiles:           profileController,
+		FrameOverrides:     playerframe.NewOverrides(cfg.PlayerFrameOverrides),
+		FramePreferences:   framePreferences,
+		Score:              scoreController,
+		SK:                 skController,
+		Stamps:             stampController,
+		VLive:              vliveController,
+		Bindings:           cfg.Bindings,
+		BanChecker:         cfg.BanChecker,
+		Snapshots:          accounts.snapshots,
+		MySekaiPayloads:    accounts.mySekaiPayloads,
+		PrivateDataCache:   accounts.privateDataCache,
+		BuiltSnapshotCache: accounts.builtSnapshotCache,
+		EventStreams:       cfg.EventStreams,
+		HMES:               subscription.NewHMESClient(cfg.HMES),
+		ImageCache:         newAppImageCache(initCtx, cfg, imgStore),
+		ImageIndex:         imgStore,
+		Censor:             cfg.CensorService,
+		SekaiAPI:           cfg.SekaiAPI,
+		SekaiProfiles:      sekaiapi.NewProfileCache(cfg.SekaiProfileCacheTTL),
+		Toolbox:            cfg.Toolbox,
+		Tracker:            cfg.Tracker,
+		Stores:             cfg.Stores,
+		ImageHosts:         cfg.ImageHosts,
+		AssetHosts:         cfg.AssetHosts,
+		AssetReader:        dependencies.assetReader,
+		AssetIndex:         dependencies.assetIndex,
+		lifecycleCancel:    lifecycleCancel,
+		masterdataWarm:     newMasterdataWarmup(),
+		cardNicknames:      cardNicknames,
+		Config:             cfg,
+		initErr:            dependencies.initErr,
 	}
 	if localMasterdataFallback {
 		runtime.startLocalMasterdataRefresh(initCtx, localMasterdataDir, cfg.LocalMasterdata.RefreshInterval)
@@ -338,6 +348,25 @@ func (c *appDatabaseControllers) configureRegionProvider(sekaiClient *sekaiDB.Cl
 	c.virtual.RegisterSource(vlive.NewProviderAdapter(regionProvider))
 }
 
+// mysekaiDatabases hands each region's provider row store to the MySekai
+// controller, so MySekai reads its master tables through the same
+// connection, shared fills and ingest reset as the other row consumers.
+// Regions whose provider has no database are left out.
+func mysekaiDatabases(providers map[renderregion.Value]provider.MasterDataProvider) map[renderregion.Value]mysekai.DatabaseMasterdata {
+	databases := make(map[renderregion.Value]mysekai.DatabaseMasterdata, len(providers))
+	for region, src := range providers {
+		if src == nil {
+			continue
+		}
+		rows, ok := src.MySekai().(mysekai.DatabaseMasterdata)
+		if !ok || rows == nil || !rows.DatabaseConfigured() {
+			continue
+		}
+		databases[renderregion.WithDefault(region)] = rows
+	}
+	return databases
+}
+
 func newAppDeckController(cardProvider deck.CardSource, eventProvider deck.EventSource, drawingClient *drawing.HarukiDrawingClient, assetHelper *assets.AssetHelper, snapshotService snapshot.Snapshot, cfg Config) *deck.Controller {
 	return deck.NewControllerWithConfig(cardProvider, eventProvider, drawingClient, assetHelper, snapshotService, cfg.DefaultRegion, deck.RecommendConfig{
 		Enabled: cfg.DeckRecommend.Enabled, Disable: cfg.DeckRecommend.Disable,
@@ -347,6 +376,7 @@ func newAppDeckController(cardProvider deck.CardSource, eventProvider deck.Event
 		RegistryURL: cfg.DeckRecommend.RegistryURL,
 		Timeout:     cfg.DeckRecommend.Timeout, MaxRetries: cfg.DeckRecommend.MaxRetries,
 		RetryWaitTime: cfg.DeckRecommend.RetryWaitTime, DefaultAlgs: slices.Clone(cfg.DeckRecommend.DefaultAlgs),
+		Lifecycle: cfg.InitContext,
 	}, cfg.MetaLoader)
 }
 
@@ -412,6 +442,7 @@ func newAppDrawingClient(initCtx context.Context, cfg Config, resources drawing.
 		MaxOpen: cfg.ImageCachePGMaxOpen, RenderIndexDDL: cfg.ImageCacheRenderIndexDDL,
 	})
 	cacheConfig := cfg.DrawingCache
+	cacheConfig.FlightTimeout = cfg.DrawingTimeout
 	configureRenderIndex(initCtx, &cacheConfig, imageStore, cfg)
 	options := appDrawingOptions(initCtx, cfg, imageStore)
 	options = append(options, drawing.WithCacheVersions(initCtx, cfg.DrawingCacheVersions, resources, upstream.ResolveTargets(cfg.DrawingBaseURL, cfg.DrawingTargets, "drawing")))

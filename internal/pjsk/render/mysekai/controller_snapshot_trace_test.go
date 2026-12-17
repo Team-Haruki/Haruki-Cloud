@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	json "haruki-cloud/internal/jsonutil"
 	"haruki-cloud/internal/observability/commandtrace"
@@ -61,5 +62,48 @@ func TestMysekaiSnapshotTimers(t *testing.T) {
 				t.Fatalf("trace leaked data: %s", raw)
 			}
 		})
+	}
+}
+
+// viewSnapshot lends its buffer through RawBytesView and refuses to copy.
+type viewSnapshot struct {
+	snapshot.Snapshot
+	data  []byte
+	views *int
+}
+
+func (s viewSnapshot) Require() error { return nil }
+
+func (s viewSnapshot) RawBytes() ([]byte, error) {
+	return nil, errors.New("RawBytes must not be used when a view is available")
+}
+
+func (s viewSnapshot) RawBytesView() ([]byte, error) {
+	*s.views++
+	return s.data, nil
+}
+
+func TestMysekaiSnapshotReadsBorrowSharedBuffer(t *testing.T) {
+	shared := []byte(`{"upload_time":1700000000,"now":1700000000000,"userMysekaiHarvestMaps":[{"siteId":5}]}`)
+	before := string(shared)
+	views := 0
+	controller := &Controller{requestCtx: t.Context(), snapshot: viewSnapshot{data: shared, views: &views}}
+
+	status, err := controller.SnapshotStatus("jp", time.UnixMilli(1700000000000))
+	if err != nil || status.LastUpdatedAt.UnixMilli() != 1700000000000 {
+		t.Fatalf("SnapshotStatus() = %+v, %v", status, err)
+	}
+	merged, _, err := controller.decodeSnapshot("jp")
+	if err != nil {
+		t.Fatalf("decodeSnapshot() error = %v", err)
+	}
+	if views != 2 {
+		t.Fatalf("RawBytesView calls = %d, want 2", views)
+	}
+	// Mutating the decoded document must not reach the shared buffer.
+	merged["upload_time"] = "mutated"
+	merged["userMysekaiHarvestMaps"].([]any)[0].(map[string]any)["siteId"] = "mutated"
+	if string(shared) != before {
+		t.Fatalf("decoding changed the shared snapshot buffer: %s", shared)
 	}
 }

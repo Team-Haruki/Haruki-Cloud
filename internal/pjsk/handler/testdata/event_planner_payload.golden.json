@@ -1,0 +1,2023 @@
+{
+  "auto_current_event": {
+    "payload": {
+      "current_point": 500,
+      "deck_cards": [
+        {
+          "card_thumbnail": {
+            "attr_img_path": "static_images/card/attr_cute.png",
+            "card_id": 1001,
+            "card_thumbnail_path": "asset/jp-assets/startapp/thumbnail/chara/card_1001_after_training.png",
+            "frame_img_path": "static_images/card/frame_rarity_4.png",
+            "is_after_training": true,
+            "is_pcard": true,
+            "level": 60,
+            "rare": "rarity_4",
+            "rare_img_path": "static_images/card/rare_star_after_training.png",
+            "train_rank": 5,
+            "train_rank_img_path": "static_images/card/train_rank_5.png"
+          },
+          "event_bonus_rate": 20,
+          "skill_level": "4",
+          "skill_rate": 120
+        }
+      ],
+      "deck_event_bonus": 20,
+      "deck_request": {
+        "canvas_thumbnail_path": "asset/jp-assets/ondemand/mysekai/icon/category_icon/icon_canvas.png",
+        "cost_times": {
+          "GA": 0.1
+        },
+        "deck_data": [
+          {
+            "card_data": [
+              {
+                "card_thumbnail": {
+                  "attr_img_path": "static_images/card/attr_cute.png",
+                  "card_id": 1001,
+                  "card_thumbnail_path": "asset/jp-assets/startapp/thumbnail/chara/card_1001_after_training.png",
+                  "frame_img_path": "static_images/card/frame_rarity_4.png",
+                  "is_after_training": true,
+                  "is_pcard": true,
+                  "level": 60,
+                  "rare": "rarity_4",
+                  "rare_img_path": "static_images/card/rare_star_after_training.png",
+                  "train_rank": 5,
+                  "train_rank_img_path": "static_images/card/train_rank_5.png"
+                },
+                "chara_id": 1,
+                "event_bonus_rate": 20,
+                "has_canvas_bonus": false,
+                "is_after_story": true,
+                "is_after_training": true,
+                "is_before_story": true,
+                "skill_level": "4",
+                "skill_rate": 120
+              }
+            ],
+            "challenge_score_delta": 0,
+            "event_bonus_rate": 20,
+            "live_score": 100,
+            "multi_live_score_up": 110,
+            "mysekai_event_point": 0,
+            "score": 100,
+            "support_deck_bonus_rate": 0,
+            "total_power": 200
+          }
+        ],
+        "event_id": 110,
+        "event_name": "活动 #110",
+        "is_max_deck": true,
+        "is_wl": false,
+        "keep_after_training_state": false,
+        "live_name": "多人 Live",
+        "live_type": "multi",
+        "model_name": [
+          "GA"
+        ],
+        "multi_live_teammate_power": 250000,
+        "multi_live_teammate_score_up": 200,
+        "music_cover_path": "static_images/omakase.png",
+        "music_diff": "master",
+        "music_id": 10000,
+        "music_title": "おまかせ（所有歌曲平均）",
+        "profile": {
+          "account_label": "[日服(JP)] 1",
+          "data_source_kind": "suite",
+          "data_source_label": "抓包数据",
+          "has_frame": false,
+          "id": "1",
+          "is_hide_uid": true,
+          "labels": {
+            "profile.mysekai_level": "烤森 Lv.{level}",
+            "profile.rank_level": "Lv.{level}"
+          },
+          "leader_image_path": "static_images/unknown.jpg",
+          "nickname": "MaxProfile",
+          "region": "JP",
+          "region_label": "日服(JP)",
+          "source": "",
+          "update_time": "\u003cclock\u003e",
+          "user_cards": [
+            {
+              "cardId": 1001,
+              "createdAt": 0,
+              "defaultImage": "special_training",
+              "level": 60,
+              "masterRank": 5,
+              "skillLevel": 4,
+              "specialTrainingStatus": "done"
+            }
+          ]
+        },
+        "recommend_type": "event",
+        "region": "jp",
+        "region_label": "日服(JP)",
+        "skill_order_choose_strategy": "average",
+        "skill_reference_choose_strategy": "average",
+        "target": "score",
+        "wait_times": {
+          "GA": 0
+        }
+      },
+      "deck_skill_up": 110,
+      "deck_summary": "顶配卡组 / 综合力 200 / 活动加成 20% / 多人 Live 实效 110%",
+      "deck_total_power": 200,
+      "dt": "\u003cclock\u003e",
+      "event_banner_path": "asset/jp-assets/startapp/home/banner/event_golden_110/event_golden_110.png",
+      "event_id": 110,
+      "event_name": "Golden Current",
+      "labels": {
+        "deck.algorithm.all": "全部算法",
+        "deck.algorithm.dfs": "暴力搜索",
+        "deck.algorithm.dfs_ga": "DFS 预热遗传",
+        "deck.algorithm.ga": "遗传算法",
+        "deck.algorithm.rl": "强化学习",
+        "deck.algorithm.sa": "模拟退火",
+        "deck.noun.deck": "组卡",
+        "deck.noun.planner": "规划",
+        "deck.planner.current": "当前 {point} pt",
+        "deck.planner.remaining": "还需 {point} pt",
+        "deck.planner.source": "来源：{source}",
+        "deck.planner.target": "目标 {point} pt",
+        "deck.planner.title": "活动规划",
+        "deck.skill_order.average": "技能顺序：平均情况",
+        "deck.skill_order.max": "技能顺序：最优顺序",
+        "deck.skill_order.min": "技能顺序：最差顺序",
+        "deck.skill_order.specific": "技能顺序：指定顺序",
+        "deck.skill_reference.average": "BFes 花前吸取：平均值",
+        "deck.skill_reference.max": "BFes 花前吸取：最大值",
+        "deck.skill_reference.min": "BFes 花前吸取：最小值",
+        "deck.title.bonus": "活动 #{event_id} 加成{noun}",
+        "deck.title.challenge": "每日挑战{noun}",
+        "deck.title.event": "活动 #{event_id} {noun}",
+        "deck.title.mysekai_event": "烤森活动 #{event_id} {noun}",
+        "deck.title.mysekai_simulated": "烤森模拟活动{noun}",
+        "deck.title.no_event": "无活动{noun}",
+        "deck.title.unit_attr": "团队+颜色模拟活动{noun}",
+        "deck.title.wl_bonus": "WL 活动 #{event_id} 加成{noun}",
+        "deck.title.wl_event": "WL 活动 #{event_id} {noun}",
+        "deck.title.wl_final": "WL 终章活动{noun}",
+        "deck.title.wl_simulated": "WL 模拟{noun}"
+      },
+      "live_name": "多人 Live",
+      "profile": {
+        "account_label": "[日服(JP)] 1",
+        "data_source_kind": "suite",
+        "data_source_label": "抓包数据",
+        "has_frame": false,
+        "id": "1",
+        "is_hide_uid": true,
+        "labels": {
+          "profile.mysekai_level": "烤森 Lv.{level}",
+          "profile.rank_level": "Lv.{level}"
+        },
+        "leader_image_path": "static_images/unknown.jpg",
+        "nickname": "MaxProfile",
+        "region": "JP",
+        "region_label": "日服(JP)",
+        "source": "",
+        "update_time": "\u003cclock\u003e",
+        "user_cards": [
+          {
+            "cardId": 1001,
+            "createdAt": 0,
+            "defaultImage": "special_training",
+            "level": 60,
+            "masterRank": 5,
+            "skillLevel": 4,
+            "specialTrainingStatus": "done"
+          }
+        ]
+      },
+      "region": "jp",
+      "region_label": "日服(JP)",
+      "remaining_point": 49500,
+      "songs": [
+        {
+          "difficulty": "master",
+          "music_cover_path": "static_images/omakase.png",
+          "music_id": 10000,
+          "query": "野车",
+          "rows": [
+            {
+              "boost": 5,
+              "energy": 100,
+              "plays": 20,
+              "point_per_play": 2500
+            }
+          ],
+          "title": "おまかせ（所有歌曲平均）"
+        }
+      ],
+      "target_point": 50000,
+      "target_source": "直接输入",
+      "timezone": "Asia/Shanghai",
+      "title": "活动规划"
+    }
+  },
+  "deck_music_query_song": {
+    "payload": {
+      "current_point": 10,
+      "daily_point": 6250,
+      "deck_cards": [
+        {
+          "card_thumbnail": {
+            "attr_img_path": "static_images/card/attr_cute.png",
+            "card_id": 1001,
+            "card_thumbnail_path": "asset/jp-assets/startapp/thumbnail/chara/card_1001_after_training.png",
+            "frame_img_path": "static_images/card/frame_rarity_4.png",
+            "is_after_training": true,
+            "is_pcard": true,
+            "level": 60,
+            "rare": "rarity_4",
+            "rare_img_path": "static_images/card/rare_star_after_training.png",
+            "train_rank": 5,
+            "train_rank_img_path": "static_images/card/train_rank_5.png"
+          },
+          "event_bonus_rate": 20,
+          "skill_level": "4",
+          "skill_rate": 120
+        }
+      ],
+      "deck_event_bonus": 20,
+      "deck_request": {
+        "canvas_thumbnail_path": "asset/jp-assets/ondemand/mysekai/icon/category_icon/icon_canvas.png",
+        "cost_times": {
+          "GA": 0.1
+        },
+        "deck_data": [
+          {
+            "card_data": [
+              {
+                "card_thumbnail": {
+                  "attr_img_path": "static_images/card/attr_cute.png",
+                  "card_id": 1001,
+                  "card_thumbnail_path": "asset/jp-assets/startapp/thumbnail/chara/card_1001_after_training.png",
+                  "frame_img_path": "static_images/card/frame_rarity_4.png",
+                  "is_after_training": true,
+                  "is_pcard": true,
+                  "level": 60,
+                  "rare": "rarity_4",
+                  "rare_img_path": "static_images/card/rare_star_after_training.png",
+                  "train_rank": 5,
+                  "train_rank_img_path": "static_images/card/train_rank_5.png"
+                },
+                "chara_id": 1,
+                "event_bonus_rate": 20,
+                "has_canvas_bonus": false,
+                "is_after_story": true,
+                "is_after_training": true,
+                "is_before_story": true,
+                "skill_level": "4",
+                "skill_rate": 120
+              }
+            ],
+            "challenge_score_delta": 0,
+            "event_bonus_rate": 20,
+            "live_score": 100,
+            "multi_live_score_up": 110,
+            "mysekai_event_point": 0,
+            "score": 100,
+            "support_deck_bonus_rate": 0,
+            "total_power": 200
+          }
+        ],
+        "event_banner_path": "asset/jp-assets/startapp/home/banner/event_golden_90/event_golden_90.png",
+        "event_id": 90,
+        "event_name": "Golden Marathon",
+        "is_max_deck": true,
+        "is_wl": false,
+        "keep_after_training_state": false,
+        "live_name": "多人 Live",
+        "live_type": "multi",
+        "model_name": [
+          "GA"
+        ],
+        "multi_live_teammate_power": 250000,
+        "multi_live_teammate_score_up": 200,
+        "music_cover_path": "static_images/omakase.png",
+        "music_diff": "master",
+        "music_id": 10000,
+        "music_title": "おまかせ（所有歌曲平均）",
+        "profile": {
+          "account_label": "[日服(JP)] 1",
+          "data_source_kind": "suite",
+          "data_source_label": "抓包数据",
+          "has_frame": false,
+          "id": "1",
+          "is_hide_uid": true,
+          "labels": {
+            "profile.mysekai_level": "烤森 Lv.{level}",
+            "profile.rank_level": "Lv.{level}"
+          },
+          "leader_image_path": "static_images/unknown.jpg",
+          "nickname": "MaxProfile",
+          "region": "JP",
+          "region_label": "日服(JP)",
+          "source": "",
+          "update_time": "\u003cclock\u003e",
+          "user_cards": [
+            {
+              "cardId": 1001,
+              "createdAt": 0,
+              "defaultImage": "special_training",
+              "level": 60,
+              "masterRank": 5,
+              "skillLevel": 4,
+              "specialTrainingStatus": "done"
+            }
+          ]
+        },
+        "recommend_type": "event",
+        "region": "jp",
+        "region_label": "日服(JP)",
+        "skill_order_choose_strategy": "average",
+        "skill_reference_choose_strategy": "average",
+        "target": "score",
+        "wait_times": {
+          "GA": 0
+        }
+      },
+      "deck_skill_up": 110,
+      "deck_summary": "顶配卡组 / 综合力 200 / 活动加成 20% / 多人 Live 实效 110%",
+      "deck_total_power": 200,
+      "dt": "\u003cclock\u003e",
+      "event_banner_path": "asset/jp-assets/startapp/home/banner/event_golden_90/event_golden_90.png",
+      "event_id": 90,
+      "event_name": "Golden Marathon",
+      "labels": {
+        "deck.algorithm.all": "全部算法",
+        "deck.algorithm.dfs": "暴力搜索",
+        "deck.algorithm.dfs_ga": "DFS 预热遗传",
+        "deck.algorithm.ga": "遗传算法",
+        "deck.algorithm.rl": "强化学习",
+        "deck.algorithm.sa": "模拟退火",
+        "deck.noun.deck": "组卡",
+        "deck.noun.planner": "规划",
+        "deck.planner.current": "当前 {point} pt",
+        "deck.planner.remaining": "还需 {point} pt",
+        "deck.planner.source": "来源：{source}",
+        "deck.planner.target": "目标 {point} pt",
+        "deck.planner.title": "活动规划",
+        "deck.skill_order.average": "技能顺序：平均情况",
+        "deck.skill_order.max": "技能顺序：最优顺序",
+        "deck.skill_order.min": "技能顺序：最差顺序",
+        "deck.skill_order.specific": "技能顺序：指定顺序",
+        "deck.skill_reference.average": "BFes 花前吸取：平均值",
+        "deck.skill_reference.max": "BFes 花前吸取：最大值",
+        "deck.skill_reference.min": "BFes 花前吸取：最小值",
+        "deck.title.bonus": "活动 #{event_id} 加成{noun}",
+        "deck.title.challenge": "每日挑战{noun}",
+        "deck.title.event": "活动 #{event_id} {noun}",
+        "deck.title.mysekai_event": "烤森活动 #{event_id} {noun}",
+        "deck.title.mysekai_simulated": "烤森模拟活动{noun}",
+        "deck.title.no_event": "无活动{noun}",
+        "deck.title.unit_attr": "团队+颜色模拟活动{noun}",
+        "deck.title.wl_bonus": "WL 活动 #{event_id} 加成{noun}",
+        "deck.title.wl_event": "WL 活动 #{event_id} {noun}",
+        "deck.title.wl_final": "WL 终章活动{noun}",
+        "deck.title.wl_simulated": "WL 模拟{noun}"
+      },
+      "live_name": "多人 Live",
+      "profile": {
+        "account_label": "[日服(JP)] 1",
+        "data_source_kind": "suite",
+        "data_source_label": "抓包数据",
+        "has_frame": false,
+        "id": "1",
+        "is_hide_uid": true,
+        "labels": {
+          "profile.mysekai_level": "烤森 Lv.{level}",
+          "profile.rank_level": "Lv.{level}"
+        },
+        "leader_image_path": "static_images/unknown.jpg",
+        "nickname": "MaxProfile",
+        "region": "JP",
+        "region_label": "日服(JP)",
+        "source": "",
+        "update_time": "\u003cclock\u003e",
+        "user_cards": [
+          {
+            "cardId": 1001,
+            "createdAt": 0,
+            "defaultImage": "special_training",
+            "level": 60,
+            "masterRank": 5,
+            "skillLevel": 4,
+            "specialTrainingStatus": "done"
+          }
+        ]
+      },
+      "region": "jp",
+      "region_label": "日服(JP)",
+      "remaining_point": 49990,
+      "songs": [
+        {
+          "difficulty": "master",
+          "music_cover_path": "static_images/omakase.png",
+          "music_id": 10000,
+          "query": "おまかせ",
+          "rows": [
+            {
+              "boost": 2,
+              "energy": 100,
+              "plays": 50,
+              "point_per_play": 1000
+            }
+          ],
+          "title": "おまかせ（所有歌曲平均）"
+        }
+      ],
+      "target_point": 50000,
+      "target_source": "直接输入",
+      "timezone": "Asia/Shanghai",
+      "title": "活动规划"
+    }
+  },
+  "default_songs": {
+    "error": "failed to search music by title or alias: 未找到歌曲：“虾”",
+    "error_code": "not_found"
+  },
+  "explicit_event_point_and_current": {
+    "payload": {
+      "current_point": 1000,
+      "daily_point": 3125,
+      "deck_cards": [
+        {
+          "card_thumbnail": {
+            "attr_img_path": "static_images/card/attr_cute.png",
+            "card_id": 1001,
+            "card_thumbnail_path": "asset/jp-assets/startapp/thumbnail/chara/card_1001_after_training.png",
+            "frame_img_path": "static_images/card/frame_rarity_4.png",
+            "is_after_training": true,
+            "is_pcard": true,
+            "level": 60,
+            "rare": "rarity_4",
+            "rare_img_path": "static_images/card/rare_star_after_training.png",
+            "train_rank": 5,
+            "train_rank_img_path": "static_images/card/train_rank_5.png"
+          },
+          "event_bonus_rate": 20,
+          "skill_level": "4",
+          "skill_rate": 120
+        }
+      ],
+      "deck_event_bonus": 20,
+      "deck_request": {
+        "canvas_thumbnail_path": "asset/jp-assets/ondemand/mysekai/icon/category_icon/icon_canvas.png",
+        "cost_times": {
+          "GA": 0.1
+        },
+        "deck_data": [
+          {
+            "card_data": [
+              {
+                "card_thumbnail": {
+                  "attr_img_path": "static_images/card/attr_cute.png",
+                  "card_id": 1001,
+                  "card_thumbnail_path": "asset/jp-assets/startapp/thumbnail/chara/card_1001_after_training.png",
+                  "frame_img_path": "static_images/card/frame_rarity_4.png",
+                  "is_after_training": true,
+                  "is_pcard": true,
+                  "level": 60,
+                  "rare": "rarity_4",
+                  "rare_img_path": "static_images/card/rare_star_after_training.png",
+                  "train_rank": 5,
+                  "train_rank_img_path": "static_images/card/train_rank_5.png"
+                },
+                "chara_id": 1,
+                "event_bonus_rate": 20,
+                "has_canvas_bonus": false,
+                "is_after_story": true,
+                "is_after_training": true,
+                "is_before_story": true,
+                "skill_level": "4",
+                "skill_rate": 120
+              }
+            ],
+            "challenge_score_delta": 0,
+            "event_bonus_rate": 20,
+            "live_score": 100,
+            "multi_live_score_up": 110,
+            "mysekai_event_point": 0,
+            "score": 100,
+            "support_deck_bonus_rate": 0,
+            "total_power": 200
+          }
+        ],
+        "event_banner_path": "asset/jp-assets/startapp/home/banner/event_golden_90/event_golden_90.png",
+        "event_id": 90,
+        "event_name": "Golden Marathon",
+        "is_max_deck": true,
+        "is_wl": false,
+        "keep_after_training_state": false,
+        "live_name": "多人 Live",
+        "live_type": "multi",
+        "model_name": [
+          "GA"
+        ],
+        "multi_live_teammate_power": 250000,
+        "multi_live_teammate_score_up": 200,
+        "music_cover_path": "static_images/omakase.png",
+        "music_diff": "master",
+        "music_id": 10000,
+        "music_title": "おまかせ（所有歌曲平均）",
+        "profile": {
+          "account_label": "[日服(JP)] 1",
+          "data_source_kind": "suite",
+          "data_source_label": "抓包数据",
+          "has_frame": false,
+          "id": "1",
+          "is_hide_uid": true,
+          "labels": {
+            "profile.mysekai_level": "烤森 Lv.{level}",
+            "profile.rank_level": "Lv.{level}"
+          },
+          "leader_image_path": "static_images/unknown.jpg",
+          "nickname": "MaxProfile",
+          "region": "JP",
+          "region_label": "日服(JP)",
+          "source": "",
+          "update_time": "\u003cclock\u003e",
+          "user_cards": [
+            {
+              "cardId": 1001,
+              "createdAt": 0,
+              "defaultImage": "special_training",
+              "level": 60,
+              "masterRank": 5,
+              "skillLevel": 4,
+              "specialTrainingStatus": "done"
+            }
+          ]
+        },
+        "recommend_type": "event",
+        "region": "jp",
+        "region_label": "日服(JP)",
+        "skill_order_choose_strategy": "average",
+        "skill_reference_choose_strategy": "average",
+        "target": "score",
+        "wait_times": {
+          "GA": 0
+        }
+      },
+      "deck_skill_up": 110,
+      "deck_summary": "顶配卡组 / 综合力 200 / 活动加成 20% / 多人 Live 实效 110%",
+      "deck_total_power": 200,
+      "dt": "\u003cclock\u003e",
+      "event_banner_path": "asset/jp-assets/startapp/home/banner/event_golden_90/event_golden_90.png",
+      "event_id": 90,
+      "event_name": "Golden Marathon",
+      "labels": {
+        "deck.algorithm.all": "全部算法",
+        "deck.algorithm.dfs": "暴力搜索",
+        "deck.algorithm.dfs_ga": "DFS 预热遗传",
+        "deck.algorithm.ga": "遗传算法",
+        "deck.algorithm.rl": "强化学习",
+        "deck.algorithm.sa": "模拟退火",
+        "deck.noun.deck": "组卡",
+        "deck.noun.planner": "规划",
+        "deck.planner.current": "当前 {point} pt",
+        "deck.planner.remaining": "还需 {point} pt",
+        "deck.planner.source": "来源：{source}",
+        "deck.planner.target": "目标 {point} pt",
+        "deck.planner.title": "活动规划",
+        "deck.skill_order.average": "技能顺序：平均情况",
+        "deck.skill_order.max": "技能顺序：最优顺序",
+        "deck.skill_order.min": "技能顺序：最差顺序",
+        "deck.skill_order.specific": "技能顺序：指定顺序",
+        "deck.skill_reference.average": "BFes 花前吸取：平均值",
+        "deck.skill_reference.max": "BFes 花前吸取：最大值",
+        "deck.skill_reference.min": "BFes 花前吸取：最小值",
+        "deck.title.bonus": "活动 #{event_id} 加成{noun}",
+        "deck.title.challenge": "每日挑战{noun}",
+        "deck.title.event": "活动 #{event_id} {noun}",
+        "deck.title.mysekai_event": "烤森活动 #{event_id} {noun}",
+        "deck.title.mysekai_simulated": "烤森模拟活动{noun}",
+        "deck.title.no_event": "无活动{noun}",
+        "deck.title.unit_attr": "团队+颜色模拟活动{noun}",
+        "deck.title.wl_bonus": "WL 活动 #{event_id} 加成{noun}",
+        "deck.title.wl_event": "WL 活动 #{event_id} {noun}",
+        "deck.title.wl_final": "WL 终章活动{noun}",
+        "deck.title.wl_simulated": "WL 模拟{noun}"
+      },
+      "live_name": "多人 Live",
+      "profile": {
+        "account_label": "[日服(JP)] 1",
+        "data_source_kind": "suite",
+        "data_source_label": "抓包数据",
+        "has_frame": false,
+        "id": "1",
+        "is_hide_uid": true,
+        "labels": {
+          "profile.mysekai_level": "烤森 Lv.{level}",
+          "profile.rank_level": "Lv.{level}"
+        },
+        "leader_image_path": "static_images/unknown.jpg",
+        "nickname": "MaxProfile",
+        "region": "JP",
+        "region_label": "日服(JP)",
+        "source": "",
+        "update_time": "\u003cclock\u003e",
+        "user_cards": [
+          {
+            "cardId": 1001,
+            "createdAt": 0,
+            "defaultImage": "special_training",
+            "level": 60,
+            "masterRank": 5,
+            "skillLevel": 4,
+            "specialTrainingStatus": "done"
+          }
+        ]
+      },
+      "region": "jp",
+      "region_label": "日服(JP)",
+      "remaining_point": 24000,
+      "songs": [
+        {
+          "difficulty": "master",
+          "music_cover_path": "static_images/omakase.png",
+          "music_id": 10000,
+          "query": "野车",
+          "rows": [
+            {
+              "boost": 1,
+              "energy": 48,
+              "plays": 48,
+              "point_per_play": 500
+            },
+            {
+              "boost": 5,
+              "energy": 50,
+              "plays": 10,
+              "point_per_play": 2500
+            },
+            {
+              "boost": 10,
+              "energy": 70,
+              "plays": 7,
+              "point_per_play": 3500
+            }
+          ],
+          "title": "おまかせ（所有歌曲平均）"
+        }
+      ],
+      "target_point": 25000,
+      "target_source": "直接输入",
+      "timezone": "Asia/Shanghai",
+      "title": "活动规划"
+    }
+  },
+  "explicit_event_tracker_failure_sub_max_profile": {
+    "payload": {
+      "daily_point": 375000,
+      "deck_cards": [
+        {
+          "card_thumbnail": {
+            "attr_img_path": "static_images/card/attr_cute.png",
+            "card_id": 1001,
+            "card_thumbnail_path": "asset/jp-assets/startapp/thumbnail/chara/card_1001_after_training.png",
+            "frame_img_path": "static_images/card/frame_rarity_4.png",
+            "is_after_training": true,
+            "is_pcard": true,
+            "level": 60,
+            "rare": "rarity_4",
+            "rare_img_path": "static_images/card/rare_star_after_training.png",
+            "train_rank": 5,
+            "train_rank_img_path": "static_images/card/train_rank_5.png"
+          },
+          "event_bonus_rate": 20,
+          "skill_level": "4",
+          "skill_rate": 120
+        }
+      ],
+      "deck_event_bonus": 20,
+      "deck_request": {
+        "canvas_thumbnail_path": "asset/jp-assets/ondemand/mysekai/icon/category_icon/icon_canvas.png",
+        "cost_times": {
+          "GA": 0.1
+        },
+        "deck_data": [
+          {
+            "card_data": [
+              {
+                "card_thumbnail": {
+                  "attr_img_path": "static_images/card/attr_cute.png",
+                  "card_id": 1001,
+                  "card_thumbnail_path": "asset/jp-assets/startapp/thumbnail/chara/card_1001_after_training.png",
+                  "frame_img_path": "static_images/card/frame_rarity_4.png",
+                  "is_after_training": true,
+                  "is_pcard": true,
+                  "level": 60,
+                  "rare": "rarity_4",
+                  "rare_img_path": "static_images/card/rare_star_after_training.png",
+                  "train_rank": 5,
+                  "train_rank_img_path": "static_images/card/train_rank_5.png"
+                },
+                "chara_id": 1,
+                "event_bonus_rate": 20,
+                "has_canvas_bonus": false,
+                "is_after_story": true,
+                "is_after_training": true,
+                "is_before_story": true,
+                "skill_level": "4",
+                "skill_rate": 120
+              }
+            ],
+            "challenge_score_delta": 0,
+            "event_bonus_rate": 20,
+            "live_score": 100,
+            "multi_live_score_up": 110,
+            "mysekai_event_point": 0,
+            "score": 100,
+            "support_deck_bonus_rate": 0,
+            "total_power": 200
+          }
+        ],
+        "event_banner_path": "asset/jp-assets/startapp/home/banner/event_golden_90/event_golden_90.png",
+        "event_id": 90,
+        "event_name": "Golden Marathon",
+        "is_max_deck": false,
+        "is_wl": false,
+        "keep_after_training_state": false,
+        "live_name": "多人 Live",
+        "live_type": "multi",
+        "model_name": [
+          "GA"
+        ],
+        "multi_live_teammate_power": 250000,
+        "multi_live_teammate_score_up": 200,
+        "music_cover_path": "static_images/omakase.png",
+        "music_diff": "master",
+        "music_id": 10000,
+        "music_title": "おまかせ（所有歌曲平均）",
+        "profile": {
+          "account_label": "[日服(JP)] 1",
+          "data_source_kind": "suite",
+          "data_source_label": "抓包数据",
+          "has_frame": false,
+          "id": "1",
+          "is_hide_uid": true,
+          "labels": {
+            "profile.mysekai_level": "烤森 Lv.{level}",
+            "profile.rank_level": "Lv.{level}"
+          },
+          "leader_image_path": "static_images/unknown.jpg",
+          "nickname": "MaxProfile",
+          "region": "JP",
+          "region_label": "日服(JP)",
+          "source": "",
+          "update_time": "\u003cclock\u003e",
+          "user_cards": [
+            {
+              "cardId": 1001,
+              "createdAt": 0,
+              "defaultImage": "special_training",
+              "level": 60,
+              "masterRank": 5,
+              "skillLevel": 4,
+              "specialTrainingStatus": "done"
+            }
+          ]
+        },
+        "recommend_type": "event",
+        "region": "jp",
+        "region_label": "日服(JP)",
+        "skill_order_choose_strategy": "average",
+        "skill_reference_choose_strategy": "average",
+        "target": "score",
+        "wait_times": {
+          "GA": 0
+        }
+      },
+      "deck_skill_up": 110,
+      "deck_summary": "次顶配卡组 / 综合力 200 / 活动加成 20% / 多人 Live 实效 110%",
+      "deck_total_power": 200,
+      "dt": "\u003cclock\u003e",
+      "event_banner_path": "asset/jp-assets/startapp/home/banner/event_golden_90/event_golden_90.png",
+      "event_id": 90,
+      "event_name": "Golden Marathon",
+      "labels": {
+        "deck.algorithm.all": "全部算法",
+        "deck.algorithm.dfs": "暴力搜索",
+        "deck.algorithm.dfs_ga": "DFS 预热遗传",
+        "deck.algorithm.ga": "遗传算法",
+        "deck.algorithm.rl": "强化学习",
+        "deck.algorithm.sa": "模拟退火",
+        "deck.noun.deck": "组卡",
+        "deck.noun.planner": "规划",
+        "deck.planner.current": "当前 {point} pt",
+        "deck.planner.remaining": "还需 {point} pt",
+        "deck.planner.source": "来源：{source}",
+        "deck.planner.target": "目标 {point} pt",
+        "deck.planner.title": "活动规划",
+        "deck.skill_order.average": "技能顺序：平均情况",
+        "deck.skill_order.max": "技能顺序：最优顺序",
+        "deck.skill_order.min": "技能顺序：最差顺序",
+        "deck.skill_order.specific": "技能顺序：指定顺序",
+        "deck.skill_reference.average": "BFes 花前吸取：平均值",
+        "deck.skill_reference.max": "BFes 花前吸取：最大值",
+        "deck.skill_reference.min": "BFes 花前吸取：最小值",
+        "deck.title.bonus": "活动 #{event_id} 加成{noun}",
+        "deck.title.challenge": "每日挑战{noun}",
+        "deck.title.event": "活动 #{event_id} {noun}",
+        "deck.title.mysekai_event": "烤森活动 #{event_id} {noun}",
+        "deck.title.mysekai_simulated": "烤森模拟活动{noun}",
+        "deck.title.no_event": "无活动{noun}",
+        "deck.title.unit_attr": "团队+颜色模拟活动{noun}",
+        "deck.title.wl_bonus": "WL 活动 #{event_id} 加成{noun}",
+        "deck.title.wl_event": "WL 活动 #{event_id} {noun}",
+        "deck.title.wl_final": "WL 终章活动{noun}",
+        "deck.title.wl_simulated": "WL 模拟{noun}"
+      },
+      "live_name": "多人 Live",
+      "profile": {
+        "account_label": "[日服(JP)] 1",
+        "data_source_kind": "suite",
+        "data_source_label": "抓包数据",
+        "has_frame": false,
+        "id": "1",
+        "is_hide_uid": true,
+        "labels": {
+          "profile.mysekai_level": "烤森 Lv.{level}",
+          "profile.rank_level": "Lv.{level}"
+        },
+        "leader_image_path": "static_images/unknown.jpg",
+        "nickname": "MaxProfile",
+        "region": "JP",
+        "region_label": "日服(JP)",
+        "source": "",
+        "update_time": "\u003cclock\u003e",
+        "user_cards": [
+          {
+            "cardId": 1001,
+            "createdAt": 0,
+            "defaultImage": "special_training",
+            "level": 60,
+            "masterRank": 5,
+            "skillLevel": 4,
+            "specialTrainingStatus": "done"
+          }
+        ]
+      },
+      "region": "jp",
+      "region_label": "日服(JP)",
+      "remaining_point": 3000000,
+      "songs": [
+        {
+          "difficulty": "master",
+          "music_cover_path": "static_images/omakase.png",
+          "music_id": 10000,
+          "query": "野车",
+          "rows": [
+            {
+              "boost": 5,
+              "energy": 6000,
+              "plays": 1200,
+              "point_per_play": 2500
+            },
+            {
+              "boost": 10,
+              "energy": 8580,
+              "plays": 858,
+              "point_per_play": 3500
+            }
+          ],
+          "title": "おまかせ（所有歌曲平均）"
+        }
+      ],
+      "target_point": 3000000,
+      "target_source": "直接输入",
+      "timezone": "Asia/Shanghai",
+      "title": "活动规划",
+      "warnings": [
+        "未写当前 PT，暂时无法读取你在当前活动的 PT，当前 PT 按 0 计算"
+      ]
+    }
+  },
+  "rank_target_without_line": {
+    "error": "查榜服务没有 T100 的有效榜线",
+    "error_code": "not_found"
+  },
+  "simulated_attribute_event": {
+    "payload": {
+      "deck_cards": [
+        {
+          "card_thumbnail": {
+            "attr_img_path": "static_images/card/attr_cute.png",
+            "card_id": 1001,
+            "card_thumbnail_path": "asset/jp-assets/startapp/thumbnail/chara/card_1001_after_training.png",
+            "frame_img_path": "static_images/card/frame_rarity_4.png",
+            "is_after_training": true,
+            "is_pcard": true,
+            "level": 60,
+            "rare": "rarity_4",
+            "rare_img_path": "static_images/card/rare_star_after_training.png",
+            "train_rank": 5,
+            "train_rank_img_path": "static_images/card/train_rank_5.png"
+          },
+          "event_bonus_rate": 20,
+          "skill_level": "4",
+          "skill_rate": 120
+        }
+      ],
+      "deck_event_bonus": 20,
+      "deck_request": {
+        "attr_icon_path": "static_images/card/attr_icon_cute.png",
+        "canvas_thumbnail_path": "asset/jp-assets/ondemand/mysekai/icon/category_icon/icon_canvas.png",
+        "cost_times": {
+          "GA": 0.1
+        },
+        "deck_data": [
+          {
+            "card_data": [
+              {
+                "card_thumbnail": {
+                  "attr_img_path": "static_images/card/attr_cute.png",
+                  "card_id": 1001,
+                  "card_thumbnail_path": "asset/jp-assets/startapp/thumbnail/chara/card_1001_after_training.png",
+                  "frame_img_path": "static_images/card/frame_rarity_4.png",
+                  "is_after_training": true,
+                  "is_pcard": true,
+                  "level": 60,
+                  "rare": "rarity_4",
+                  "rare_img_path": "static_images/card/rare_star_after_training.png",
+                  "train_rank": 5,
+                  "train_rank_img_path": "static_images/card/train_rank_5.png"
+                },
+                "chara_id": 1,
+                "event_bonus_rate": 20,
+                "has_canvas_bonus": false,
+                "is_after_story": true,
+                "is_after_training": true,
+                "is_before_story": true,
+                "skill_level": "4",
+                "skill_rate": 120
+              }
+            ],
+            "challenge_score_delta": 0,
+            "event_bonus_rate": 20,
+            "live_score": 100,
+            "multi_live_score_up": 110,
+            "mysekai_event_point": 0,
+            "score": 100,
+            "support_deck_bonus_rate": 0,
+            "total_power": 200
+          }
+        ],
+        "event_banner_path": "asset/jp-assets/startapp/home/banner/event_golden_100/event_golden_100.png",
+        "event_id": 100,
+        "event_name": "Golden World Link",
+        "is_max_deck": true,
+        "is_wl": false,
+        "keep_after_training_state": false,
+        "live_name": "多人 Live",
+        "live_type": "multi",
+        "model_name": [
+          "GA"
+        ],
+        "multi_live_teammate_power": 250000,
+        "multi_live_teammate_score_up": 200,
+        "music_cover_path": "static_images/omakase.png",
+        "music_diff": "master",
+        "music_id": 10000,
+        "music_title": "おまかせ（所有歌曲平均）",
+        "profile": {
+          "account_label": "[日服(JP)] 1",
+          "data_source_kind": "suite",
+          "data_source_label": "抓包数据",
+          "has_frame": false,
+          "id": "1",
+          "is_hide_uid": true,
+          "labels": {
+            "profile.mysekai_level": "烤森 Lv.{level}",
+            "profile.rank_level": "Lv.{level}"
+          },
+          "leader_image_path": "static_images/unknown.jpg",
+          "nickname": "MaxProfile",
+          "region": "JP",
+          "region_label": "日服(JP)",
+          "source": "",
+          "update_time": "\u003cclock\u003e",
+          "user_cards": [
+            {
+              "cardId": 1001,
+              "createdAt": 0,
+              "defaultImage": "special_training",
+              "level": 60,
+              "masterRank": 5,
+              "skillLevel": 4,
+              "specialTrainingStatus": "done"
+            }
+          ]
+        },
+        "recommend_type": "event",
+        "region": "jp",
+        "region_label": "日服(JP)",
+        "skill_order_choose_strategy": "average",
+        "skill_reference_choose_strategy": "average",
+        "target": "score",
+        "wait_times": {
+          "GA": 0
+        }
+      },
+      "deck_skill_up": 110,
+      "deck_summary": "顶配卡组 / 综合力 200 / 活动加成 20% / 多人 Live 实效 110%",
+      "deck_total_power": 200,
+      "dt": "\u003cclock\u003e",
+      "event_banner_path": "asset/jp-assets/startapp/home/banner/event_golden_100/event_golden_100.png",
+      "event_name": "模拟活动",
+      "labels": {
+        "deck.algorithm.all": "全部算法",
+        "deck.algorithm.dfs": "暴力搜索",
+        "deck.algorithm.dfs_ga": "DFS 预热遗传",
+        "deck.algorithm.ga": "遗传算法",
+        "deck.algorithm.rl": "强化学习",
+        "deck.algorithm.sa": "模拟退火",
+        "deck.noun.deck": "组卡",
+        "deck.noun.planner": "规划",
+        "deck.planner.current": "当前 {point} pt",
+        "deck.planner.remaining": "还需 {point} pt",
+        "deck.planner.source": "来源：{source}",
+        "deck.planner.target": "目标 {point} pt",
+        "deck.planner.title": "活动规划",
+        "deck.skill_order.average": "技能顺序：平均情况",
+        "deck.skill_order.max": "技能顺序：最优顺序",
+        "deck.skill_order.min": "技能顺序：最差顺序",
+        "deck.skill_order.specific": "技能顺序：指定顺序",
+        "deck.skill_reference.average": "BFes 花前吸取：平均值",
+        "deck.skill_reference.max": "BFes 花前吸取：最大值",
+        "deck.skill_reference.min": "BFes 花前吸取：最小值",
+        "deck.title.bonus": "活动 #{event_id} 加成{noun}",
+        "deck.title.challenge": "每日挑战{noun}",
+        "deck.title.event": "活动 #{event_id} {noun}",
+        "deck.title.mysekai_event": "烤森活动 #{event_id} {noun}",
+        "deck.title.mysekai_simulated": "烤森模拟活动{noun}",
+        "deck.title.no_event": "无活动{noun}",
+        "deck.title.unit_attr": "团队+颜色模拟活动{noun}",
+        "deck.title.wl_bonus": "WL 活动 #{event_id} 加成{noun}",
+        "deck.title.wl_event": "WL 活动 #{event_id} {noun}",
+        "deck.title.wl_final": "WL 终章活动{noun}",
+        "deck.title.wl_simulated": "WL 模拟{noun}"
+      },
+      "live_name": "多人 Live",
+      "profile": {
+        "account_label": "[日服(JP)] 1",
+        "data_source_kind": "suite",
+        "data_source_label": "抓包数据",
+        "has_frame": false,
+        "id": "1",
+        "is_hide_uid": true,
+        "labels": {
+          "profile.mysekai_level": "烤森 Lv.{level}",
+          "profile.rank_level": "Lv.{level}"
+        },
+        "leader_image_path": "static_images/unknown.jpg",
+        "nickname": "MaxProfile",
+        "region": "JP",
+        "region_label": "日服(JP)",
+        "source": "",
+        "update_time": "\u003cclock\u003e",
+        "user_cards": [
+          {
+            "cardId": 1001,
+            "createdAt": 0,
+            "defaultImage": "special_training",
+            "level": 60,
+            "masterRank": 5,
+            "skillLevel": 4,
+            "specialTrainingStatus": "done"
+          }
+        ]
+      },
+      "region": "jp",
+      "region_label": "日服(JP)",
+      "remaining_point": 70000,
+      "songs": [
+        {
+          "difficulty": "master",
+          "music_cover_path": "static_images/omakase.png",
+          "music_id": 10000,
+          "query": "野车",
+          "rows": [
+            {
+              "boost": 5,
+              "energy": 140,
+              "plays": 28,
+              "point_per_play": 2500
+            }
+          ],
+          "title": "おまかせ（所有歌曲平均）"
+        }
+      ],
+      "target_point": 70000,
+      "target_source": "直接输入",
+      "timezone": "Asia/Shanghai",
+      "title": "活动规划",
+      "warnings": [
+        "已按模拟活动条件规划",
+        "未写当前 PT，查榜服务暂时不可用，当前 PT 按 0 计算"
+      ]
+    }
+  },
+  "simulated_rank_target": {
+    "error": "模拟活动不能按 T100 读取榜线，请直接写目标 PT",
+    "error_code": "input"
+  },
+  "song_query_through_music_resolver": {
+    "payload": {
+      "current_point": 10,
+      "daily_point": 6250,
+      "deck_cards": [
+        {
+          "card_thumbnail": {
+            "attr_img_path": "static_images/card/attr_cute.png",
+            "card_id": 1001,
+            "card_thumbnail_path": "asset/jp-assets/startapp/thumbnail/chara/card_1001_after_training.png",
+            "frame_img_path": "static_images/card/frame_rarity_4.png",
+            "is_after_training": true,
+            "is_pcard": true,
+            "level": 60,
+            "rare": "rarity_4",
+            "rare_img_path": "static_images/card/rare_star_after_training.png",
+            "train_rank": 5,
+            "train_rank_img_path": "static_images/card/train_rank_5.png"
+          },
+          "event_bonus_rate": 20,
+          "skill_level": "4",
+          "skill_rate": 120
+        }
+      ],
+      "deck_event_bonus": 20,
+      "deck_request": {
+        "canvas_thumbnail_path": "asset/jp-assets/ondemand/mysekai/icon/category_icon/icon_canvas.png",
+        "cost_times": {
+          "GA": 0.1
+        },
+        "deck_data": [
+          {
+            "card_data": [
+              {
+                "card_thumbnail": {
+                  "attr_img_path": "static_images/card/attr_cute.png",
+                  "card_id": 1001,
+                  "card_thumbnail_path": "asset/jp-assets/startapp/thumbnail/chara/card_1001_after_training.png",
+                  "frame_img_path": "static_images/card/frame_rarity_4.png",
+                  "is_after_training": true,
+                  "is_pcard": true,
+                  "level": 60,
+                  "rare": "rarity_4",
+                  "rare_img_path": "static_images/card/rare_star_after_training.png",
+                  "train_rank": 5,
+                  "train_rank_img_path": "static_images/card/train_rank_5.png"
+                },
+                "chara_id": 1,
+                "event_bonus_rate": 20,
+                "has_canvas_bonus": false,
+                "is_after_story": true,
+                "is_after_training": true,
+                "is_before_story": true,
+                "skill_level": "4",
+                "skill_rate": 120
+              }
+            ],
+            "challenge_score_delta": 0,
+            "event_bonus_rate": 20,
+            "live_score": 100,
+            "multi_live_score_up": 110,
+            "mysekai_event_point": 0,
+            "score": 100,
+            "support_deck_bonus_rate": 0,
+            "total_power": 200
+          }
+        ],
+        "event_banner_path": "asset/jp-assets/startapp/home/banner/event_golden_90/event_golden_90.png",
+        "event_id": 90,
+        "event_name": "Golden Marathon",
+        "is_max_deck": true,
+        "is_wl": false,
+        "keep_after_training_state": false,
+        "live_name": "多人 Live",
+        "live_type": "multi",
+        "model_name": [
+          "GA"
+        ],
+        "multi_live_teammate_power": 250000,
+        "multi_live_teammate_score_up": 200,
+        "music_cover_path": "static_images/omakase.png",
+        "music_diff": "master",
+        "music_id": 10000,
+        "music_title": "おまかせ（所有歌曲平均）",
+        "profile": {
+          "account_label": "[日服(JP)] 1",
+          "data_source_kind": "suite",
+          "data_source_label": "抓包数据",
+          "has_frame": false,
+          "id": "1",
+          "is_hide_uid": true,
+          "labels": {
+            "profile.mysekai_level": "烤森 Lv.{level}",
+            "profile.rank_level": "Lv.{level}"
+          },
+          "leader_image_path": "static_images/unknown.jpg",
+          "nickname": "MaxProfile",
+          "region": "JP",
+          "region_label": "日服(JP)",
+          "source": "",
+          "update_time": "\u003cclock\u003e",
+          "user_cards": [
+            {
+              "cardId": 1001,
+              "createdAt": 0,
+              "defaultImage": "special_training",
+              "level": 60,
+              "masterRank": 5,
+              "skillLevel": 4,
+              "specialTrainingStatus": "done"
+            }
+          ]
+        },
+        "recommend_type": "event",
+        "region": "jp",
+        "region_label": "日服(JP)",
+        "skill_order_choose_strategy": "average",
+        "skill_reference_choose_strategy": "average",
+        "target": "score",
+        "wait_times": {
+          "GA": 0
+        }
+      },
+      "deck_skill_up": 110,
+      "deck_summary": "顶配卡组 / 综合力 200 / 活动加成 20% / 多人 Live 实效 110%",
+      "deck_total_power": 200,
+      "dt": "\u003cclock\u003e",
+      "event_banner_path": "asset/jp-assets/startapp/home/banner/event_golden_90/event_golden_90.png",
+      "event_id": 90,
+      "event_name": "Golden Marathon",
+      "labels": {
+        "deck.algorithm.all": "全部算法",
+        "deck.algorithm.dfs": "暴力搜索",
+        "deck.algorithm.dfs_ga": "DFS 预热遗传",
+        "deck.algorithm.ga": "遗传算法",
+        "deck.algorithm.rl": "强化学习",
+        "deck.algorithm.sa": "模拟退火",
+        "deck.noun.deck": "组卡",
+        "deck.noun.planner": "规划",
+        "deck.planner.current": "当前 {point} pt",
+        "deck.planner.remaining": "还需 {point} pt",
+        "deck.planner.source": "来源：{source}",
+        "deck.planner.target": "目标 {point} pt",
+        "deck.planner.title": "活动规划",
+        "deck.skill_order.average": "技能顺序：平均情况",
+        "deck.skill_order.max": "技能顺序：最优顺序",
+        "deck.skill_order.min": "技能顺序：最差顺序",
+        "deck.skill_order.specific": "技能顺序：指定顺序",
+        "deck.skill_reference.average": "BFes 花前吸取：平均值",
+        "deck.skill_reference.max": "BFes 花前吸取：最大值",
+        "deck.skill_reference.min": "BFes 花前吸取：最小值",
+        "deck.title.bonus": "活动 #{event_id} 加成{noun}",
+        "deck.title.challenge": "每日挑战{noun}",
+        "deck.title.event": "活动 #{event_id} {noun}",
+        "deck.title.mysekai_event": "烤森活动 #{event_id} {noun}",
+        "deck.title.mysekai_simulated": "烤森模拟活动{noun}",
+        "deck.title.no_event": "无活动{noun}",
+        "deck.title.unit_attr": "团队+颜色模拟活动{noun}",
+        "deck.title.wl_bonus": "WL 活动 #{event_id} 加成{noun}",
+        "deck.title.wl_event": "WL 活动 #{event_id} {noun}",
+        "deck.title.wl_final": "WL 终章活动{noun}",
+        "deck.title.wl_simulated": "WL 模拟{noun}"
+      },
+      "live_name": "多人 Live",
+      "profile": {
+        "account_label": "[日服(JP)] 1",
+        "data_source_kind": "suite",
+        "data_source_label": "抓包数据",
+        "has_frame": false,
+        "id": "1",
+        "is_hide_uid": true,
+        "labels": {
+          "profile.mysekai_level": "烤森 Lv.{level}",
+          "profile.rank_level": "Lv.{level}"
+        },
+        "leader_image_path": "static_images/unknown.jpg",
+        "nickname": "MaxProfile",
+        "region": "JP",
+        "region_label": "日服(JP)",
+        "source": "",
+        "update_time": "\u003cclock\u003e",
+        "user_cards": [
+          {
+            "cardId": 1001,
+            "createdAt": 0,
+            "defaultImage": "special_training",
+            "level": 60,
+            "masterRank": 5,
+            "skillLevel": 4,
+            "specialTrainingStatus": "done"
+          }
+        ]
+      },
+      "region": "jp",
+      "region_label": "日服(JP)",
+      "remaining_point": 49990,
+      "songs": [
+        {
+          "difficulty": "master",
+          "music_cover_path": "static_images/omakase.png",
+          "music_id": 10000,
+          "query": "おまかせ",
+          "rows": [
+            {
+              "boost": 2,
+              "energy": 100,
+              "plays": 50,
+              "point_per_play": 1000
+            }
+          ],
+          "title": "おまかせ（所有歌曲平均）"
+        }
+      ],
+      "target_point": 50000,
+      "target_source": "直接输入",
+      "timezone": "Asia/Shanghai",
+      "title": "活动规划"
+    }
+  },
+  "unknown_event": {
+    "error": "日服(JP)未找到活动 999",
+    "error_code": "not_found"
+  },
+  "world_link_rank_target_tracker_current": {
+    "payload": {
+      "current_point": 123456,
+      "daily_point": 45679,
+      "deck_cards": [
+        {
+          "card_thumbnail": {
+            "attr_img_path": "static_images/card/attr_cute.png",
+            "card_id": 1001,
+            "card_thumbnail_path": "asset/jp-assets/startapp/thumbnail/chara/card_1001_after_training.png",
+            "frame_img_path": "static_images/card/frame_rarity_4.png",
+            "is_after_training": true,
+            "is_pcard": true,
+            "level": 60,
+            "rare": "rarity_4",
+            "rare_img_path": "static_images/card/rare_star_after_training.png",
+            "train_rank": 5,
+            "train_rank_img_path": "static_images/card/train_rank_5.png"
+          },
+          "event_bonus_rate": 20,
+          "skill_level": "4",
+          "skill_rate": 120
+        }
+      ],
+      "deck_event_bonus": 20,
+      "deck_request": {
+        "canvas_thumbnail_path": "asset/jp-assets/ondemand/mysekai/icon/category_icon/icon_canvas.png",
+        "chara_icon_path": "static_images/chara_icon/miku.png",
+        "cost_times": {
+          "GA": 0.1
+        },
+        "deck_data": [
+          {
+            "card_data": [
+              {
+                "card_thumbnail": {
+                  "attr_img_path": "static_images/card/attr_cute.png",
+                  "card_id": 1001,
+                  "card_thumbnail_path": "asset/jp-assets/startapp/thumbnail/chara/card_1001_after_training.png",
+                  "frame_img_path": "static_images/card/frame_rarity_4.png",
+                  "is_after_training": true,
+                  "is_pcard": true,
+                  "level": 60,
+                  "rare": "rarity_4",
+                  "rare_img_path": "static_images/card/rare_star_after_training.png",
+                  "train_rank": 5,
+                  "train_rank_img_path": "static_images/card/train_rank_5.png"
+                },
+                "chara_id": 1,
+                "event_bonus_rate": 20,
+                "has_canvas_bonus": false,
+                "is_after_story": true,
+                "is_after_training": true,
+                "is_before_story": true,
+                "skill_level": "4",
+                "skill_rate": 120
+              }
+            ],
+            "challenge_score_delta": 0,
+            "event_bonus_rate": 20,
+            "live_score": 100,
+            "multi_live_score_up": 110,
+            "mysekai_event_point": 0,
+            "score": 100,
+            "support_deck_bonus_rate": 0,
+            "total_power": 200
+          }
+        ],
+        "event_banner_path": "asset/jp-assets/startapp/home/banner/event_golden_100/event_golden_100.png",
+        "event_id": 100,
+        "event_name": "Golden World Link",
+        "is_max_deck": true,
+        "is_wl": true,
+        "keep_after_training_state": false,
+        "live_name": "多人 Live",
+        "live_type": "multi",
+        "model_name": [
+          "GA"
+        ],
+        "multi_live_teammate_power": 250000,
+        "multi_live_teammate_score_up": 200,
+        "music_cover_path": "static_images/omakase.png",
+        "music_diff": "master",
+        "music_id": 10000,
+        "music_title": "おまかせ（所有歌曲平均）",
+        "profile": {
+          "account_label": "[日服(JP)] 1",
+          "data_source_kind": "suite",
+          "data_source_label": "抓包数据",
+          "has_frame": false,
+          "id": "1",
+          "is_hide_uid": true,
+          "labels": {
+            "profile.mysekai_level": "烤森 Lv.{level}",
+            "profile.rank_level": "Lv.{level}"
+          },
+          "leader_image_path": "static_images/unknown.jpg",
+          "nickname": "MaxProfile",
+          "region": "JP",
+          "region_label": "日服(JP)",
+          "source": "",
+          "update_time": "\u003cclock\u003e",
+          "user_cards": [
+            {
+              "cardId": 1001,
+              "createdAt": 0,
+              "defaultImage": "special_training",
+              "level": 60,
+              "masterRank": 5,
+              "skillLevel": 4,
+              "specialTrainingStatus": "done"
+            }
+          ]
+        },
+        "recommend_type": "wl",
+        "region": "jp",
+        "region_label": "日服(JP)",
+        "skill_order_choose_strategy": "average",
+        "skill_reference_choose_strategy": "average",
+        "target": "score",
+        "wait_times": {
+          "GA": 0
+        },
+        "wl_chara_icon_path": "static_images/chara_icon/miku.png"
+      },
+      "deck_skill_up": 110,
+      "deck_summary": "顶配卡组 / 综合力 200 / 活动加成 20% / 多人 Live 实效 110%",
+      "deck_total_power": 200,
+      "dt": "\u003cclock\u003e",
+      "event_banner_path": "asset/jp-assets/startapp/home/banner/event_golden_100/event_golden_100.png",
+      "event_id": 100,
+      "event_name": "Golden World Link",
+      "labels": {
+        "deck.algorithm.all": "全部算法",
+        "deck.algorithm.dfs": "暴力搜索",
+        "deck.algorithm.dfs_ga": "DFS 预热遗传",
+        "deck.algorithm.ga": "遗传算法",
+        "deck.algorithm.rl": "强化学习",
+        "deck.algorithm.sa": "模拟退火",
+        "deck.noun.deck": "组卡",
+        "deck.noun.planner": "规划",
+        "deck.planner.current": "当前 {point} pt",
+        "deck.planner.remaining": "还需 {point} pt",
+        "deck.planner.source": "来源：{source}",
+        "deck.planner.target": "目标 {point} pt",
+        "deck.planner.title": "活动规划",
+        "deck.skill_order.average": "技能顺序：平均情况",
+        "deck.skill_order.max": "技能顺序：最优顺序",
+        "deck.skill_order.min": "技能顺序：最差顺序",
+        "deck.skill_order.specific": "技能顺序：指定顺序",
+        "deck.skill_reference.average": "BFes 花前吸取：平均值",
+        "deck.skill_reference.max": "BFes 花前吸取：最大值",
+        "deck.skill_reference.min": "BFes 花前吸取：最小值",
+        "deck.title.bonus": "活动 #{event_id} 加成{noun}",
+        "deck.title.challenge": "每日挑战{noun}",
+        "deck.title.event": "活动 #{event_id} {noun}",
+        "deck.title.mysekai_event": "烤森活动 #{event_id} {noun}",
+        "deck.title.mysekai_simulated": "烤森模拟活动{noun}",
+        "deck.title.no_event": "无活动{noun}",
+        "deck.title.unit_attr": "团队+颜色模拟活动{noun}",
+        "deck.title.wl_bonus": "WL 活动 #{event_id} 加成{noun}",
+        "deck.title.wl_event": "WL 活动 #{event_id} {noun}",
+        "deck.title.wl_final": "WL 终章活动{noun}",
+        "deck.title.wl_simulated": "WL 模拟{noun}"
+      },
+      "live_name": "多人 Live",
+      "profile": {
+        "account_label": "[日服(JP)] 1",
+        "data_source_kind": "suite",
+        "data_source_label": "抓包数据",
+        "has_frame": false,
+        "id": "1",
+        "is_hide_uid": true,
+        "labels": {
+          "profile.mysekai_level": "烤森 Lv.{level}",
+          "profile.rank_level": "Lv.{level}"
+        },
+        "leader_image_path": "static_images/unknown.jpg",
+        "nickname": "MaxProfile",
+        "region": "JP",
+        "region_label": "日服(JP)",
+        "source": "",
+        "update_time": "\u003cclock\u003e",
+        "user_cards": [
+          {
+            "cardId": 1001,
+            "createdAt": 0,
+            "defaultImage": "special_training",
+            "level": 60,
+            "masterRank": 5,
+            "skillLevel": 4,
+            "specialTrainingStatus": "done"
+          }
+        ]
+      },
+      "region": "jp",
+      "region_label": "日服(JP)",
+      "remaining_point": 333333,
+      "songs": [
+        {
+          "difficulty": "master",
+          "music_cover_path": "static_images/omakase.png",
+          "music_id": 10000,
+          "query": "野车",
+          "rows": [
+            {
+              "boost": 3,
+              "energy": 669,
+              "plays": 223,
+              "point_per_play": 1500
+            },
+            {
+              "boost": 10,
+              "energy": 960,
+              "plays": 96,
+              "point_per_play": 3500
+            }
+          ],
+          "title": "おまかせ（所有歌曲平均）"
+        }
+      ],
+      "target_point": 456789,
+      "target_source": "WL 章节实时榜线 T100",
+      "timezone": "Asia/Shanghai",
+      "title": "活动规划"
+    }
+  },
+  "world_link_rank_without_character": {
+    "payload": {
+      "current_point": 123456,
+      "daily_point": 1,
+      "deck_cards": [
+        {
+          "card_thumbnail": {
+            "attr_img_path": "static_images/card/attr_cute.png",
+            "card_id": 1001,
+            "card_thumbnail_path": "asset/jp-assets/startapp/thumbnail/chara/card_1001_after_training.png",
+            "frame_img_path": "static_images/card/frame_rarity_4.png",
+            "is_after_training": true,
+            "is_pcard": true,
+            "level": 60,
+            "rare": "rarity_4",
+            "rare_img_path": "static_images/card/rare_star_after_training.png",
+            "train_rank": 5,
+            "train_rank_img_path": "static_images/card/train_rank_5.png"
+          },
+          "event_bonus_rate": 20,
+          "skill_level": "4",
+          "skill_rate": 120
+        }
+      ],
+      "deck_event_bonus": 20,
+      "deck_request": {
+        "canvas_thumbnail_path": "asset/jp-assets/ondemand/mysekai/icon/category_icon/icon_canvas.png",
+        "chara_icon_path": "static_images/chara_icon/mnr.png",
+        "cost_times": {
+          "GA": 0.1
+        },
+        "deck_data": [
+          {
+            "card_data": [
+              {
+                "card_thumbnail": {
+                  "attr_img_path": "static_images/card/attr_cute.png",
+                  "card_id": 1001,
+                  "card_thumbnail_path": "asset/jp-assets/startapp/thumbnail/chara/card_1001_after_training.png",
+                  "frame_img_path": "static_images/card/frame_rarity_4.png",
+                  "is_after_training": true,
+                  "is_pcard": true,
+                  "level": 60,
+                  "rare": "rarity_4",
+                  "rare_img_path": "static_images/card/rare_star_after_training.png",
+                  "train_rank": 5,
+                  "train_rank_img_path": "static_images/card/train_rank_5.png"
+                },
+                "chara_id": 1,
+                "event_bonus_rate": 20,
+                "has_canvas_bonus": false,
+                "is_after_story": true,
+                "is_after_training": true,
+                "is_before_story": true,
+                "skill_level": "4",
+                "skill_rate": 120
+              }
+            ],
+            "challenge_score_delta": 0,
+            "event_bonus_rate": 20,
+            "live_score": 100,
+            "multi_live_score_up": 110,
+            "mysekai_event_point": 0,
+            "score": 100,
+            "support_deck_bonus_rate": 0,
+            "total_power": 200
+          }
+        ],
+        "event_banner_path": "asset/jp-assets/startapp/home/banner/event_golden_100/event_golden_100.png",
+        "event_id": 100,
+        "event_name": "Golden World Link",
+        "is_max_deck": true,
+        "is_wl": true,
+        "keep_after_training_state": false,
+        "live_name": "多人 Live",
+        "live_type": "multi",
+        "model_name": [
+          "GA"
+        ],
+        "multi_live_teammate_power": 250000,
+        "multi_live_teammate_score_up": 200,
+        "music_cover_path": "static_images/omakase.png",
+        "music_diff": "master",
+        "music_id": 10000,
+        "music_title": "おまかせ（所有歌曲平均）",
+        "profile": {
+          "account_label": "[日服(JP)] 1",
+          "data_source_kind": "suite",
+          "data_source_label": "抓包数据",
+          "has_frame": false,
+          "id": "1",
+          "is_hide_uid": true,
+          "labels": {
+            "profile.mysekai_level": "烤森 Lv.{level}",
+            "profile.rank_level": "Lv.{level}"
+          },
+          "leader_image_path": "static_images/unknown.jpg",
+          "nickname": "MaxProfile",
+          "region": "JP",
+          "region_label": "日服(JP)",
+          "source": "",
+          "update_time": "\u003cclock\u003e",
+          "user_cards": [
+            {
+              "cardId": 1001,
+              "createdAt": 0,
+              "defaultImage": "special_training",
+              "level": 60,
+              "masterRank": 5,
+              "skillLevel": 4,
+              "specialTrainingStatus": "done"
+            }
+          ]
+        },
+        "recommend_type": "wl",
+        "region": "jp",
+        "region_label": "日服(JP)",
+        "skill_order_choose_strategy": "average",
+        "skill_reference_choose_strategy": "average",
+        "target": "score",
+        "wait_times": {
+          "GA": 0
+        },
+        "wl_chara_icon_path": "static_images/chara_icon/mnr.png"
+      },
+      "deck_skill_up": 110,
+      "deck_summary": "顶配卡组 / 综合力 200 / 活动加成 20% / 多人 Live 实效 110%",
+      "deck_total_power": 200,
+      "dt": "\u003cclock\u003e",
+      "event_banner_path": "asset/jp-assets/startapp/home/banner/event_golden_100/event_golden_100.png",
+      "event_id": 100,
+      "event_name": "Golden World Link",
+      "labels": {
+        "deck.algorithm.all": "全部算法",
+        "deck.algorithm.dfs": "暴力搜索",
+        "deck.algorithm.dfs_ga": "DFS 预热遗传",
+        "deck.algorithm.ga": "遗传算法",
+        "deck.algorithm.rl": "强化学习",
+        "deck.algorithm.sa": "模拟退火",
+        "deck.noun.deck": "组卡",
+        "deck.noun.planner": "规划",
+        "deck.planner.current": "当前 {point} pt",
+        "deck.planner.remaining": "还需 {point} pt",
+        "deck.planner.source": "来源：{source}",
+        "deck.planner.target": "目标 {point} pt",
+        "deck.planner.title": "活动规划",
+        "deck.skill_order.average": "技能顺序：平均情况",
+        "deck.skill_order.max": "技能顺序：最优顺序",
+        "deck.skill_order.min": "技能顺序：最差顺序",
+        "deck.skill_order.specific": "技能顺序：指定顺序",
+        "deck.skill_reference.average": "BFes 花前吸取：平均值",
+        "deck.skill_reference.max": "BFes 花前吸取：最大值",
+        "deck.skill_reference.min": "BFes 花前吸取：最小值",
+        "deck.title.bonus": "活动 #{event_id} 加成{noun}",
+        "deck.title.challenge": "每日挑战{noun}",
+        "deck.title.event": "活动 #{event_id} {noun}",
+        "deck.title.mysekai_event": "烤森活动 #{event_id} {noun}",
+        "deck.title.mysekai_simulated": "烤森模拟活动{noun}",
+        "deck.title.no_event": "无活动{noun}",
+        "deck.title.unit_attr": "团队+颜色模拟活动{noun}",
+        "deck.title.wl_bonus": "WL 活动 #{event_id} 加成{noun}",
+        "deck.title.wl_event": "WL 活动 #{event_id} {noun}",
+        "deck.title.wl_final": "WL 终章活动{noun}",
+        "deck.title.wl_simulated": "WL 模拟{noun}"
+      },
+      "live_name": "多人 Live",
+      "profile": {
+        "account_label": "[日服(JP)] 1",
+        "data_source_kind": "suite",
+        "data_source_label": "抓包数据",
+        "has_frame": false,
+        "id": "1",
+        "is_hide_uid": true,
+        "labels": {
+          "profile.mysekai_level": "烤森 Lv.{level}",
+          "profile.rank_level": "Lv.{level}"
+        },
+        "leader_image_path": "static_images/unknown.jpg",
+        "nickname": "MaxProfile",
+        "region": "JP",
+        "region_label": "日服(JP)",
+        "source": "",
+        "update_time": "\u003cclock\u003e",
+        "user_cards": [
+          {
+            "cardId": 1001,
+            "createdAt": 0,
+            "defaultImage": "special_training",
+            "level": 60,
+            "masterRank": 5,
+            "skillLevel": 4,
+            "specialTrainingStatus": "done"
+          }
+        ]
+      },
+      "region": "jp",
+      "region_label": "日服(JP)",
+      "remaining_point": 0,
+      "songs": [
+        {
+          "difficulty": "master",
+          "music_cover_path": "static_images/omakase.png",
+          "music_id": 10000,
+          "query": "野车",
+          "rows": [
+            {
+              "boost": 10,
+              "energy": 0,
+              "plays": 0,
+              "point_per_play": 3500
+            }
+          ],
+          "title": "おまかせ（所有歌曲平均）"
+        }
+      ],
+      "target_point": 1,
+      "target_source": "WL 章节实时榜线 T100",
+      "timezone": "Asia/Shanghai",
+      "title": "活动规划"
+    }
+  },
+  "world_link_total_ranking_not_ranked": {
+    "payload": {
+      "daily_point": 98766,
+      "deck_cards": [
+        {
+          "card_thumbnail": {
+            "attr_img_path": "static_images/card/attr_cute.png",
+            "card_id": 1001,
+            "card_thumbnail_path": "asset/jp-assets/startapp/thumbnail/chara/card_1001_after_training.png",
+            "frame_img_path": "static_images/card/frame_rarity_4.png",
+            "is_after_training": true,
+            "is_pcard": true,
+            "level": 60,
+            "rare": "rarity_4",
+            "rare_img_path": "static_images/card/rare_star_after_training.png",
+            "train_rank": 5,
+            "train_rank_img_path": "static_images/card/train_rank_5.png"
+          },
+          "event_bonus_rate": 20,
+          "skill_level": "4",
+          "skill_rate": 120
+        }
+      ],
+      "deck_event_bonus": 20,
+      "deck_request": {
+        "canvas_thumbnail_path": "asset/jp-assets/ondemand/mysekai/icon/category_icon/icon_canvas.png",
+        "chara_icon_path": "static_images/chara_icon/miku.png",
+        "cost_times": {
+          "GA": 0.1
+        },
+        "deck_data": [
+          {
+            "card_data": [
+              {
+                "card_thumbnail": {
+                  "attr_img_path": "static_images/card/attr_cute.png",
+                  "card_id": 1001,
+                  "card_thumbnail_path": "asset/jp-assets/startapp/thumbnail/chara/card_1001_after_training.png",
+                  "frame_img_path": "static_images/card/frame_rarity_4.png",
+                  "is_after_training": true,
+                  "is_pcard": true,
+                  "level": 60,
+                  "rare": "rarity_4",
+                  "rare_img_path": "static_images/card/rare_star_after_training.png",
+                  "train_rank": 5,
+                  "train_rank_img_path": "static_images/card/train_rank_5.png"
+                },
+                "chara_id": 1,
+                "event_bonus_rate": 20,
+                "has_canvas_bonus": false,
+                "is_after_story": true,
+                "is_after_training": true,
+                "is_before_story": true,
+                "skill_level": "4",
+                "skill_rate": 120
+              }
+            ],
+            "challenge_score_delta": 0,
+            "event_bonus_rate": 20,
+            "live_score": 100,
+            "multi_live_score_up": 110,
+            "mysekai_event_point": 0,
+            "score": 100,
+            "support_deck_bonus_rate": 0,
+            "total_power": 200
+          }
+        ],
+        "event_banner_path": "asset/jp-assets/startapp/home/banner/event_golden_100/event_golden_100.png",
+        "event_id": 100,
+        "event_name": "Golden World Link",
+        "is_max_deck": true,
+        "is_wl": true,
+        "keep_after_training_state": false,
+        "live_name": "多人 Live",
+        "live_type": "multi",
+        "model_name": [
+          "GA"
+        ],
+        "multi_live_teammate_power": 250000,
+        "multi_live_teammate_score_up": 200,
+        "music_cover_path": "static_images/omakase.png",
+        "music_diff": "master",
+        "music_id": 10000,
+        "music_title": "おまかせ（所有歌曲平均）",
+        "profile": {
+          "account_label": "[日服(JP)] 1",
+          "data_source_kind": "suite",
+          "data_source_label": "抓包数据",
+          "has_frame": false,
+          "id": "1",
+          "is_hide_uid": true,
+          "labels": {
+            "profile.mysekai_level": "烤森 Lv.{level}",
+            "profile.rank_level": "Lv.{level}"
+          },
+          "leader_image_path": "static_images/unknown.jpg",
+          "nickname": "MaxProfile",
+          "region": "JP",
+          "region_label": "日服(JP)",
+          "source": "",
+          "update_time": "\u003cclock\u003e",
+          "user_cards": [
+            {
+              "cardId": 1001,
+              "createdAt": 0,
+              "defaultImage": "special_training",
+              "level": 60,
+              "masterRank": 5,
+              "skillLevel": 4,
+              "specialTrainingStatus": "done"
+            }
+          ]
+        },
+        "recommend_type": "wl",
+        "region": "jp",
+        "region_label": "日服(JP)",
+        "skill_order_choose_strategy": "average",
+        "skill_reference_choose_strategy": "average",
+        "target": "score",
+        "wait_times": {
+          "GA": 0
+        },
+        "wl_chara_icon_path": "static_images/chara_icon/miku.png"
+      },
+      "deck_skill_up": 110,
+      "deck_summary": "顶配卡组 / 综合力 200 / 活动加成 20% / 多人 Live 实效 110%",
+      "deck_total_power": 200,
+      "dt": "\u003cclock\u003e",
+      "event_banner_path": "asset/jp-assets/startapp/home/banner/event_golden_100/event_golden_100.png",
+      "event_id": 100,
+      "event_name": "Golden World Link",
+      "labels": {
+        "deck.algorithm.all": "全部算法",
+        "deck.algorithm.dfs": "暴力搜索",
+        "deck.algorithm.dfs_ga": "DFS 预热遗传",
+        "deck.algorithm.ga": "遗传算法",
+        "deck.algorithm.rl": "强化学习",
+        "deck.algorithm.sa": "模拟退火",
+        "deck.noun.deck": "组卡",
+        "deck.noun.planner": "规划",
+        "deck.planner.current": "当前 {point} pt",
+        "deck.planner.remaining": "还需 {point} pt",
+        "deck.planner.source": "来源：{source}",
+        "deck.planner.target": "目标 {point} pt",
+        "deck.planner.title": "活动规划",
+        "deck.skill_order.average": "技能顺序：平均情况",
+        "deck.skill_order.max": "技能顺序：最优顺序",
+        "deck.skill_order.min": "技能顺序：最差顺序",
+        "deck.skill_order.specific": "技能顺序：指定顺序",
+        "deck.skill_reference.average": "BFes 花前吸取：平均值",
+        "deck.skill_reference.max": "BFes 花前吸取：最大值",
+        "deck.skill_reference.min": "BFes 花前吸取：最小值",
+        "deck.title.bonus": "活动 #{event_id} 加成{noun}",
+        "deck.title.challenge": "每日挑战{noun}",
+        "deck.title.event": "活动 #{event_id} {noun}",
+        "deck.title.mysekai_event": "烤森活动 #{event_id} {noun}",
+        "deck.title.mysekai_simulated": "烤森模拟活动{noun}",
+        "deck.title.no_event": "无活动{noun}",
+        "deck.title.unit_attr": "团队+颜色模拟活动{noun}",
+        "deck.title.wl_bonus": "WL 活动 #{event_id} 加成{noun}",
+        "deck.title.wl_event": "WL 活动 #{event_id} {noun}",
+        "deck.title.wl_final": "WL 终章活动{noun}",
+        "deck.title.wl_simulated": "WL 模拟{noun}"
+      },
+      "live_name": "多人 Live",
+      "profile": {
+        "account_label": "[日服(JP)] 1",
+        "data_source_kind": "suite",
+        "data_source_label": "抓包数据",
+        "has_frame": false,
+        "id": "1",
+        "is_hide_uid": true,
+        "labels": {
+          "profile.mysekai_level": "烤森 Lv.{level}",
+          "profile.rank_level": "Lv.{level}"
+        },
+        "leader_image_path": "static_images/unknown.jpg",
+        "nickname": "MaxProfile",
+        "region": "JP",
+        "region_label": "日服(JP)",
+        "source": "",
+        "update_time": "\u003cclock\u003e",
+        "user_cards": [
+          {
+            "cardId": 1001,
+            "createdAt": 0,
+            "defaultImage": "special_training",
+            "level": 60,
+            "masterRank": 5,
+            "skillLevel": 4,
+            "specialTrainingStatus": "done"
+          }
+        ]
+      },
+      "region": "jp",
+      "region_label": "日服(JP)",
+      "remaining_point": 987654,
+      "songs": [
+        {
+          "difficulty": "master",
+          "music_cover_path": "static_images/omakase.png",
+          "music_id": 10000,
+          "query": "野车",
+          "rows": [
+            {
+              "boost": 10,
+              "energy": 2830,
+              "plays": 283,
+              "point_per_play": 3500
+            }
+          ],
+          "title": "おまかせ（所有歌曲平均）"
+        }
+      ],
+      "target_point": 987654,
+      "target_source": "实时榜线 T100",
+      "timezone": "Asia/Shanghai",
+      "title": "活动规划",
+      "warnings": [
+        "未写当前 PT，查榜服务没有你在当前活动前 100 名的记录，当前 PT 按 0 计算"
+      ]
+    }
+  }
+}

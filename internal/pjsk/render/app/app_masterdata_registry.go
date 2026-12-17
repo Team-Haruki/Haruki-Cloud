@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -83,13 +84,12 @@ func (a *App) startRegistryMasterdataRefresh(ctx context.Context, cfg Config) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	state := newRegistryMasterdataRefreshState(baseURL, nil, masterdataResettersByRegion(a.Providers), a.masterdataAdditionalResetters()...)
+	state := a.newMasterdataRefreshState(ctx, baseURL)
 	state.settleDelays = resolveMasterdataRegistrySettleDelays(cfg.MasterdataRegistry.SettleDelays)
-	state.versioners = masterdataIngestVersionersByRegion(a.Providers)
-	state.warm = func(region renderregion.Value) { a.warmRegionAsync(ctx, region) }
 	if len(state.providers) == 0 {
 		return
 	}
+	a.masterdataRefresh = state
 	logger.Info("masterdata registry poll loop started",
 		"registry_url", baseURL,
 		"poll_interval", interval,
@@ -111,13 +111,63 @@ func (a *App) startRegistryMasterdataRefresh(ctx context.Context, cfg Config) {
 	}()
 }
 
+// newMasterdataRefreshState builds the per-region reset state over the
+// App's providers: their resetters, ingest versioners and the background
+// reload that follows a reset. baseURL is only needed by the poll loop.
+func (a *App) newMasterdataRefreshState(ctx context.Context, baseURL string) *registryMasterdataRefreshState {
+	state := newRegistryMasterdataRefreshState(baseURL, nil, masterdataResettersByRegion(a.Providers), a.masterdataAdditionalResetters()...)
+	state.versioners = masterdataIngestVersionersByRegion(a.Providers)
+	state.warm = func(region renderregion.Value) { a.warmRegionAsync(ctx, region) }
+	return state
+}
+
+// ResetMasterdataCaches drops every region's masterdata caches and the
+// shared controllers' tables, then reloads each region's bulk indexes in
+// the background. It is the hook for master data updates the registry poll
+// cannot see, such as the Sekai DB remote sync restoring the database in
+// place: the reset is unconditional, and when the poll loop runs, the
+// ingest hash read here becomes the version its caches are known to hold,
+// so the loop does not reset the same change again. It returns the number
+// of regions reset.
+func (a *App) ResetMasterdataCaches(ctx context.Context, reason string) int {
+	if a == nil {
+		return 0
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	state := a.masterdataRefresh
+	if state == nil {
+		state = a.newMasterdataRefreshState(ctx, "")
+	}
+	if len(state.providers) == 0 {
+		for _, resetter := range state.additionalResetters {
+			resetter.ResetMasterdataCache()
+		}
+		return 0
+	}
+	regions := make([]renderregion.Value, 0, len(state.providers))
+	for region := range state.providers {
+		regions = append(regions, region)
+	}
+	slices.Sort(regions)
+	for _, region := range regions {
+		hash, known := state.ingestedHash(ctx, region)
+		state.resetRegion(region, reason, "", hash, known)
+	}
+	return len(regions)
+}
+
 func (a *App) masterdataAdditionalResetters() []masterdataCacheResetter {
-	resetters := make([]masterdataCacheResetter, 0, 2)
+	resetters := make([]masterdataCacheResetter, 0, 3)
 	if a.MySekai != nil {
 		resetters = append(resetters, a.MySekai)
 	}
 	if a.Inventory != nil {
 		resetters = append(resetters, a.Inventory)
+	}
+	if a.cardNicknames != nil {
+		resetters = append(resetters, a.cardNicknames)
 	}
 	return resetters
 }

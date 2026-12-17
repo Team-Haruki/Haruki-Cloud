@@ -33,9 +33,10 @@ import (
 
 const imageStoreSharedTimeout = 30 * time.Second
 
-// entryTouchInterval rate-limits last_referenced_at bumps per hash; it only
-// needs to be far below gc_object_retention_days. entryTouchMemoCap bounds the
-// per-client memo.
+// entryTouchInterval rate-limits last_referenced_at bumps per hash; it must be
+// far below gc_object_retention_days, and minGCSizeCapMinAge is derived from
+// it so the size cap never retires a URL handed out inside the throttle
+// window. entryTouchMemoCap bounds the per-client memo.
 const (
 	entryTouchInterval = time.Hour
 	entryTouchMemoCap  = 4096

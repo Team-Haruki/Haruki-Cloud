@@ -128,14 +128,14 @@ func requireFullDirective(t *testing.T, headers map[string]string, store, ttl, v
 func TestArtifactHeadersOnCachedAllowListedRequest(t *testing.T) {
 	server := newArtifactDrawingServer(t)
 	client := newArtifactTestClient(t, server, ArtifactConfig{Endpoints: []string{"api/pjsk/card/box", "api/pjsk/event/list"}})
-	data, err := client.GenerateCardBox(&CardBoxRequest{})
+	data, err := testutil.ImageBytes(client.GenerateCardBoxImage(&CardBoxRequest{}))
 	if err != nil || string(data) != "plain-png" {
 		t.Fatalf("card box = %q, %v", data, err)
 	}
 	ttl := strconv.FormatInt(directiveTTLSeconds(resolveRenderCacheRule("/api/pjsk/card/box").TTL, false), 10)
 	requireFullDirective(t, harukiHeaders(server.lastHeaders("/api/pjsk/card/box")), "1", ttl, "9", "api/pjsk/card/box")
 
-	if _, err := client.GenerateEventList(&EventListRequest{}); err != nil {
+	if _, err := testutil.ImageBytes(client.GenerateEventListImage(&EventListRequest{})); err != nil {
 		t.Fatalf("event list: %v", err)
 	}
 	headers := harukiHeaders(server.lastHeaders("/api/pjsk/event/list"))
@@ -143,7 +143,7 @@ func TestArtifactHeadersOnCachedAllowListedRequest(t *testing.T) {
 		t.Fatalf("event list headers = %v", headers)
 	}
 
-	if _, err := client.GenerateCardList(&CardListRequest{}); err != nil {
+	if _, err := testutil.ImageBytes(client.GenerateCardListImage(&CardListRequest{})); err != nil {
 		t.Fatalf("card list: %v", err)
 	}
 	if headers := harukiHeaders(server.lastHeaders("/api/pjsk/card/list")); len(headers) != 0 {
@@ -164,7 +164,7 @@ func TestArtifactHeadersImageEndpointAndInfiniteTTL(t *testing.T) {
 	if headers := harukiHeaders(server.lastHeaders("/api/pjsk/card/box")); headers[headerCacheStore] != "1" || len(headers) != 8 {
 		t.Fatalf("image headers = %v", headers)
 	}
-	if _, err := client.GenerateStampList(&StampListRequest{}); err != nil {
+	if _, err := testutil.ImageBytes(client.GenerateStampListImage(&StampListRequest{})); err != nil {
 		t.Fatal(err)
 	}
 	if rule := resolveRenderCacheRule("/api/pjsk/stamp/list"); rule.Infinite {
@@ -179,9 +179,11 @@ func TestArtifactHeadersAbsentWithEmptyAllowList(t *testing.T) {
 	client := newArtifactTestClient(t, server, ArtifactConfig{})
 	server.setShape(shapeDegraded)
 	calls := map[string]func() ([]byte, error){
-		"/api/pjsk/card/box":        func() ([]byte, error) { return client.GenerateCardBox(&CardBoxRequest{}) },
-		"/api/pjsk/event/detail":    func() ([]byte, error) { return client.GenerateEventDetail(&EventDetailRequest{}) },
-		"/api/pjsk/misc/alias-list": func() ([]byte, error) { return client.GenerateAliasList(&AliasListRequest{}) },
+		"/api/pjsk/card/box": func() ([]byte, error) { return testutil.ImageBytes(client.GenerateCardBoxImage(&CardBoxRequest{})) },
+		"/api/pjsk/event/detail": func() ([]byte, error) {
+			return testutil.ImageBytes(client.GenerateEventDetailImage(&EventDetailRequest{}))
+		},
+		"/api/pjsk/misc/alias-list": func() ([]byte, error) { return testutil.ImageBytes(client.GenerateAliasListImage(&AliasListRequest{})) },
 	}
 	for path, call := range calls {
 		data, err := call()
@@ -197,31 +199,31 @@ func TestArtifactHeadersAbsentWithEmptyAllowList(t *testing.T) {
 func TestArtifactHeadersOnUncachedCallSites(t *testing.T) {
 	server := newArtifactDrawingServer(t)
 	client := NewHarukiDrawingClient(server.URL, WithArtifactConfig(ArtifactConfig{Endpoints: []string{"api/pjsk/event/detail", "api/pjsk/misc/alias-list"}})).WithContext(context.Background())
-	if data, err := client.GenerateEventDetail(&EventDetailRequest{}); err != nil || string(data) != "plain-png" {
+	if data, err := testutil.ImageBytes(client.GenerateEventDetailImage(&EventDetailRequest{})); err != nil || string(data) != "plain-png" {
 		t.Fatalf("event detail = %q, %v", data, err)
 	}
 	requireFullDirective(t, harukiHeaders(server.lastHeaders("/api/pjsk/event/detail")), "0", "86400", "9", "api/pjsk/event/detail")
 	server.setShape(shapeDegraded)
-	if data, err := client.GenerateAliasList(&AliasListRequest{}); err != nil || string(data) != "degraded-png" {
+	if data, err := testutil.ImageBytes(client.GenerateAliasListImage(&AliasListRequest{})); err != nil || string(data) != "degraded-png" {
 		t.Fatalf("alias list = %q, %v", data, err)
 	}
 	requireFullDirective(t, harukiHeaders(server.lastHeaders("/api/pjsk/misc/alias-list")), "0", "0", "9", "api/pjsk/misc/alias-list")
 
 	server.setShape(shapeRef)
-	if data, err := client.GenerateAliasList(&AliasListRequest{}); err == nil || data != nil || !strings.Contains(testutil.ErrorDetail(err), "uncached endpoint /api/pjsk/misc/alias-list") {
+	if data, err := testutil.ImageBytes(client.GenerateAliasListImage(&AliasListRequest{})); err == nil || data != nil || !strings.Contains(testutil.ErrorDetail(err), "uncached endpoint /api/pjsk/misc/alias-list") {
 		t.Fatalf("Store: 0 answered with a ref = %q, %v", data, err)
 	}
 	server.setShape(shapeBadJSON)
-	if _, err := client.GenerateEventDetail(&EventDetailRequest{}); !errors.Is(err, errDrawingBadArtifactRef) {
+	if _, err := testutil.ImageBytes(client.GenerateEventDetailImage(&EventDetailRequest{})); !errors.Is(err, errDrawingBadArtifactRef) {
 		t.Fatalf("malformed artifact JSON err = %v", err)
 	}
 
 	plain := NewHarukiDrawingClient(server.URL, WithArtifactConfig(ArtifactConfig{Endpoints: []string{"api/pjsk/card/box"}})).WithContext(context.Background())
 	server.setShape(shapePNG)
-	if _, err := plain.GenerateEventDetail(&EventDetailRequest{}); err != nil {
+	if _, err := testutil.ImageBytes(plain.GenerateEventDetailImage(&EventDetailRequest{})); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := plain.GenerateAliasList(&AliasListRequest{}); err != nil {
+	if _, err := testutil.ImageBytes(plain.GenerateAliasListImage(&AliasListRequest{})); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"/api/pjsk/event/detail", "/api/pjsk/misc/alias-list"} {
@@ -241,16 +243,16 @@ func TestArtifactRefOnCachedPathResolvesBytes(t *testing.T) {
 	objects.Seed(map[string][]byte{ref.CDNPath: []byte("stored-artifact")})
 	client := newArtifactTestClient(t, server, ArtifactConfig{Endpoints: []string{"api/pjsk/card/box"}, Objects: objects})
 	server.setShape(shapeRef)
-	data, err := client.GenerateCardBox(&CardBoxRequest{})
+	data, err := testutil.ImageBytes(client.GenerateCardBoxImage(&CardBoxRequest{}))
 	if err != nil || string(data) != "stored-artifact" {
 		t.Fatalf("card box via ref = %q, %v", data, err)
 	}
 
 	server.setShape(shapeBadJSON)
-	if _, err := client.GenerateCardList(&CardListRequest{}); err != nil {
+	if _, err := testutil.ImageBytes(client.GenerateCardListImage(&CardListRequest{})); err != nil {
 		t.Fatalf("non allow-listed JSON body must stay bytes: %v", err)
 	}
-	if _, err := client.GenerateCardBox(&CardBoxRequest{Region: "tw"}); !errors.Is(err, errDrawingBadArtifactRef) {
+	if _, err := testutil.ImageBytes(client.GenerateCardBoxImage(&CardBoxRequest{Region: "tw"})); !errors.Is(err, errDrawingBadArtifactRef) {
 		t.Fatalf("malformed ref err = %v", err)
 	}
 }
@@ -259,7 +261,7 @@ func TestArtifactRefOnCachedPathFailsWhenBytesUnavailable(t *testing.T) {
 	server := newArtifactDrawingServer(t)
 	client := newArtifactTestClient(t, server, ArtifactConfig{Endpoints: []string{"api/pjsk/card/box"}})
 	server.setShape(shapeRef)
-	if _, err := client.GenerateCardBox(&CardBoxRequest{}); !errors.Is(err, ErrArtifactBytesUnavailable) {
+	if _, err := testutil.ImageBytes(client.GenerateCardBoxImage(&CardBoxRequest{})); !errors.Is(err, ErrArtifactBytesUnavailable) {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -326,7 +328,7 @@ func TestDirectiveRejectionLogsErrorAndCounts(t *testing.T) {
 	client := NewHarukiDrawingClient(server.URL, WithArtifactConfig(ArtifactConfig{Endpoints: []string{"api/pjsk/event/detail"}}))
 	client.logger = logger.NewLogger("drawing-test", "DEBUG", &logs)
 	server.setShape(shapeRejected)
-	_, err := client.WithContext(context.Background()).GenerateEventDetail(&EventDetailRequest{})
+	_, err := testutil.ImageBytes(client.WithContext(context.Background()).GenerateEventDetailImage(&EventDetailRequest{}))
 	if err == nil || !strings.Contains(testutil.ErrorDetail(err), "status 400") {
 		t.Fatalf("rejected directive err = %v", err)
 	}

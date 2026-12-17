@@ -68,7 +68,7 @@ func seedBackground(t *testing.T, db *pjskdb.Client, binding *pjskdb.UserBinding
 	t.Helper()
 	key := DefaultProfileBGRelativeDir + "/jp/" + name
 	bg := &drawing.ProfileBgSettings{ImgPath: &key, Blur: 3, Alpha: 70}
-	if err := db.GameAccount.UpdateOneID(bindingGameAccountID(binding)).SetBg(bg).Exec(t.Context()); err != nil {
+	if err := db.GameAccount.UpdateOneID(bindingGameAccountID(binding)).SetBg(profileBGToStored(bg)).Exec(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Put(t.Context(), storage.Key(key), []byte("fixture"), storage.PutOptions{}); err != nil {
@@ -184,7 +184,7 @@ func TestBackgroundFailedClearPreservesReferencedObject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !sameProfileBGPath(current.Bg, old) {
+	if !sameProfileBGPath(profileBGFromStored(current.Bg), old) {
 		t.Fatal("failed clear changed background")
 	}
 }
@@ -229,7 +229,7 @@ func TestConcurrentBackgroundUploadsUseDatabaseCAS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !sameProfileBGPath(account.Bg, winner.Bg) || account.BgRevision != 1 {
+	if !sameProfileBGPath(profileBGFromStored(account.Bg), winner.Bg) || account.BgRevision != 1 {
 		t.Fatal("stale upload overwrote the winner")
 	}
 	if _, err := store.Get(t.Context(), storage.Key(*winner.Bg.ImgPath)); err != nil {

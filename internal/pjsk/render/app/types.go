@@ -37,6 +37,7 @@ import (
 	"haruki-cloud/internal/pjsk/render/stamp"
 	"haruki-cloud/internal/pjsk/render/vlive"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
+	"haruki-cloud/internal/pjsk/subscription"
 	"haruki-cloud/internal/realtime"
 	"haruki-cloud/internal/storage"
 	"haruki-cloud/utils/censor"
@@ -46,14 +47,18 @@ import (
 // ── Config types ────────────────────────────────────────────────────────────
 
 type Config struct {
-	PlayerFrameOverrides    []config.PlayerFrameOverride
-	InitContext             context.Context
-	DefaultRegion           renderregion.Value
-	DrawingBaseURL          string
-	DrawingTargets          []upstream.TargetConfig
-	DrawingTimeout          time.Duration
-	DrawingRetryCount       int
-	DrawingCache            drawing.RenderCacheConfig
+	PlayerFrameOverrides []config.PlayerFrameOverride
+	InitContext          context.Context
+	DefaultRegion        renderregion.Value
+	DrawingBaseURL       string
+	DrawingTargets       []upstream.TargetConfig
+	DrawingTimeout       time.Duration
+	DrawingRetryCount    int
+	DrawingCache         drawing.RenderCacheConfig
+	// DrawingForceCooldown is pjsk_render.drawing_cache.force_cooldown: how
+	// often one user may force a fresh render of one command; 0 selects the
+	// default (60s), a negative value disables --force.
+	DrawingForceCooldown    time.Duration
 	DrawingCacheVersions    drawing.CacheVersionConfig
 	DrawingSKMaxConcurrency int
 	DrawingSKAcquireTimeout time.Duration
@@ -84,10 +89,9 @@ type Config struct {
 	LocalMasterdata           LocalMasterdataConfig
 	MasterdataRegistry        MasterdataRegistryConfig
 	SekaiDBType               string
-	SekaiDSN                  string // sekai DB DSN — when set, mysekai reads masterdata from DB instead of local files
-	// SekaiMySekaiPool and SekaiProviderPool bound the per-region raw sekai
-	// pools opened from SekaiDSN (mysekai masterdata store, render provider).
-	SekaiMySekaiPool         dbpool.Config
+	SekaiDSN                  string // sekai DB DSN for the render provider's raw-row store (MySekai tables, forwarded rows)
+	// SekaiProviderPool bounds the per-region raw sekai pool the render
+	// provider opens from SekaiDSN; the MySekai controller reads through it.
 	SekaiProviderPool        dbpool.Config
 	UserSnapshot             UserSnapshotConfig
 	MusicMetaRefreshInterval time.Duration
@@ -106,9 +110,19 @@ type Config struct {
 	MySekaiHousingCompetitionCacheStore      storage.Store
 	MySekaiHousingCompetitionCacheKey        storage.Key
 	MySekaiHousingCompetitionRefreshInterval time.Duration
-	ReadOnly                                 bool
-	DeckRecommend                            DeckRecommendConfig
-	Preview3D                                costume.Preview3DConfig
+	// MySekaiFixtureFriendcodes configures the third-party fixture
+	// friend-code source of the MySekai controller.
+	MySekaiFixtureFriendcodes mysekai.FixtureFriendcodeConfig
+	// AllowCNMySekai is pjsk.allow_cn_mysekai: the groups (optionally
+	// pinned to one cloud bot) that may run CN MySekai commands and the
+	// CN birthday monitor. Empty allows none.
+	AllowCNMySekai []config.MySekaiCNWhitelistEntry
+	ReadOnly       bool
+	// TempProfile is profile == "temp": binding failures then get the
+	// temporary-environment notice instead of the usual binding replies.
+	TempProfile   bool
+	DeckRecommend DeckRecommendConfig
+	Preview3D     costume.Preview3DConfig
 	// Stores holds one storage.Store per slot, built by storage.BuildSet at
 	// the composition root. Zero fields are normalised to storage.Disabled().
 	Stores storage.Set
@@ -123,6 +137,29 @@ type Config struct {
 	SekaiAPI *sekaiapi.HarukiSekaiAPIClient
 	Toolbox  *sekaiapi.HarukiToolboxClient
 	Tracker  *sekaiapi.TrackerClient
+	// SekaiProfileCacheTTL is backend.api_cache_ttl: how long the App-owned
+	// SekaiAPI profile cache keeps a response; <= 0 disables it.
+	SekaiProfileCacheTTL time.Duration
+
+	// Process-wide services the composition root builds before New, so New
+	// wires one instance into every consumer instead of the caller assigning
+	// App fields afterwards.
+	//
+	// Aliases is the single alias service of the process (identity resolver,
+	// read-only flag and change listeners already set). Nil makes New build
+	// one from the database clients, without an identity resolver.
+	Aliases *pjskalias.Service
+	// Bindings, when set, backs the Toolbox snapshot and MySekai payload
+	// providers New builds in front of the local static snapshot.
+	Bindings   *accountdata.BindingService
+	BanChecker *accountdata.BanService
+	// EventStreams closes the realtime streams of a replaced or cancelled
+	// birthday subscription; nil when no events role is configured.
+	EventStreams realtime.Closer
+	// HMES locates the legacy HMES close endpoint; New builds App.HMES
+	// from it (no internal base URL -> no client). HMES.PublicBaseURL is
+	// the client-facing SSE base the birthday monitor routes hand out.
+	HMES subscription.HMESConfig
 }
 
 const defaultMusicMetaRefreshInterval = 30 * time.Minute
@@ -215,10 +252,15 @@ type App struct {
 	ImageIndex *imagecache.PGStore
 	Censor     *censor.Service
 	SekaiAPI   *sekaiapi.HarukiSekaiAPIClient
-	Toolbox    *sekaiapi.HarukiToolboxClient
+	// SekaiProfiles caches SekaiAPI profile responses for
+	// Config.SekaiProfileCacheTTL; nil fetches every profile directly.
+	SekaiProfiles *sekaiapi.ProfileCache
+	Toolbox       *sekaiapi.HarukiToolboxClient
 	// EventStreams closes the realtime streams of a replaced or cancelled
 	// birthday subscription; nil when no events role is configured.
-	EventStreams    realtime.Closer
+	EventStreams realtime.Closer
+	// HMES closes legacy HMES birthday streams; nil when not configured.
+	HMES            *subscription.HMESClient
 	Tracker         *sekaiapi.TrackerClient
 	Stores          storage.Set
 	ImageHosts      *urlhost.Set
@@ -227,7 +269,13 @@ type App struct {
 	AssetIndex      *assetindex.Manager
 	lifecycleCancel context.CancelFunc
 	masterdataWarm  *masterdataWarmup
-	Config          Config
+	// masterdataRefresh is the registry poll loop's reset state, nil when
+	// the loop does not run; ResetMasterdataCaches records through it.
+	masterdataRefresh *registryMasterdataRefreshState
+	// cardNicknames reloads the approved character aliases into the card
+	// controller's nicknames; it also runs on masterdata cache resets.
+	cardNicknames *cardNicknameRefresher
+	Config        Config
 
 	// initErr records a non-fatal initialisation failure (today: the image
 	// cache index) for startup to classify.

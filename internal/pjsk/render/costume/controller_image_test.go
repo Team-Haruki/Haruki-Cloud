@@ -2,7 +2,6 @@ package costume
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -49,34 +48,6 @@ func newImageResultController(t *testing.T) (*Controller, *storagetest.Memory) {
 		characters: map[int]*masterdata.Character{20: {ID: 20, GivenName: "Kanade", Unit: "school_refusal", Gender: "female"}},
 	}
 	return NewController(source, client, nil).WithContext(t.Context()), objects
-}
-
-func TestCostumeListImagePreservesRequestAndArtifact(t *testing.T) {
-	controller, objects := newImageResultController(t)
-	query := ListQuery{PartType: "body"}
-	image, payload, err := controller.RenderCostumeListWithRequestImage(query)
-	if err != nil || image.Ref() == nil || payload == nil || payload.Total != 1 || len(objects.Calls()) != 0 {
-		t.Fatalf("image ref = %+v, payload = %+v, calls = %+v, err = %v", image.Ref(), payload, objects.Calls(), err)
-	}
-	image, err = controller.RenderCostumeListImage(query)
-	if err != nil || image.Ref() == nil || len(objects.Calls()) != 0 {
-		t.Fatalf("image ref = %+v, calls = %+v, err = %v", image.Ref(), objects.Calls(), err)
-	}
-	data, payload, err := controller.RenderCostumeListWithRequest(query)
-	if err != nil || string(data) != "cached-image" || payload == nil || payload.Total != 1 || len(objects.Calls()) != 1 {
-		t.Fatalf("legacy bytes = %q, payload = %+v, calls = %+v, err = %v", data, payload, objects.Calls(), err)
-	}
-}
-
-func TestCostumeListRetainsRequestWhenArtifactReadFails(t *testing.T) {
-	controller, objects := newImageResultController(t)
-	if err := objects.Delete(t.Context(), "pjsk/costume/cached.png"); err != nil {
-		t.Fatal(err)
-	}
-	data, payload, err := controller.RenderCostumeListWithRequest(ListQuery{PartType: "body"})
-	if !errors.Is(err, drawing.ErrArtifactBytesUnavailable) || data != nil || payload == nil || payload.Total != 1 {
-		t.Fatalf("legacy bytes = %q, payload = %+v, err = %v", data, payload, err)
-	}
 }
 
 func TestCostumeDetailImageCacheHitSkipsPreviewAndArtifactRead(t *testing.T) {

@@ -28,7 +28,6 @@ import (
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/accountdata"
 	"haruki-cloud/internal/pjsk/drawing"
-	commandhandler "haruki-cloud/internal/pjsk/handler"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/assets"
 	rendermysekai "haruki-cloud/internal/pjsk/render/mysekai"
@@ -1278,8 +1277,6 @@ func TestBotEndpointRecordsDistributedStatisticsAndCommandLog(t *testing.T) {
 }
 
 func TestResolveBotCommandFallsBackToMessageMatchForCompactTimeZoneCommand(t *testing.T) {
-	commandhandler.EnsureCommandHandlersRegistered()
-
 	resolved, err := resolveBotCommand(context.Background(), onebot11.Message{
 		{Type: "text", Data: onebot11.TextData{Text: "/pjsktzHKT"}},
 	}, "profile/timezone", BotCommandRequest{
@@ -1327,8 +1324,6 @@ func TestBotRouteEnabledDisablesCostumeRoutes(t *testing.T) {
 }
 
 func TestResolveBotCommandCorrectsShortMatchedCommandToArrestDifficulty(t *testing.T) {
-	commandhandler.EnsureCommandHandlersRegistered()
-
 	resolved, err := resolveBotCommand(context.Background(), onebot11.Message{
 		{Type: "text", Data: onebot11.TextData{Text: "/逮捕难度 master关闭"}},
 	}, "arrest", BotCommandRequest{
@@ -1359,8 +1354,6 @@ func TestResolveBotCommandCorrectsShortMatchedCommandToArrestDifficulty(t *testi
 }
 
 func TestResolveBotCommandCorrectsEventsMatchedAcrossMessageSeparator(t *testing.T) {
-	commandhandler.EnsureCommandHandlersRegistered()
-
 	resolved, err := resolveBotCommand(context.Background(), onebot11.Message{
 		{Type: "text", Data: onebot11.TextData{Text: "/event saki"}},
 	}, "event/list", BotCommandRequest{
@@ -1388,8 +1381,6 @@ func TestResolveBotCommandCorrectsEventsMatchedAcrossMessageSeparator(t *testing
 }
 
 func TestResolveBotCommandCorrectsCardsMatchedAcrossMessageSeparator(t *testing.T) {
-	commandhandler.EnsureCommandHandlersRegistered()
-
 	resolved, err := resolveBotCommand(context.Background(), onebot11.Message{
 		{Type: "text", Data: onebot11.TextData{Text: "/card saki"}},
 	}, "card/list", BotCommandRequest{
@@ -1412,8 +1403,6 @@ func TestResolveBotCommandCorrectsCardsMatchedAcrossMessageSeparator(t *testing.
 }
 
 func TestResolveBotCommandRejectsUnrelatedMatchedCommandAcrossEndpoint(t *testing.T) {
-	commandhandler.EnsureCommandHandlersRegistered()
-
 	_, err := resolveBotCommand(context.Background(), onebot11.Message{
 		{Type: "text", Data: onebot11.TextData{Text: "/card saki"}},
 	}, "event/list", BotCommandRequest{

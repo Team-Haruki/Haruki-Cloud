@@ -51,11 +51,12 @@ func resolveSnapshotAchievementsJSON(snapshot snapshot.Snapshot) ([]byte, error)
 	return extractNestedAchievementsJSON(snapshot)
 }
 
-func extractNestedAchievementsJSON(snapshot snapshot.Snapshot) ([]byte, error) {
-	if snapshot == nil {
+func extractNestedAchievementsJSON(snap snapshot.Snapshot) ([]byte, error) {
+	if snap == nil {
 		return nil, fmt.Errorf("user snapshot is required for music rewards detail")
 	}
-	raw, err := snapshot.RawBytes()
+	// The decoder only reads the document, so borrow the shared buffer.
+	raw, err := snapshot.RawBytesView(snap)
 	if err != nil {
 		return nil, err
 	}

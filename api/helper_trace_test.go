@@ -88,7 +88,7 @@ func TestWithCacheTraceFailurePaths(t *testing.T) {
 			fetches := 0
 			app, snapshots := responseTraceTestApp(fiber.Config{}, func(c fiber.Ctx) error {
 				if tt.seed != "" {
-					if err := client.Set(c.Context(), cacheKeyFromFiberCtx(c, "failure"), tt.seed, time.Minute).Err(); err != nil {
+					if err := client.Set(c.Context(), CacheKey(c, "failure", nil), tt.seed, time.Minute).Err(); err != nil {
 						return err
 					}
 				}

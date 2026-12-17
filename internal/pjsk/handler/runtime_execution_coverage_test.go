@@ -71,7 +71,6 @@ func newExecutionCoverageApp(t *testing.T) (*renderapp.App, *httptest.Server) {
 	t.Cleanup(func() {
 		_ = app.ImageCache.Close()
 		server.Close()
-		resetSekaiProfileCacheForTest()
 	})
 	return app, server
 }

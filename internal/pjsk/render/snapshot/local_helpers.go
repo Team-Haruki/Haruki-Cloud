@@ -3,6 +3,7 @@ package snapshot
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"strings"
 
 	json "haruki-cloud/internal/jsonutil"
@@ -218,10 +219,23 @@ func buildUserCardEntries(cards []RawUserCard) []any {
 	return entries
 }
 
+// CloneRawUserData returns a deep copy of raw that shares no slice, pointer
+// or map storage with it, so callers may modify the copy freely while raw
+// stays the immutable snapshot-cache value.
 func CloneRawUserData(raw *RawUserData) (*RawUserData, error) {
 	if raw == nil {
 		return nil, nil
 	}
+	cloned := *raw
+	if err := deepCopyInto(reflect.ValueOf(&cloned).Elem()); err == nil {
+		return &cloned, nil
+	}
+	return cloneRawUserDataJSON(raw)
+}
+
+// cloneRawUserDataJSON is the encoding round-trip fallback for field types
+// deepCopyInto cannot copy.
+func cloneRawUserDataJSON(raw *RawUserData) (*RawUserData, error) {
 	data, err := json.Marshal(raw)
 	if err != nil {
 		return nil, fmt.Errorf("encode raw user snapshot: %w", err)

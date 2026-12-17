@@ -1,10 +1,12 @@
-# Local development override — exposes postgres on localhost:5432
-# so the binary can be run directly outside docker.
-# Not for production use.
+# Local development override — exposes postgres and redis on the loopback
+# interface (127.0.0.1:5432 / 127.0.0.1:6379) so the binary can be run
+# directly outside docker. Compose merges this file automatically, so the
+# ports are bound to 127.0.0.1 only: a 0.0.0.0 bind would publish the
+# databases on every host interface. Not for production use.
 services:
   postgres:
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
   redis:
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"

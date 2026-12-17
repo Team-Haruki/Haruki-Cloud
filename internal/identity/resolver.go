@@ -37,22 +37,23 @@ func (r *Resolver) SetReadOnly(readOnly bool) {
 // If no matching record exists, a new user is inserted with a generated
 // 6-digit ID and the resolved ID is returned.
 func (r *Resolver) ResolveOrCreate(ctx context.Context, platform, userID string) (int, error) {
-	u, err := r.db.User.Query().
-		Where(user.Platform(platform), user.UserID(userID)).
-		Only(ctx)
-	if err == nil {
-		return u.ID, nil
-	}
-	if !usersdb.IsNotFound(err) {
+	existing, found, err := r.lookup(ctx, platform, userID)
+	if err != nil {
 		return 0, err
+	}
+	if found {
+		return existing, nil
 	}
 	if err := cluster.EnsureWritable(r.readOnly); err != nil {
 		return 0, err
 	}
 
 	// User not found — generate a random 6-digit ID and create a record.
-	// Retry a small number of times to handle the rare ID collision.
-	for range 5 {
+	// A constraint error has two causes: a concurrent request created the
+	// same (platform, user_id) first, or the random primary key collided.
+	// Re-read the natural key to tell them apart; only a genuine ID collision
+	// retries with a new ID.
+	for range maxCreateAttempts {
 		id, err := generateUserID()
 		if err != nil {
 			return 0, err
@@ -68,10 +69,34 @@ func (r *Resolver) ResolveOrCreate(ctx context.Context, platform, userID string)
 		if !usersdb.IsConstraintError(err) {
 			return 0, err
 		}
-		// Constraint error means ID collision — retry with a new ID.
+		existing, found, lookupErr := r.lookup(ctx, platform, userID)
+		if lookupErr != nil {
+			return 0, lookupErr
+		}
+		if found {
+			return existing, nil
+		}
 	}
 
 	return 0, errors.New("identity: failed to generate a unique user ID after retries")
+}
+
+// maxCreateAttempts bounds random-ID retries on primary-key collisions.
+const maxCreateAttempts = 5
+
+// lookup reads the user row by its natural key. found is false (with a nil
+// error) when no row exists yet.
+func (r *Resolver) lookup(ctx context.Context, platform, userID string) (int, bool, error) {
+	u, err := r.db.User.Query().
+		Where(user.Platform(platform), user.UserID(userID)).
+		Only(ctx)
+	if err == nil {
+		return u.ID, true, nil
+	}
+	if usersdb.IsNotFound(err) {
+		return 0, false, nil
+	}
+	return 0, false, err
 }
 
 // generateUserID returns a cryptographically random integer in [100000, 999999].

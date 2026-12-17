@@ -3,11 +3,11 @@ package profile
 import (
 	"testing"
 
-	"haruki-cloud/internal/pjsk/sekai"
+	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 )
 
 func TestAdaptAPIProfileHonorsCarriesHonorLayers(t *testing.T) {
-	got := adaptAPIProfileHonors([]sekai.UserProfileHonor{
+	got := adaptAPIProfileHonors([]sekaiapi.UserProfileHonor{
 		{Seq: 1, HonorID: 4, HonorLevel: 14, HonorBackgroundID: new(10102), HonorWordID: new(10101)},
 		{Seq: 2, HonorID: 5, HonorLevel: 1},
 	})

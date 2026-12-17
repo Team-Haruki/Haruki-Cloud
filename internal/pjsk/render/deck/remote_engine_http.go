@@ -7,11 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
+	"math/rand/v2"
 	"net/http"
 	"strings"
 	"time"
 
+	"haruki-cloud/internal/core/upstream"
 	"haruki-cloud/internal/core/upstreamerr"
 	"haruki-cloud/internal/httpcoding"
 	json "haruki-cloud/internal/jsonutil"
@@ -34,19 +35,93 @@ const (
 // destination writer, which never returns an error.
 var deckZstdEncoder, _ = zstd.NewWriter(nil)
 
-// isRetryableError returns true for transient errors that warrant a retry.
-func isRetryableError(err error, statusCode int) bool {
-	if err != nil {
-		if _, ok := errors.AsType[net.Error](err); ok {
-			return true
-		}
-		msg := err.Error()
-		return strings.Contains(msg, "connection refused") ||
-			strings.Contains(msg, "no such host") ||
-			strings.Contains(msg, "i/o timeout") ||
-			strings.Contains(msg, "EOF")
+// deckRetryMaxBackoffFactor caps the exponential retry backoff at this
+// multiple of retry_wait_time.
+const deckRetryMaxBackoffFactor = 8
+
+// deckRetryKind is what a failed attempt allows: nothing, a retry of a
+// connection-level failure (the target never got the request), or a single
+// retry of a 502/504 gateway answer.
+type deckRetryKind uint8
+
+const (
+	deckRetryNone deckRetryKind = iota
+	deckRetryConnect
+	deckRetryGateway
+)
+
+// isRetryableStatus reports the gateway answers retried once: a proxy in
+// front of deck-service could not reach it (502) or gave up waiting (504).
+// 503 (overloaded or starting) and 500 are not retried: the same request
+// would meet the same state.
+func isRetryableStatus(statusCode int) bool {
+	return statusCode == http.StatusBadGateway || statusCode == http.StatusGatewayTimeout
+}
+
+// deckAttemptError is the error postEncoded returns for a failed
+// deck-service HTTP attempt. counted reports that the attempt was already
+// counted against the target's circuit breaker, so the command does not
+// count it again (see recordCommandFailure). unreachable reports a
+// connection-level failure (upstream.ConnTrace.NeverProcessed): the target
+// never got the request, so the command may move to another target.
+// retriesSkipped reports that same-target retries were left out because the
+// execution was set to fail over (remoteExecution.failover); a command that
+// cannot fail over after all repeats on that target with full retries.
+type deckAttemptError struct {
+	err            error
+	counted        bool
+	unreachable    bool
+	retriesSkipped bool
+}
+
+func (e *deckAttemptError) Error() string { return e.err.Error() }
+func (e *deckAttemptError) Unwrap() error { return e.err }
+
+// isDeckTargetUnreachable reports an error whose last attempt never reached
+// its target.
+func isDeckTargetUnreachable(err error) bool {
+	attemptErr, ok := errors.AsType[*deckAttemptError](err)
+	return ok && attemptErr.unreachable
+}
+
+// deckRetriesSkipped reports an unreachable-target error whose same-target
+// retries were skipped for a failover.
+func deckRetriesSkipped(err error) bool {
+	attemptErr, ok := errors.AsType[*deckAttemptError](err)
+	return ok && attemptErr.unreachable && attemptErr.retriesSkipped
+}
+
+// deckRetryCeiling is the longest wait before retry n (n >= 1):
+// base doubled per retry, capped at deckRetryMaxBackoffFactor * base.
+func deckRetryCeiling(base time.Duration, n int) time.Duration {
+	if base <= 0 {
+		return 0
 	}
-	return statusCode >= 500
+	limit := base * deckRetryMaxBackoffFactor
+	wait := base
+	for i := 1; i < n && wait < limit; i++ {
+		wait *= 2
+	}
+	return min(wait, limit)
+}
+
+// deckRetryBackoff is the wait before retry n: drawn by jitter (which
+// returns a value in [0, k)) from the upper half of deckRetryCeiling, so
+// commands that failed together do not retry in lockstep.
+func deckRetryBackoff(base time.Duration, n int, jitter func(int64) int64) time.Duration {
+	ceiling := deckRetryCeiling(base, n)
+	half := ceiling / 2
+	if half <= 0 || jitter == nil {
+		return ceiling
+	}
+	return ceiling - half + time.Duration(jitter(int64(half)+1))
+}
+
+// retryFitsDeadline reports that ctx stays live through wait: a retry that
+// can only start after the caller's deadline is not worth waiting for.
+func retryFitsDeadline(ctx context.Context, wait time.Duration) bool {
+	deadline, ok := ctx.Deadline()
+	return !ok || time.Until(deadline) > wait
 }
 
 func (r *RemoteDeckRecommender) postJSON(ctx context.Context, exec *remoteExecution, path string, requestBody any, responseBody any) error {
@@ -65,44 +140,86 @@ func (r *RemoteDeckRecommender) postBinary(ctx context.Context, exec *remoteExec
 	return r.postEncoded(ctx, exec, path, payload, "application/octet-stream", "deck binary request", responseBody)
 }
 
+// deckPostOutcome is one attempt's result. done ends the call with err;
+// otherwise retry says which retry the failure allows. breaker reports a
+// failure that counts against the target's circuit breaker (a transport
+// failure or a 5xx other than a rewarm request).
 type deckPostOutcome struct {
-	err  error
-	done bool
+	err     error
+	done    bool
+	retry   deckRetryKind
+	breaker bool
 }
 
+// postEncoded sends one POST to exec's target. Only failures that never
+// reached the target are retried there, up to maxRetries times, plus one
+// retry of a 502/504 answer; client timeouts, the caller's deadline, 503 and
+// other 5xx end the call. Retries wait an exponential backoff with jitter and
+// are not started when the wait would outlast ctx's deadline. With
+// exec.failover set, a connection-level failure is returned at once so the
+// command can move to another target. Every failed attempt that counts
+// against the circuit breaker is recorded on the target as it happens.
 func (r *RemoteDeckRecommender) postEncoded(ctx context.Context, exec *remoteExecution, path string, payload []byte, contentType, logLabel string, responseBody any) error {
 	baseURL := exec.BaseURL()
 	if strings.TrimSpace(baseURL) == "" {
 		return deckTagged(upstreamerr.KindNotConfigured, fmt.Errorf("deck-service target base_url is empty"))
 	}
-	var lastErr error
-	for attempt := 0; attempt <= r.maxRetries; attempt++ {
-		if err := r.prepareDeckPostAttempt(ctx, path, logLabel, attempt); err != nil {
+	gatewayRetried := false
+	for attempt := 0; ; attempt++ {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 		outcome := r.executeDeckPostAttempt(ctx, baseURL, path, payload, contentType, logLabel, attempt, responseBody)
-		lastErr = outcome.err
-		if outcome.done {
-			return outcome.err
+		if outcome.breaker && exec.state != nil {
+			r.recordFailure(exec.state)
 		}
+		if outcome.done || !r.allowDeckRetry(exec, outcome.retry, attempt, &gatewayRetried) {
+			skipped := outcome.retry == deckRetryConnect && exec.failover && attempt < r.maxRetries
+			return finishDeckPost(outcome, skipped)
+		}
+		wait := deckRetryBackoff(r.retryWaitTime, attempt+1, rand.Int64N)
+		if !retryFitsDeadline(ctx, wait) {
+			return finishDeckPost(outcome, false)
+		}
+		if err := waitForDeckRetry(ctx, wait); err != nil {
+			return err
+		}
+		r.logger.DebugContext(ctx, logLabel+" retrying",
+			"upstream", deckServiceName, "upstream_path", path,
+			"attempt", attempt+1, "max_retries", r.maxRetries,
+			"connection_failure", outcome.retry == deckRetryConnect)
 	}
-	return lastErr
 }
 
-func (r *RemoteDeckRecommender) prepareDeckPostAttempt(ctx context.Context, path, logLabel string, attempt int) error {
-	if err := ctx.Err(); err != nil {
-		return err
+// allowDeckRetry decides whether a failed attempt is sent again to the
+// same target.
+func (r *RemoteDeckRecommender) allowDeckRetry(exec *remoteExecution, kind deckRetryKind, attempt int, gatewayRetried *bool) bool {
+	if attempt >= r.maxRetries {
+		return false
 	}
-	if attempt == 0 {
-		return nil
+	switch kind {
+	case deckRetryConnect:
+		return !exec.failover
+	case deckRetryGateway:
+		if *gatewayRetried {
+			return false
+		}
+		*gatewayRetried = true
+		return true
+	default:
+		return false
 	}
-	if err := waitForDeckRetry(ctx, r.retryWaitTime); err != nil {
-		return err
+}
+
+// finishDeckPost returns the call's final error, marked as a
+// deckAttemptError when the attempt counted against the breaker or never
+// reached the target.
+func finishDeckPost(outcome deckPostOutcome, retriesSkipped bool) error {
+	if outcome.err == nil || (!outcome.breaker && outcome.retry != deckRetryConnect) {
+		return outcome.err
 	}
-	r.logger.DebugContext(ctx, logLabel+" retrying",
-		"upstream", deckServiceName, "upstream_path", path,
-		"attempt", attempt, "max_retries", r.maxRetries)
-	return nil
+	unreachable := outcome.retry == deckRetryConnect
+	return &deckAttemptError{err: outcome.err, counted: outcome.breaker, unreachable: unreachable, retriesSkipped: unreachable && retriesSkipped}
 }
 
 // executeDeckPostAttempt sends one POST. A JSON body goes out zstd-encoded
@@ -123,6 +240,7 @@ func (r *RemoteDeckRecommender) executeDeckPostAttempt(ctx context.Context, base
 
 func (r *RemoteDeckRecommender) sendDeckPost(ctx context.Context, baseURL, path string, payload []byte, coding, contentType, logLabel string, attempt int, responseBody any) (deckPostOutcome, bool) {
 	httpCtx, timing := upstreamcall.Start(ctx)
+	httpCtx, trace := upstream.WithConnTrace(httpCtx)
 	req, err := http.NewRequestWithContext(httpCtx, http.MethodPost, baseURL+path, bytes.NewReader(payload))
 	if err != nil {
 		return deckPostOutcome{err: err, done: true}, false
@@ -137,7 +255,7 @@ func (r *RemoteDeckRecommender) sendDeckPost(ctx context.Context, baseURL, path 
 		finishHTTP()
 		call.Err = err
 		upstreamcall.Record(ctx, timing, time.Now(), call)
-		return r.deckTransportError(ctx, path, logLabel, attempt, time.Since(start), err), false
+		return r.deckTransportError(ctx, path, logLabel, attempt, time.Since(start), err, trace.NeverProcessed(err)), false
 	}
 	r.coding.Observe(baseURL, resp.Header)
 	body, truncated, readErr := readDeckResponseBody(resp.Body)
@@ -149,7 +267,8 @@ func (r *RemoteDeckRecommender) sendDeckPost(ctx context.Context, baseURL, path 
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return deckPostOutcome{err: ctxErr, done: true}, false
 		}
-		return deckPostOutcome{err: upstreamerr.Transport(upstreamerr.ServiceDeck, "", readErr)}, false
+		// The target answered; repeating the request would repeat its work.
+		return deckPostOutcome{err: upstreamerr.Transport(upstreamerr.ServiceDeck, "", readErr), done: true, breaker: true}, false
 	}
 	if truncated {
 		return deckPostOutcome{err: deckTagged(upstreamerr.KindBadResponse, fmt.Errorf("deck-service response exceeded %d bytes", maxDeckResponseBodyBytes)), done: true}, false
@@ -175,14 +294,25 @@ func (r *RemoteDeckRecommender) targetNameFor(baseURL string) string {
 	return ""
 }
 
-func (r *RemoteDeckRecommender) deckTransportError(ctx context.Context, path, logLabel string, attempt int, elapsed time.Duration, err error) deckPostOutcome {
+// deckTransportError is the outcome of an attempt that got no response.
+// Only a connection-level failure (unreachable: the target never got the
+// request) may be retried; a timeout after the connection was made (the
+// client timeout included) is not, since the target may still be computing.
+func (r *RemoteDeckRecommender) deckTransportError(ctx context.Context, path, logLabel string, attempt int, elapsed time.Duration, err error, unreachable bool) deckPostOutcome {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return deckPostOutcome{err: ctxErr, done: true}
 	}
 	r.logger.WarnContext(ctx, logLabel+" failed",
 		"upstream", deckServiceName, "upstream_path", path, "attempt", attempt,
-		"duration_ms", commandtrace.Milliseconds(elapsed), "error_type", fmt.Sprintf("%T", err))
-	return deckPostOutcome{err: upstreamerr.Transport(upstreamerr.ServiceDeck, "", err), done: !isRetryableError(err, 0)}
+		"duration_ms", commandtrace.Milliseconds(elapsed), "error_type", fmt.Sprintf("%T", err),
+		"connection_failure", unreachable)
+	outcome := deckPostOutcome{err: upstreamerr.Transport(upstreamerr.ServiceDeck, "", err), breaker: true}
+	if unreachable {
+		outcome.retry = deckRetryConnect
+	} else {
+		outcome.done = true
+	}
+	return outcome
 }
 
 func (r *RemoteDeckRecommender) handleDeckPostResponse(ctx context.Context, path, logLabel string, attempt int, elapsed time.Duration, statusCode int, body []byte, responseBody any) deckPostOutcome {
@@ -207,10 +337,14 @@ func (r *RemoteDeckRecommender) handleDeckPostResponse(ctx context.Context, path
 		"duration_ms", commandtrace.Milliseconds(elapsed),
 		"response_bytes", len(body),
 	)
-	if isMissingUserdataHashError(err) || !isRetryableError(nil, statusCode) {
+	if isMissingUserdataHashError(err) {
 		return deckPostOutcome{err: err, done: true}
 	}
-	return deckPostOutcome{err: err}
+	breaker := statusCode >= http.StatusInternalServerError && !shouldRewarmRemoteService(err)
+	if isRetryableStatus(statusCode) {
+		return deckPostOutcome{err: err, retry: deckRetryGateway, breaker: breaker}
+	}
+	return deckPostOutcome{err: err, done: true, breaker: breaker}
 }
 
 func parseRemoteHTTPError(statusCode int, payload []byte) error {

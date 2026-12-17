@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -20,12 +19,6 @@ import (
 
 func TestFetchCachedSekaiUserProfileUsesCloudCache(t *testing.T) {
 	const userID = "12345678901231"
-	oldTTL := harukiConfig.Cfg.Backend.APICacheTTL
-	harukiConfig.Cfg.Backend.APICacheTTL = time.Minute
-	t.Cleanup(func() {
-		harukiConfig.Cfg.Backend.APICacheTTL = oldTTL
-		resetSekaiProfileCacheForTest()
-	})
 
 	var hits atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -46,7 +39,8 @@ func TestFetchCachedSekaiUserProfileUsesCloudCache(t *testing.T) {
 	defer server.Close()
 
 	app := &renderapp.App{
-		SekaiAPI: sekaiapi.NewSekaiAPIClient(&harukiConfig.SekaiAPIConfig{BaseURL: server.URL}),
+		SekaiAPI:      sekaiapi.NewSekaiAPIClient(&harukiConfig.SekaiAPIConfig{BaseURL: server.URL}),
+		SekaiProfiles: sekaiapi.NewProfileCache(time.Minute),
 	}
 
 	first, err := fetchCachedSekaiUserProfile(context.Background(), app, "jp", userID)
@@ -70,12 +64,6 @@ func TestFetchCachedSekaiUserProfileUsesCloudCache(t *testing.T) {
 
 func TestFetchCachedSekaiUserProfileSupportsCancellation(t *testing.T) {
 	const userID = "12345678901232"
-	oldTTL := harukiConfig.Cfg.Backend.APICacheTTL
-	harukiConfig.Cfg.Backend.APICacheTTL = time.Minute
-	t.Cleanup(func() {
-		harukiConfig.Cfg.Backend.APICacheTTL = oldTTL
-		resetSekaiProfileCacheForTest()
-	})
 
 	started := make(chan struct{}, 1)
 	release := make(chan struct{})
@@ -93,7 +81,8 @@ func TestFetchCachedSekaiUserProfileSupportsCancellation(t *testing.T) {
 	defer close(release)
 
 	app := &renderapp.App{
-		SekaiAPI: sekaiapi.NewSekaiAPIClient(&harukiConfig.SekaiAPIConfig{BaseURL: server.URL}),
+		SekaiAPI:      sekaiapi.NewSekaiAPIClient(&harukiConfig.SekaiAPIConfig{BaseURL: server.URL}),
+		SekaiProfiles: sekaiapi.NewProfileCache(time.Minute),
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -121,12 +110,6 @@ func TestFetchCachedSekaiUserProfileSupportsCancellation(t *testing.T) {
 
 func TestFetchCachedSekaiUserProfileCanceledCallerDoesNotAbortFollower(t *testing.T) {
 	const userID = "12345678901233"
-	oldTTL := harukiConfig.Cfg.Backend.APICacheTTL
-	harukiConfig.Cfg.Backend.APICacheTTL = time.Minute
-	t.Cleanup(func() {
-		harukiConfig.Cfg.Backend.APICacheTTL = oldTTL
-		resetSekaiProfileCacheForTest()
-	})
 
 	started := make(chan struct{}, 1)
 	release := make(chan struct{})
@@ -150,7 +133,8 @@ func TestFetchCachedSekaiUserProfileCanceledCallerDoesNotAbortFollower(t *testin
 	defer server.Close()
 
 	app := &renderapp.App{
-		SekaiAPI: sekaiapi.NewSekaiAPIClient(&harukiConfig.SekaiAPIConfig{BaseURL: server.URL}),
+		SekaiAPI:      sekaiapi.NewSekaiAPIClient(&harukiConfig.SekaiAPIConfig{BaseURL: server.URL}),
+		SekaiProfiles: sekaiapi.NewProfileCache(time.Minute),
 	}
 	firstCtx, cancelFirst := context.WithCancel(context.Background())
 	firstDone := make(chan error, 1)
@@ -206,12 +190,6 @@ func TestFetchCachedSekaiUserProfileCanceledCallerDoesNotAbortFollower(t *testin
 
 func TestFetchCachedSekaiUserProfileColdFlightReturnsIndependentResponses(t *testing.T) {
 	const userID = "12345678901234"
-	oldTTL := harukiConfig.Cfg.Backend.APICacheTTL
-	harukiConfig.Cfg.Backend.APICacheTTL = time.Minute
-	t.Cleanup(func() {
-		harukiConfig.Cfg.Backend.APICacheTTL = oldTTL
-		resetSekaiProfileCacheForTest()
-	})
 
 	started := make(chan struct{}, 1)
 	release := make(chan struct{})
@@ -228,7 +206,8 @@ func TestFetchCachedSekaiUserProfileColdFlightReturnsIndependentResponses(t *tes
 	defer server.Close()
 
 	app := &renderapp.App{
-		SekaiAPI: sekaiapi.NewSekaiAPIClient(&harukiConfig.SekaiAPIConfig{BaseURL: server.URL}),
+		SekaiAPI:      sekaiapi.NewSekaiAPIClient(&harukiConfig.SekaiAPIConfig{BaseURL: server.URL}),
+		SekaiProfiles: sekaiapi.NewProfileCache(time.Minute),
 	}
 	type result struct {
 		resp *sekaiapi.GetAnotherProfileResponse
@@ -296,74 +275,53 @@ func handlerTraceOperationCount(trace *commandtrace.Trace, name string) int {
 	return 0
 }
 
-func TestSekaiProfileCacheEvictsOldestEntryAtCapacity(t *testing.T) {
-	resetSekaiProfileCacheForTest()
-	t.Cleanup(resetSekaiProfileCacheForTest)
+func TestFetchCachedSekaiUserProfileWithoutCacheFetchesDirectly(t *testing.T) {
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		raw, _ := json.Marshal(&sekaiapi.GetAnotherProfileResponse{User: sekaiapi.AnotherUser{UserID: 12345678901235}})
+		_, _ = w.Write(raw)
+	}))
+	defer server.Close()
 
-	now := time.Now()
-	for i := 0; i <= sekaiProfileCacheMaxEntries; i++ {
-		storeCachedSekaiUserProfile("profile-"+strconv.Itoa(i), []byte(`{"user":{}}`), now.Add(time.Hour), now, time.Hour)
+	client := sekaiapi.NewSekaiAPIClient(&harukiConfig.SekaiAPIConfig{BaseURL: server.URL})
+	for _, app := range []*renderapp.App{
+		{SekaiAPI: client},
+		{SekaiAPI: client, SekaiProfiles: sekaiapi.NewProfileCache(0)},
+	} {
+		hits.Store(0)
+		for range 2 {
+			if _, err := fetchCachedSekaiUserProfile(context.Background(), app, "jp", "12345678901235"); err != nil {
+				t.Fatalf("fetch error: %v", err)
+			}
+		}
+		if hits.Load() != 2 {
+			t.Fatalf("uncached fetches hit upstream %d times, want 2", hits.Load())
+		}
 	}
-
-	if _, ok := loadCachedSekaiUserProfileRaw("profile-0", now); ok {
-		t.Fatal("oldest cache entry was not evicted")
-	}
-	if _, ok := loadCachedSekaiUserProfileRaw("profile-"+strconv.Itoa(sekaiProfileCacheMaxEntries), now); !ok {
-		t.Fatal("newest cache entry was unexpectedly evicted")
-	}
-	sekaiProfileCacheMu.RLock()
-	entryCount := len(sekaiProfileCache)
-	cacheBytes := sekaiProfileCacheBytes
-	sekaiProfileCacheMu.RUnlock()
-	if entryCount != sekaiProfileCacheMaxEntries {
-		t.Fatalf("cache entries = %d, want %d", entryCount, sekaiProfileCacheMaxEntries)
-	}
-	if cacheBytes <= 0 || cacheBytes > sekaiProfileCacheMaxTotalBytes {
-		t.Fatalf("cache bytes = %d, want 1..%d", cacheBytes, sekaiProfileCacheMaxTotalBytes)
+	if _, err := fetchCachedSekaiUserProfile(context.Background(), &renderapp.App{}, "jp", "1"); !errors.Is(err, sekaiapi.ErrClientNotConfigured) {
+		t.Fatalf("missing client error = %v", err)
 	}
 }
 
-func TestSekaiProfileCacheEvictsToTotalByteLimit(t *testing.T) {
-	resetSekaiProfileCacheForTest()
-	t.Cleanup(resetSekaiProfileCacheForTest)
+func TestSekaiProfileCachesAreIndependentPerApp(t *testing.T) {
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		raw, _ := json.Marshal(&sekaiapi.GetAnotherProfileResponse{User: sekaiapi.AnotherUser{UserID: 12345678901236}})
+		_, _ = w.Write(raw)
+	}))
+	defer server.Close()
 
-	sekaiProfileCacheMu.Lock()
-	sekaiProfileCache = map[string]sekaiProfileCacheEntry{
-		"oldest": {raw: []byte("1234"), sequence: 1},
-		"middle": {raw: []byte("5678"), sequence: 2},
-		"newest": {raw: []byte("9012"), sequence: 3},
+	client := sekaiapi.NewSekaiAPIClient(&harukiConfig.SekaiAPIConfig{BaseURL: server.URL})
+	first := &renderapp.App{SekaiAPI: client, SekaiProfiles: sekaiapi.NewProfileCache(time.Minute)}
+	second := &renderapp.App{SekaiAPI: client, SekaiProfiles: sekaiapi.NewProfileCache(time.Minute)}
+	for _, app := range []*renderapp.App{first, first, second} {
+		if _, err := fetchCachedSekaiUserProfile(context.Background(), app, "jp", "12345678901236"); err != nil {
+			t.Fatalf("fetch error: %v", err)
+		}
 	}
-	sekaiProfileCacheBytes = 12
-	evictSekaiUserProfileCacheLocked(3, 8)
-	_, oldestPresent := sekaiProfileCache["oldest"]
-	entryCount := len(sekaiProfileCache)
-	cacheBytes := sekaiProfileCacheBytes
-	sekaiProfileCacheMu.Unlock()
-
-	if oldestPresent {
-		t.Fatal("oldest entry was not evicted to satisfy byte limit")
+	if hits.Load() != 2 {
+		t.Fatalf("upstream hits = %d, want one per App cache", hits.Load())
 	}
-	if entryCount != 2 || cacheBytes != 8 {
-		t.Fatalf("cache after byte eviction = %d entries/%d bytes, want 2 entries/8 bytes", entryCount, cacheBytes)
-	}
-}
-
-func TestSekaiProfileCacheSkipsOversizedItem(t *testing.T) {
-	resetSekaiProfileCacheForTest()
-	t.Cleanup(resetSekaiProfileCacheForTest)
-
-	now := time.Now()
-	storeCachedSekaiUserProfile("oversized", make([]byte, sekaiProfileCacheMaxItemBytes+1), now.Add(time.Hour), now, time.Hour)
-	if _, ok := loadCachedSekaiUserProfileRaw("oversized", now); ok {
-		t.Fatal("oversized profile was cached")
-	}
-}
-
-func resetSekaiProfileCacheForTest() {
-	sekaiProfileCacheMu.Lock()
-	sekaiProfileCache = make(map[string]sekaiProfileCacheEntry)
-	sekaiProfileCacheBytes = 0
-	sekaiProfileCacheSequence = 0
-	sekaiProfileCacheMu.Unlock()
-	sekaiProfileCacheNextCleanup.Store(0)
 }

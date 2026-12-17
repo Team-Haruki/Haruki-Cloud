@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"haruki-cloud/internal/pjsk/drawing"
+	"haruki-cloud/internal/pjsk/eventutil"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/assets"
 	"haruki-cloud/internal/pjsk/render/common"
@@ -72,50 +73,19 @@ func (c *Controller) resolveMusicMetaFilePath() string {
 	return c.snapshot.MusicMetaPath()
 }
 
+// pickCurrentOrNextEventID is the event a deck request that names none
+// uses. Deck uses eventutil.WindowRankingOpen: once an event's ranking is
+// aggregated a deck for it is no longer useful, so the next event is chosen.
 func (c *Controller) pickCurrentOrNextEventID(region renderregion.Value) int {
 	_, eventSource, ok := c.resolveEventSource(region)
 	if !ok {
 		return 0
 	}
-	now := time.Now().UnixMilli()
-	candidates := eventTimeCandidates{}
-	for _, eventInfo := range eventSource.GetEvents() {
-		candidates.add(eventInfo, now)
+	event, ok := eventutil.SelectCurrentOrNext(eventSource.GetEvents(), time.Now().UnixMilli(), eventutil.WindowRankingOpen, masterdata.EventTiming)
+	if !ok {
+		return 0
 	}
-	return candidates.preferredID()
-}
-
-type eventTimeCandidates struct {
-	current *masterdata.Event
-	next    *masterdata.Event
-	latest  *masterdata.Event
-}
-
-func (c *eventTimeCandidates) add(event *masterdata.Event, now int64) {
-	if event == nil {
-		return
-	}
-	if c.latest == nil || event.StartAt > c.latest.StartAt {
-		c.latest = event
-	}
-	if event.StartAt <= now && now <= event.AggregateAt {
-		if c.current == nil || event.StartAt > c.current.StartAt {
-			c.current = event
-		}
-		return
-	}
-	if event.StartAt > now && (c.next == nil || event.StartAt < c.next.StartAt) {
-		c.next = event
-	}
-}
-
-func (c eventTimeCandidates) preferredID() int {
-	for _, event := range []*masterdata.Event{c.current, c.next, c.latest} {
-		if event != nil {
-			return event.ID
-		}
-	}
-	return 0
+	return event.ID
 }
 
 func (c *Controller) resolveCardSource(requested renderregion.Value) (renderregion.Value, CardSource, error) {

@@ -34,14 +34,14 @@ func TestDrawingClientConstructorsAndNilBehavior(t *testing.T) {
 	if _, err := nilClient.postPrepared("/render", nil); err == nil {
 		t.Fatal("nil client post succeeded")
 	}
-	data, err := nilClient.RenderWithCache("/api/pjsk/profile", map[string]any{"id": 1}, func(any) ([]byte, error) {
+	data, err := testRenderWithCache(nilClient, "/api/pjsk/profile", map[string]any{"id": 1}, func(any) ([]byte, error) {
 		return []byte("nil-render"), nil
 	})
 	if err != nil || string(data) != "nil-render" {
 		t.Fatalf("nil client custom render = %q, %v", data, err)
 	}
 	wantErr := errors.New("prepare failed")
-	_, err = nilClient.RenderWithCacheAndPrepare("/api/pjsk/profile", map[string]any{"id": 2}, func(any) error {
+	_, err = testRenderWithCacheAndPrepare(nilClient, "/api/pjsk/profile", map[string]any{"id": 2}, func(any) error {
 		return wantErr
 	}, func(any) ([]byte, error) {
 		return nil, nil
@@ -73,67 +73,60 @@ func TestDrawingClientEndpointWrappers(t *testing.T) {
 		name string
 		call func() ([]byte, error)
 	}{
-		{"music detail", func() ([]byte, error) { return client.GenerateMusicDetail(nil) }},
-		{"music brief", func() ([]byte, error) { return client.GenerateMusicBriefList(nil) }},
-		{"music list", func() ([]byte, error) { return client.GenerateMusicList(nil, true, false) }},
-		{"music progress", func() ([]byte, error) { return client.GeneratePlayProgress(nil) }},
-		{"music rewards detail", func() ([]byte, error) { return client.GenerateDetailMusicRewards(nil) }},
-		{"music rewards basic", func() ([]byte, error) { return client.GenerateBasicMusicRewards(nil) }},
-		{"profile", func() ([]byte, error) { return client.GenerateProfile(nil) }},
-		{"custom profile", func() ([]byte, error) { return client.GenerateCustomProfileCard(nil) }},
-		{"card detail", func() ([]byte, error) { return client.GenerateCardDetail(nil) }},
-		{"card list", func() ([]byte, error) { return client.GenerateCardList(nil) }},
-		{"card box", func() ([]byte, error) { return client.GenerateCardBox(nil) }},
-		{"costume list", func() ([]byte, error) { return client.GenerateCostumeList(nil) }},
-		{"costume detail", func() ([]byte, error) { return client.GenerateCostumeDetail(nil) }},
-		{"costume prepared", func() ([]byte, error) {
-			return client.GenerateCostumeDetailWithPrepare(map[string]any{"variant": 1}, nil, func(any) error { return nil })
-		}},
+		{"music detail", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateMusicDetailImage(nil)) }},
+		{"music brief", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateMusicBriefListImage(nil)) }},
+		{"music list", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateMusicListImage(nil, true, false)) }},
+		{"music progress", func() ([]byte, error) { return testutil.ImageBytes(client.GeneratePlayProgressImage(nil)) }},
+		{"music rewards detail", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateDetailMusicRewardsImage(nil)) }},
+		{"profile", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateProfileImage(nil)) }},
+		{"custom profile", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateCustomProfileCardImage(nil)) }},
+		{"card detail", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateCardDetailImage(nil)) }},
+		{"card list", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateCardListImage(nil)) }},
+		{"card box", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateCardBoxImage(nil)) }},
 		{"costume context prepared", func() ([]byte, error) {
-			return client.GenerateCostumeDetailWithContextPrepare(map[string]any{"variant": 2}, nil, func(context.Context, any) error { return nil })
+			return testutil.ImageBytes(client.GenerateCostumeDetailWithContextPrepareImage(map[string]any{"variant": 2}, nil, func(context.Context, any) error { return nil }))
 		}},
-		{"deck", func() ([]byte, error) { return client.GenerateDeckRecommendation(nil) }},
-		{"challenge", func() ([]byte, error) { return client.GenerateChallengeLiveDetails(nil) }},
-		{"power bonus", func() ([]byte, error) { return client.GeneratePowerBonusDetail(nil) }},
-		{"area item", func() ([]byte, error) { return client.GenerateAreaItemUpgradeMaterials(nil) }},
-		{"bonds", func() ([]byte, error) { return client.GenerateBonds(nil) }},
-		{"leader count", func() ([]byte, error) { return client.GenerateLeaderCount(nil) }},
-		{"mission overview", func() ([]byte, error) { return client.GenerateCharacterMissionOverview(nil) }},
-		{"mission all", func() ([]byte, error) { return client.GenerateCharacterMissionAll(nil) }},
-		{"inventory", func() ([]byte, error) { return client.GenerateInventoryList(nil) }},
-		{"event detail", func() ([]byte, error) { return client.GenerateEventDetail(nil) }},
-		{"event record", func() ([]byte, error) { return client.GenerateEventRecord(nil) }},
-		{"event list", func() ([]byte, error) { return client.GenerateEventList(nil) }},
-		{"event planner", func() ([]byte, error) { return client.GenerateEventPlanner(nil) }},
-		{"vlive", func() ([]byte, error) { return client.GenerateVLiveList(nil) }},
-		{"gacha list", func() ([]byte, error) { return client.GenerateGachaList(nil) }},
-		{"gacha detail", func() ([]byte, error) { return client.GenerateGachaDetail(nil) }},
-		{"honor", func() ([]byte, error) { return client.GenerateHonor(nil) }},
-		{"birthday", func() ([]byte, error) { return client.GenerateCharacterBirthday(nil) }},
-		{"alias", func() ([]byte, error) { return client.GenerateAliasList(nil) }},
-		{"help", func() ([]byte, error) { return client.GenerateCommandHelp(nil) }},
-		{"mysekai resource", func() ([]byte, error) { return client.GenerateMysekaiResource(nil) }},
-		{"mysekai map", func() ([]byte, error) { return client.GenerateMysekaiMap(nil) }},
-		{"fixture list", func() ([]byte, error) { return client.GenerateMysekaiFixtureList(nil) }},
-		{"fixture detail", func() ([]byte, error) { return client.GenerateMysekaiFixtureDetail(nil) }},
-		{"door upgrade", func() ([]byte, error) { return client.GenerateMysekaiDoorUpgrade(nil) }},
-		{"music record", func() ([]byte, error) { return client.GenerateMysekaiMusicRecord(nil) }},
-		{"talk list", func() ([]byte, error) { return client.GenerateMysekaiTalkList(nil) }},
-		{"housing", func() ([]byte, error) { return client.GenerateMysekaiHousingCompetition(nil) }},
-		{"score control", func() ([]byte, error) { return client.GenerateScoreControl(nil) }},
-		{"custom room", func() ([]byte, error) { return client.GenerateCustomRoomScore(nil) }},
-		{"music meta", func() ([]byte, error) { return client.GenerateMusicMeta(nil) }},
-		{"music board", func() ([]byte, error) { return client.GenerateMusicBoard(nil) }},
-		{"stamp", func() ([]byte, error) { return client.GenerateStampList(nil) }},
-		{"chart", func() ([]byte, error) { return client.GenerateMusicChart(nil) }},
-		{"sk line", func() ([]byte, error) { return client.GenerateSKLine(nil, true) }},
-		{"sk query", func() ([]byte, error) { return client.GenerateSKQuery(nil) }},
-		{"sk room", func() ([]byte, error) { return client.GenerateSKCheckRoom(nil) }},
-		{"sk csb", func() ([]byte, error) { return client.GenerateSKCSB(nil) }},
-		{"sk speed", func() ([]byte, error) { return client.GenerateSKSpeed(nil) }},
-		{"sk player trace", func() ([]byte, error) { return client.GenerateSKPlayerTrace(nil) }},
-		{"sk rank trace", func() ([]byte, error) { return client.GenerateSKRankTrace(nil) }},
-		{"sk winrate", func() ([]byte, error) { return client.GenerateSKWinRate(nil) }},
+		{"deck", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateDeckRecommendationImage(nil)) }},
+		{"challenge", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateChallengeLiveDetailsImage(nil)) }},
+		{"power bonus", func() ([]byte, error) { return testutil.ImageBytes(client.GeneratePowerBonusDetailImage(nil)) }},
+		{"area item", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateAreaItemUpgradeMaterialsImage(nil)) }},
+		{"bonds", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateBondsImage(nil)) }},
+		{"leader count", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateLeaderCountImage(nil)) }},
+		{"mission overview", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateCharacterMissionOverviewImage(nil)) }},
+		{"mission all", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateCharacterMissionAllImage(nil)) }},
+		{"inventory", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateInventoryListImage(nil)) }},
+		{"event detail", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateEventDetailImage(nil)) }},
+		{"event record", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateEventRecordImage(nil)) }},
+		{"event list", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateEventListImage(nil)) }},
+		{"event planner", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateEventPlannerImage(nil)) }},
+		{"vlive", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateVLiveListImage(nil)) }},
+		{"gacha list", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateGachaListImage(nil)) }},
+		{"gacha detail", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateGachaDetailImage(nil)) }},
+		{"birthday", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateCharacterBirthdayImage(nil)) }},
+		{"alias", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateAliasListImage(nil)) }},
+		{"help", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateCommandHelpImage(nil)) }},
+		{"mysekai resource", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateMysekaiResourceImage(nil)) }},
+		{"mysekai map", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateMysekaiMapImage(nil)) }},
+		{"fixture list", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateMysekaiFixtureListImage(nil)) }},
+		{"fixture detail", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateMysekaiFixtureDetailImage(nil)) }},
+		{"door upgrade", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateMysekaiDoorUpgradeImage(nil)) }},
+		{"music record", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateMysekaiMusicRecordImage(nil)) }},
+		{"talk list", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateMysekaiTalkListImage(nil)) }},
+		{"housing", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateMysekaiHousingCompetitionImage(nil)) }},
+		{"score control", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateScoreControlImage(nil)) }},
+		{"custom room", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateCustomRoomScoreImage(nil)) }},
+		{"music meta", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateMusicMetaImage(nil)) }},
+		{"music board", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateMusicBoardImage(nil)) }},
+		{"stamp", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateStampListImage(nil)) }},
+		{"chart", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateMusicChartImage(nil)) }},
+		{"sk line", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateSKLineImage(nil, true)) }},
+		{"sk query", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateSKQueryImage(nil)) }},
+		{"sk room", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateSKCheckRoomImage(nil)) }},
+		{"sk csb", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateSKCSBImage(nil)) }},
+		{"sk speed", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateSKSpeedImage(nil)) }},
+		{"sk player trace", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateSKPlayerTraceImage(nil)) }},
+		{"sk rank trace", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateSKRankTraceImage(nil)) }},
+		{"sk winrate", func() ([]byte, error) { return testutil.ImageBytes(client.GenerateSKWinRateImage(nil)) }},
 	}
 	for _, item := range calls {
 		t.Run(item.name, func(t *testing.T) {
@@ -195,4 +188,36 @@ func TestDrawingResponseClassificationHelpers(t *testing.T) {
 			t.Fatalf("drawingResponseErrorCode(%s) = %q, want %q", body, got, want)
 		}
 	}
+}
+
+// testRenderWithCache drives the shared render pipeline (cache, version
+// directive, permit) with a custom render function and resolves the bytes.
+func testRenderWithCache(c *HarukiDrawingClient, endpoint string, request any, render func(any) ([]byte, error)) ([]byte, error) {
+	return testRenderPipeline(c, endpoint, request, request, nil, render, true)
+}
+
+func testRenderWithCacheAndPrepare(c *HarukiDrawingClient, endpoint string, request any, prepare func(any) error, render func(any) ([]byte, error)) ([]byte, error) {
+	return testRenderPipeline(c, endpoint, request, request, prepare, render, true)
+}
+
+func testRenderWithCacheRequestAndPrepare(c *HarukiDrawingClient, endpoint string, cacheRequest any, renderRequest any, prepare func(any) error, render func(any) ([]byte, error)) ([]byte, error) {
+	return testRenderPipeline(c, endpoint, cacheRequest, renderRequest, prepare, render, false)
+}
+
+func testRenderPipeline(c *HarukiDrawingClient, endpoint string, cacheRequest any, renderRequest any, prepare func(any) error, render func(any) ([]byte, error), sameRequest bool) ([]byte, error) {
+	var prepareHook func(context.Context, any) error
+	if prepare != nil {
+		prepareHook = func(_ context.Context, prepared any) error { return prepare(prepared) }
+	}
+	image, err := c.renderImageWithCacheRequestAndPrepare(endpoint, cacheRequest, renderRequest, prepareHook, func(_ context.Context, prepared any) ([]byte, error) {
+		return render(prepared)
+	}, sameRequest)
+	if err != nil {
+		return nil, err
+	}
+	var ctx context.Context
+	if c != nil {
+		ctx = c.requestCtx
+	}
+	return image.Bytes(ctx)
 }

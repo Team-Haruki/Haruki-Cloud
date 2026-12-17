@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -281,7 +282,7 @@ func (p *localCardProvider) matchesCardFilter(ctx context.Context, filter *CardF
 	if filter.Attr != "" && card.Attr != filter.Attr {
 		return false
 	}
-	if len(filter.SkillIDs) > 0 && !containsInt(filter.SkillIDs, card.SkillID) {
+	if len(filter.SkillIDs) > 0 && !slices.Contains(filter.SkillIDs, card.SkillID) {
 		return false
 	}
 	if !cardMatchesReleaseYear(card, filter.Year) {
@@ -319,15 +320,6 @@ func (p *localCardProvider) matchesCardSkillType(ctx context.Context, skillType 
 	}
 	skill, err := p.skills.GetByID(ctx, skillID)
 	return err == nil && skill != nil && cardSkillTypesMatch(skillType, skill.DescriptionSpriteName)
-}
-
-func containsInt(values []int, target int) bool {
-	for _, value := range values {
-		if value == target {
-			return true
-		}
-	}
-	return false
 }
 
 func (p *localCardProvider) matchesUnitFilter(ctx context.Context, filter *CardFilter, card *masterdata.Card) bool {

@@ -1,5 +1,7 @@
 # Haruki-Cloud Docker Compose
 # Copy .env.example to .env and fill in your values before running.
+# POSTGRES_PASSWORD, every {DB}_DB_PASSWORD and REDIS_PASSWORD are required:
+# compose refuses to start without them (there are no default passwords).
 #
 # DSNs for each database are composed from per-DB variables:
 #   PG_HOST, PG_PORT, PG_SSLMODE  (shared)
@@ -24,31 +26,31 @@ services:
       - haruki-net
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme_superuser}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: postgres
       PGDATA: /var/lib/postgresql/18/docker
       # Per-DB vars forwarded to the init script
       PJSK_DB_NAME: ${PJSK_DB_NAME:-haruki_pjsk}
       PJSK_DB_USER: ${PJSK_DB_USER:-haruki_pjsk}
-      PJSK_DB_PASSWORD: ${PJSK_DB_PASSWORD:-changeme}
+      PJSK_DB_PASSWORD: ${PJSK_DB_PASSWORD:?set PJSK_DB_PASSWORD in .env}
       SEKAI_DB_NAME: ${SEKAI_DB_NAME:-haruki_sekai}
       SEKAI_DB_USER: ${SEKAI_DB_USER:-haruki_sekai}
-      SEKAI_DB_PASSWORD: ${SEKAI_DB_PASSWORD:-changeme}
+      SEKAI_DB_PASSWORD: ${SEKAI_DB_PASSWORD:?set SEKAI_DB_PASSWORD in .env}
       CHUNITHM_DB_NAME: ${CHUNITHM_DB_NAME:-haruki_chunithm}
       CHUNITHM_DB_USER: ${CHUNITHM_DB_USER:-haruki_chunithm}
-      CHUNITHM_DB_PASSWORD: ${CHUNITHM_DB_PASSWORD:-changeme}
+      CHUNITHM_DB_PASSWORD: ${CHUNITHM_DB_PASSWORD:?set CHUNITHM_DB_PASSWORD in .env}
       USERS_DB_NAME: ${USERS_DB_NAME:-haruki_users}
       USERS_DB_USER: ${USERS_DB_USER:-haruki_users}
-      USERS_DB_PASSWORD: ${USERS_DB_PASSWORD:-changeme}
+      USERS_DB_PASSWORD: ${USERS_DB_PASSWORD:?set USERS_DB_PASSWORD in .env}
       BOT_DB_NAME: ${BOT_DB_NAME:-haruki_bot}
       BOT_DB_USER: ${BOT_DB_USER:-haruki_bot}
-      BOT_DB_PASSWORD: ${BOT_DB_PASSWORD:-changeme}
+      BOT_DB_PASSWORD: ${BOT_DB_PASSWORD:?set BOT_DB_PASSWORD in .env}
       CENSOR_DB_NAME: ${CENSOR_DB_NAME:-haruki_censor}
       CENSOR_DB_USER: ${CENSOR_DB_USER:-haruki_censor}
-      CENSOR_DB_PASSWORD: ${CENSOR_DB_PASSWORD:-changeme}
+      CENSOR_DB_PASSWORD: ${CENSOR_DB_PASSWORD:?set CENSOR_DB_PASSWORD in .env}
       IMAGECACHE_DB_NAME: ${IMAGECACHE_DB_NAME:-haruki_imagecache}
       IMAGECACHE_DB_USER: ${IMAGECACHE_DB_USER:-haruki_imagecache}
-      IMAGECACHE_DB_PASSWORD: ${IMAGECACHE_DB_PASSWORD:-changeme}
+      IMAGECACHE_DB_PASSWORD: ${IMAGECACHE_DB_PASSWORD:?set IMAGECACHE_DB_PASSWORD in .env}
     volumes:
       - haruki-pgdata:/var/lib/postgresql/18/docker
       - ./Data/postgres/init:/docker-entrypoint-initdb.d:ro
@@ -65,10 +67,13 @@ services:
     restart: unless-stopped
     networks:
       - haruki-net
-    command: >-
-      sh -c "if [ -n \"$$REDIS_PASSWORD\" ]; then redis-server --requirepass \"$$REDIS_PASSWORD\"; else redis-server; fi"
+    # Redis always requires a password. It reaches the server through the
+    # container environment; docker-entrypoint.sh drops to the redis user.
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+    command: ["sh", "-c", "exec docker-entrypoint.sh redis-server --requirepass \"$$REDIS_PASSWORD\""]
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
       interval: 5s
       timeout: 3s
       retries: 5
@@ -97,10 +102,14 @@ services:
       - "${HARUKI_BACKEND_PORT:-6666}:${HARUKI_BACKEND_PORT:-6666}"
     volumes:
       - ./haruki-cloud.yaml:/app/haruki-cloud.yaml:ro
+    # .env also passes through every HARUKI_* setting not listed below. It
+    # holds the postgres superuser password too, which this container must
+    # never see: the explicit empty value below overrides it.
     env_file:
       - path: .env
         required: false
     environment:
+      POSTGRES_PASSWORD: ""
       # ── Profile ──────────────────────────────────────────────────────────
       HARUKI_PROFILE: ${HARUKI_PROFILE:-production}
       HARUKI_NODE_NAME: ${HARUKI_NODE_NAME:-}
@@ -123,7 +132,7 @@ services:
       # ── Redis ─────────────────────────────────────────────────────────────
       HARUKI_REDIS_HOST: ${REDIS_HOST:-redis}
       HARUKI_REDIS_PORT: ${REDIS_PORT:-6379}
-      HARUKI_REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      HARUKI_REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
 
       # ── Module toggles ────────────────────────────────────────────────────
       HARUKI_PJSK_ENABLED: ${HARUKI_PJSK_ENABLED:-true}
@@ -142,11 +151,11 @@ services:
       # ── Database DSNs (composed from per-DB component vars) ───────────────
       HARUKI_PJSK_DB_URL: >-
         host=${PG_HOST:-postgres} port=${PG_PORT:-5432}
-        user=${PJSK_DB_USER:-haruki_pjsk} password=${PJSK_DB_PASSWORD:-changeme}
+        user=${PJSK_DB_USER:-haruki_pjsk} password=${PJSK_DB_PASSWORD:?set PJSK_DB_PASSWORD in .env}
         dbname=${PJSK_DB_NAME:-haruki_pjsk} sslmode=${PG_SSLMODE:-disable}
       HARUKI_SEKAI_DB_URL: >-
         host=${PG_HOST:-postgres} port=${PG_PORT:-5432}
-        user=${SEKAI_DB_USER:-haruki_sekai} password=${SEKAI_DB_PASSWORD:-changeme}
+        user=${SEKAI_DB_USER:-haruki_sekai} password=${SEKAI_DB_PASSWORD:?set SEKAI_DB_PASSWORD in .env}
         dbname=${SEKAI_DB_NAME:-haruki_sekai} sslmode=${PG_SSLMODE:-disable}
       HARUKI_SEKAI_DB_SYNC_ENABLED: ${HARUKI_SEKAI_DB_SYNC_ENABLED:-false}
       HARUKI_SEKAI_DB_SYNC_SOURCE_DB_TYPE: ${HARUKI_SEKAI_DB_SYNC_SOURCE_DB_TYPE:-postgres}
@@ -159,27 +168,27 @@ services:
       HARUKI_SEKAI_DB_SYNC_PG_RESTORE_PATH: ${HARUKI_SEKAI_DB_SYNC_PG_RESTORE_PATH:-pg_restore}
       HARUKI_CHUNITHM_MUSIC_DB_URL: >-
         host=${PG_HOST:-postgres} port=${PG_PORT:-5432}
-        user=${CHUNITHM_DB_USER:-haruki_chunithm} password=${CHUNITHM_DB_PASSWORD:-changeme}
+        user=${CHUNITHM_DB_USER:-haruki_chunithm} password=${CHUNITHM_DB_PASSWORD:?set CHUNITHM_DB_PASSWORD in .env}
         dbname=${CHUNITHM_DB_NAME:-haruki_chunithm} sslmode=${PG_SSLMODE:-disable}
       HARUKI_CHUNITHM_BINDING_DB_URL: >-
         host=${PG_HOST:-postgres} port=${PG_PORT:-5432}
-        user=${CHUNITHM_DB_USER:-haruki_chunithm} password=${CHUNITHM_DB_PASSWORD:-changeme}
+        user=${CHUNITHM_DB_USER:-haruki_chunithm} password=${CHUNITHM_DB_PASSWORD:?set CHUNITHM_DB_PASSWORD in .env}
         dbname=${CHUNITHM_DB_NAME:-haruki_chunithm} sslmode=${PG_SSLMODE:-disable}
       HARUKI_USERS_DB_URL: >-
         host=${PG_HOST:-postgres} port=${PG_PORT:-5432}
-        user=${USERS_DB_USER:-haruki_users} password=${USERS_DB_PASSWORD:-changeme}
+        user=${USERS_DB_USER:-haruki_users} password=${USERS_DB_PASSWORD:?set USERS_DB_PASSWORD in .env}
         dbname=${USERS_DB_NAME:-haruki_users} sslmode=${PG_SSLMODE:-disable}
       HARUKI_BOT_DB_URL: >-
         host=${PG_HOST:-postgres} port=${PG_PORT:-5432}
-        user=${BOT_DB_USER:-haruki_bot} password=${BOT_DB_PASSWORD:-changeme}
+        user=${BOT_DB_USER:-haruki_bot} password=${BOT_DB_PASSWORD:?set BOT_DB_PASSWORD in .env}
         dbname=${BOT_DB_NAME:-haruki_bot} sslmode=${PG_SSLMODE:-disable}
       HARUKI_CENSOR_DB_URL: >-
         host=${PG_HOST:-postgres} port=${PG_PORT:-5432}
-        user=${CENSOR_DB_USER:-haruki_censor} password=${CENSOR_DB_PASSWORD:-changeme}
+        user=${CENSOR_DB_USER:-haruki_censor} password=${CENSOR_DB_PASSWORD:?set CENSOR_DB_PASSWORD in .env}
         dbname=${CENSOR_DB_NAME:-haruki_censor} sslmode=${PG_SSLMODE:-disable}
       HARUKI_PJSK_RENDER_IMAGE_CACHE_PG_URL: >-
         host=${PG_HOST:-postgres} port=${PG_PORT:-5432}
-        user=${IMAGECACHE_DB_USER:-haruki_imagecache} password=${IMAGECACHE_DB_PASSWORD:-changeme}
+        user=${IMAGECACHE_DB_USER:-haruki_imagecache} password=${IMAGECACHE_DB_PASSWORD:?set IMAGECACHE_DB_PASSWORD in .env}
         dbname=${IMAGECACHE_DB_NAME:-haruki_imagecache} sslmode=${PG_SSLMODE:-disable}
 
       # ── Bot secrets ───────────────────────────────────────────────────────
@@ -225,7 +234,7 @@ services:
       HARUKI_PJSK_RENDER_MUSIC_META_SOURCE: ${HARUKI_PJSK_RENDER_MUSIC_META_SOURCE:-}
       HARUKI_PJSK_RENDER_MUSIC_META_BASE_URL: ${HARUKI_PJSK_RENDER_MUSIC_META_BASE_URL:-}
       HARUKI_PJSK_RENDER_DECK_RECOMMEND_REGISTRY_URL: ${HARUKI_PJSK_RENDER_DECK_RECOMMEND_REGISTRY_URL:-}
-      HARUKI_PJSK_RENDER_SK_FORECAST_LOCAL_BASE_URL: ${HARUKI_PJSK_RENDER_SK_FORECAST_LOCAL_BASE_URL:-http://100.109.13.111:18746}
+      HARUKI_PJSK_RENDER_SK_FORECAST_LOCAL_BASE_URL: ${HARUKI_PJSK_RENDER_SK_FORECAST_LOCAL_BASE_URL:-}
       HARUKI_PJSK_RENDER_3D_PREVIEW_ENABLED: ${HARUKI_PJSK_RENDER_3D_PREVIEW_ENABLED:-false}
       HARUKI_PJSK_RENDER_3D_PREVIEW_ENGINE_BASE_URL: ${HARUKI_PJSK_RENDER_3D_PREVIEW_ENGINE_BASE_URL:-http://haruki-3d-engine:8080}
       HARUKI_PJSK_RENDER_3D_PREVIEW_ENGINE_BASE_URLS: ${HARUKI_PJSK_RENDER_3D_PREVIEW_ENGINE_BASE_URLS:-}
@@ -373,10 +382,14 @@ services:
       - haruki-net
     volumes:
       - ./haruki-cloud.yaml:/app/haruki-cloud.yaml:ro
+    # .env also passes through every HARUKI_* setting not listed below. It
+    # holds the postgres superuser password too, which this container must
+    # never see: the explicit empty value below overrides it.
     env_file:
       - path: .env
         required: false
     environment:
+      POSTGRES_PASSWORD: ""
       HARUKI_PROFILE: ${HARUKI_PROFILE:-production}
       HARUKI_NODE_NAME: ${HARUKI_NODE_NAME:-}
       HARUKI_NODE_READ_ONLY: ${HARUKI_NODE_READ_ONLY:-false}
@@ -385,7 +398,7 @@ services:
       HARUKI_PJSK_DB_TYPE: postgres
       HARUKI_PJSK_DB_URL: >-
         host=${PG_HOST:-postgres} port=${PG_PORT:-5432}
-        user=${PJSK_DB_USER:-haruki_pjsk} password=${PJSK_DB_PASSWORD:-changeme}
+        user=${PJSK_DB_USER:-haruki_pjsk} password=${PJSK_DB_PASSWORD:?set PJSK_DB_PASSWORD in .env}
         dbname=${PJSK_DB_NAME:-haruki_pjsk} sslmode=${PG_SSLMODE:-disable}
       # The close route accepts the shared internal token the API role sends.
       HARUKI_BOT_INTERNAL_API_TOKEN: ${HARUKI_BOT_INTERNAL_API_TOKEN:-}

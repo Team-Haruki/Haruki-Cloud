@@ -8,6 +8,7 @@ import (
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	renderassets "haruki-cloud/internal/pjsk/render/assets"
+	renderevent "haruki-cloud/internal/pjsk/render/event"
 	regionsource "haruki-cloud/internal/pjsk/render/source"
 	"haruki-cloud/utils/usererror"
 )
@@ -78,7 +79,7 @@ func (c *Controller) WithContext(ctx context.Context) *Controller {
 		return nil
 	}
 	if ctx == nil {
-		ctx = context.TODO()
+		ctx = context.Background()
 	}
 	clone := *c
 	clone.requestCtx = ctx
@@ -93,24 +94,18 @@ func (c *Controller) WithContext(ctx context.Context) *Controller {
 			clone.tracker = contextual.WithContext(ctx)
 		}
 	}
-	if c.events != nil {
-		clone.events = regionsource.NewRegistry[EventSource](c.events.ResolveRegion(renderregion.Unknown))
-		for _, source := range c.events.OrderedSources() {
-			if contextual, ok := any(source).(contextualEventSource); ok {
-				clone.events.RegisterSource(contextual.WithContext(ctx))
-				continue
-			}
-			clone.events.RegisterSource(source)
-		}
-	}
+	clone.events = regionsource.BindContextAs[EventSource, renderevent.DataSource](c.events, ctx)
 	return &clone
 }
 
+// contextOrBackground returns the request context WithContext bound. A
+// controller that was never bound is serving work outside a request
+// (startup, warmups, tests), which runs detached.
 func (c *Controller) contextOrBackground() context.Context {
 	if c != nil && c.requestCtx != nil {
 		return c.requestCtx
 	}
-	return context.TODO()
+	return context.Background()
 }
 
 func (c *Controller) SetForecastProvider(provider ForecastProvider) {
@@ -130,14 +125,6 @@ func (c *Controller) BuildLineRequest(req LineRequest) (*LineRequest, error) {
 		return nil, usererror.Misuse(i18n.M("sk.target_required"))
 	}
 	return &req, nil
-}
-
-func (c *Controller) RenderLine(req LineRequest) ([]byte, error) {
-	image, err := c.RenderLineImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.contextOrBackground())
 }
 
 func (c *Controller) RenderLineImage(req LineRequest) (drawing.ImageResult, error) {

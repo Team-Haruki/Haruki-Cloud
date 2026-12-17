@@ -209,12 +209,6 @@ func TestResolveDeckRenderProfileSnapshotAndPublicReturnsSelectedPublicProfile(t
 }
 
 func TestExecuteDeckMySekaiAllowsCNRegion(t *testing.T) {
-	original := harukiConfig.Cfg.PJSK.AllowCNMySekai
-	harukiConfig.Cfg.PJSK.AllowCNMySekai = nil
-	t.Cleanup(func() {
-		harukiConfig.Cfg.PJSK.AllowCNMySekai = original
-	})
-
 	params, err := json.Marshal(struct {
 		Deck  map[string]any `json:"deck"`
 		Query map[string]any `json:"query"`
@@ -544,8 +538,9 @@ func TestExecuteDeckUsesSelectedBindingRegionBeforeResolvingCurrentEvent(t *test
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
-		Sekai:    sekaiClient,
-		Bindings: service,
+		Sekai:     sekaiClient,
+		Providers: sekaiTestProviders(sekaiClient),
+		Bindings:  service,
 		Snapshots: &runtimeSnapshotProviderStub{
 			snapshot: &runtimeSnapshotStub{
 				raw:      raw,
@@ -690,6 +685,16 @@ func newHandlerTestDeckController(t *testing.T) *renderdeck.Controller {
 
 func newHandlerTestDeckControllerForRegion(t *testing.T, region renderregion.Value, eventID int, eventName string) *renderdeck.Controller {
 	t.Helper()
+	return newHandlerTestDeckControllerWithDrawing(t, region, map[int]*masterdata.Event{
+		eventID: {ID: eventID, Name: eventName, AssetBundleName: "deck_event_banner"},
+	}, nil)
+}
+
+// newHandlerTestDeckControllerWithDrawing builds the handler test deck
+// controller over the given deck events; a non-nil drawingHandler replaces
+// the stub Drawing server so a test can inspect request bodies.
+func newHandlerTestDeckControllerWithDrawing(t *testing.T, region renderregion.Value, events map[int]*masterdata.Event, drawingHandler http.HandlerFunc) *renderdeck.Controller {
+	t.Helper()
 
 	recommendServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer r.Body.Close()
@@ -737,13 +742,19 @@ func newHandlerTestDeckControllerForRegion(t *testing.T, region renderregion.Val
 	}))
 	t.Cleanup(recommendServer.Close)
 
-	drawingServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/pjsk/deck/recommend" {
-			http.NotFound(w, r)
-			return
+	if drawingHandler == nil {
+		drawingHandler = func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/api/pjsk/deck/recommend":
+				_, _ = w.Write([]byte("deck-render"))
+			case "/api/pjsk/event/planner":
+				_, _ = w.Write([]byte("planner-render"))
+			default:
+				http.NotFound(w, r)
+			}
 		}
-		_, _ = w.Write([]byte("deck-render"))
-	}))
+	}
+	drawingServer := httptest.NewServer(drawingHandler)
 	t.Cleanup(drawingServer.Close)
 
 	masterdataRoot := t.TempDir()
@@ -766,9 +777,7 @@ func newHandlerTestDeckControllerForRegion(t *testing.T, region renderregion.Val
 		},
 		&handlerDeckEventSource{
 			region: region,
-			events: map[int]*masterdata.Event{
-				eventID: {ID: eventID, Name: eventName, AssetBundleName: "deck_event_banner"},
-			},
+			events: events,
 		},
 		drawing.NewHarukiDrawingClient(drawingServer.URL),
 		renderassets.NewAssetHelper(assetRoot, nil),
@@ -805,9 +814,7 @@ func newHandlerTestDeckControllerForRegion(t *testing.T, region renderregion.Val
 		})
 		deckController.RegisterEventSource(&handlerDeckEventSource{
 			region: renderregion.JP,
-			events: map[int]*masterdata.Event{
-				eventID: {ID: eventID, Name: eventName, AssetBundleName: "deck_event_banner"},
-			},
+			events: events,
 		})
 		deckController.RegisterMusicSource(&handlerDeckMusicSource{
 			region: renderregion.JP,

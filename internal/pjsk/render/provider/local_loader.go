@@ -1,24 +1,35 @@
 package provider
 
 import (
+	"errors"
 	"fmt"
 	json "haruki-cloud/internal/jsonutil"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 
 	"haruki-cloud/internal/pjsk/render/masterdata"
+
+	"golang.org/x/sync/singleflight"
 )
 
 // ---------------------------------------------------------------------------
 // localStore – cached file reader
 // ---------------------------------------------------------------------------
 
+// localStore caches the raw bytes of masterdata files. A cold file is read
+// by one shared flight per name and generation, without holding the cache
+// lock, so a large file being read does not block reads of other files; a
+// reset (ResetCache) starts a new generation and discards any read that
+// started before it.
 type localStore struct {
-	dirs  []string
-	mu    sync.RWMutex
-	cache map[string][]byte
+	dirs       []string
+	mu         sync.RWMutex
+	cache      map[string][]byte
+	generation uint64
+	reads      singleflight.Group
 }
 
 func newLocalStore(dirs ...string) *localStore {
@@ -53,29 +64,50 @@ func (s *localStore) readFile(filename string) ([]byte, error) {
 	}
 	filename = filepath.Clean(filename)
 
-	s.mu.RLock()
-	if data, ok := s.cache[filename]; ok {
+	for {
+		s.mu.RLock()
+		data, ok := s.cache[filename]
+		generation := s.generation
 		s.mu.RUnlock()
-		return data, nil
-	}
-	s.mu.RUnlock()
+		if ok {
+			return data, nil
+		}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if data, ok := s.cache[filename]; ok {
-		return data, nil
-	}
-
-	var (
-		data    []byte
-		err     error
-		readErr error
-	)
-	for _, dir := range s.dirs {
-		data, err = os.ReadFile(filepath.Join(dir, filename))
-		if err == nil {
+		key := strconv.FormatUint(generation, 10) + "\x00" + filename
+		value, err, _ := s.reads.Do(key, func() (any, error) {
+			data, err := s.readFromDirs(filename)
+			if err != nil {
+				return nil, err
+			}
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if s.generation != generation {
+				return nil, errCacheFillStale
+			}
+			if cached, ok := s.cache[filename]; ok {
+				return cached, nil
+			}
 			s.cache[filename] = data
+			return data, nil
+		})
+		if errors.Is(err, errCacheFillStale) {
+			// A reset replaced the files while they were read.
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		return value.([]byte), nil
+	}
+}
+
+// readFromDirs reads filename from the first configured directory that has
+// it, without touching the cache.
+func (s *localStore) readFromDirs(filename string) ([]byte, error) {
+	var readErr error
+	for _, dir := range s.dirs {
+		data, err := os.ReadFile(filepath.Join(dir, filename))
+		if err == nil {
 			return data, nil
 		}
 		if readErr == nil {
@@ -158,6 +190,7 @@ type localEventJSON struct {
 	AssetBundleName          string          `json:"assetbundleName"`
 	StartAt                  int64           `json:"startAt"`
 	AggregateAt              int64           `json:"aggregateAt"`
+	RankingAnnounceAt        int64           `json:"rankingAnnounceAt"`
 	ClosedAt                 int64           `json:"closedAt"`
 	VirtualLiveID            int             `json:"virtualLiveId"`
 	EventRankingRewardRanges json.RawMessage `json:"eventRankingRewardRanges"`

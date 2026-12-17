@@ -16,7 +16,6 @@ import (
 // Card handlers defer filter parsing until rendering. Merely dispatching an
 // example therefore cannot detect invalid filters or missing required ones.
 func TestHelpCardExamplesReachFilterParser(t *testing.T) {
-	EnsureCommandHandlersRegistered()
 	for _, key := range []string{"card_detail", "card_list", "card_box", "card_image"} {
 		for _, example := range helpDocExamples(helpDocMarkdown(t, key)) {
 			t.Run(example, func(t *testing.T) {
@@ -42,7 +41,7 @@ func validateHelpCardQuery(request *CommandRequest) error {
 	if request.Mode == cardBoxCommand && strings.TrimSpace(query.Query) == "" {
 		return nil
 	}
-	parser := card.NewParser(common.DefaultNicknames)
+	parser := card.NewParser(common.DefaultNicknames())
 	if query.StrictFilterOnly {
 		_, err := parser.ParseStrictFilter(query.Query)
 		return err
@@ -52,7 +51,6 @@ func validateHelpCardQuery(request *CommandRequest) error {
 }
 
 func TestHelpCardValidationRejectsPreviouslyMisleadingExamples(t *testing.T) {
-	EnsureCommandHandlersRegistered()
 	for _, example := range []string{"/cards", "/卡面 miku 特训前"} {
 		request, err := dispatchForTest(context.Background(), helpExampleEvent(example))
 		if err != nil {
@@ -65,7 +63,6 @@ func TestHelpCardValidationRejectsPreviouslyMisleadingExamples(t *testing.T) {
 }
 
 func TestHelpPlannerMultipleSongExampleKeepsSeparateSongs(t *testing.T) {
-	EnsureCommandHandlersRegistered()
 	found := false
 	for _, example := range helpDocExamples(helpDocMarkdown(t, "event_planner")) {
 		request, err := dispatchForTest(context.Background(), helpExampleEvent(example))
@@ -80,7 +77,7 @@ func TestHelpPlannerMultipleSongExampleKeepsSeparateSongs(t *testing.T) {
 			continue
 		}
 		found = true
-		songs := eventPlannerSongsForRequest(params, buildEventPlannerBaseDeckQuery("jp", params.Deck))
+		songs := params.Songs
 		if params.TargetPoint != 10000000 || params.CurrentPoint != 1200000 || len(songs) != 2 {
 			t.Fatalf("example %q: target=%d current=%d songs=%+v", example, params.TargetPoint, params.CurrentPoint, songs)
 		}
@@ -94,7 +91,6 @@ func TestHelpPlannerMultipleSongExampleKeepsSeparateSongs(t *testing.T) {
 }
 
 func TestHelpMusicBoardExamplePreservesCalculationInputs(t *testing.T) {
-	EnsureCommandHandlersRegistered()
 	found := false
 	for _, example := range helpDocExamples(helpDocMarkdown(t, "score_music-board")) {
 		if !strings.Contains(example, "实效230") {
@@ -119,7 +115,6 @@ func TestHelpMusicBoardExamplePreservesCalculationInputs(t *testing.T) {
 }
 
 func TestHelpCommonFlagsAndExternalMonitorRegion(t *testing.T) {
-	EnsureCommandHandlersRegistered()
 	general, err := commandHelpMarkdown(&CommandRequest{CommandPath: "music"})
 	if err != nil {
 		t.Fatal(err)

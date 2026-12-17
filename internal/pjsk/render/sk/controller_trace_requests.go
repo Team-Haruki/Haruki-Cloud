@@ -7,6 +7,7 @@ import (
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
+	"haruki-cloud/internal/pjsk/render/common"
 )
 
 func (c *Controller) BuildPlayerTraceRequest(req drawing.PlayerTraceRequest) (*drawing.PlayerTraceRequest, error) {
@@ -16,25 +17,11 @@ func (c *Controller) BuildPlayerTraceRequest(req drawing.PlayerTraceRequest) (*d
 	return &req, nil
 }
 
-func (c *Controller) RenderPlayerTrace(req drawing.PlayerTraceRequest) ([]byte, error) {
-	image, err := c.RenderPlayerTraceImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.contextOrBackground())
-}
-
 func (c *Controller) RenderPlayerTraceImage(req drawing.PlayerTraceRequest) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.contextOrBackground(), payloadBuildStage)
-	payload, err := c.BuildPlayerTraceRequest(req)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateSKPlayerTraceImage(payload)
+	return common.RenderImage(c.contextOrBackground(), c.drawing, c.BuildPlayerTraceRequest, req, c.drawing.GenerateSKPlayerTraceImage)
 }
 
 // BuildPlayerTraceFromTracker builds a player-trace request by fetching trace
@@ -160,23 +147,9 @@ func (c *Controller) BuildRankTraceRequestFromTracker(req TrackerRankQuery) (*dr
 	return c.BuildRankTraceRequest(payload)
 }
 
-func (c *Controller) RenderRankTrace(req drawing.RankTraceRequest) ([]byte, error) {
-	image, err := c.RenderRankTraceImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.contextOrBackground())
-}
-
 func (c *Controller) RenderRankTraceImage(req drawing.RankTraceRequest) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.contextOrBackground(), payloadBuildStage)
-	payload, err := c.BuildRankTraceRequest(req)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateSKRankTraceImage(payload)
+	return common.RenderImage(c.contextOrBackground(), c.drawing, c.BuildRankTraceRequest, req, c.drawing.GenerateSKRankTraceImage)
 }

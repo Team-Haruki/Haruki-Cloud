@@ -410,7 +410,7 @@ func masterdataFileCandidates(localDir string, region renderregion.Value, filena
 	}
 	region = renderregion.WithDefault(region)
 	regionKey := strings.ToLower(region.String())
-	repo := masterdataRepoName(region)
+	repo := renderregion.MasterdataRepoDir(region)
 
 	candidates := []string{
 		filepath.Join(localDir, filename),
@@ -424,21 +424,4 @@ func masterdataFileCandidates(localDir string, region renderregion.Value, filena
 		)
 	}
 	return candidates
-}
-
-func masterdataRepoName(region renderregion.Value) string {
-	switch renderregion.WithDefault(region) {
-	case renderregion.JP:
-		return "haruki-sekai-master"
-	case renderregion.CN:
-		return "haruki-sekai-sc-master"
-	case renderregion.TW:
-		return "haruki-sekai-tc-master"
-	case renderregion.KR:
-		return "haruki-sekai-kr-master"
-	case renderregion.EN:
-		return "haruki-sekai-en-master"
-	default:
-		return ""
-	}
 }

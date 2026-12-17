@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"haruki-cloud/database/pjsk/gameaccount"
 	"haruki-cloud/database/pjsk/userbinding"
-	"haruki-cloud/internal/pjsk/drawing"
+	"haruki-cloud/ent/pjsk/schema"
 
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
@@ -62,7 +62,7 @@ func (_c *GameAccountCreate) SetNillableBgRevision(v *int64) *GameAccountCreate 
 }
 
 // SetBg sets the "bg" field.
-func (_c *GameAccountCreate) SetBg(v *drawing.ProfileBgSettings) *GameAccountCreate {
+func (_c *GameAccountCreate) SetBg(v *schema.ProfileBG) *GameAccountCreate {
 	_c.mutation.SetBg(v)
 	return _c
 }

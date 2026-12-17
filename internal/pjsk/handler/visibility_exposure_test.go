@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	corehandler "haruki-cloud/internal/handler"
 	"haruki-cloud/internal/pjsk/accountdata"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	rendersk "haruki-cloud/internal/pjsk/render/sk"
@@ -127,7 +126,6 @@ func TestArrestTextMasksUIDByUIDSetting(t *testing.T) {
 // Every visibility route is registered with its own help document and
 // triggers that resolve to it.
 func TestVisibilityRoutesResolve(t *testing.T) {
-	EnsureCommandHandlersRegistered()
 	for trigger, path := range map[string]string{
 		"/隐藏id":         "profile/visibility/hide",
 		"/显示id":         "profile/visibility/show",
@@ -146,7 +144,7 @@ func TestVisibilityRoutesResolve(t *testing.T) {
 		"/逮捕":           "arrest",
 		"/个人信息":         "profile",
 	} {
-		matched := corehandler.MatchCommandHandler(trigger)
+		matched := Commands().Match(trigger)
 		if matched.Handler == nil || matched.Handler.GetPath() != path {
 			t.Errorf("%s resolves to %+v, want %s", trigger, matched, path)
 		}

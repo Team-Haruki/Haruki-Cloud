@@ -12,6 +12,7 @@ import (
 
 	"haruki-cloud/internal/core/upstream"
 	json "haruki-cloud/internal/jsonutil"
+	"haruki-cloud/internal/testutil"
 )
 
 func versionFixture(targets []upstream.TargetConfig, epochs map[string]string) *cacheVersions {
@@ -87,7 +88,7 @@ func TestDrawingNoStoreResponseBypassesPendingAndLocalCaches(t *testing.T) {
 				client.SetRenderCache(newIndexClient(t, &fakeRenderIndex{}))
 			}
 			for i, want := range []string{"placeholder", "placeholder", "complete", "complete"} {
-				data, err := client.GenerateCardList(&CardListRequest{})
+				data, err := testutil.ImageBytes(client.GenerateCardListImage(&CardListRequest{}))
 				if err != nil || string(data) != want {
 					t.Fatalf("request %d = %s %v", i, data, err)
 				}
@@ -114,7 +115,7 @@ func TestUnknownRendererIdentityBypassesExistingCacheAndSendsStoreZero(t *testin
 	client.SetRenderCache(newIndexClient(t, &fakeRenderIndex{}))
 	client.versions = versionFixture([]upstream.TargetConfig{{BaseURL: server.URL}}, nil)
 	for range 2 {
-		if _, err := client.GenerateCardList(&CardListRequest{}); err != nil {
+		if _, err := testutil.ImageBytes(client.GenerateCardListImage(&CardListRequest{})); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -143,7 +144,7 @@ func TestActualRendererEpochHeaderAndNoStoreAfterIdentityChanged(t *testing.T) {
 	client.SetRenderCache(newIndexClient(t, &fakeRenderIndex{}))
 	client.versions = versionFixture([]upstream.TargetConfig{{BaseURL: server.URL}}, map[string]string{server.URL: expected})
 	for range 2 {
-		if _, err := client.GenerateCardList(&CardListRequest{}); err != nil {
+		if _, err := testutil.ImageBytes(client.GenerateCardListImage(&CardListRequest{})); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -176,7 +177,7 @@ func TestSeparateRenderBodyContributesResourceVersionWithoutEagerHook(t *testing
 	var prepares, renders int
 	for i, revision := range []string{"before", "before", "after", "after"} {
 		resources.revision = revision
-		data, err := client.RenderWithCacheRequestAndPrepare("/api/pjsk/card/list", cacheRequest, renderRequest, func(any) error {
+		data, err := testRenderWithCacheRequestAndPrepare(client, "/api/pjsk/card/list", cacheRequest, renderRequest, func(any) error {
 			prepares++
 			return nil
 		}, func(any) ([]byte, error) {

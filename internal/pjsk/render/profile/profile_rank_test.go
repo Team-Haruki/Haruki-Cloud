@@ -7,7 +7,7 @@ import (
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/assets"
 	"haruki-cloud/internal/pjsk/render/masterdata"
-	"haruki-cloud/internal/pjsk/sekai"
+	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 )
 
 func newRankTestController() *Controller {
@@ -22,11 +22,11 @@ func newRankTestController() *Controller {
 	return NewController(source, nil, assets.NewAssetHelper("", nil), nil)
 }
 
-func rankTestResponse() *sekai.GetAnotherProfileResponse {
-	return &sekai.GetAnotherProfileResponse{
-		User:     sekai.AnotherUser{UserID: 12345, Name: "API User", Rank: 100},
-		UserDeck: sekai.UserDeck{DeckID: 1, Leader: 1001, Member1: 1001},
-		UserCards: []sekai.AnotherUserCard{
+func rankTestResponse() *sekaiapi.GetAnotherProfileResponse {
+	return &sekaiapi.GetAnotherProfileResponse{
+		User:     sekaiapi.AnotherUser{UserID: 12345, Name: "API User", Rank: 100},
+		UserDeck: sekaiapi.UserDeck{DeckID: 1, Leader: 1001, Member1: 1001},
+		UserCards: []sekaiapi.AnotherUserCard{
 			{CardID: 1001, Level: 60, DefaultImage: "original"},
 		},
 	}

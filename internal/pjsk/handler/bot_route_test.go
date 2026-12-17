@@ -3,18 +3,16 @@ package handler_test
 import (
 	"testing"
 
-	commandhandler "haruki-cloud/internal/handler"
+	"haruki-cloud/internal/commandregistry"
 	pjskhandler "haruki-cloud/internal/pjsk/handler"
 	"haruki-cloud/internal/testutil"
 )
 
 func TestListBotRoutes(t *testing.T) {
-	pjskhandler.EnsureCommandHandlersRegistered()
-
-	routes := commandhandler.ListBotRoutes()
+	routes := pjskhandler.Commands().ListBotRoutes()
 	testutil.RequireArgs(t, !(len(routes) == 0), "expected bot routes to be registered")
 
-	byPath := make(map[string]commandhandler.BotRoute, len(routes))
+	byPath := make(map[string]commandregistry.BotRoute, len(routes))
 	for _, route := range routes {
 		testutil.RequireArgs(t, !(route.Path == ""), "found route with empty path")
 
@@ -87,7 +85,6 @@ func TestListBotRoutes(t *testing.T) {
 	testutil.Require(t, contains(mysekaiTalkListRoute.Commands, "/msb"), "expected mysekai/talk-list commands to include /msb, got %v", mysekaiTalkListRoute.Commands)
 	testutil.Require(t, contains(mysekaiTalkListRoute.Commands, "/烤森对话列表"), "expected mysekai/talk-list commands to include /烤森对话列表, got %v", mysekaiTalkListRoute.Commands)
 	{
-
 		_, ok := byPath["mysekai/blueprint"]
 		testutil.RequireArgs(t, !(ok), "did not expect mysekai/blueprint to remain an active bot route")
 	}
@@ -97,7 +94,6 @@ func TestListBotRoutes(t *testing.T) {
 
 	testutil.Require(t, contains(mysekaiOverviewRoute.Commands, "/msam"), "expected mysekai/overview commands to include /msam, got %v", mysekaiOverviewRoute.Commands)
 	{
-
 		_, ok := byPath["mysekai/preview"]
 		testutil.RequireArgs(t, !(ok), "did not expect mysekai/preview to remain an active bot route")
 	}
@@ -128,12 +124,10 @@ func TestListBotRoutes(t *testing.T) {
 		testutil.RequireArgs(t, !(ok), "did not expect costume/body route")
 	}
 	{
-
 		_, ok := byPath["costume/accessory"]
 		testutil.RequireArgs(t, !(ok), "did not expect costume/accessory route")
 	}
 	{
-
 		_, ok := byPath["costume/hair"]
 		testutil.RequireArgs(t, !(ok), "did not expect costume/hair route")
 	}

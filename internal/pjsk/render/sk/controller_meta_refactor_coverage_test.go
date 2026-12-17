@@ -4,28 +4,35 @@ import (
 	"testing"
 	"time"
 
+	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 )
 
-func TestEventCandidateRefactorBranches(t *testing.T) {
+func TestPickCurrentOrNextEventIDUsesCurrentWindow(t *testing.T) {
 	now := time.Now().UnixMilli()
-	candidates := eventCandidates{}
-	candidates.consider(nil, now)
-	candidates.consider(&masterdata.Event{ID: 1, StartAt: now - 2_000, AggregateAt: now + 2_000}, now)
-	candidates.consider(&masterdata.Event{ID: 2, StartAt: now - 1_000, AggregateAt: now + 2_000}, now)
-	candidates.consider(&masterdata.Event{ID: 4, StartAt: now + 4_000}, now)
-	candidates.consider(&masterdata.Event{ID: 3, StartAt: now + 3_000}, now)
-	if got := candidates.preferredID(); got != 2 {
-		t.Fatalf("preferred current event = %d", got)
+	events := &testEventSource{region: renderregion.JP, events: []*masterdata.Event{
+		nil,
+		// Ranking aggregated but the event has not closed: sk still treats
+		// it as current (deck would move on to event 3).
+		{ID: 1, StartAt: now - 5_000, AggregateAt: now - 1_000, ClosedAt: now + 5_000},
+		{ID: 3, StartAt: now + 3_000, AggregateAt: now + 9_000},
+		{ID: 4, StartAt: now + 4_000, AggregateAt: now + 9_000},
+	}}
+	controller := NewController(nil)
+	controller.RegisterEventSource(events)
+	if got := controller.pickCurrentOrNextEventID("jp"); got != 1 {
+		t.Fatalf("current event = %d, want 1", got)
 	}
-	if got := (eventCandidates{next: candidates.next}).preferredID(); got != 3 {
-		t.Fatalf("preferred next event = %d", got)
+	events.events[1].ClosedAt = now - 500
+	if got := controller.pickCurrentOrNextEventID("jp"); got != 3 {
+		t.Fatalf("next event = %d, want 3", got)
 	}
-	if got := (eventCandidates{latest: candidates.latest}).preferredID(); got != 4 {
-		t.Fatalf("preferred latest event = %d", got)
+	events.events = events.events[:2]
+	if got := controller.pickCurrentOrNextEventID("jp"); got != 1 {
+		t.Fatalf("latest event = %d, want 1", got)
 	}
-	if got := (eventCandidates{}).preferredID(); got != 0 {
-		t.Fatalf("empty candidate event = %d", got)
+	if got := (&Controller{}).pickCurrentOrNextEventID("jp"); got != 0 {
+		t.Fatalf("missing source event = %d", got)
 	}
 }
 

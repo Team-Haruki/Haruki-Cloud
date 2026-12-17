@@ -44,7 +44,7 @@ func getItem(t *testing.T, app *fiber.App) (int, string) {
 
 func TestWithCacheOptionsCachesNotFound(t *testing.T) {
 	fetches := 0
-	app, server := cacheOptionsApp(t, CacheOptions{TTL: 12 * time.Hour, NotFoundTTL: time.Hour}, func(string) (any, error) {
+	app, server := cacheOptionsApp(t, CacheOptions{TTL: 12 * time.Hour, NotFoundTTL: 5 * time.Minute}, func(string) (any, error) {
 		fetches++
 		return nil, &CacheableStatusError{Status: fiber.StatusNotFound, Message: "not found"}
 	})
@@ -66,8 +66,8 @@ func TestWithCacheOptionsCachesNotFound(t *testing.T) {
 	if err := json.Unmarshal([]byte(first), &envelope); err != nil || envelope.Status != 404 || envelope.Message != "not found" {
 		t.Fatalf("404 body = %s (%v)", first, err)
 	}
-	if ttl := server.TTL("opts:/item:query=none"); ttl != time.Hour {
-		t.Fatalf("404 TTL = %v, want 1h", ttl)
+	if ttl := server.TTL("opts:/item:query=none"); ttl != 5*time.Minute {
+		t.Fatalf("404 TTL = %v, want 5m", ttl)
 	}
 }
 

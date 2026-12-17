@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	sekaidb "haruki-cloud/database/sekai"
 	"haruki-cloud/internal/i18n"
 	json "haruki-cloud/internal/jsonutil"
 	"haruki-cloud/internal/onebot11"
@@ -15,6 +14,8 @@ import (
 	"haruki-cloud/internal/pjsk/parser"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
+	renderevent "haruki-cloud/internal/pjsk/render/event"
+	"haruki-cloud/internal/pjsk/render/masterdata"
 	"haruki-cloud/internal/pjsk/render/sk"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/internal/pjsk/sklayout"
@@ -572,9 +573,9 @@ func resolveTrackerCharacterSelection(ctx context.Context, app *renderapp.App, r
 		return err
 	}
 
-	req.EventID = int(eventInfo.GameID)
+	req.EventID = eventInfo.ID
 	if req.WlCharacterID != nil {
-		chapter := findWorldBloomChapterByCharacterID(chapters, *req.WlCharacterID)
+		chapter := renderevent.FindChapterByCharacter(chapters, *req.WlCharacterID)
 		if chapter == nil {
 			return usererror.Invalid(i18n.M("sk.wl.no_character_chapter", i18n.Data{"Event": eventLabel(region.String(), req.EventID), "Character": characterLabel(ctx, app, *req.WlCharacterID)}))
 		}
@@ -593,11 +594,11 @@ func resolveTrackerCharacterSelection(ctx context.Context, app *renderapp.App, r
 	if err != nil {
 		return err
 	}
-	if chapter.GameCharacterID <= 0 {
+	charID := renderevent.ChapterCharacterID(chapter)
+	if charID <= 0 {
 		return usererror.New(usererror.CodeUnavailable, i18n.M("sk.wl.chapter_incomplete", i18n.Data{"Event": eventLabel(region.String(), req.EventID)}))
 	}
 
-	charID := int(chapter.GameCharacterID)
 	req.WlCharacterID = drawing.IntPtr(charID)
 	req.WlCharacterQuery = ""
 	applyTrackerWorldBloomChapterTiming(req, chapter)
@@ -611,7 +612,7 @@ func resolveTrackerCharacterSelection(ctx context.Context, app *renderapp.App, r
 	return nil
 }
 
-func applyTrackerWorldBloomChapterTiming(req *sk.TrackerRankQuery, chapter *sekaidb.Worldbloom) {
+func applyTrackerWorldBloomChapterTiming(req *sk.TrackerRankQuery, chapter *masterdata.WorldBloom) {
 	if req == nil || chapter == nil {
 		return
 	}
@@ -655,7 +656,7 @@ func resolveTrackerTargetUser(ctx context.Context, app *renderapp.App, req *sk.T
 	}
 
 	isSelfTarget := trackerTargetIsRequester(targetPlatform, targetUserID, requesterPlatform, requesterUserID)
-	binding, err := resolveTrackerTargetBinding(ctx, app.Bindings, req, targetPlatform, targetUserID, targetSelector, isSelfTarget)
+	binding, err := resolveTrackerTargetBinding(ctx, app.Bindings, req, targetPlatform, targetUserID, targetSelector, isSelfTarget, tempBindingNotice(app))
 	if err != nil {
 		return err
 	}
@@ -683,6 +684,7 @@ func resolveTrackerTargetBinding(
 	req *sk.TrackerRankQuery,
 	targetPlatform, targetUserID, targetSelector string,
 	self bool,
+	tempNotice bool,
 ) (*accountdata.ResolvedBinding, error) {
 	// The requester's own lookup gets the usual "please bind first" reply;
 	// another user's names that user.
@@ -695,7 +697,7 @@ func resolveTrackerTargetBinding(
 	if targetSelector != "" {
 		_, binding, err := bindings.ResolveUserBindingBySelector(ctx, targetPlatform, targetUserID, selectorBindingServer(normalizeTrackerRegion(req.Region), req.RegionExplicit), targetSelector)
 		if err != nil {
-			return nil, normalizeBindingLookupError(err, notBound(i18n.M("binding.target_not_bound")))
+			return nil, normalizeBindingLookupError(err, notBound(i18n.M("binding.target_not_bound")), tempNotice)
 		}
 		return binding, nil
 	}
@@ -703,7 +705,7 @@ func resolveTrackerTargetBinding(
 		region := normalizeTrackerRegion(req.Region)
 		_, binding, err := bindings.ResolveUserBinding(ctx, targetPlatform, targetUserID, region)
 		if err != nil {
-			return nil, normalizeBindingLookupError(err, notBound(i18n.M("binding.target_not_bound_region", i18n.Data{"Region": i18n.RegionLabel(region)})))
+			return nil, normalizeBindingLookupError(err, notBound(i18n.M("binding.target_not_bound_region", i18n.Data{"Region": i18n.RegionLabel(region)})), tempNotice)
 		}
 		return binding, nil
 	}
@@ -713,7 +715,7 @@ func resolveTrackerTargetBinding(
 	}
 	_, binding, err = bindings.ResolveUserBinding(ctx, targetPlatform, targetUserID, DefaultRegionStr)
 	if err != nil {
-		return nil, normalizeBindingLookupError(err, notBound(i18n.M("binding.target_not_bound")))
+		return nil, normalizeBindingLookupError(err, notBound(i18n.M("binding.target_not_bound")), tempNotice)
 	}
 	return binding, nil
 }

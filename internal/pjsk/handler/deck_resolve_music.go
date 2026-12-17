@@ -15,7 +15,7 @@ import (
 	"haruki-cloud/utils/usererror"
 )
 
-const deckOmakaseMusicID = 10000
+const deckOmakaseMusicID = deck.OmakaseMusicID
 
 func resolveDeckMusicSelection(q *deck.AutoQuery, app *renderapp.App) error {
 	if q == nil {

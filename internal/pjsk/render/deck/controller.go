@@ -16,6 +16,9 @@ import (
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/assets"
+	rendercard "haruki-cloud/internal/pjsk/render/card"
+	renderevent "haruki-cloud/internal/pjsk/render/event"
+	rendermusic "haruki-cloud/internal/pjsk/render/music"
 	rendersnapshot "haruki-cloud/internal/pjsk/render/snapshot"
 	regionsource "haruki-cloud/internal/pjsk/render/source"
 	"haruki-cloud/utils/logger"
@@ -53,6 +56,7 @@ func NewControllerWithConfig(cards CardSource, events EventSource, drawingClient
 			MaxRetries:                cfg.MaxRetries,
 			RetryWaitTime:             cfg.RetryWaitTime,
 			DefaultAlgs:               slices.Clone(cfg.DefaultAlgs),
+			Lifecycle:                 cfg.Lifecycle,
 		},
 		metaLoader: metaLoader,
 	}
@@ -115,55 +119,12 @@ func (c *Controller) WithContext(ctx context.Context) *Controller {
 	clone.ctx = ctx
 	clone.drawing = c.drawing.WithContext(ctx)
 	clone.assets = c.assets.WithContext(ctx)
-	clone.cardSources = c.cardSourcesWithContext(ctx)
-	clone.eventSources = c.eventSourcesWithContext(ctx)
-	clone.musicSources = c.musicSourcesWithContext(ctx)
+	// The deck source interfaces are narrow views of the card, event and
+	// music DataSources, whose WithContext returns the wider type.
+	clone.cardSources = regionsource.BindContextAs[CardSource, rendercard.DataSource](c.cardSources, ctx)
+	clone.eventSources = regionsource.BindContextAs[EventSource, renderevent.DataSource](c.eventSources, ctx)
+	clone.musicSources = regionsource.BindContextAs[MusicSource, rendermusic.DataSource](c.musicSources, ctx)
 	return &clone
-}
-
-func (c *Controller) cardSourcesWithContext(ctx context.Context) *regionsource.Registry[CardSource] {
-	if c.cardSources != nil {
-		result := regionsource.NewRegistry[CardSource](c.cardSources.ResolveRegion(renderregion.Unknown))
-		for _, source := range c.cardSources.OrderedSources() {
-			if contextual, ok := any(source).(contextualCardSource); ok {
-				result.RegisterSource(contextual.WithContext(ctx))
-				continue
-			}
-			result.RegisterSource(source)
-		}
-		return result
-	}
-	return nil
-}
-
-func (c *Controller) eventSourcesWithContext(ctx context.Context) *regionsource.Registry[EventSource] {
-	if c.eventSources != nil {
-		result := regionsource.NewRegistry[EventSource](c.eventSources.ResolveRegion(renderregion.Unknown))
-		for _, source := range c.eventSources.OrderedSources() {
-			if contextual, ok := any(source).(contextualEventSource); ok {
-				result.RegisterSource(contextual.WithContext(ctx))
-				continue
-			}
-			result.RegisterSource(source)
-		}
-		return result
-	}
-	return nil
-}
-
-func (c *Controller) musicSourcesWithContext(ctx context.Context) *regionsource.Registry[MusicSource] {
-	if c.musicSources != nil {
-		result := regionsource.NewRegistry[MusicSource](c.musicSources.ResolveRegion(renderregion.Unknown))
-		for _, source := range c.musicSources.OrderedSources() {
-			if contextual, ok := any(source).(contextualMusicSource); ok {
-				result.RegisterSource(contextual.WithContext(ctx))
-				continue
-			}
-			result.RegisterSource(source)
-		}
-		return result
-	}
-	return nil
 }
 
 func (c *Controller) contextOrBackground() context.Context {
@@ -181,27 +142,6 @@ func (c *Controller) BuildRecommendRequest(req drawing.DeckRequest) (*drawing.De
 		return nil, fmt.Errorf("deck request deck_data is empty")
 	}
 	return &req, nil
-}
-
-func (c *Controller) RenderRecommend(req drawing.DeckRequest) ([]byte, error) {
-	image, err := c.RenderRecommendImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.contextOrBackground())
-}
-
-func (c *Controller) RenderRecommendImage(req drawing.DeckRequest) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
-		return drawing.ImageResult{}, drawing.ErrNotConfigured
-	}
-	finishBuild := commandtrace.MeasureOperation(c.contextOrBackground(), "payload.build")
-	payload, err := c.BuildRecommendRequest(req)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateDeckRecommendationImage(payload)
 }
 
 func (c *Controller) BuildAutoRecommendRequest(query AutoQuery) (*drawing.DeckRequest, error) {
@@ -230,14 +170,6 @@ func (c *Controller) BuildAutoRecommendRequest(query AutoQuery) (*drawing.DeckRe
 		active = c.WithSnapshot(snapshot)
 	}
 	return active.buildAutoRecommendWithEngine(ctx, query)
-}
-
-func (c *Controller) RenderAutoRecommend(query AutoQuery) ([]byte, error) {
-	image, err := c.RenderAutoRecommendImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.contextOrBackground())
 }
 
 func (c *Controller) RenderAutoRecommendImage(query AutoQuery) (drawing.ImageResult, error) {

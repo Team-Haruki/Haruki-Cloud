@@ -518,7 +518,7 @@ func TestResolveEducationQueryCharacters(t *testing.T) {
 		testutil.Require(t, !(err != nil), "create game character: %v", err)
 	}
 
-	rc := &RequestContext{Ctx: ctx, App: &renderapp.App{Sekai: client}, Region: renderregion.JP}
+	rc := &RequestContext{Ctx: ctx, App: &renderapp.App{Sekai: client, Providers: sekaiTestProviders(client)}, Region: renderregion.JP}
 
 	area := education.AreaItemQuery{CharacterQuery: "Hatsune Miku"}
 	{

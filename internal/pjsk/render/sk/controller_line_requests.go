@@ -193,14 +193,6 @@ func (c *Controller) applyForecastWorldBloomFields(line *LineRequest, req Tracke
 	}
 }
 
-func (c *Controller) RenderPredictLineFromTracker(req TrackerRankQuery) ([]byte, error) {
-	image, err := c.RenderPredictLineFromTrackerImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.contextOrBackground())
-}
-
 func (c *Controller) RenderPredictLineFromTrackerImage(req TrackerRankQuery) (drawing.ImageResult, error) {
 	if c == nil || c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured

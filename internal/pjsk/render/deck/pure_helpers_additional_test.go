@@ -12,6 +12,7 @@ import (
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/assets"
+	"haruki-cloud/internal/testutil"
 )
 
 func TestOptionAndNormalizationHelpersAdditional(t *testing.T) {
@@ -248,7 +249,7 @@ func assertMasterdataContentHelpers(t *testing.T, root, jp string) {
 		t.Fatalf("content dir = %q,%v", got, ok)
 	}
 	repoRoot := t.TempDir()
-	repoMaster := filepath.Join(repoRoot, deckMasterdataRepoDirs["cn"], "master")
+	repoMaster := filepath.Join(repoRoot, renderregion.MasterdataRepoDir(renderregion.CN), "master")
 	if err := os.MkdirAll(repoMaster, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -382,10 +383,7 @@ func assertNilControllerEntryHelpers(t *testing.T) {
 	if nilController.WithSnapshot(nil) != nil || nilController.contextOrBackground() == nil {
 		t.Fatal("nil controller helper mismatch")
 	}
-	if _, err := nilController.RenderRecommend(drawing.DeckRequest{Region: "jp", DeckData: []drawing.DeckData{{}}}); err == nil {
-		t.Fatal("expected missing drawing error")
-	}
-	if _, err := nilController.RenderAutoRecommend(AutoQuery{}); err == nil {
+	if _, err := testutil.ImageBytes(nilController.RenderAutoRecommendImage(AutoQuery{})); err == nil {
 		t.Fatal("expected missing drawing error")
 	}
 }

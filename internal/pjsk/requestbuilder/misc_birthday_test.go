@@ -66,8 +66,9 @@ func TestBuildMiscBirthdayRequestFromCharacterID(t *testing.T) {
 		Region: "jp",
 		Params: params,
 	}, &renderapp.App{
-		Sekai:  sekaiClient,
-		Assets: assets.NewAssetHelper(t.TempDir(), nil),
+		Sekai:     sekaiClient,
+		Providers: sekaiTestProviders(sekaiClient),
+		Assets:    assets.NewAssetHelper(t.TempDir(), nil),
 	})
 	testutil.Require(t, !(err != nil), "BuildMiscBirthdayRequest() error = %v", err)
 	{
@@ -127,7 +128,7 @@ func TestBuildMiscBirthdayRequestFromCharacterID(t *testing.T) {
 func TestBuildMiscBirthdayRequestEventTimesAcrossRegions(t *testing.T) {
 	client := sekaienttest.Open(t, "sqlite3", fmt.Sprintf("file:birthday_regions_%d?mode=memory&cache=shared&_fk=1", time.Now().UnixNano()))
 	t.Cleanup(func() { _ = client.Close() })
-	app := &renderapp.App{Sekai: client, Assets: assets.NewAssetHelper(t.TempDir(), nil)}
+	app := &renderapp.App{Sekai: client, Providers: sekaiTestProviders(client), Assets: assets.NewAssetHelper(t.TempDir(), nil)}
 	for _, tc := range []struct {
 		region string
 		offset int
@@ -251,8 +252,9 @@ func TestBuildMiscBirthdayRequestFromRawQuery(t *testing.T) {
 		Region: "jp",
 		Query:  "miku",
 	}, &renderapp.App{
-		Sekai:  sekaiClient,
-		Assets: assets.NewAssetHelper(t.TempDir(), nil),
+		Sekai:     sekaiClient,
+		Providers: sekaiTestProviders(sekaiClient),
+		Assets:    assets.NewAssetHelper(t.TempDir(), nil),
 	})
 	testutil.Require(t, !(err != nil), "BuildMiscBirthdayRequest() error = %v", err)
 	testutil.Require(t, !(req.Cid != 21), "unexpected birthday target cid: %d", req.Cid)
@@ -313,9 +315,10 @@ func TestBuildMiscBirthdayRequestUsesApprovedCharacterAlias(t *testing.T) {
 		Region: "jp",
 		Query:  "akt",
 	}, &renderapp.App{
-		Sekai:   sekaiClient,
-		Assets:  assets.NewAssetHelper(t.TempDir(), nil),
-		Aliases: alias.NewService(sekaiClient, pjskClient, nil),
+		Sekai:     sekaiClient,
+		Providers: sekaiTestProviders(sekaiClient),
+		Assets:    assets.NewAssetHelper(t.TempDir(), nil),
+		Aliases:   alias.NewService(sekaiClient, pjskClient, nil),
 	})
 	testutil.Require(t, !(err != nil), "BuildMiscBirthdayRequest() error = %v", err)
 	testutil.Require(t, !(req.Cid != 11), "unexpected birthday target cid: %d", req.Cid)
@@ -355,9 +358,10 @@ func TestBuildMiscBirthdayRequestUsesDefaultNicknameBeforeAliasLookup(t *testing
 		Region: "jp",
 		Query:  "mzk",
 	}, &renderapp.App{
-		Sekai:   sekaiClient,
-		Assets:  assets.NewAssetHelper(t.TempDir(), nil),
-		Aliases: alias.NewService(sekaiClient, pjskClient, nil),
+		Sekai:     sekaiClient,
+		Providers: sekaiTestProviders(sekaiClient),
+		Assets:    assets.NewAssetHelper(t.TempDir(), nil),
+		Aliases:   alias.NewService(sekaiClient, pjskClient, nil),
 	})
 	testutil.Require(t, !(err != nil), "BuildMiscBirthdayRequest() error = %v", err)
 	testutil.Require(t, !(req.Cid != 20), "unexpected birthday target cid: %d", req.Cid)
@@ -390,7 +394,7 @@ func TestLookupBirthdayCharactersRegionFallbackAndAmbiguity(t *testing.T) {
 		}
 
 	}
-	app := &renderapp.App{Sekai: client}
+	app := &renderapp.App{Sekai: client, Providers: sekaiTestProviders(client)}
 	{
 		ids, err := lookupBirthdayCharacterIDs(context.Background(), app, renderregion.JP, "LocalHero")
 		{

@@ -36,120 +36,31 @@ type DataSource interface {
 	GetShopItems() []*ShopItem
 }
 
-type contextualDataSource interface {
-	WithContext(ctx context.Context) DataSource
-}
-
 // ── Data structs ────────────────────────────────────────────────────────────
 
-type ChallengeReward struct {
-	ID            int
-	CharacterID   int
-	HighScore     int
-	ResourceBoxID int
-}
-
-type ResourceBox struct {
-	ID                 int
-	ResourceBoxPurpose string
-	ResourceBoxType    string
-	Description        string
-	Details            []ResourceBoxDetail
-}
-
-type ResourceBoxDetail struct {
-	ResourceType     string `json:"resourceType"`
-	ResourceID       int    `json:"resourceId"`
-	ResourceLevel    int    `json:"resourceLevel"`
-	ResourceQuantity int    `json:"resourceQuantity"`
-}
-
-type AreaItem struct {
-	ID              int
-	AreaID          int
-	Name            string
-	AssetbundleName string
-}
-
-type AreaItemLevel struct {
-	AreaItemID            int
-	Level                 int
-	TargetUnit            string
-	TargetCardAttr        string
-	TargetGameCharacterID int
-	Power1BonusRate       float64
-}
-
-type CharacterLevel struct {
-	Level    int
-	TotalExp int
-}
-
-type CharacterRank struct {
-	CharacterID     int
-	Rank            int
-	Power1BonusRate float64
-}
-
-type Bond struct {
-	GroupID      int
-	CharacterID1 int
-	CharacterID2 int
-}
-
-type BondLevel struct {
-	Level    int
-	TotalExp int
-}
-
-type GameCharacterStyle struct {
-	GameID      int
-	CharacterID int
-	ColorCode   string
-}
-
-type CharacterMission struct {
-	ID                   int
-	CharacterID          int
-	CharacterMissionType string
-	ParameterGroupID     int
-	IsAchievementMission bool
-}
-
-type CharacterMissionParameterGroup struct {
-	GameID      int
-	Seq         int
-	Requirement int
-	Exp         int
-	Quantity    int
-}
-
-type LeaderMissionRequirement struct {
-	Seq         int
-	Requirement int
-}
-
-type MysekaiGateLevel struct {
-	GateID         int
-	Level          int
-	PowerBonusRate float64
-}
-
-type ShopItem struct {
-	ID                 int
-	ShopID             int
-	Seq                int
-	ResourceBoxID      int
-	ReleaseConditionID int
-	StartAt            int64
-	Costs              []ShopItemCost
-}
-
-type ShopItemCost struct {
-	ResourceType string `json:"resourceType"`
-	ResourceID   int    `json:"resourceId"`
-	Quantity     int    `json:"quantity"`
-}
+// The education masterdata rows are the provider's value types: the
+// DataSource boundary shares them instead of copying field by field, the
+// same as vlive and the render/masterdata Card, Music and Event types.
+// ProviderAdapter still hands out its own slices, because the builders
+// sort them in place. Treat the rows themselves as read-only.
+type (
+	ChallengeReward                = provider.ChallengeReward
+	ResourceBox                    = provider.ResourceBox
+	ResourceBoxDetail              = provider.ResourceBoxDetail
+	AreaItem                       = provider.AreaItem
+	AreaItemLevel                  = provider.AreaItemLevel
+	CharacterLevel                 = provider.CharacterLevel
+	CharacterRank                  = provider.CharacterRank
+	Bond                           = provider.Bond
+	BondLevel                      = provider.BondLevel
+	GameCharacterStyle             = provider.GameCharacterStyle
+	CharacterMission               = provider.CharacterMission
+	CharacterMissionParameterGroup = provider.CharacterMissionParameterGroup
+	LeaderMissionRequirement       = provider.LeaderMissionRequirement
+	MysekaiGateLevel               = provider.MysekaiGateLevel
+	ShopItem                       = provider.ShopItem
+	ShopItemCost                   = provider.ShopItemCost
+)
 
 // ── Controller ──────────────────────────────────────────────────────────────
 

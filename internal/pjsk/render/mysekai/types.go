@@ -5,15 +5,12 @@ import (
 	"sync"
 	"time"
 
-	"haruki-cloud/internal/core/dbpool"
 	"haruki-cloud/internal/core/urlhost"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/assets"
 	"haruki-cloud/internal/pjsk/render/snapshot"
 	"haruki-cloud/internal/storage"
-
-	"golang.org/x/sync/singleflight"
 )
 
 // ── Controller ──────────────────────────────────────────────────────────────
@@ -30,19 +27,18 @@ type Controller struct {
 	assetReader               *assets.AssetReader
 	housingCompetitionStats   *housingCompetitionStatsCache
 	housingCompetitionBanners *housingCompetitionBannerCache
+	friendcodes               *fixtureFriendcodeSource
 	requestCtx                context.Context
 }
 
 type masterdataResolver struct {
 	registryURL   string
-	dsn           string
-	pool          dbpool.Config
+	databases     map[renderregion.Value]DatabaseMasterdata
 	localDir      string
 	allowFallback bool
 
 	mu    sync.RWMutex
 	cache map[string]masterdataSource
-	loads singleflight.Group
 }
 
 type mysekaiMapSiteConfig struct {
@@ -58,10 +54,10 @@ type mysekaiMapSiteConfig struct {
 
 type MasterdataOptions struct {
 	RegistryURL string
-	SekaiDSN    string
-	// SekaiPool bounds each region's store opened from SekaiDSN; zero
-	// fields take dbpool.Defaults(3).
-	SekaiPool     dbpool.Config
+	// Databases holds each region's sekai database row store (the render
+	// provider's MySekai rows). A region without one reads only the
+	// registry and, with AllowFallback, the local files.
+	Databases     map[renderregion.Value]DatabaseMasterdata
 	LocalDir      string
 	AllowFallback bool
 	// AssetReader reads public asset objects (nil -> local AssetHelper
@@ -77,6 +73,9 @@ type MasterdataOptions struct {
 	HousingCompetitionStatsCacheKey   storage.Key
 	HousingCompetitionStatsCachePath  string
 	HousingCompetitionRefreshInterval time.Duration
+	// FixtureFriendcodes configures the third-party fixture friend-code
+	// source shown on fixture detail cards.
+	FixtureFriendcodes FixtureFriendcodeConfig
 }
 
 // DefaultHousingCompetitionStatsCacheKey is the stats object key on the cache slot.

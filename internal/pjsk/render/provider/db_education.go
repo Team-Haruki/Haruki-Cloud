@@ -21,37 +21,27 @@ type dbEducationProvider struct {
 	fallback      *localEducationProvider
 	fallbackStore *localStore
 
-	rewardMu      sync.RWMutex
-	rewardsByChar map[int][]*ChallengeReward
-	rewardsLoaded bool
+	// The small education master tables are read whole into immutable
+	// indexes, one shared detached load per masterdata generation; getters
+	// clone the rows they return.
+	rewards    dbMasterIndex[map[int][]*ChallengeReward]
+	areas      dbMasterIndex[edAreaMaster]
+	levels     dbMasterIndex[[]*CharacterLevel]
+	ranks      dbMasterIndex[map[int]map[int]*CharacterRank]
+	bondMaster dbMasterIndex[edBondMaster]
+	styles     dbMasterIndex[map[int]*GameCharacterStyle]
+	gates      dbMasterIndex[map[int]map[int]*MysekaiGateLevel]
+	shops      dbMasterIndex[edShopMaster]
 
-	boxMu        sync.RWMutex
-	boxByID      map[int]*ResourceBox
-	boxByPurpose map[string]map[int]*ResourceBox
-	boxesLoaded  bool
-
-	areaMu           sync.RWMutex
-	areaByID         map[int]*AreaItem
-	areaLevelsByItem map[int][]*AreaItemLevel
-	areaLevelByItem  map[int]map[int][]*AreaItemLevel
-	areaMasterLoaded bool
-
-	levelMu               sync.RWMutex
-	characterLevels       []*CharacterLevel
-	characterLevelsLoaded bool
-
-	rankMu      sync.RWMutex
-	rankByChar  map[int]map[int]*CharacterRank
-	ranksLoaded bool
-
-	bondMu      sync.RWMutex
-	bonds       []*Bond
-	bondLevels  []*BondLevel
-	bondsLoaded bool
-
-	styleMu        sync.RWMutex
-	stylesByGameID map[int]*GameCharacterStyle
-	stylesLoaded   bool
+	// Resource boxes and leader missions go through fill, which adds the
+	// failure backoff and the local-file fallback. A fill reads outside the
+	// mutex and publishes only when the generation it started in is still
+	// current, so a reset during the read discards the stale rows.
+	boxMu         sync.RWMutex
+	boxByID       map[int]*ResourceBox
+	boxByPurpose  map[string]map[int]*ResourceBox
+	boxesLoaded   bool
+	boxGeneration uint64
 
 	missionMu                    sync.RWMutex
 	characterMissionsByCharacter map[int][]*CharacterMission
@@ -59,32 +49,34 @@ type dbEducationProvider struct {
 	leaderRequirements           []LeaderMissionRequirement
 	leaderMaxPlayLimit           int
 	leaderMissionsLoaded         bool
+	missionGeneration            uint64
+}
 
-	gateMu      sync.RWMutex
-	gateByID    map[int]map[int]*MysekaiGateLevel
-	gatesLoaded bool
+// edAreaMaster indexes areaitems and areaitemlevels.
+type edAreaMaster struct {
+	byID         map[int]*AreaItem
+	levelsByItem map[int][]*AreaItemLevel
+	levelByItem  map[int]map[int][]*AreaItemLevel
+}
 
-	shopMu      sync.RWMutex
-	shopByBoxID map[int]*ShopItem
-	shopItems   []*ShopItem
-	shopsLoaded bool
+// edBondMaster holds the bonds table and the bonds level curve.
+type edBondMaster struct {
+	bonds  []*Bond
+	levels []*BondLevel
+}
+
+// edShopMaster indexes shopitems by resource box and in shop order.
+type edShopMaster struct {
+	byBoxID map[int]*ShopItem
+	items   []*ShopItem
 }
 
 func (p *dbEducationProvider) init() {
 	p.once.Do(func() {
-		p.rewardsByChar = make(map[int][]*ChallengeReward)
 		p.boxByID = make(map[int]*ResourceBox)
 		p.boxByPurpose = make(map[string]map[int]*ResourceBox)
-		p.areaByID = make(map[int]*AreaItem)
-		p.areaLevelsByItem = make(map[int][]*AreaItemLevel)
-		p.areaLevelByItem = make(map[int]map[int][]*AreaItemLevel)
-		p.rankByChar = make(map[int]map[int]*CharacterRank)
-		p.stylesByGameID = make(map[int]*GameCharacterStyle)
 		p.characterMissionsByCharacter = make(map[int][]*CharacterMission)
 		p.characterMissionGroupsByID = make(map[int][]*CharacterMissionParameterGroup)
-		p.gateByID = make(map[int]map[int]*MysekaiGateLevel)
-		p.shopByBoxID = make(map[int]*ShopItem)
-		p.shopItems = nil
 	})
 }
 

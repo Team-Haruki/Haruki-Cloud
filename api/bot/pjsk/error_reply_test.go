@@ -9,7 +9,6 @@ import (
 
 	"haruki-cloud/internal/core/upstreamerr"
 	"haruki-cloud/internal/i18n"
-	commandhandler "haruki-cloud/internal/pjsk/handler"
 	"haruki-cloud/internal/pjsk/notfound"
 	"haruki-cloud/utils/usererror"
 )
@@ -44,7 +43,6 @@ func TestCommandErrorTextPreservesFixedCardConflictGroups(t *testing.T) {
 }
 
 func TestCommandErrorTextReplacesUnrecognizedWithRouteGuidance(t *testing.T) {
-	commandhandler.EnsureCommandHandlersRegistered()
 	ctx := context.Background()
 	got := commandErrorText(ctx, usererror.Unrecognized(), "event", "/查活动 super-secret")
 	want := i18n.WithUsage(i18n.M("guidance.event"), "/查活动").String()
@@ -75,7 +73,6 @@ func TestCommandErrorTextReplacesUnrecognizedWithRouteGuidance(t *testing.T) {
 }
 
 func TestCommandErrorTextAddsHelpPointerToMisuseAndBadParams(t *testing.T) {
-	commandhandler.EnsureCommandHandlersRegistered()
 	ctx := context.Background()
 	reason := i18n.M("deck.compare.too_many", i18n.Data{"Max": 5})
 	if got, want := commandErrorText(ctx, usererror.Misuse(reason), "deck/event", "/活动组卡"), i18n.WithUsage(reason, "/活动组卡").String(); got != want {
@@ -96,7 +93,6 @@ func TestCommandErrorTextAddsHelpPointerToMisuseAndBadParams(t *testing.T) {
 }
 
 func TestHelpTriggerKeepsMultiWordCommands(t *testing.T) {
-	commandhandler.EnsureCommandHandlersRegistered()
 	for trigger, want := range map[string]string{
 		"/pjsk vlive":     "/pjsk vlive",
 		"/pjsk vlive 12":  "/pjsk vlive",

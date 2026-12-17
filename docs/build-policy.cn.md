@@ -136,7 +136,8 @@ trust-signer verify --public <root-pub-hex> --keyset keyset-v4.signed.json \
 AuthV3 签发的 session JWT 带 `bid`（build_id）和 `cv`（client_version）声明。每个
 `/pjsk` 请求和 manifest 请求在会话校验通过后再查一次策略中的撤销项：bot 撤销、版本
 撤销、构建撤销或已过 `not_after`。命中时返回 403
-`会话已被撤销，请更新客户端后重新登录`，并记录 `session_revoked`。未登记的构建不在
+`会话已被撤销，请更新客户端后重新登录`，并记录 `session_revoked`。内部服务调用的
+`/internal/bot/verify-session` 走同一检查，命中时返回 `valid: false`（log-only 下只记录）。未登记的构建不在
 会话阶段拒绝，因为它当初是在当时的模式下被放行的。
 
 ## 安全事件
@@ -146,9 +147,9 @@ AuthV3 签发的 session JWT 带 `bid`（build_id）和 `cv`（client_version）
 
 | kind | 触发点 |
 |------|--------|
-| `auth_failed` | 凭据错误、载荷不合法、bot_id 不符等。 |
+| `auth_failed` | 凭据错误、载荷不合法、bot_id 不符等。客户端对 bot 不存在和各类凭据错误只看到同一条“认证失败”，`reason` 记录具体原因（`unknown bot`、`invalid credential token`、`credential issued to another bot`、`credential mismatch`）。 |
 | `replay_detected` | 登录 nonce 重复，或命令请求 nonce 重复。 |
-| `rate_limited` | 触发每 bot 每分钟 10 次的登录限速。 |
+| `rate_limited` | 触发登录限速：同一来源 IP 对同一 bot 每分钟 10 次（按 IP + bot_id 计数）。 |
 | `build_rejected` | 构建策略判定失败；`enforced` 区分是否真的拒绝。 |
 | `session_revoked` | 活动会话被策略撤销。 |
 | `login_source_changed` | 登录成功，但来源 IP 与上次不同。 |
@@ -236,7 +237,7 @@ security:
 
 | 计入 | 不计入 |
 |------|--------|
-| 凭据错误、bot 不存在、`bot_id` 不是数字或不一致（400 `auth_failed`） | 每 bot 每分钟 10 次的登录限速（429） |
+| 凭据错误、bot 不存在、`bot_id` 不是数字或不一致（400 `auth_failed`） | 每来源 IP 每 bot 每分钟 10 次的登录限速（429） |
 | 载荷无法解析、请求上下文不符、时间戳过期、nonce 格式不对（400） | bot 所有者被全局封禁（403） |
 | 登录 nonce 重放（400 `replay_detected`） | 服务端错误（5xx） |
 | 空请求体或无法解开的 Noise 握手（400） | 构建策略 `log-only` 下的报告（登录照常放行） |

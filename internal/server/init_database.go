@@ -19,11 +19,9 @@ import (
 	pjskDB "haruki-cloud/database/pjsk"
 	sekaiDB "haruki-cloud/database/sekai"
 	usersDB "haruki-cloud/database/users"
-	"haruki-cloud/internal/cluster"
 	"haruki-cloud/internal/core/dbpool"
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/accountdata"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect"
@@ -171,7 +169,9 @@ func initChunithmIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logger,
 		func(c *chunithmMusicDB.Client, ctx context.Context) error { return c.Schema.Create(ctx) },
 	)
 
-	publicChunithm.RegisterChunithmRoutes(app, chunithmMainClient, chunithmMusicClient, redisClient)
+	publicChunithm.RegisterChunithmRoutes(app, chunithmMainClient, chunithmMusicClient, redisClient, publicChunithm.CacheConfig{
+		TTL: harukiConfig.Cfg.Backend.APICacheTTL,
+	})
 	return chunithmMainClient, chunithmMusicClient
 }
 
@@ -208,7 +208,10 @@ func initPJSKIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logger, app
 		},
 	)
 
-	publicPJSK.RegisterPJSKRoutes(app, pjskClient, redisClient)
+	publicPJSK.RegisterPJSKRoutes(app, pjskClient, redisClient, publicPJSK.AliasCacheConfig{
+		TTL:         harukiConfig.Cfg.Backend.AliasAPICacheTTL,
+		NotFoundTTL: harukiConfig.Cfg.Backend.AliasAPINotFoundCacheTTL,
+	})
 	return pjskClient
 }
 
@@ -224,7 +227,7 @@ func migratePJSKSchema(ctx context.Context, logger *harukiLogger.Logger, client 
 // migratePJSKData runs the idempotent data steps that follow an auto-migrate
 // of the PJSK database. A read-only node leaves them to the writable one.
 func migratePJSKData(ctx context.Context, logger *harukiLogger.Logger, drv *entsql.Driver) error {
-	if cluster.IsReadOnly() || drv == nil {
+	if nodeReadOnly() || drv == nil {
 		return nil
 	}
 	backfilled, dropped, err := accountdata.DropLegacyVisibleColumn(ctx, drv.DB(), drv.Dialect())
@@ -235,15 +238,6 @@ func migratePJSKData(ctx context.Context, logger *harukiLogger.Logger, drv *ents
 		logger.Info("dropped the legacy user_bindings.visible column", "flags_backfilled", backfilled)
 	}
 	return nil
-}
-
-// wireAliasCacheInvalidation clears cached public alias responses whenever
-// the bot approves or deletes an alias.
-func wireAliasCacheInvalidation(renderRuntime *renderapp.App, redisClient *redis.Client) {
-	if renderRuntime == nil || renderRuntime.Aliases == nil {
-		return
-	}
-	renderRuntime.Aliases.SetChangeListener(publicPJSK.AliasCacheInvalidator(redisClient))
 }
 
 func initSekaiIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logger) *sekaiDB.Client {

@@ -9,6 +9,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/redis/go-redis/v9"
 	"haruki-cloud/api"
+	publicPJSK "haruki-cloud/api/public/pjsk"
 	"haruki-cloud/internal/core/authban"
 	"haruki-cloud/internal/core/buildpolicy"
 	"haruki-cloud/internal/core/secevent"
@@ -27,8 +28,9 @@ import (
 	pjskalias "haruki-cloud/internal/pjsk/alias"
 	"haruki-cloud/internal/pjsk/drawing"
 	"haruki-cloud/internal/pjsk/meta"
-	rendersnapshot "haruki-cloud/internal/pjsk/render/snapshot"
-	sekaiAPI "haruki-cloud/internal/pjsk/sekai"
+	sekaiapi "haruki-cloud/internal/pjsk/sekai"
+	"haruki-cloud/internal/pjsk/subscription"
+	"haruki-cloud/internal/realtime"
 	"haruki-cloud/internal/storage"
 	storages3 "haruki-cloud/internal/storage/s3"
 	"haruki-cloud/utils/censor"
@@ -42,66 +44,73 @@ import (
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	renderassets "haruki-cloud/internal/pjsk/render/assets"
 	rendercostume "haruki-cloud/internal/pjsk/render/costume"
+	rendermysekai "haruki-cloud/internal/pjsk/render/mysekai"
+	rendersk "haruki-cloud/internal/pjsk/render/sk"
 )
 
-func configureSekaiRuntime(mainLogger *harukiLogger.Logger, renderRuntime *renderapp.App, pjskClient *pjskDB.Client, usersClient *usersDB.Client, banChecker *accountdata.BanService, censorService *censor.Service) {
-	if renderRuntime == nil || pjskClient == nil {
-		return
-	}
+// renderRuntimeServices are the services built before the render runtime
+// that renderapp.New wires in; New receives them fully constructed.
+type renderRuntimeServices struct {
+	users      *usersDB.Client
+	banChecker *accountdata.BanService
+	censor     *censor.Service
+	// imageModerationRequired is true when Tencent IMS credentials are
+	// configured; binding uploads then fail closed without a censor service.
+	imageModerationRequired bool
+	redis                   *redis.Client
+	eventStreams            realtime.Closer
+}
 
-	var resolver *identity.Resolver
-	if usersClient != nil {
-		resolver = identity.NewResolver(usersClient)
-		resolver.SetReadOnly(harukiConfig.Cfg.Node.ReadOnly)
-		renderRuntime.Bindings = accountdata.NewBindingService(
-			pjskClient,
-			resolver,
-			renderRuntime.SekaiAPI,
-		)
-		renderRuntime.Bindings.SetUsersDB(usersClient)
-		renderRuntime.Bindings.SetReadOnly(harukiConfig.Cfg.Node.ReadOnly)
-		renderRuntime.Bindings.SetFastVerificationProvider(renderRuntime.Toolbox)
-		renderRuntime.PrivateDataCache = rendersnapshot.NewPrivateDataCache()
-		renderRuntime.BuiltSnapshotCache = rendersnapshot.NewBuiltSnapshotCache()
-		renderRuntime.Snapshots = rendersnapshot.NewFallbackSnapshotProvider(
-			harukiConfig.Cfg.PJSKRender.UserSnapshot.AllowFallback,
-			rendersnapshot.NewToolboxSnapshotProvider(
-				renderRuntime.Bindings,
-				renderRuntime.Toolbox,
-				renderRuntime.Sekai,
-				renderRuntime.Assets,
-			).WithPrivateDataCache(renderRuntime.PrivateDataCache).
-				WithBuiltSnapshotCache(renderRuntime.BuiltSnapshotCache),
-			renderRuntime.Snapshots,
-		)
-		renderRuntime.MySekaiPayloads = rendersnapshot.NewFallbackMySekaiPayloadProvider(
-			rendersnapshot.NewToolboxMySekaiPayloadProvider(
-				renderRuntime.Bindings,
-				renderRuntime.Toolbox,
-			).WithPrivateDataCache(renderRuntime.PrivateDataCache),
-		)
-		renderRuntime.Bindings.SetProfileBGStorage(profileBGStorageFor(renderRuntime))
-		if censorService != nil {
-			renderRuntime.Bindings.SetCensorService(censorService)
+// sekaiRuntimeServices are the account and alias services of the process.
+type sekaiRuntimeServices struct {
+	aliases    *pjskalias.Service
+	bindings   *accountdata.BindingService
+	banChecker *accountdata.BanService
+}
+
+// newSekaiRuntimeServices builds the single alias service of the process and,
+// with the users database, the identity resolver and binding service. Without
+// the PJSK database there are none.
+func newSekaiRuntimeServices(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Client, deps renderRuntimeServices, sekaiAPIClient *sekaiapi.HarukiSekaiAPIClient, toolboxClient *sekaiapi.HarukiToolboxClient, stores storage.Set) sekaiRuntimeServices {
+	var services sekaiRuntimeServices
+	if pjskClient == nil {
+		return services
+	}
+	readOnly := nodeReadOnly()
+	// A nil interface, not a typed-nil *identity.Resolver: the alias service
+	// tests the identity resolver against nil.
+	var aliasIdentity pjskalias.IdentityResolver
+	if deps.users != nil {
+		resolver := identity.NewResolver(deps.users)
+		resolver.SetReadOnly(readOnly)
+		aliasIdentity = resolver
+		bindings := accountdata.NewBindingService(pjskClient, resolver, sekaiAPIClient)
+		bindings.SetUsersDB(deps.users)
+		bindings.SetReadOnly(readOnly)
+		bindings.SetFastVerificationProvider(toolboxClient)
+		bindings.SetProfileBGStorage(profileBGStorageFor(stores))
+		if deps.censor != nil {
+			bindings.SetCensorService(deps.censor)
 		}
-		renderRuntime.BanChecker = banChecker
+		bindings.SetImageModerationRequired(deps.imageModerationRequired)
+		services.bindings = bindings
+		services.banChecker = deps.banChecker
 	}
-
-	renderRuntime.Aliases = pjskalias.NewService(renderRuntime.Sekai, pjskClient, resolver)
-	if renderRuntime.Aliases != nil {
-		renderRuntime.Aliases.SetReadOnly(harukiConfig.Cfg.Node.ReadOnly)
-	}
-	mainLogger.Info("Sekai runtime services configured")
+	services.aliases = pjskalias.NewService(sekaiClient, pjskClient, aliasIdentity)
+	services.aliases.SetReadOnly(readOnly)
+	// Approvals and deletions clear the cached public alias responses.
+	services.aliases.AddChangeListener(publicPJSK.AliasCacheInvalidator(deps.redis))
+	return services
 }
 
-// profileBGStorageFor builds the profile background store on the runtime's
-// user_upload slot (E1), never on the asset primary root. An unset slot is
-// Disabled and reports "profile background storage is not configured".
-func profileBGStorageFor(renderRuntime *renderapp.App) *accountdata.ProfileBGStore {
-	return accountdata.NewProfileBGStore(renderRuntime.Stores.UserUpload)
+// profileBGStorageFor builds the profile background store on the user_upload
+// slot (E1), never on the asset primary root. An unset slot is Disabled and
+// reports "profile background storage is not configured".
+func profileBGStorageFor(stores storage.Set) *accountdata.ProfileBGStore {
+	return accountdata.NewProfileBGStore(stores.Normalized().UserUpload)
 }
 
-func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logger, sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Client) *renderapp.App {
+func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logger, sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Client, deps renderRuntimeServices) *renderapp.App {
 	if !harukiConfig.Cfg.PJSKRender.Enabled {
 		return nil
 	}
@@ -145,9 +154,9 @@ func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logge
 	metaLoader.PublishStatus()
 	mainLogger.Info("music meta loader started", "refresh_interval", metaRefreshInterval, "has_output_dir", strings.TrimSpace(metaOutputDir) != "", "persisted", cacheTargets.musicMeta != nil, "source", strings.TrimSpace(metaSource), "has_base_url", strings.TrimSpace(metaBaseURL) != "")
 
-	sekaiAPIClient := sekaiAPI.NewSekaiAPIClient(&harukiConfig.Cfg.SekaiAPI)
-	toolboxClient := sekaiAPI.NewToolboxClient(&harukiConfig.Cfg.Toolbox)
-	trackerClient := sekaiAPI.NewTrackerClient(&harukiConfig.Cfg.Tracker)
+	sekaiAPIClient := sekaiapi.NewSekaiAPIClient(&harukiConfig.Cfg.SekaiAPI)
+	toolboxClient := sekaiapi.NewToolboxClient(&harukiConfig.Cfg.Toolbox)
+	trackerClient := sekaiapi.NewTrackerClient(&harukiConfig.Cfg.Tracker)
 
 	imageHosts, assetHosts, err := buildRenderHosts(harukiConfig.Cfg.PJSKRender, mainLogger)
 	if errors.Is(err, errAssetHostsRequired) {
@@ -155,6 +164,8 @@ func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logge
 	} else if err != nil {
 		fatalStartup(mainLogger, "public host configuration invalid", "error", err)
 	}
+
+	sekaiServices := newSekaiRuntimeServices(sekaiClient, pjskClient, deps, sekaiAPIClient, toolboxClient, stores)
 
 	runtime := renderapp.New(sekaiClient, pjskClient, renderapp.Config{
 		PlayerFrameOverrides:      harukiConfig.Cfg.PJSKRender.PlayerFrameOverrides,
@@ -176,6 +187,7 @@ func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logge
 		SekaiAPI:                sekaiAPIClient,
 		Toolbox:                 toolboxClient,
 		Tracker:                 trackerClient,
+		SekaiProfileCacheTTL:    harukiConfig.Cfg.Backend.APICacheTTL,
 		DrawingBaseURL:          harukiConfig.Cfg.PJSKRender.DrawingBaseURL,
 		DrawingTargets:          harukiConfig.Cfg.PJSKRender.DrawingTargets,
 		DrawingTimeout:          harukiConfig.Cfg.PJSKRender.DrawingTimeout,
@@ -192,6 +204,7 @@ func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logge
 			StoreRefBucket:  imageCacheBucket(harukiConfig.Cfg.PJSKRender.Storage.ImageCache),
 			CacheRefPaths:   harukiConfig.Cfg.PJSKRender.DrawingArtifact.EffectiveCacheRefPaths(),
 		},
+		DrawingForceCooldown: harukiConfig.Cfg.PJSKRender.DrawingCache.ForceCooldown,
 		DrawingCache: drawing.RenderCacheConfig{
 			TTL:            harukiConfig.Cfg.PJSKRender.DrawingCache.TTL,
 			PlaceholderTTL: harukiConfig.Cfg.PJSKRender.DrawingCache.PlaceholderTTL,
@@ -229,7 +242,6 @@ func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logge
 		},
 		SekaiDBType:       harukiConfig.Cfg.Sekai.DBType,
 		SekaiDSN:          harukiConfig.Cfg.Sekai.DBURL,
-		SekaiMySekaiPool:  harukiConfig.Cfg.Sekai.MySekaiDBPool(),
 		SekaiProviderPool: harukiConfig.Cfg.Sekai.ProviderDBPool(),
 		UserSnapshot: renderapp.UserSnapshotConfig{
 			Provider:      harukiConfig.Cfg.PJSKRender.UserSnapshot.Provider,
@@ -246,13 +258,29 @@ func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logge
 		SKForecast: renderapp.SKForecastConfig{
 			LocalBaseURL: harukiConfig.Cfg.PJSKRender.SKForecast.LocalBaseURL,
 			ProxyURL:     harukiConfig.Cfg.PJSKRender.SKForecast.ProxyURL,
-			CacheStore:   cacheTargets.forecast,
-			CacheKey:     cacheTargets.forecastKey,
+			Sources: rendersk.ForecastSourceURLs{
+				ThirtyThreeKit: harukiConfig.Cfg.PJSKRender.SKForecast.ThirtyThreeKitURL,
+				Moesekai:       harukiConfig.Cfg.PJSKRender.SKForecast.MoesekaiBaseURL,
+				SnowyLegacy:    harukiConfig.Cfg.PJSKRender.SKForecast.SnowyLegacyBaseURL,
+				SekaRun:        harukiConfig.Cfg.PJSKRender.SKForecast.SekaRunBaseURL,
+			},
+			CacheStore: cacheTargets.forecast,
+			CacheKey:   cacheTargets.forecastKey,
+		},
+		MySekaiFixtureFriendcodes: rendermysekai.FixtureFriendcodeConfig{
+			Disabled:   harukiConfig.Cfg.PJSKRender.MySekaiFixtureFriendcodes.Disabled,
+			URL:        harukiConfig.Cfg.PJSKRender.MySekaiFixtureFriendcodes.URL,
+			Label:      harukiConfig.Cfg.PJSKRender.MySekaiFixtureFriendcodes.Label,
+			TTL:        harukiConfig.Cfg.PJSKRender.MySekaiFixtureFriendcodes.TTL,
+			FailureTTL: harukiConfig.Cfg.PJSKRender.MySekaiFixtureFriendcodes.FailureTTL,
+			Timeout:    harukiConfig.Cfg.PJSKRender.MySekaiFixtureFriendcodes.Timeout,
 		},
 		MySekaiHousingCompetitionCacheStore:      cacheTargets.housing,
 		MySekaiHousingCompetitionCacheKey:        cacheTargets.housingKey,
 		MySekaiHousingCompetitionRefreshInterval: harukiConfig.Cfg.PJSKRender.MySekaiHousingCompetition.RefreshInterval,
-		ReadOnly:                                 harukiConfig.Cfg.Node.ReadOnly,
+		AllowCNMySekai:                           harukiConfig.Cfg.PJSK.AllowCNMySekai,
+		ReadOnly:                                 nodeReadOnly(),
+		TempProfile:                              harukiConfig.Cfg.Profile.IsTemp(),
 		Preview3D: rendercostume.Preview3DConfig{
 			Enabled:               harukiConfig.Cfg.PJSKRender.Preview3D.Enabled,
 			EngineBaseURL:         harukiConfig.Cfg.PJSKRender.Preview3D.EngineBaseURL,
@@ -286,9 +314,20 @@ func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logge
 			RetryWaitTime:             harukiConfig.Cfg.PJSKRender.DeckRecommend.RetryWaitTime,
 			DefaultAlgs:               harukiConfig.Cfg.PJSKRender.DeckRecommend.DefaultAlgs,
 		},
-		Stores:     stores,
-		ImageHosts: imageHosts,
-		AssetHosts: assetHosts,
+		Stores:        stores,
+		ImageHosts:    imageHosts,
+		AssetHosts:    assetHosts,
+		CensorService: deps.censor,
+		Aliases:       sekaiServices.aliases,
+		Bindings:      sekaiServices.bindings,
+		BanChecker:    sekaiServices.banChecker,
+		EventStreams:  deps.eventStreams,
+		HMES: subscription.HMESConfig{
+			PublicBaseURL:   harukiConfig.Cfg.HMES.PublicBaseURL,
+			InternalBaseURL: harukiConfig.Cfg.HMES.InternalBaseURL,
+			InternalToken:   harukiConfig.Cfg.HMES.InternalToken,
+			UserAgent:       harukiConfig.Cfg.HMES.UserAgent,
+		},
 	})
 
 	if err := renderInitFailure(mainLogger, runtime, harukiConfig.Cfg.PJSKRender.ImageCache.RenderIndex.RequirePG); err != nil {
@@ -297,7 +336,7 @@ func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logge
 	if runtime.Drawing == nil {
 		mainLogger.Warn("PJSK render runtime initialized without drawing service", "build_only", true)
 	}
-	mainLogger.Info("PJSK render runtime initialized", "asset_root_count", len(runtime.AssetRoots()))
+	mainLogger.Info("PJSK render runtime initialized", "asset_root_count", len(runtime.AssetRoots()), "bindings", runtime.Bindings != nil, "aliases", runtime.Aliases != nil)
 	return runtime
 }
 
@@ -623,8 +662,21 @@ func openCensorClient() (*censorDB.Client, error) {
 	return censorDB.NewClient(censorDB.Driver(drv)), nil
 }
 
-func initCensorIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logger, renderRuntime *renderapp.App) *censor.Service {
+// imageModerationConfigured reports whether Tencent IMS credentials are set.
+// With them, profile background moderation is mandatory: when the censor
+// service cannot be built, uploads fail closed rather than run unmoderated.
+func imageModerationConfigured() bool {
+	cfg := harukiConfig.Cfg.Censor
+	return strings.TrimSpace(cfg.TencentSecretID) != "" && strings.TrimSpace(cfg.TencentSecretKey) != ""
+}
+
+func initCensorIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logger) *censor.Service {
+	required := imageModerationConfigured()
 	if !censorDBConfigured() {
+		if required {
+			mainLogger.Error("image moderation is configured but censor_db_type/censor_db_url are not set; profile background uploads will be refused",
+				"event", "censor_unavailable")
+		}
 		return nil
 	}
 	ctx = ensureContext(ctx)
@@ -632,12 +684,12 @@ func initCensorIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logger, r
 
 	censorClient, err := openCensorClient()
 	if err != nil {
-		mainLogger.Error("failed to connect to Censor DB", "error_type", fmt.Sprintf("%T", err))
+		logCensorUnavailable(mainLogger, required, "failed to connect to Censor DB", err)
 		return nil
 	}
 	if autoMigrateEnabled() {
 		if err := censorClient.Schema.Create(ctx); err != nil {
-			mainLogger.Error("failed to create schema for Censor DB", "error_type", fmt.Sprintf("%T", err))
+			logCensorUnavailable(mainLogger, required, "failed to create schema for Censor DB", err)
 			_ = censorClient.Close()
 			return nil
 		}
@@ -650,15 +702,17 @@ func initCensorIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logger, r
 		censorClient,
 	)
 
-	if renderRuntime != nil {
-		renderRuntime.Censor = svc
-		if renderRuntime.Profiles != nil {
-			renderRuntime.Profiles.SetCensor(svc)
-		}
-	}
-
-	mainLogger.Info("censor service initialized")
+	mainLogger.Info("censor service initialized", "image_moderation", svc.ImageModerationEnabled())
 	return svc
+}
+
+// logCensorUnavailable logs a censor DB failure without the DSN. When image
+// moderation is required it also states that uploads now fail closed.
+func logCensorUnavailable(mainLogger *harukiLogger.Logger, required bool, msg string, err error) {
+	if required {
+		msg += "; image moderation is configured, so profile background uploads will be refused"
+	}
+	mainLogger.Error(msg, "event", "censor_unavailable", "error_type", fmt.Sprintf("%T", err))
 }
 
 // initBuildPolicy loads the client build policy (release allowlist and

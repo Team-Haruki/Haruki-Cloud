@@ -23,10 +23,6 @@ type DataSource interface {
 	GetEventIDByHonorID(honorID int) int
 }
 
-type contextualDataSource interface {
-	WithContext(ctx context.Context) DataSource
-}
-
 // ── Controller ──────────────────────────────────────────────────────────────
 
 // censorService is the subset of censor.Service used by the profile

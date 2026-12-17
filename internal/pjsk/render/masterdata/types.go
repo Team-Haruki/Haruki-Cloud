@@ -70,11 +70,13 @@ type SkillEnhance struct {
 }
 
 type Character struct {
-	ID        int
-	FirstName string
-	GivenName string
-	Unit      string
-	Gender    string
+	ID               int
+	FirstName        string
+	GivenName        string
+	FirstNameEnglish string
+	GivenNameEnglish string
+	Unit             string
+	Gender           string
 }
 
 type Event struct {
@@ -87,6 +89,21 @@ type Event struct {
 	AggregateAt     int64
 	ClosedAt        int64
 	VirtualLiveID   int
+}
+
+// EventRankingRecord is an event with the ranking columns Event leaves
+// out: when rankings are announced and the raw eventRankingRewardRanges
+// JSON (camelCase or snake_case keys, as stored).
+type EventRankingRecord struct {
+	ID                  int
+	EventType           string
+	Name                string
+	AssetBundleName     string
+	StartAt             int64
+	AggregateAt         int64
+	RankingAnnounceAt   int64
+	ClosedAt            int64
+	RankingRewardRanges []byte
 }
 
 type EventDeckBonus struct {

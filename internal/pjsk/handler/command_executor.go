@@ -57,7 +57,7 @@ func ExecuteCommandRequest(ctx context.Context, resolved *CommandRequest, app *r
 		message, err = resolved.executor(runtime)
 	}()
 	if err != nil {
-		return nil, WrapDomainError(err)
+		return nil, WrapDomainError(err, tempBindingNotice(app))
 	}
 	return message, nil
 }

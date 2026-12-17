@@ -134,7 +134,7 @@ func TestCacheQueryAndWithCachePaths(t *testing.T) {
 
 	probe := fiber.New()
 	probe.Get("/probe", func(c fiber.Ctx) error {
-		key, cached, found, err := CacheQuery(context.Background(), c, nil, "probe")
+		key, cached, found, err := CacheQuery(context.Background(), c, nil, "probe", nil)
 		if err != nil || found || cached != nil || !strings.Contains(key, "probe:/probe") {
 			return fmt.Errorf("nil cache result = %q %#v %t %v", key, cached, found, err)
 		}
@@ -156,7 +156,7 @@ func TestCacheQueryAndWithCachePaths(t *testing.T) {
 	badQuery.Get("/bad", func(c fiber.Ctx) error {
 		closedClient := redis.NewClient(&redis.Options{Addr: server.Addr()})
 		_ = closedClient.Close()
-		_, _, _, err := CacheQuery(context.Background(), c, closedClient, "bad")
+		_, _, _, err := CacheQuery(context.Background(), c, closedClient, "bad", nil)
 		if err == nil {
 			return errors.New("expected cache error")
 		}

@@ -8,7 +8,6 @@ import (
 
 	pjskdb "haruki-cloud/database/pjsk"
 	pjskschema "haruki-cloud/ent/pjsk/schema"
-	"haruki-cloud/internal/pjsk/drawing"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/internal/testutil"
 )
@@ -146,7 +145,7 @@ func TestBindingMutationHookStableErrorBranches(t *testing.T) {
 	if _, err := client.UserBinding.UpdateOneID(binding.ID).SetVerified(true).Save(ctx); err != nil {
 		t.Fatalf("verify mutation binding: %v", err)
 	}
-	if _, err := client.GameAccount.UpdateOneID(bindingGameAccountID(binding)).SetBg(&drawing.ProfileBgSettings{ImgPath: &path, Blur: 2, Alpha: 60}).Save(ctx); err != nil {
+	if _, err := client.GameAccount.UpdateOneID(bindingGameAccountID(binding)).SetBg(&pjskschema.ProfileBG{ImgPath: &path, Blur: 2, Alpha: 60}).Save(ctx); err != nil {
 		t.Fatalf("seed mutation background: %v", err)
 	}
 	binding.Verified = true

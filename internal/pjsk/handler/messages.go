@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"strings"
 
-	harukiConfig "haruki-cloud/config"
 	"haruki-cloud/internal/core/upstreamerr"
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/pjsk/accountdata"
+	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/render/cachefill"
 	rendersnapshot "haruki-cloud/internal/pjsk/render/snapshot"
 	"haruki-cloud/utils/usererror"
@@ -29,37 +29,48 @@ func unsupportedModeError(module, mode string) error {
 
 // normalizeBindingLookupError turns a binding lookup failure into a typed
 // user error. notBound is the reply when the looked-up user has no binding
-// (zero: the requester's own "please bind first" reply).
-func normalizeBindingLookupError(err error, notBound i18n.Message) error {
+// (zero: the requester's own "please bind first" reply). tempNotice (see
+// tempBindingNotice) replaces every binding reply with the temporary
+// environment notice.
+func normalizeBindingLookupError(err error, notBound i18n.Message, tempNotice bool) error {
 	switch {
 	case err == nil:
 		return nil
 	case isUserFacingError(err):
 		return err
 	case errors.Is(err, accountdata.ErrNoBinding):
-		if notBound.IsZero() || useTempBindingNotice() {
-			return bindingRequiredError(err)
+		if notBound.IsZero() || tempNotice {
+			return bindingRequiredError(err, tempNotice)
 		}
 		return usererror.Wrap(usererror.CodeNotFound, notBound, err)
 	default:
-		return bindingServiceUnavailableError(err)
+		return bindingServiceUnavailableError(err, tempNotice)
 	}
 }
 
-func useTempBindingNotice() bool {
-	return harukiConfig.Cfg.Profile.IsTemp()
+// tempBindingNotice reports whether app runs in the temporary environment
+// (App.Config.TempProfile, profile "temp"), whose binding failures all get
+// the temporary-environment notice.
+func tempBindingNotice(app *renderapp.App) bool {
+	return app != nil && app.Config.TempProfile
+}
+
+// tempBindingNotice reports whether rc's App runs in the temporary
+// environment; see the package-level tempBindingNotice.
+func (rc *RequestContext) tempBindingNotice() bool {
+	return rc != nil && tempBindingNotice(rc.App)
 }
 
 // bindingRequiredError is the reply when the requester has no usable binding.
-func bindingRequiredError(cause error) error {
-	if useTempBindingNotice() {
+func bindingRequiredError(cause error, tempNotice bool) error {
+	if tempNotice {
 		return usererror.Wrap(usererror.CodeSetup, i18n.M("binding.temp_environment"), cause)
 	}
 	return usererror.Wrap(usererror.CodeSetup, i18n.M("binding.required"), cause)
 }
 
-func bindingServiceUnavailableError(cause error) error {
-	if useTempBindingNotice() {
+func bindingServiceUnavailableError(cause error, tempNotice bool) error {
+	if tempNotice {
 		return usererror.Wrap(usererror.CodeSetup, i18n.M("binding.temp_environment"), cause)
 	}
 	return usererror.Unavailable(i18n.FeatureAccount, cause)
@@ -141,8 +152,10 @@ func toolboxAccessDeniedMessage(kind string, binding *accountdata.ResolvedBindin
 
 // normalizeToolboxDataFetchError turns a failure to fetch kind data
 // ("suite" or "mysekai") of binding from the Toolbox into a typed user
-// error naming the data and, when known, the account.
-func normalizeToolboxDataFetchError(err error, kind string, binding *accountdata.ResolvedBinding) error {
+// error naming the data and, when known, the account. tempNotice (see
+// tempBindingNotice) turns the binding failures into the temporary
+// environment notice.
+func normalizeToolboxDataFetchError(err error, kind string, binding *accountdata.ResolvedBinding, tempNotice bool) error {
 	if err == nil {
 		return nil
 	}
@@ -158,15 +171,15 @@ func normalizeToolboxDataFetchError(err error, kind string, binding *accountdata
 	}
 	switch class.Kind {
 	case upstreamerr.KindAccountNotBound:
-		if useTempBindingNotice() {
-			return bindingRequiredError(err)
+		if tempNotice {
+			return bindingRequiredError(err, tempNotice)
 		}
 		return usererror.Wrap(usererror.CodeSetup, i18n.M("binding.toolbox.not_bound", i18n.Data{"Data": privateDataLabel(kind), "ToolboxLink": toolboxLink()}), err)
 	case upstreamerr.KindDataNotUploaded:
 		return withCause(privateDataError(kind, binding), err)
 	case upstreamerr.KindAccessDenied:
-		if useTempBindingNotice() {
-			return bindingRequiredError(err)
+		if tempNotice {
+			return bindingRequiredError(err, tempNotice)
 		}
 		return usererror.Wrap(usererror.CodeSetup, toolboxAccessDeniedMessage(kind, binding), err)
 	case upstreamerr.KindOwnerBanned:
@@ -202,17 +215,18 @@ func normalizeSekaiAPIFetchError(err error) error {
 // storage down, master data cache down, upstream failures) into typed user
 // errors, so the transport layer only distinguishes typed errors from
 // unexpected ones. Classification is by type (errors.Is / errors.As), never
-// by message text.
-func WrapDomainError(err error) error {
+// by message text. tempNotice (see tempBindingNotice) gives binding failures
+// the temporary-environment notice.
+func WrapDomainError(err error, tempNotice bool) error {
 	switch {
 	case err == nil:
 		return nil
 	case isUserFacingError(err):
 		return err
 	case errors.Is(err, accountdata.ErrNoBinding):
-		return bindingRequiredError(err)
+		return bindingRequiredError(err, tempNotice)
 	case errors.Is(err, accountdata.ErrBindingServiceUnavailable):
-		return bindingServiceUnavailableError(err)
+		return bindingServiceUnavailableError(err, tempNotice)
 	case errors.Is(err, cachefill.ErrUnavailable):
 		return usererror.Unavailable(i18n.FeatureGameData, err)
 	case errors.Is(err, rendersnapshot.ErrNotConfigured):
@@ -221,7 +235,7 @@ func WrapDomainError(err error) error {
 		return withCause(mysekaiDataNotFoundError(nil), err)
 	}
 	if class, ok := upstreamerr.Classify(err); ok && class.Service == upstreamerr.ServiceToolbox {
-		return normalizeToolboxDataFetchError(err, privateDataSuite, nil)
+		return normalizeToolboxDataFetchError(err, privateDataSuite, nil, tempNotice)
 	}
 	if typed := upstreamerr.UserError(err); typed != nil {
 		return typed

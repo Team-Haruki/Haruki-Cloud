@@ -45,8 +45,9 @@ func (p *dbCardProvider) cardIndex(ctx context.Context) ([]*masterdata.Card, err
 	}
 }
 
-// getAllCards returns clones of the region's cards in release order, cut to
-// limit when it is positive.
+// getAllCards returns the region's cards in release order, cut to limit when
+// it is positive. Each card is a fresh header; CardParameters is shared with
+// the index and read-only (see common.ShareCardParameters).
 func (p *dbCardProvider) getAllCards(ctx context.Context, limit int) ([]*masterdata.Card, error) {
 	cards, err := p.cardIndex(ctx)
 	if err != nil {
@@ -57,7 +58,7 @@ func (p *dbCardProvider) getAllCards(ctx context.Context, limit int) ([]*masterd
 	}
 	result := make([]*masterdata.Card, len(cards))
 	for i, model := range cards {
-		result[i] = common.CloneCard(model)
+		result[i] = common.ShareCardParameters(model)
 	}
 	return result, nil
 }

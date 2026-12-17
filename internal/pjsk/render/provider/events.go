@@ -28,4 +28,12 @@ type EventProvider interface {
 	GetBanEvents(ctx context.Context, charID int) []*masterdata.Event
 	GetWorldBloomChapters(ctx context.Context, eventID int) []*masterdata.WorldBloom
 	GetWorldBloomChapterRankingRewardRanges(ctx context.Context, eventID, gameCharacterID int) ([]masterdata.WorldBloomChapterRankingRewardRange, error)
+	// GetPublishedEventIDs lists the IDs of the region's events in the
+	// database, which excludes events known only from leaked local files.
+	// A nil set with a nil error means the provider has no database, and
+	// every listed event counts as published.
+	GetPublishedEventIDs(ctx context.Context) (map[int]struct{}, error)
+	// GetRankingRecords lists the region's events with their ranking
+	// columns, in no particular order.
+	GetRankingRecords(ctx context.Context) ([]*masterdata.EventRankingRecord, error)
 }

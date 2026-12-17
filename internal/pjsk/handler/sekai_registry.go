@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	registryhandler "haruki-cloud/internal/handler"
+	"haruki-cloud/internal/commandregistry"
 	"haruki-cloud/internal/pjsk/parser"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/utils/logger"
@@ -122,13 +122,11 @@ func (skh *HarukiSekaiCommandHandler) parseHandlerInput(ctx Context, trigger str
 
 func resolveSekaiTrigger(regions []renderregion.Value, prefixes []string, trigger string) sekaiHandlerInput {
 	input := sekaiHandlerInput{trigger: trigger, flags: make(map[string]bool)}
-	for _, region := range regions {
-		regionPrefix := fmt.Sprintf("/%s", region)
-		if strings.HasPrefix(input.trigger, regionPrefix) {
+	if len(regions) > 0 {
+		if region, rest, ok := renderregion.CutCommandPrefix(input.trigger, regions...); ok {
 			input.region = region
 			input.explicitRegion = true
-			input.trigger = strings.Replace(input.trigger, regionPrefix, "/", 1)
-			break
+			input.trigger = rest
 		}
 	}
 	if input.region.IsZero() && len(regions) > 0 {
@@ -209,19 +207,26 @@ func commandBoolPtr(v bool) *bool {
 	return &v
 }
 
-var registerOnce sync.Once
-
 type sekaiHandlers struct{}
 
-func EnsureCommandHandlersRegistered() {
-	registerOnce.Do(registerSekaiCommandHandlers)
+// commands is the PJSK command table. It is built once, on first use, and
+// is read-only afterward: nothing registers into a registry once
+// NewCommandRegistry has returned it.
+var commands = sync.OnceValue(NewCommandRegistry)
+
+// Commands returns the registry holding every PJSK command handler. The bot
+// API matches triggers against it and the help builder reads aliases from
+// it; NewCommandRegistry builds an independent one.
+func Commands() *commandregistry.Registry {
+	return commands()
 }
 
-func RegisterSekaiCommandHandler() {
-	EnsureCommandHandlersRegistered()
-}
-
-func registerSekaiCommandHandlers() {
+// NewCommandRegistry returns a new registry holding every PJSK command
+// handler, one for each sekaiHandlers method that returns a
+// HarukiSekaiCommandHandler. It panics if a handler has no executor, so a
+// command that cannot run fails startup instead of its first request.
+func NewCommandRegistry() *commandregistry.Registry {
+	registry := commandregistry.New()
 	handlersVal := reflect.ValueOf(sekaiHandlers{})
 	handlersTyp := handlersVal.Type()
 	configTyp := reflect.TypeOf(HarukiSekaiCommandHandler{})
@@ -235,8 +240,9 @@ func registerSekaiCommandHandlers() {
 		sekaiRegistryLogger.Info("command parser registered", "handler", methodName)
 		skHandler := methodVal.Call(nil)[0].Interface().(HarukiSekaiCommandHandler)
 		normalizeSekaiHandler(&skHandler, methodName)
-		registryhandler.RegisterCommandHandler(BotModulePJSK, &skHandler)
+		registry.Register(BotModulePJSK, &skHandler)
 	}
+	return registry
 }
 
 func isSekaiHandlerFactory(methodType, configType reflect.Type) bool {

@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	sekaidb "haruki-cloud/database/sekai"
 	"haruki-cloud/internal/core/urlhost"
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/accountdata"
@@ -291,7 +290,7 @@ func testTrackerRankingErrorAndChapterTiming(t *testing.T) {
 	}
 	testutil.RequireUserError(t, normalizeSKSelfRankingNotFoundError(true, "jp", sekaiapi.ErrRankingNotFound), usererror.CodeNotFound, "sk.self_not_ranked")
 
-	chapter := &sekaidb.Worldbloom{ChapterStartAt: 100, AggregateAt: 200}
+	chapter := &masterdata.WorldBloom{ChapterStartAt: 100, AggregateAt: 200}
 	request := &rendersk.TrackerRankQuery{}
 	applyTrackerWorldBloomChapterTiming(nil, chapter)
 	applyTrackerWorldBloomChapterTiming(request, nil)

@@ -442,7 +442,7 @@ func TestDrawingClientSeparateCacheRequestWrapper(t *testing.T) {
 	cacheRequest := map[string]any{"cache": true}
 	renderRequest := map[string]any{"render": true}
 	prepared := false
-	data, err := client.RenderWithCacheRequestAndPrepare(
+	data, err := testRenderWithCacheRequestAndPrepare(client,
 		"/api/pjsk/event/detail",
 		cacheRequest,
 		renderRequest,
@@ -464,10 +464,10 @@ func TestDrawingClientSeparateCacheRequestWrapper(t *testing.T) {
 		t.Fatalf("separate wrapper = %q,%v prepared=%v", data, err, prepared)
 	}
 	wantErr := errors.New("prepare")
-	if _, err := client.RenderWithCacheRequestAndPrepare("/api/pjsk/event/detail", nil, nil, func(any) error { return wantErr }, func(any) ([]byte, error) { return nil, nil }); !errors.Is(err, wantErr) {
+	if _, err := testRenderWithCacheRequestAndPrepare(client, "/api/pjsk/event/detail", nil, nil, func(any) error { return wantErr }, func(any) ([]byte, error) { return nil, nil }); !errors.Is(err, wantErr) {
 		t.Fatalf("prepare error = %v", err)
 	}
-	data, err = client.RenderWithCacheRequestAndPrepare("/api/pjsk/event/detail", nil, nil, nil, func(any) ([]byte, error) { return []byte("nil prepare"), nil })
+	data, err = testRenderWithCacheRequestAndPrepare(client, "/api/pjsk/event/detail", nil, nil, nil, func(any) ([]byte, error) { return []byte("nil prepare"), nil })
 	if err != nil || string(data) != "nil prepare" {
 		t.Fatalf("nil prepare wrapper = %q,%v", data, err)
 	}

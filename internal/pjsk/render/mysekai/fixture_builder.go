@@ -11,6 +11,7 @@ import (
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
+	"haruki-cloud/internal/pjsk/render/common"
 	"haruki-cloud/utils/usererror"
 )
 
@@ -432,26 +433,11 @@ func (c *Controller) fixtureListObtainedIDs(source string, merged map[string]any
 	return userMysekaiHeldFixtureIDs(merged)
 }
 
-// RenderFixtureList renders the MySekai fixture list view.
-func (c *Controller) RenderFixtureList(query FixtureListQuery) ([]byte, error) {
-	image, err := c.RenderFixtureListImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderFixtureListImage(query FixtureListQuery) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, "payload.build")
-	payload, err := c.BuildFixtureListRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateMysekaiFixtureListImage(payload)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildFixtureListRequest, query, c.drawing.GenerateMysekaiFixtureListImage)
 }
 
 // BuildFixtureDetailRequests builds the requests for rendering MySekai fixture detail views.
@@ -554,15 +540,6 @@ func (c *Controller) fixtureDetailFirstCraft(query FixtureDetailQuery, now int64
 		return nil, 0
 	}
 	return tally, c.firstCraftBonusExp()
-}
-
-// RenderFixtureDetail renders the MySekai fixture detail view.
-func (c *Controller) RenderFixtureDetail(query FixtureDetailQuery) ([]byte, error) {
-	image, err := c.RenderFixtureDetailImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
 }
 
 func (c *Controller) RenderFixtureDetailImage(query FixtureDetailQuery) (drawing.ImageResult, error) {

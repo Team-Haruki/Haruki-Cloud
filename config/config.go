@@ -82,6 +82,15 @@ func envInt(name string, dst *int) {
 	}
 }
 
+// envInt64 overrides dst with the 64-bit integer value of the named env var if set and valid.
+func envInt64(name string, dst *int64) {
+	if v := os.Getenv(name); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+			*dst = n
+		}
+	}
+}
+
 // envFloat overrides dst with the float value of the named env var if set and valid.
 func envFloat(name string, dst *float64) {
 	if v := os.Getenv(name); v != "" {
@@ -381,11 +390,12 @@ func isNoiseKeyListSeparator(r rune) bool {
 // ApplyEnvOverrides replaces key config fields with environment variables when set.
 // Env var names follow the pattern HARUKI_<SECTION>_<FIELD> (all upper-snake).
 func ApplyEnvOverrides(cfg *Config) error {
-	// Profile (env override parsed into typed field)
-	if v := os.Getenv("HARUKI_PROFILE"); v != "" {
-		if p, err := ParseProfile(v); err == nil {
-			cfg.Profile = p
-		}
+	// Profile (env override parsed into typed field). An unknown value is an
+	// error rather than silently keeping the YAML profile.
+	if p, ok, err := envProfile(); err != nil {
+		return err
+	} else if ok {
+		cfg.Profile = p
 	}
 
 	// Node
@@ -408,6 +418,9 @@ func ApplyEnvOverrides(cfg *Config) error {
 	envStr("HARUKI_LATEST_CLIENT_VERSION", &cfg.Backend.LatestHarukiClientVersion)
 	envDuration("HARUKI_BACKEND_ALIAS_API_CACHE_TTL", &cfg.Backend.AliasAPICacheTTL)
 	envDuration("HARUKI_BACKEND_ALIAS_API_NOT_FOUND_CACHE_TTL", &cfg.Backend.AliasAPINotFoundCacheTTL)
+	envDuration("HARUKI_BACKEND_READ_TIMEOUT", &cfg.Backend.ReadTimeout)
+	envDuration("HARUKI_BACKEND_WRITE_TIMEOUT", &cfg.Backend.WriteTimeout)
+	envDuration("HARUKI_BACKEND_IDLE_TIMEOUT", &cfg.Backend.IdleTimeout)
 
 	// Redis
 	envStr("HARUKI_REDIS_HOST", &cfg.Redis.Host)
@@ -427,7 +440,6 @@ func ApplyEnvOverrides(cfg *Config) error {
 	envStr("HARUKI_SEKAI_DB_URL", &cfg.Sekai.DBURL)
 	envBool("HARUKI_SEKAI_AUTO_MIGRATE", &cfg.Sekai.AutoMigrate)
 	envPool("HARUKI_SEKAI_DB", &cfg.Sekai.Pool)
-	envPool("HARUKI_SEKAI_MYSEKAI_DB", &cfg.Sekai.MySekaiPool)
 	envPool("HARUKI_SEKAI_PROVIDER_DB", &cfg.Sekai.ProviderPool)
 	envBool("HARUKI_SEKAI_DB_SYNC_ENABLED", &cfg.Sekai.RemoteSync.Enabled)
 	envStr("HARUKI_SEKAI_DB_SYNC_SOURCE_DB_TYPE", &cfg.Sekai.RemoteSync.SourceDBType)
@@ -502,6 +514,7 @@ func ApplyEnvOverrides(cfg *Config) error {
 	envStr("HARUKI_TOOLBOX_API_TOKEN", &cfg.Toolbox.APIToken)
 	envStr("HARUKI_TOOLBOX_USER_AGENT", &cfg.Toolbox.UserAgent)
 	envBool("HARUKI_TOOLBOX_CONDITIONAL_FETCH", &cfg.Toolbox.ConditionalFetch)
+	envDuration("HARUKI_TOOLBOX_TIMEOUT", &cfg.Toolbox.Timeout)
 	envStrPtr("HARUKI_TOOLBOX_SUITE_PROFILE", &cfg.Toolbox.SuiteProfile)
 	envRetry("HARUKI_TOOLBOX", &cfg.Toolbox.Retry)
 
@@ -589,6 +602,8 @@ func ApplyEnvOverrides(cfg *Config) error {
 	envDuration("HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_INTERVAL", &cfg.PJSKRender.ImageCache.GC.Interval)
 	envInt("HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_BATCH", &cfg.PJSKRender.ImageCache.GC.Batch)
 	envInt("HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_OBJECT_RETENTION_DAYS", &cfg.PJSKRender.ImageCache.GC.ObjectRetentionDays)
+	envInt64("HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_MAX_TOTAL_BYTES", &cfg.PJSKRender.ImageCache.GC.MaxTotalBytes)
+	envDuration("HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_SIZE_CAP_MIN_AGE", &cfg.PJSKRender.ImageCache.GC.SizeCapMinAge)
 	envBool("HARUKI_PJSK_RENDER_IMAGE_CACHE_LEGACY_REDIRECT_ENABLED", &cfg.PJSKRender.ImageCache.LegacyRedirect.Enabled)
 	envStr("HARUKI_PJSK_RENDER_ASSETS_BASE_URL", &cfg.PJSKRender.AssetDirs.AssetsBaseURL)
 	if err := envStringSlice("HARUKI_PJSK_RENDER_ASSETS_BASE_URLS", &cfg.PJSKRender.AssetDirs.AssetsBaseURLs); err != nil {
@@ -624,6 +639,16 @@ func ApplyEnvOverrides(cfg *Config) error {
 	envStr("HARUKI_PJSK_RENDER_SK_FORECAST_CACHE_PATH", &cfg.PJSKRender.SKForecast.CachePath)
 	envStr("HARUKI_PJSK_RENDER_MYSEKAI_HOUSING_COMPETITION_CACHE_PATH", &cfg.PJSKRender.MySekaiHousingCompetition.CachePath)
 	envDuration("HARUKI_PJSK_RENDER_MYSEKAI_HOUSING_COMPETITION_REFRESH_INTERVAL", &cfg.PJSKRender.MySekaiHousingCompetition.RefreshInterval)
+	envStr("HARUKI_PJSK_RENDER_SK_FORECAST_THIRTY_THREE_KIT_URL", &cfg.PJSKRender.SKForecast.ThirtyThreeKitURL)
+	envStr("HARUKI_PJSK_RENDER_SK_FORECAST_MOESEKAI_BASE_URL", &cfg.PJSKRender.SKForecast.MoesekaiBaseURL)
+	envStr("HARUKI_PJSK_RENDER_SK_FORECAST_SNOWY_LEGACY_BASE_URL", &cfg.PJSKRender.SKForecast.SnowyLegacyBaseURL)
+	envStr("HARUKI_PJSK_RENDER_SK_FORECAST_SEKARUN_BASE_URL", &cfg.PJSKRender.SKForecast.SekaRunBaseURL)
+	envBool("HARUKI_PJSK_RENDER_MYSEKAI_FIXTURE_FRIENDCODES_DISABLED", &cfg.PJSKRender.MySekaiFixtureFriendcodes.Disabled)
+	envStr("HARUKI_PJSK_RENDER_MYSEKAI_FIXTURE_FRIENDCODES_URL", &cfg.PJSKRender.MySekaiFixtureFriendcodes.URL)
+	envStr("HARUKI_PJSK_RENDER_MYSEKAI_FIXTURE_FRIENDCODES_LABEL", &cfg.PJSKRender.MySekaiFixtureFriendcodes.Label)
+	envDuration("HARUKI_PJSK_RENDER_MYSEKAI_FIXTURE_FRIENDCODES_TTL", &cfg.PJSKRender.MySekaiFixtureFriendcodes.TTL)
+	envDuration("HARUKI_PJSK_RENDER_MYSEKAI_FIXTURE_FRIENDCODES_FAILURE_TTL", &cfg.PJSKRender.MySekaiFixtureFriendcodes.FailureTTL)
+	envDuration("HARUKI_PJSK_RENDER_MYSEKAI_FIXTURE_FRIENDCODES_TIMEOUT", &cfg.PJSKRender.MySekaiFixtureFriendcodes.Timeout)
 	envStr("HARUKI_PJSK_RENDER_DECK_RECOMMEND_SERVICE_BASE_URL", &cfg.PJSKRender.DeckRecommend.ServiceBaseURL)
 	envStr("HARUKI_PJSK_RENDER_DECK_RECOMMEND_MASTERDATA_DIR", &cfg.PJSKRender.DeckRecommend.MasterdataDir)
 	envDuration("HARUKI_PJSK_RENDER_DECK_RECOMMEND_MASTERDATA_REFRESH_INTERVAL", &cfg.PJSKRender.DeckRecommend.MasterdataRefreshInterval)
@@ -674,7 +699,8 @@ type BackendConfig struct {
 	// affected keys. 0 = default (12h), negative = api_cache_ttl.
 	AliasAPICacheTTL time.Duration `yaml:"alias_api_cache_ttl"`
 	// AliasAPINotFoundCacheTTL caches public alias 404s, cleared on approval.
-	// 0 = default (1h), negative = not cached.
+	// 0 = default (10m), negative = not cached; capped at
+	// MaxAPINegativeCacheTTL.
 	AliasAPINotFoundCacheTTL time.Duration `yaml:"alias_api_not_found_cache_ttl"`
 	AccessLogPath            string        `yaml:"access_log_path"`
 	// AccessLogProbes also logs successful readiness probes (/readyz).
@@ -688,6 +714,29 @@ type BackendConfig struct {
 	TrustProxies              []string `yaml:"trusted_proxies"`
 	ProxyHeader               string   `yaml:"proxy_header"`
 	LatestHarukiClientVersion string   `yaml:"latest_haruki_client_version"`
+	// ReadTimeout / WriteTimeout / IdleTimeout bound the main HTTP listener's
+	// connections (see HTTPServerTimeouts). 0 = default, negative = no limit.
+	ReadTimeout  time.Duration `yaml:"read_timeout"`
+	WriteTimeout time.Duration `yaml:"write_timeout"`
+	IdleTimeout  time.Duration `yaml:"idle_timeout"`
+}
+
+// HTTPServerTimeouts resolves the main listener's read, write and idle
+// timeouts: 0 takes the default (HTTPServerReadTimeout and friends), a
+// negative value disables that limit (returned as 0, Fiber's "unlimited").
+func (b BackendConfig) HTTPServerTimeouts() (read, write, idle time.Duration) {
+	resolve := func(v, def time.Duration) time.Duration {
+		switch {
+		case v == 0:
+			return def
+		case v < 0:
+			return 0
+		}
+		return v
+	}
+	return resolve(b.ReadTimeout, HTTPServerReadTimeout),
+		resolve(b.WriteTimeout, HTTPServerWriteTimeout),
+		resolve(b.IdleTimeout, HTTPServerIdleTimeout)
 }
 
 type NodeConfig struct {
@@ -724,9 +773,8 @@ type SekaiConfig struct {
 	// Pool bounds the main ent client (default 16: master loads hold a
 	// connection for up to ~2 s, so a small cap would queue command queries).
 	Pool dbpool.Config `yaml:"pool"`
-	// MySekaiPool bounds each region's MySekai masterdata store (default 3).
-	MySekaiPool dbpool.Config `yaml:"mysekai_pool"`
-	// ProviderPool bounds each region's render provider raw-row pool (default 1).
+	// ProviderPool bounds each region's render provider raw-row pool, which
+	// also serves the MySekai master tables (default 3).
 	ProviderPool dbpool.Config         `yaml:"provider_pool"`
 	AutoMigrate  bool                  `yaml:"auto_migrate"`
 	RemoteSync   SekaiRemoteSyncConfig `yaml:"remote_sync"`
@@ -869,7 +917,9 @@ type ImageCacheConfig struct {
 
 // ImageCacheGCConfig is pjsk_render.image_cache.gc_*. Collection deletes
 // expired render_cache_index rows, then unreferenced garage
-// image_cache_entries rows past the retention window, then their objects.
+// image_cache_entries rows past the retention window (and, with
+// gc_max_total_bytes, the oldest unreferenced rows over the size cap), then
+// their objects.
 type ImageCacheGCConfig struct {
 	// Enable physical deletes only after every Cloud/Drawing writer uses the shared lifecycle protocol.
 	ObjectDeleteEnabled bool `yaml:"gc_object_delete_enabled"`
@@ -879,6 +929,12 @@ type ImageCacheGCConfig struct {
 	Interval            time.Duration `yaml:"gc_interval"`              // 0 = default (1h)
 	Batch               int           `yaml:"gc_batch"`                 // 0 = default (500)
 	ObjectRetentionDays int           `yaml:"gc_object_retention_days"` // 0 = default (30)
+	// MaxTotalBytes caps the summed size_bytes of garage rows; 0 = no cap.
+	// Above it, unreferenced rows still inside the retention window are
+	// retired oldest-first, never one used within SizeCapMinAge and never one
+	// a render_cache_index row references.
+	MaxTotalBytes int64         `yaml:"gc_max_total_bytes"`
+	SizeCapMinAge time.Duration `yaml:"gc_size_cap_min_age"` // 0 = default (24h), floor 2h (1h touch throttle + 1h margin)
 }
 
 // DryRunEnabled reports gc_dry_run, defaulting to true.
@@ -1043,11 +1099,31 @@ type SKForecastConfig struct {
 	LocalBaseURL string `yaml:"local_base_url"`
 	ProxyURL     string `yaml:"proxy_url"` // HTTP proxy for the third-party forecast sources only
 	CachePath    string `yaml:"cache_path"`
+	// Third-party forecast source locations; empty selects the built-in
+	// defaults. ThirtyThreeKitURL is the full predict.json URL, the others
+	// are base URLs.
+	ThirtyThreeKitURL  string `yaml:"thirty_three_kit_url"`
+	MoesekaiBaseURL    string `yaml:"moesekai_base_url"`
+	SnowyLegacyBaseURL string `yaml:"snowy_legacy_base_url"`
+	SekaRunBaseURL     string `yaml:"sekarun_base_url"`
 }
 
 type MySekaiHousingCompetitionConfig struct {
 	CachePath       string        `yaml:"cache_path"`
 	RefreshInterval time.Duration `yaml:"refresh_interval"`
+}
+
+// MySekaiFixtureFriendcodesConfig configures the third-party fixture
+// friend-code source shown on MySekai fixture cards. Zero values select the
+// built-in defaults (pjsk-static.8823.eu.org, 3h TTL, 5m failure TTL, 10s
+// timeout).
+type MySekaiFixtureFriendcodesConfig struct {
+	Disabled   bool          `yaml:"disabled"`
+	URL        string        `yaml:"url"`
+	Label      string        `yaml:"label"`
+	TTL        time.Duration `yaml:"ttl"`
+	FailureTTL time.Duration `yaml:"failure_ttl"`
+	Timeout    time.Duration `yaml:"timeout"`
 }
 
 type Preview3DConfig struct {
@@ -1101,6 +1177,7 @@ type PJSKRenderConfig struct {
 	MusicMeta                 MusicMetaConfig                 `yaml:"music_meta"`
 	SKForecast                SKForecastConfig                `yaml:"sk_forecast"`
 	MySekaiHousingCompetition MySekaiHousingCompetitionConfig `yaml:"mysekai_housing_competition"`
+	MySekaiFixtureFriendcodes MySekaiFixtureFriendcodesConfig `yaml:"mysekai_fixture_friendcodes"`
 	Preview3D                 Preview3DConfig                 `yaml:"preview_3d"`
 	DeckRecommend             DeckRecommendConfig             `yaml:"deck_recommend"`
 	Storage                   StorageConfig                   `yaml:"storage"`
@@ -1402,6 +1479,9 @@ type ToolboxConfig struct {
 	// deployment with conditional read support; when false the same semantics
 	// are emulated with the legacy upload_time probe.
 	ConditionalFetch bool `yaml:"conditional_fetch"`
+	// Timeout bounds one HTTP attempt, response body included; zero or
+	// negative means DefaultToolboxTimeout.
+	Timeout time.Duration `yaml:"timeout"`
 	// SuiteProfile is the Toolbox profile requested on whole-Suite reads
 	// (?profile=). Toolbox renders it as the full document minus keys Cloud
 	// never reads. nil (unset) means DefaultToolboxSuiteProfile; an explicit
@@ -1410,6 +1490,10 @@ type ToolboxConfig struct {
 	SuiteProfile *string             `yaml:"suite_profile"`
 	Retry        UpstreamRetryConfig `yaml:"retry"`
 }
+
+// DefaultToolboxTimeout is the per-attempt Toolbox timeout used when
+// toolbox.timeout is unset.
+const DefaultToolboxTimeout = 5 * time.Second
 
 // DefaultToolboxSuiteProfile is the Suite profile used when
 // toolbox.suite_profile is unset.
@@ -1474,15 +1558,58 @@ var Cfg Config
 
 // The public alias-by-id crawler sweeps every 6 hours; a 12h TTL keeps one
 // sweep's keys alive through the next. 404s expire sooner because a pending
-// alias can be approved at any time (approvals also clear the key).
+// alias can be approved at any time (approvals also clear the key), and
+// because every distinct miss is a new key in the shared Redis.
 const (
 	DefaultAliasAPICacheTTL         = 12 * time.Hour
-	DefaultAliasAPINotFoundCacheTTL = time.Hour
+	DefaultAliasAPINotFoundCacheTTL = 10 * time.Minute
 )
 
+// MaxAPINegativeCacheTTL caps how long a public API keeps a negative answer
+// (404 or empty result) in Redis, whatever the configured TTL. Misses are
+// cheap to produce with arbitrary inputs, so they must not pile up for hours.
+const MaxAPINegativeCacheTTL = 10 * time.Minute
+
+// profileEnvVar selects the deployment profile and overrides the YAML profile.
+const profileEnvVar = "HARUKI_PROFILE"
+
+// envProfile parses HARUKI_PROFILE. ok is false when the variable is unset or
+// blank; an unknown value returns an error.
+func envProfile() (Profile, bool, error) {
+	v := os.Getenv(profileEnvVar)
+	if strings.TrimSpace(v) == "" {
+		return "", false, nil
+	}
+	p, err := ParseProfile(v)
+	if err != nil {
+		return "", false, fmt.Errorf("%s: %w", profileEnvVar, err)
+	}
+	return p, true, nil
+}
+
+// resolveProfile settles the effective profile before any profile-dependent
+// defaults run: the YAML value first, then HARUKI_PROFILE on top.
+func resolveProfile(cfg *Config) error {
+	p, err := ParseProfile(string(cfg.Profile))
+	if err != nil {
+		return fmt.Errorf("invalid profile in config: %w", err)
+	}
+	envP, ok, err := envProfile()
+	if err != nil {
+		return fmt.Errorf("invalid environment override: %w", err)
+	}
+	if ok {
+		p = envP
+	}
+	cfg.Profile = p
+	return nil
+}
+
 // ApplyProfileDefaults fills in zero-value fields with profile-aware defaults.
-// Called after YAML parse but before env overrides, so explicit YAML values and
-// env vars always take precedence.
+// ReadConfig resolves the final profile (YAML, then HARUKI_PROFILE) before
+// calling it and applies env overrides afterwards, so explicit YAML values and
+// env vars always take precedence. Production safety rules are not defaults:
+// they live in enforceProfilePolicy, which runs after env overrides.
 func ApplyProfileDefaults(cfg *Config) {
 	p := cfg.Profile
 
@@ -1522,10 +1649,18 @@ func ApplyProfileDefaults(cfg *Config) {
 		cfg.PJSKRender.DrawingArtifact.NoStorePaths = DefaultDrawingArtifactNoStorePaths()
 	}
 
-	// Production safety: force-disable insecure internal API regardless of YAML.
-	if p.IsProduction() {
+}
+
+// enforceProfilePolicy applies the profile's non-negotiable safety rules. It
+// runs last, after env overrides, so neither YAML nor env can re-enable a flag
+// the profile forbids. It returns the names of the settings it forced off.
+func enforceProfilePolicy(cfg *Config) []string {
+	var forced []string
+	if cfg.Profile.IsProduction() && cfg.Backend.AllowInsecureInternalAPI {
 		cfg.Backend.AllowInsecureInternalAPI = false
+		forced = append(forced, "backend.allow_insecure_internal_api")
 	}
+	return forced
 }
 
 func ReadConfig(path string) (Config, error) {
@@ -1544,18 +1679,26 @@ func ReadConfig(path string) (Config, error) {
 		return Config{}, err
 	}
 
-	// Normalise profile from YAML (may be empty → defaults to "dev").
-	p, pErr := ParseProfile(string(cfg.Profile))
-	if pErr != nil {
-		return Config{}, fmt.Errorf("invalid profile in config: %w", pErr)
+	// Order matters: the profile (YAML, then HARUKI_PROFILE) must be final
+	// before its defaults are filled in, env overrides then win over those
+	// defaults, and the profile's safety policy runs last so env cannot undo it.
+	if err := resolveProfile(&cfg); err != nil {
+		return Config{}, err
 	}
-	cfg.Profile = p
-
 	ApplyProfileDefaults(&cfg)
 	if err := ApplyEnvOverrides(&cfg); err != nil {
 		return Config{}, fmt.Errorf("invalid environment override: %w", err)
 	}
+	for _, setting := range enforceProfilePolicy(&cfg) {
+		logger.NewLoggerFromGlobal("Config").Warn("setting forced off by profile policy",
+			"profile", string(cfg.Profile),
+			"setting", setting,
+		)
+	}
 	if err := cfg.Toolbox.ValidateSuiteProfile(); err != nil {
+		return Config{}, err
+	}
+	if err := validateUpstreamRetryModes(&cfg); err != nil {
 		return Config{}, err
 	}
 	if cfg.PJSKRender.Enabled {

@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"runtime/debug"
 
-	harukiConfig "haruki-cloud/config"
 	"haruki-cloud/internal/core/crypto"
 	"haruki-cloud/internal/observability/commandtrace"
 
@@ -37,6 +36,10 @@ type Config struct {
 	// KeyRing lists every static key the server currently accepts, primary
 	// first. Configure two keys to rotate without an outage.
 	KeyRing *crypto.KeyRing
+	// LogPanicStack adds the goroutine stack to the log line of a recovered
+	// downstream panic. The composition root enables it outside the
+	// production profile; production logs only the panic type.
+	LogPanicStack bool
 }
 
 // New creates a new Secure middleware with Noise NK transport encryption.
@@ -56,6 +59,8 @@ func New(config Config) fiber.Handler {
 		}
 		ring = single
 	}
+
+	logPanicStack := config.LogPanicStack
 
 	return func(c fiber.Ctx) error {
 		sendJSON := func(status int, payload fiber.Map) error {
@@ -99,7 +104,7 @@ func New(config Config) fiber.Handler {
 		case recovered != nil:
 			commandtrace.SetErrorType(c.Context(), "panic")
 			attrs := []any{"panic_type", fmt.Sprintf("%T", recovered)}
-			if !harukiConfig.Cfg.Profile.IsProduction() {
+			if logPanicStack {
 				attrs = append(attrs, "stack", string(panicStack))
 			}
 			slog.ErrorContext(c.Context(), "secure command panic recovered", attrs...)
@@ -119,6 +124,7 @@ func New(config Config) fiber.Handler {
 			slog.WarnContext(c.Context(), "noise response encryption failed", "error_type", fmt.Sprintf("%T", err))
 			finishResponse := commandtrace.MeasurePhase(c.Context(), "response_encode")
 			defer finishResponse()
+			discardPlaintextResponse(c)
 			return c.SendStatus(fiber.StatusInternalServerError)
 		}
 
@@ -128,6 +134,20 @@ func New(config Config) fiber.Handler {
 
 		return nil
 	}
+}
+
+// discardPlaintextResponse drops the handler's response body when it could
+// not be encrypted. Fiber's SendStatus keeps an existing body, so without
+// this the plaintext reply would leave on the channel meant to hide it.
+// Headers that describe that body go with it; SendStatus then writes the
+// generic status text.
+func discardPlaintextResponse(c fiber.Ctx) {
+	resp := c.Response()
+	resp.ResetBody()
+	resp.Header.Del(fiber.HeaderContentLength)
+	resp.Header.Del(fiber.HeaderContentEncoding)
+	resp.Header.Del(fiber.HeaderContentDisposition)
+	resp.Header.SetContentType(fiber.MIMETextPlainCharsetUTF8)
 }
 
 func nextSecureHandler(c fiber.Ctx) (recovered any, panicStack []byte, err error) {

@@ -511,14 +511,14 @@ func executeCheckData(rc *RequestContext) (onebot11.Message, error) {
 			},
 		)
 		if err != nil {
-			return nil, 0, normalizeBindingLookupError(err, i18n.Message{})
+			return nil, 0, normalizeBindingLookupError(err, i18n.Message{}, rc.tempBindingNotice())
 		}
 		return binding, hid, nil
 	}
 
 	switch rc.Cmd.Mode {
 	case "mysekai":
-		if !isMySekaiRegionAllowed(rc.Cmd, regionWithDefault(rc.Cmd.Region)) {
+		if !isMySekaiRegionAllowed(rc.App, rc.Cmd, regionWithDefault(rc.Cmd.Region)) {
 			return rejectCNMySekai(rc)
 		}
 		if p.Mode != "self" {
@@ -577,7 +577,7 @@ func executeCheckData(rc *RequestContext) (onebot11.Message, error) {
 
 	raw, err := rc.App.Toolbox.GetUploadTimeContext(rc.Ctx, bindingServer, dataType, uid, platform, platformUserID)
 	if err != nil {
-		return nil, normalizeToolboxDataFetchError(err, label, currentBinding)
+		return nil, normalizeToolboxDataFetchError(err, label, currentBinding, rc.tempBindingNotice())
 	}
 
 	ts, err := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64)

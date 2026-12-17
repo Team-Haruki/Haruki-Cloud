@@ -16,7 +16,8 @@ func TestDatabaseProviderResetMasterdataCacheClearsPermanentCaches(t *testing.T)
 	gachas := &dbGachaProvider{}
 	gachas.init()
 	gachas.gachas = []*masterdata.Gacha{{ID: 1}}
-	stamps := &dbStampProvider{loaded: true, stamps: []masterdata.Stamp{{ID: 1}}}
+	stamps := &dbStampProvider{}
+	stamps.stamps.value, stamps.stamps.loaded = []masterdata.Stamp{{ID: 1}}, true
 	frames := &dbPlayerFrameProvider{}
 	frames.init()
 	frames.frameCache[1] = &masterdata.PlayerFrame{ID: 1}
@@ -44,8 +45,8 @@ func TestDatabaseProviderResetMasterdataCacheClearsPermanentCaches(t *testing.T)
 	if len(gachas.gachas) != 0 {
 		t.Fatalf("gacha list cache was not reset: %+v", gachas.gachas)
 	}
-	if stamps.loaded || len(stamps.stamps) != 0 {
-		t.Fatalf("stamp cache was not reset: loaded=%v stamps=%+v", stamps.loaded, stamps.stamps)
+	if stamps.stamps.isLoaded() || len(stamps.stamps.value) != 0 {
+		t.Fatalf("stamp cache was not reset: loaded=%v stamps=%+v", stamps.stamps.isLoaded(), stamps.stamps.value)
 	}
 	if len(frames.frameCache) != 0 {
 		t.Fatalf("player frame cache was not reset: %+v", frames.frameCache)

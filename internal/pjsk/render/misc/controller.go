@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
+	"haruki-cloud/internal/pjsk/render/common"
 	"haruki-cloud/utils/usererror"
 )
 
@@ -39,25 +39,11 @@ func (c *Controller) BuildCharaBirthdayRequest(req drawing.CharaBirthdayRequest)
 	return &req, nil
 }
 
-func (c *Controller) RenderCharaBirthday(req drawing.CharaBirthdayRequest) ([]byte, error) {
-	image, err := c.RenderCharaBirthdayImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderCharaBirthdayImage(req drawing.CharaBirthdayRequest) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, "payload.build")
-	validated, err := c.BuildCharaBirthdayRequest(req)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateCharacterBirthdayImage(validated)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildCharaBirthdayRequest, req, c.drawing.GenerateCharacterBirthdayImage)
 }
 
 func (c *Controller) BuildAliasListRequest(req drawing.AliasListRequest) (*drawing.AliasListRequest, error) {
@@ -79,23 +65,9 @@ func (c *Controller) BuildAliasListRequest(req drawing.AliasListRequest) (*drawi
 	return &req, nil
 }
 
-func (c *Controller) RenderAliasList(req drawing.AliasListRequest) ([]byte, error) {
-	image, err := c.RenderAliasListImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderAliasListImage(req drawing.AliasListRequest) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, "payload.build")
-	validated, err := c.BuildAliasListRequest(req)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateAliasListImage(validated)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildAliasListRequest, req, c.drawing.GenerateAliasListImage)
 }

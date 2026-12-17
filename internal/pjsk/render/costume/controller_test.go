@@ -578,7 +578,7 @@ func TestRenderCostumeDetailEnsures3DPreviewOnCacheMiss(t *testing.T) {
 		CameraPreset:        "capture",
 	})
 
-	data, err := controller.RenderCostumeDetail(Query{ID: 33002})
+	data, err := testutil.ImageBytes(controller.RenderCostumeDetailImage(Query{ID: 33002}))
 	if err != nil {
 		t.Fatalf("RenderCostumeDetail failed: %v", err)
 	}
@@ -593,7 +593,7 @@ func TestRenderCostumeDetailEnsures3DPreviewOnCacheMiss(t *testing.T) {
 	}
 	engineRequestsAfterFirst := engineRequests.Load()
 	drawingRequestsAfterFirst := drawingRequests.Load()
-	data, err = controller.RenderCostumeDetail(Query{ID: 33002})
+	data, err = testutil.ImageBytes(controller.RenderCostumeDetailImage(Query{ID: 33002}))
 	if err != nil {
 		t.Fatalf("second RenderCostumeDetail failed: %v", err)
 	}
@@ -794,7 +794,7 @@ func TestRenderCostumeDetailWorksWhen3DPreviewDisabled(t *testing.T) {
 	}}, drawing.NewHarukiDrawingClient(drawingServer.URL), nil)
 	controller.Set3DPreviewConfig(Preview3DConfig{Enabled: false})
 
-	data, err := controller.RenderCostumeDetail(Query{ID: 33002})
+	data, err := testutil.ImageBytes(controller.RenderCostumeDetailImage(Query{ID: 33002}))
 	if err != nil {
 		t.Fatalf("RenderCostumeDetail failed with 3D disabled: %v", err)
 	}
@@ -897,163 +897,6 @@ func TestBuildHairDetailUsesRoleLocalID(t *testing.T) {
 	}
 	if request.Costume.CostumeID != selectedHairID || request.Costume.HairID != 2 || request.Costume.Character3DID != 5 {
 		t.Fatalf("unexpected normalized hair detail: %+v", request.Costume)
-	}
-}
-
-func TestParseComboQuerySupportsComponentLocalColors(t *testing.T) {
-	labeled, err := parseComboQuery(ComboQuery{Query: "角色23 服装330 颜色2 发型2 饰品301 颜色3", Region: "jp"})
-	if err != nil {
-		t.Fatalf("parse labeled combo failed: %v", err)
-	}
-	if labeled.Character3DID != 23 || labeled.OutfitID != 330 || labeled.OutfitColorID != 2 || labeled.HairID != 2 || labeled.AccessoryID != 301 || labeled.AccessoryColorID != 3 {
-		t.Fatalf("unexpected labeled combo: %+v", labeled)
-	}
-	defaults, err := parseComboQuery(ComboQuery{Query: "角色23 服装330 饰品301"})
-	if err != nil {
-		t.Fatalf("parse default colors failed: %v", err)
-	}
-	if defaults.OutfitColorID != 1 || defaults.AccessoryColorID != 1 {
-		t.Fatalf("expected omitted colors to default to 1, got %+v", defaults)
-	}
-	numericColors, err := parseComboQuery(ComboQuery{Query: "角色23 服装330 2 饰品301 3"})
-	if err != nil {
-		t.Fatalf("parse adjacent numeric colors failed: %v", err)
-	}
-	if numericColors.OutfitColorID != 2 || numericColors.AccessoryColorID != 3 {
-		t.Fatalf("expected adjacent numeric colors, got %+v", numericColors)
-	}
-	roleDefaults, err := parseComboQuery(ComboQuery{Query: "角色23"})
-	if err != nil || roleDefaults.OutfitColorID != 1 || roleDefaults.AccessoryColorID != 1 {
-		t.Fatalf("expected role-only default selection with original colors, got %+v err=%v", roleDefaults, err)
-	}
-
-	if _, err := parseComboQuery(ComboQuery{Query: "角色23 饰品301 饰品531"}); err == nil {
-		t.Fatal("expected duplicate accessories to be rejected")
-	}
-	if _, err := parseComboQuery(ComboQuery{Query: "角色23 颜色2"}); err == nil || testutil.MessageID(err) != "costume.combo.color_position" {
-		t.Fatalf("expected detached color to be rejected, got %v", err)
-	}
-}
-
-func TestParseComboQueryAcceptsLegacyUnitSuffix(t *testing.T) {
-	for _, raw := range []string{"角色23 发型1 ln", "角色23 饰品1 ln"} {
-		query, err := parseComboQuery(ComboQuery{Query: raw, Region: "jp"})
-		if err != nil {
-			t.Fatalf("parse combo %q with legacy unit suffix failed: %v", raw, err)
-		}
-		if query.Character3DID != 23 {
-			t.Fatalf("unexpected combo query for %q: %+v", raw, query)
-		}
-	}
-}
-
-func TestParseComboQuerySupportsExactCharacterAliases(t *testing.T) {
-	tests := []struct {
-		name string
-		raw  string
-		role int
-	}{
-		{name: "short alias", raw: "mnr 发型1", role: 5},
-		{name: "full name", raw: "角色花里实乃里 发型1", role: 5},
-		{name: "separated role label", raw: "角色 mnr 发型1", role: 5},
-		{name: "non Miku virtual singer", raw: "rin 发型1", role: 27},
-		{name: "Miku virtual singer", raw: "miku vs 发型1", role: 21},
-		{name: "Miku more more jump", raw: "初音未来 mmj 发型1", role: 22},
-		{name: "Miku leo need", raw: "miku ln 发型1", role: 23},
-		{name: "Miku vivid bad squad", raw: "miku vbs 发型1", role: 24},
-		{name: "Miku wonderlands showtime", raw: "miku wxs 发型1", role: 25},
-		{name: "Miku nightcord", raw: "miku n25 发型1", role: 26},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			query, err := parseComboQuery(ComboQuery{Query: tt.raw, Region: "jp"})
-			if err != nil {
-				t.Fatalf("parseComboQuery(%q) failed: %v", tt.raw, err)
-			}
-			if query.Character3DID != tt.role || query.HairID != 1 {
-				t.Fatalf("unexpected combo query: %+v", query)
-			}
-		})
-	}
-	for raw, role := range map[string]int{"服装1 mnr": 5, "miku 服装1 ln": 23} {
-		query, err := parseComboQuery(ComboQuery{Query: raw, Region: "jp"})
-		if err != nil || query.Character3DID != role || query.OutfitID != 1 {
-			t.Fatalf("unexpected combo query for %q: %+v err=%v", raw, query, err)
-		}
-	}
-
-	if _, err := parseComboQuery(ComboQuery{Query: "miku 发型1"}); err == nil || testutil.MessageID(err) != "costume.query.miku_unit_required" {
-		t.Fatalf("expected Miku without a team to be rejected, got %v", err)
-	}
-	if _, err := parseComboQuery(ComboQuery{Query: "miku ln mmj 发型1"}); err == nil || testutil.MessageID(err) != "costume.query.miku_one_unit" {
-		t.Fatalf("expected conflicting Miku teams to be rejected, got %v", err)
-	}
-	if _, err := parseComboQuery(ComboQuery{Query: "miku mm 发型1"}); err == nil {
-		t.Fatal("expected incomplete MMJ alias mm to be rejected")
-	}
-	if _, err := parseComboQuery(ComboQuery{Query: "mnrx 发型1"}); err == nil {
-		t.Fatal("expected a partial nickname match to be rejected")
-	}
-}
-
-func TestRenderCostumeComboUsesTemporaryCapture(t *testing.T) {
-	const png = "fake-png"
-	var capturePayload map[string]any
-	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodHead && strings.HasPrefix(r.URL.Path, "/captures/tmp_pjsk3d_") {
-			http.NotFound(w, r)
-			return
-		}
-		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/captures/tmp_pjsk3d_") {
-			w.Header().Set("content-type", "image/png")
-			fmt.Fprint(w, png)
-			return
-		}
-		switch r.URL.Path {
-		case "/runtime/runtime-role-catalog.msgpack.br":
-			_, _ = w.Write(registryFixtureBytes(t, r.URL.Path, `{"entries":[{"character3dId":20,"characterId":20,"unit":"school_refusal","bodyCostume3dId":33001,"headCostume3dId":33011,"hairCostume3dId":33021,"status":"available"}]}`))
-		case "/runtime/parts/part-registry-compact.msgpack.br":
-			_, _ = w.Write(registryFixtureBytes(t, r.URL.Path, `{"entries":[
-				{"costume3dId":33001,"partType":"body","characterId":20,"unit":"school_refusal","colorId":1,"costume3dGroupId":330,"outfitId":33,"status":"available"},
-				{"costume3dId":33011,"partType":"head","characterId":20,"unit":"school_refusal","colorId":1,"costume3dGroupId":330,"status":"available"},
-				{"costume3dId":33021,"partType":"hair","characterId":20,"unit":"school_refusal","colorId":1,"costume3dGroupId":330,"status":"available"},
-				{"costume3dId":53129,"partType":"head_optional","characterId":20,"unit":"school_refusal","colorId":1,"costume3dGroupId":531000,"accessoryId":531000,"baseSourceKey":"accessory-531","packagePath":"parts/_sources/head_optional/accessory-531","status":"available"}
-			]}`))
-		case "/runtime/parts/head-hair-compatibility-compact.msgpack.br":
-			_, _ = w.Write(registryFixtureBytes(t, r.URL.Path, `{"rules":[{"unit":"school_refusal","headCostume3dId":33011,"hairCostume3dId":33021,"state":"available"}]}`))
-		case "/capture":
-			if err := json.NewDecoder(r.Body).Decode(&capturePayload); err != nil {
-				t.Fatalf("decode capture payload: %v", err)
-			}
-			w.Header().Set("content-type", "application/json")
-			fmt.Fprint(w, `{"ok":true}`)
-		default:
-			t.Fatalf("unexpected engine request: %s %s", r.Method, r.URL.Path)
-		}
-	}))
-	defer engine.Close()
-
-	controller := NewController(denseListTestSource{}, nil, nil)
-	controller.Set3DPreviewConfig(Preview3DConfig{Enabled: true, EngineBaseURL: engine.URL, CaptureCacheVersion: "test"})
-
-	data, err := controller.RenderCostumeCombo(ComboQuery{Query: "角色20 服装33 颜色1 发型1 饰品531000 颜色1", Region: "jp"})
-	if err != nil {
-		t.Fatalf("RenderCostumeCombo failed: %v", err)
-	}
-	if string(data) != png {
-		t.Fatalf("unexpected png data: %q", string(data))
-	}
-	if capturePayload["cacheMode"] != "temporary" {
-		t.Fatalf("expected temporary cache mode, got %v", capturePayload["cacheMode"])
-	}
-	if capturePayload["headCostume3dId"] != float64(53129) || capturePayload["headOptionalCostume3dId"] != nil {
-		t.Fatalf("expected business head 53129 without a second accessory slot, got head=%v optional=%v", capturePayload["headCostume3dId"], capturePayload["headOptionalCostume3dId"])
-	}
-	if imageID, _ := capturePayload["imageId"].(string); !strings.HasPrefix(imageID, "tmp_pjsk3d_") {
-		t.Fatalf("expected tmp image id, got %v", capturePayload["imageId"])
-	}
-	if capturePayload["ttlSeconds"] == nil {
-		t.Fatalf("expected temporary capture ttlSeconds")
 	}
 }
 

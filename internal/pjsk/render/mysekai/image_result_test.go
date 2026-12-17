@@ -51,7 +51,11 @@ func TestShopImageResultPreservesReferenceUntilBytesRequested(t *testing.T) {
 	controller.drawing = client.WithContext(t.Context())
 	controller.requestCtx = t.Context()
 
-	image, err := controller.RenderShopImage(query)
+	request, err := controller.BuildShopRequest(query)
+	if err != nil {
+		t.Fatalf("BuildShopRequest: %v", err)
+	}
+	image, err := controller.RenderShopRequestImage(request)
 	if err != nil || image.Ref() == nil || image.Ref().CDNPath != shopImageResultPath {
 		t.Fatalf("shop image reference = %+v, %v", image.Ref(), err)
 	}
@@ -59,12 +63,12 @@ func TestShopImageResultPreservesReferenceUntilBytesRequested(t *testing.T) {
 		t.Fatalf("reference rendering downloaded image %d times", got)
 	}
 
-	legacy, err := controller.RenderShop(query)
-	if err != nil || string(legacy) != "stored-image" {
-		t.Fatalf("legacy shop bytes = %q, %v", legacy, err)
+	stored, err := image.Bytes(t.Context())
+	if err != nil || string(stored) != "stored-image" {
+		t.Fatalf("stored shop bytes = %q, %v", stored, err)
 	}
 	if got := downloads.Load(); got != 1 {
-		t.Fatalf("legacy bytes downloaded image %d times, want 1", got)
+		t.Fatalf("reading bytes downloaded image %d times, want 1", got)
 	}
 }
 

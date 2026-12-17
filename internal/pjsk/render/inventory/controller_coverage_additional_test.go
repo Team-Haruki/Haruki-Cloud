@@ -11,6 +11,7 @@ import (
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/assets"
 	"haruki-cloud/internal/pjsk/render/snapshot"
+	"haruki-cloud/internal/testutil"
 )
 
 func TestInventoryRenderAndControllerLifecycle(t *testing.T) {
@@ -21,7 +22,7 @@ func TestInventoryRenderAndControllerLifecycle(t *testing.T) {
 	}))
 	defer server.Close()
 	controller := NewController(drawing.NewHarukiDrawingClient(server.URL), assets.NewAssetHelper("", nil), snap, renderregion.JP, MasterdataOptions{})
-	got, err := controller.RenderList(Query{Region: renderregion.JP})
+	got, err := testutil.ImageBytes(controller.RenderListImage(Query{Region: renderregion.JP}))
 	if err != nil || !bytes.Equal(got, []byte("inventory-image")) {
 		t.Fatalf("RenderList() = %q, %v", got, err)
 	}
@@ -37,11 +38,11 @@ func TestInventoryRenderAndControllerLifecycle(t *testing.T) {
 	if _, err := NewController(nil, nil, nil, renderregion.JP, MasterdataOptions{}).BuildListRequestFromSnapshot(Query{}); err == nil {
 		t.Fatal("missing snapshot built an inventory request")
 	}
-	if _, err := NewController(nil, nil, nil, renderregion.JP, MasterdataOptions{}).RenderList(Query{}); err == nil {
+	if _, err := testutil.ImageBytes(NewController(nil, nil, nil, renderregion.JP, MasterdataOptions{}).RenderListImage(Query{})); err == nil {
 		t.Fatal("missing drawing client rendered inventory")
 	}
 	badController := NewController(drawing.NewHarukiDrawingClient(server.URL), nil, &inventorySnapshotStub{}, renderregion.JP, MasterdataOptions{})
-	if _, err := badController.RenderList(Query{}); err == nil {
+	if _, err := testutil.ImageBytes(badController.RenderListImage(Query{})); err == nil {
 		t.Fatal("invalid snapshot rendered inventory")
 	}
 	(*Controller)(nil).ResetMasterdataCache()
@@ -104,20 +105,6 @@ func TestInventoryCategoryAndAssetHelperBranches(t *testing.T) {
 }
 
 func TestInventoryRegionAndSectionHelperBranches(t *testing.T) {
-	for region, want := range map[renderregion.Value]string{
-		renderregion.JP: "haruki-sekai-master",
-		renderregion.CN: "haruki-sekai-sc-master",
-		renderregion.TW: "haruki-sekai-tc-master",
-		renderregion.KR: "haruki-sekai-kr-master",
-		renderregion.EN: "haruki-sekai-en-master",
-	} {
-		if got := masterdataRepoName(region); got != want {
-			t.Errorf("masterdataRepoName(%s) = %q", region, got)
-		}
-	}
-	if masterdataRepoName(renderregion.Value("xx")) != "" {
-		t.Fatal("unknown region returned a repository")
-	}
 	sections := buildInventorySections([]drawing.InventoryItem{
 		{ID: 2, Name: "B", Category: "", Quantity: 1, Seq: 2},
 		{ID: 1, Name: "A", Category: "other", Quantity: 1, Seq: 1},

@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	renderregion "haruki-cloud/internal/pjsk/region"
 )
 
 func newRegistryTestStore(t *testing.T, baseURL, region string, fallback masterdataSource) *registryMasterdataStore {
@@ -256,8 +258,8 @@ func TestRegistryMasterdataLayeredSourceResetsAfterIngest(t *testing.T) {
 		fmt.Fprintf(w, `[{"id":%d}]`, revision.Load())
 	}))
 	defer server.Close()
-	database := newTestDBMasterdataStore(t)
-	layered := newLayeredMasterdataSource(database, newLocalMasterdataStore(root))
+	database := newTestProviderRows(t, renderregion.JP)
+	layered := newLayeredMasterdataSource(database.source(), newLocalMasterdataStore(root))
 	store := newRegistryTestStore(t, server.URL, "jp", layered)
 	controller := &Controller{resolver: &masterdataResolver{cache: map[string]masterdataSource{"jp": store}}}
 	if got := stringValue(store.loadMapByID("musics.json")[1]["title"]); got != "Test Song" {
@@ -276,6 +278,8 @@ func TestRegistryMasterdataLayeredSourceResetsAfterIngest(t *testing.T) {
 		t.Fatal(err)
 	}
 	revision.Store(2)
+	// A masterdata refresh resets the region's provider, then the controller.
+	database.provider.ResetMasterdataCache()
 	controller.ResetMasterdataCache()
 	if got := stringValue(store.loadMapByID("musics.json")[1]["title"]); got != "Updated Song" {
 		t.Fatalf("ingest reset did not reach the database: %q", got)

@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"haruki-cloud/internal/observability/commandtrace"
-	commandhandler "haruki-cloud/internal/pjsk/handler"
+	pjskhandler "haruki-cloud/internal/pjsk/handler"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
@@ -61,35 +61,35 @@ func TestCommandResponseDependsOnExecutor(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		resolved *commandhandler.CommandRequest
+		resolved *pjskhandler.CommandRequest
 		want     bool
 	}{
 		{name: "nil request"},
 		{
 			name:     "non CN MySekai",
-			resolved: &commandhandler.CommandRequest{Region: "jp", Mode: "mysekai-resource"},
+			resolved: &pjskhandler.CommandRequest{Region: "jp", Mode: "mysekai-resource"},
 		},
 		{
 			name:     "CN profile MySekai lookup",
-			resolved: &commandhandler.CommandRequest{Region: "cn", Mode: "mysekai"},
+			resolved: &pjskhandler.CommandRequest{Region: "cn", Mode: "mysekai"},
 			want:     true,
 		},
 		{
 			name:     "CN MySekai render",
-			resolved: &commandhandler.CommandRequest{Region: "CN", Mode: "mysekai-resource"},
+			resolved: &pjskhandler.CommandRequest{Region: "CN", Mode: "mysekai-resource"},
 			want:     true,
 		},
 		{
 			name:     "CN housing ranking exception",
-			resolved: &commandhandler.CommandRequest{Region: "cn", Mode: "mysekai-housing-sk"},
+			resolved: &pjskhandler.CommandRequest{Region: "cn", Mode: "mysekai-housing-sk"},
 		},
 		{
 			name:     "CN MySekai deck exception",
-			resolved: &commandhandler.CommandRequest{Region: "cn", Mode: "deck-mysekai"},
+			resolved: &pjskhandler.CommandRequest{Region: "cn", Mode: "deck-mysekai"},
 		},
 		{
 			name:     "unrelated CN command",
-			resolved: &commandhandler.CommandRequest{Region: "cn", Mode: "card-list"},
+			resolved: &pjskhandler.CommandRequest{Region: "cn", Mode: "card-list"},
 		},
 	}
 
@@ -132,7 +132,7 @@ func TestSynchronousResponseElectionPathsIsolateCommandPhases(t *testing.T) {
 			WriteTimeout: 10 * time.Millisecond,
 			MaxRetries:   -1,
 		})
-		coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second)
+		coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second, true)
 		t.Cleanup(func() {
 			coordinator.Close()
 			_ = client.Close()

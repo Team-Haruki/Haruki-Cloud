@@ -110,54 +110,20 @@ func (c *Controller) resolveCharacterIconPath(characterID int, _ renderregion.Va
 	)
 }
 
+// pickCurrentOrNextEventID is the event an sk request that names none uses.
+// sk uses eventutil.WindowCurrent: between aggregation and closing the
+// final rankings are still the ones players look up, so the event stays
+// current until closedAt.
 func (c *Controller) pickCurrentOrNextEventID(region string) int {
 	eventSource := c.eventSourceForRegion(region)
 	if c == nil || eventSource == nil {
 		return 0
 	}
-	now := time.Now().UnixMilli()
-	candidates := eventCandidates{}
-	for _, eventInfo := range eventSource.GetEvents() {
-		candidates.consider(eventInfo, now)
-	}
-	return candidates.preferredID()
-}
-
-type eventCandidates struct {
-	current *masterdata.Event
-	next    *masterdata.Event
-	latest  *masterdata.Event
-}
-
-func (c *eventCandidates) consider(eventInfo *masterdata.Event, now int64) {
-	if eventInfo == nil {
-		return
-	}
-	if c.latest == nil || eventInfo.StartAt > c.latest.StartAt {
-		c.latest = eventInfo
-	}
-	if eventutil.IsCurrent(eventInfo.StartAt, eventInfo.AggregateAt, eventInfo.ClosedAt, now) {
-		if c.current == nil || eventInfo.StartAt > c.current.StartAt {
-			c.current = eventInfo
-		}
-		return
-	}
-	if eventInfo.StartAt > now && (c.next == nil || eventInfo.StartAt < c.next.StartAt) {
-		c.next = eventInfo
-	}
-}
-
-func (c eventCandidates) preferredID() int {
-	switch {
-	case c.current != nil:
-		return c.current.ID
-	case c.next != nil:
-		return c.next.ID
-	case c.latest != nil:
-		return c.latest.ID
-	default:
+	event, ok := eventutil.SelectCurrentOrNext(eventSource.GetEvents(), time.Now().UnixMilli(), eventutil.WindowCurrent, masterdata.EventTiming)
+	if !ok {
 		return 0
 	}
+	return event.ID
 }
 
 func (c *Controller) eventSourceForRegion(region string) EventSource {

@@ -13,6 +13,7 @@ import (
 	"haruki-cloud/internal/pjsk/render/assets"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	"haruki-cloud/internal/storage/storagetest"
+	"haruki-cloud/internal/testutil"
 	"haruki-cloud/utils/imagecache"
 )
 
@@ -81,7 +82,7 @@ func TestStampImageResultsKeepPageOrderAndDeferArtifactReads(t *testing.T) {
 		t.Fatalf("image results fetched artifacts: %+v", calls)
 	}
 
-	pages, err := controller.RenderStampListPages(query)
+	pages, err := stampPagesBytes(controller.RenderStampListPagesImage(query))
 	if err != nil {
 		t.Fatalf("RenderStampListPages: %v", err)
 	}
@@ -99,8 +100,24 @@ func TestStampImageResultsKeepPageOrderAndDeferArtifactReads(t *testing.T) {
 	if calls := objects.Calls(); len(calls) != 2 {
 		t.Fatalf("single image fetched its artifact: %+v", calls)
 	}
-	data, err := controller.RenderStampList(query)
+	data, err := testutil.ImageBytes(controller.RenderStampListImage(query))
 	if err != nil || string(data) != "first page" {
 		t.Fatalf("single byte wrapper = %q, err = %v", data, err)
 	}
+}
+
+// stampPagesBytes resolves every page of a RenderStampListPagesImage result.
+func stampPagesBytes(images []drawing.ImageResult, err error) ([][]byte, error) {
+	if err != nil {
+		return nil, err
+	}
+	pages := make([][]byte, 0, len(images))
+	for _, image := range images {
+		data, err := image.Bytes(context.Background())
+		if err != nil {
+			return nil, err
+		}
+		pages = append(pages, data)
+	}
+	return pages, nil
 }

@@ -70,12 +70,8 @@ func TestMusicFuzzyPrimitiveBranches(t *testing.T) {
 		testutil.Require(t, !(got != 3), "levenshtein distance = %d", got)
 	}
 	{
-		testutil.RequireArgs(t, !(minFuzzyInt(1, 2) != 1), "fuzzy min/max/abs helper mismatch")
-		testutil.RequireArgs(t, !(minFuzzyInt(2, 1) != 1), "fuzzy min/max/abs helper mismatch")
-		testutil.RequireArgs(t, !(maxFuzzyInt(1, 2) != 2), "fuzzy min/max/abs helper mismatch")
-		testutil.RequireArgs(t, !(maxFuzzyInt(2, 1) != 2), "fuzzy min/max/abs helper mismatch")
-		testutil.RequireArgs(t, !(absInt(-3) != 3), "fuzzy min/max/abs helper mismatch")
-		testutil.RequireArgs(t, !(absInt(3) != 3), "fuzzy min/max/abs helper mismatch")
+		testutil.RequireArgs(t, !(absInt(-3) != 3), "fuzzy abs helper mismatch")
+		testutil.RequireArgs(t, !(absInt(3) != 3), "fuzzy abs helper mismatch")
 	}
 	{
 

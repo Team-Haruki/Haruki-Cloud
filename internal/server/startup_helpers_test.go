@@ -456,12 +456,12 @@ func TestSekaiRemoteSyncSettingsAndCommands(t *testing.T) {
 	if err != nil {
 		t.Skip("true command is unavailable")
 	}
-	if err := runCommand(context.Background(), "true", truePath); err != nil {
+	if err := runCommand(context.Background(), "true", truePath, nil); err != nil {
 		t.Fatalf("run successful command: %v", err)
 	}
 	falsePath, err := exec.LookPath("false")
 	if err == nil {
-		err = runCommand(context.Background(), "false", falsePath)
+		err = runCommand(context.Background(), "false", falsePath, nil)
 		if err == nil || !strings.Contains(err.Error(), "false failed") || !strings.Contains(err.Error(), "<no stderr>") {
 			t.Fatalf("failed command error = %v", err)
 		}
@@ -494,9 +494,9 @@ func TestSekaiRemoteSyncValidationAndHelpers(t *testing.T) {
 	preserveServerConfig(t)
 	var output bytes.Buffer
 	logger := startupTestLogger(&output)
-	startSekaiDBRemoteSync(nil, logger)
+	initSekaiDBRemoteSync(nil, logger)
 	harukiConfig.Cfg.Sekai.Enabled = true
-	startSekaiDBRemoteSync(nil, logger)
+	initSekaiDBRemoteSync(nil, logger)
 
 	tests := []struct {
 		name       string

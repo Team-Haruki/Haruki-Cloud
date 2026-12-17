@@ -11,7 +11,6 @@ import (
 	"time"
 
 	censorenttest "haruki-cloud/database/censor/enttest"
-	"haruki-cloud/database/censor/imagemodcache"
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/utils/logger"
 
@@ -21,6 +20,8 @@ import (
 type fakeImageModerator struct {
 	suggestion IMSSuggestion
 	err        error
+	calls      *int
+	seen       *[][]byte
 }
 
 type fakeTextModerator struct {
@@ -32,7 +33,13 @@ func (f fakeTextModerator) TextCensor(string) (map[string]any, error) {
 	return f.result, f.err
 }
 
-func (f fakeImageModerator) ImageModerationURL(context.Context, string) (IMSSuggestion, error) {
+func (f fakeImageModerator) ImageModerationContent(_ context.Context, content []byte) (IMSSuggestion, error) {
+	if f.calls != nil {
+		*f.calls++
+	}
+	if f.seen != nil {
+		*f.seen = append(*f.seen, append([]byte(nil), content...))
+	}
 	return f.suggestion, f.err
 }
 
@@ -74,54 +81,6 @@ func newCensorTestService(t *testing.T, moderator ImageModerator) *Service {
 		Client:         client,
 		ImageCensorAPI: moderator,
 		Logger:         logger.NewLogger("CensorImageTest", "ERROR", io.Discard),
-	}
-}
-
-func TestCensorImageRequestFailurePassesWithoutCache(t *testing.T) {
-	ctx := context.Background()
-	service := newCensorTestService(t, fakeImageModerator{err: errors.New("request timeout")})
-
-	if ok := service.CensorImage(ctx, 123, "https://example.test/background.png"); !ok {
-		t.Fatalf("CensorImage() = false, want true when moderation request fails")
-	}
-
-	count, err := service.Client.ImageModCache.Query().Count(ctx)
-	if err != nil {
-		t.Fatalf("count image_mod_cache: %v", err)
-	}
-	if count != 0 {
-		t.Fatalf("image_mod_cache count = %d, want 0", count)
-	}
-}
-
-func TestCensorImageBlockIsCachedAndRejected(t *testing.T) {
-	ctx, trace := commandtrace.WithTrace(context.Background())
-	imageURL := "https://example.test/blocked.png"
-	service := newCensorTestService(t, fakeImageModerator{suggestion: IMSSuggestionBlock})
-
-	if ok := service.CensorImage(ctx, 456, imageURL); ok {
-		t.Fatalf("CensorImage() = true, want false for blocked moderation result")
-	}
-
-	cached, err := service.Client.ImageModCache.
-		Query().
-		Where(imagemodcache.URLEQ(imageURL)).
-		Only(ctx)
-	if err != nil {
-		t.Fatalf("query image_mod_cache: %v", err)
-	}
-	if cached.Result != string(IMSSuggestionBlock) {
-		t.Fatalf("cached result = %q, want %q", cached.Result, IMSSuggestionBlock)
-	}
-	if cached.HarukiUserID == nil || *cached.HarukiUserID != 456 {
-		t.Fatalf("cached haruki_user_id = %v, want 456", cached.HarukiUserID)
-	}
-	snapshot := trace.Snapshot()
-	if got := operationCount(snapshot, "censor.cache"); got != 1 {
-		t.Fatalf("censor.cache count = %d, want 1", got)
-	}
-	if got := operationCount(snapshot, "censor.store"); got != 1 {
-		t.Fatalf("censor.store count = %d, want 1", got)
 	}
 }
 
@@ -241,22 +200,5 @@ func TestCensorShortBioStoresAndUsesBothCachedDecisions(t *testing.T) {
 	if !service.CensorShortBio(context.Background(), 8, "10003", "", "jp") ||
 		!service.CensorShortBio(context.Background(), 8, "10003", "anything", "cn") {
 		t.Fatal("short bio moderation bypass was rejected")
-	}
-}
-
-func TestCensorImagePassesCachesAndSupportsDisabledModerator(t *testing.T) {
-	disabled := newCensorTestService(t, nil)
-	if !disabled.CensorImage(context.Background(), 0, "https://example.test/disabled.png") {
-		t.Fatal("disabled image moderator rejected image")
-	}
-
-	service := newCensorTestService(t, fakeImageModerator{suggestion: IMSSuggestionPass})
-	imageURL := "https://example.test/passed.png"
-	if !service.CensorImage(context.Background(), 0, imageURL) {
-		t.Fatal("passing image was rejected")
-	}
-	service.ImageCensorAPI = fakeImageModerator{err: errors.New("cache should avoid moderator")}
-	if !service.CensorImage(context.Background(), 0, imageURL) {
-		t.Fatal("cached passing image was rejected")
 	}
 }

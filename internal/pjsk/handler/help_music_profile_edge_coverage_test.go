@@ -4,13 +4,12 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 
 	"haruki-cloud/internal/i18n"
 
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
+	renderdeck "haruki-cloud/internal/pjsk/render/deck"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	rendermusic "haruki-cloud/internal/pjsk/render/music"
 	rendersnapshot "haruki-cloud/internal/pjsk/render/snapshot"
@@ -184,9 +183,6 @@ func testMusicFormattingHelperEdges(t *testing.T) {
 	if buildAmbiguousMusicDetailListTitle() == "" || buildAmbiguousMusicBPMListTitle() == "" {
 		t.Fatal("ambiguous title should never be empty")
 	}
-	if eventPlannerBoostMultiplier(99) != 1 {
-		t.Fatal("unknown event-planner boost multiplier should be one")
-	}
 }
 func TestProfileBindingHandlerSuccessBranches(t *testing.T) {
 	testProfileBindingBaseHandlers(t)
@@ -271,8 +267,8 @@ func testEventPlannerParsingEdges(t *testing.T) {
 func testEventPlannerDefaultsAndMath(t *testing.T) {
 	t.Helper()
 	songs := []eventPlannerSongSelection{{Query: "虾"}, {Query: "龙", Difficulty: "expert"}, {Query: "野车"}}
-	applyEventPlannerDefaultSongDifficulties(songs)
-	if songs[0].Difficulty != "expert" || songs[1].Difficulty != "expert" || songs[2].MusicID != eventPlannerOmakaseMusicID {
+	renderdeck.ApplyEventPlannerSongDefaults(songs)
+	if songs[0].Difficulty != "expert" || songs[1].Difficulty != "expert" || songs[2].MusicID != renderdeck.OmakaseMusicID {
 		t.Fatalf("default planner songs = %#v", songs)
 	}
 	if !eventPlannerContainsAny("abc", "", "b") || eventPlannerContainsAny("abc", "x") {
@@ -280,48 +276,6 @@ func testEventPlannerDefaultsAndMath(t *testing.T) {
 	}
 	if query := buildEventPlannerBaseDeckQuery(renderregion.JP, deckAutoQueryParams{}); query.Algorithm != "rl" || query.LiveType != "multi" || query.Target != "score" {
 		t.Fatalf("default planner deck query = %+v", query)
-	}
-	if got := eventPlannerDailyPoint(1_000, 100, 0, int64(2*24*60*60*1000), int64(24*60*60*1000), true); got != 900 {
-		t.Fatalf("daily planner point = %d", got)
-	}
-	if got := eventPlannerEventBannerPath(&renderapp.App{}, renderregion.JP, &masterdata.Event{AssetBundleName: "bundle"}); got == "" {
-		t.Fatal("event banner path should be derived")
-	}
-}
-func TestBuildEventPlannerDrawingRequestSuccess(t *testing.T) {
-	deckCtrl := newHandlerTestDeckController(t)
-	app := &renderapp.App{Decks: deckCtrl}
-	rc := NewRequestContext(context.Background(), &CommandRequest{Region: "jp"}, app)
-	now := time.Now()
-	eventInfo := &masterdata.Event{
-		ID:              7,
-		Name:            "Planner Event",
-		AssetBundleName: "event_7",
-		StartAt:         now.Add(-24 * time.Hour).UnixMilli(),
-		AggregateAt:     now.Add(5 * 24 * time.Hour).UnixMilli(),
-	}
-	query := buildEventPlannerBaseDeckQuery(renderregion.JP, deckAutoQueryParams{MaxProfile: true})
-	request, err := buildEventPlannerDrawingRequest(
-		rc,
-		renderregion.JP,
-		eventInfo,
-		&runtimeSnapshotStub{},
-		query,
-		eventPlannerCommandParams{Boosts: []int{1, 3, 10}},
-		[]eventPlannerSongSelection{{Query: "野车", Difficulty: "master", MusicID: eventPlannerOmakaseMusicID}},
-		10_000,
-		"manual",
-		1_000,
-		true,
-	)
-	if err != nil {
-		t.Fatalf("build planner drawing request: %v", err)
-	}
-	if len(request.Songs) != 1 || len(request.Songs[0].Rows) != 3 || len(request.DeckCards) == 0 {
-		t.Fatalf("planner drawing request = %+v", request)
-	}
-	if request.RemainingPoint != 9_000 || request.DeckTotalPower <= 0 || request.DeckSummary == "" {
-		t.Fatalf("planner totals = %+v", request)
 	}
 }
 
@@ -349,7 +303,7 @@ func TestExecuteEventPlannerSuccessfulCoverage(t *testing.T) {
 			EventID:    drawing.IntPtr(100),
 			MaxProfile: true,
 		},
-		Songs:  []eventPlannerSongSelection{{Query: "野车", Difficulty: "master", MusicID: eventPlannerOmakaseMusicID}},
+		Songs:  []eventPlannerSongSelection{{Query: "野车", Difficulty: "master", MusicID: renderdeck.OmakaseMusicID}},
 		Boosts: []int{5, 10},
 	}
 	rc := executionCoverageContext(t, app, "event-planner", params)

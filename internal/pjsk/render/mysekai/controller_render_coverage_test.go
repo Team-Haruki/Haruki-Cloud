@@ -125,40 +125,40 @@ func TestMysekaiRenderWrappersExerciseSuccessfulDrawingPaths(t *testing.T) {
 		assertRendered(name, image, err)
 	}
 	assertCall("RenderFixtureList", func() ([]byte, error) {
-		return controller.RenderFixtureList(FixtureListQuery{
+		return testutil.ImageBytes(controller.RenderFixtureListImage(FixtureListQuery{
 			ShowProfile: &falseValue, ShowProgress: &falseValue, ShowObtained: &falseValue,
-		})
+		}))
 	})
 	assertCall("RenderFixtureDetail", func() ([]byte, error) {
-		return controller.RenderFixtureDetail(FixtureDetailQuery{Query: "1"})
+		return testutil.ImageBytes(controller.RenderFixtureDetailImage(FixtureDetailQuery{Query: "1"}))
 	})
 	assertCall("RenderDoorUpgrade", func() ([]byte, error) {
-		return controller.RenderDoorUpgrade(DoorUpgradeQuery{ShowFull: &trueValue})
+		return testutil.ImageBytes(controller.RenderDoorUpgradeImage(DoorUpgradeQuery{ShowFull: &trueValue}))
 	})
 	assertCall("RenderMusicRecord", func() ([]byte, error) {
-		return controller.RenderMusicRecord(MusicRecordQuery{ShowID: &trueValue, Profile: profile})
+		return testutil.ImageBytes(controller.RenderMusicRecordImage(MusicRecordQuery{ShowID: &trueValue, Profile: profile}))
 	})
 	assertCall("RenderResource", func() ([]byte, error) {
-		return controller.RenderResource(ResourceQuery{Profile: profile})
+		return testutil.ImageBytes(controller.RenderResourceImage(ResourceQuery{Profile: profile}))
 	})
 	assertCall("RenderTalkList", func() ([]byte, error) {
-		return controller.RenderTalkList(TalkListQuery{Query: "Ichika", ShowAllTalks: &trueValue, Profile: profile})
+		return testutil.ImageBytes(controller.RenderTalkListImage(TalkListQuery{Query: "Ichika", ShowAllTalks: &trueValue, Profile: profile}))
 	})
 	assertCall("RenderMap", func() ([]byte, error) {
-		return controller.RenderMap(MapQuery{MapIDs: []int{5}, ShowHarvested: &trueValue})
+		return testutil.ImageBytes(controller.RenderMapImage(MapQuery{MapIDs: []int{5}, ShowHarvested: &trueValue}))
 	})
 
 	payload, err := controller.BuildMapRequest(MapQuery{MapIDs: []int{5}})
 	testutil.Require(t, !(err != nil), "BuildMapRequest = %v", err)
 
-	assertCall("RenderMapRequest", func() ([]byte, error) { return controller.RenderMapRequest(payload) })
+	assertCall("RenderMapRequest", func() ([]byte, error) { return testutil.ImageBytes(controller.RenderMapRequestImage(payload)) })
 	{
-		_, err := controller.RenderMapRequest(nil)
+		_, err := testutil.ImageBytes(controller.RenderMapRequestImage(nil))
 		testutil.RequireArgs(t, !(err == nil), "nil map payload should fail")
 	}
 	{
 
-		_, err := (*Controller)(nil).RenderMapRequest(payload)
+		_, err := testutil.ImageBytes((*Controller)(nil).RenderMapRequestImage(payload))
 		testutil.RequireArgs(t, !(err == nil), "nil map controller should fail")
 	}
 	{
@@ -176,13 +176,31 @@ func TestMysekaiRenderWrappersExerciseSuccessfulDrawingPaths(t *testing.T) {
 	testutil.RequireArgs(t, MapRequestHasRemainingHarvestResources(&drawing.MysekaiMsrMapRequest{Maps: []drawing.MysekaiMsrMapData{{ResourceDrops: []drawing.MysekaiMsrMapResourceDrop{{Hide: false}}}}}), "visible map resource should remain")
 
 	for name, call := range map[string]func() error{
-		"resource": func() error { _, err := (*Controller)(nil).RenderResource(ResourceQuery{}); return err },
-		"music":    func() error { _, err := (*Controller)(nil).RenderMusicRecord(MusicRecordQuery{}); return err },
-		"talk":     func() error { _, err := (*Controller)(nil).RenderTalkList(TalkListQuery{}); return err },
-		"door":     func() error { _, err := (*Controller)(nil).RenderDoorUpgrade(DoorUpgradeQuery{}); return err },
-		"fixtures": func() error { _, err := (*Controller)(nil).RenderFixtureList(FixtureListQuery{}); return err },
-		"detail":   func() error { _, err := (*Controller)(nil).RenderFixtureDetail(FixtureDetailQuery{}); return err },
-		"map":      func() error { _, err := (*Controller)(nil).RenderMap(MapQuery{}); return err },
+		"resource": func() error {
+			_, err := testutil.ImageBytes((*Controller)(nil).RenderResourceImage(ResourceQuery{}))
+			return err
+		},
+		"music": func() error {
+			_, err := testutil.ImageBytes((*Controller)(nil).RenderMusicRecordImage(MusicRecordQuery{}))
+			return err
+		},
+		"talk": func() error {
+			_, err := testutil.ImageBytes((*Controller)(nil).RenderTalkListImage(TalkListQuery{}))
+			return err
+		},
+		"door": func() error {
+			_, err := testutil.ImageBytes((*Controller)(nil).RenderDoorUpgradeImage(DoorUpgradeQuery{}))
+			return err
+		},
+		"fixtures": func() error {
+			_, err := testutil.ImageBytes((*Controller)(nil).RenderFixtureListImage(FixtureListQuery{}))
+			return err
+		},
+		"detail": func() error {
+			_, err := testutil.ImageBytes((*Controller)(nil).RenderFixtureDetailImage(FixtureDetailQuery{}))
+			return err
+		},
+		"map": func() error { _, err := testutil.ImageBytes((*Controller)(nil).RenderMapImage(MapQuery{})); return err },
 	} {
 		{
 			err := call()

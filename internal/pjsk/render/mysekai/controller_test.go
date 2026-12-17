@@ -722,27 +722,10 @@ func TestBuildFixtureDetailRequestsIncludesFixtureFriendcodes(t *testing.T) {
 	}))
 	defer server.Close()
 
-	prevURL := sekai8823FixtureFriendcodeURL
-	prevTTL := sekai8823FixtureFriendcodeTTL
-	prevClient := sekai8823FixtureHTTPClient
-	fixtureFriendcodeCacheMu.Lock()
-	fixtureFriendcodeCacheByID = nil
-	fixtureFriendcodeCacheFetchedAt = time.Time{}
-	fixtureFriendcodeCacheMu.Unlock()
-	sekai8823FixtureFriendcodeURL = server.URL + "/api/fixtures/"
-	sekai8823FixtureFriendcodeTTL = time.Hour
-	sekai8823FixtureHTTPClient = server.Client()
-	t.Cleanup(func() {
-		sekai8823FixtureFriendcodeURL = prevURL
-		sekai8823FixtureFriendcodeTTL = prevTTL
-		sekai8823FixtureHTTPClient = prevClient
-		fixtureFriendcodeCacheMu.Lock()
-		fixtureFriendcodeCacheByID = nil
-		fixtureFriendcodeCacheFetchedAt = time.Time{}
-		fixtureFriendcodeCacheMu.Unlock()
+	controller := NewController(nil, nil, renderregion.JP, nil, MasterdataOptions{
+		LocalDir: masterdataDir, AllowFallback: true,
+		FixtureFriendcodes: FixtureFriendcodeConfig{URL: server.URL + "/api/fixtures/", TTL: time.Hour, Transport: server.Client().Transport},
 	})
-
-	controller := NewController(nil, nil, renderregion.JP, nil, MasterdataOptions{LocalDir: masterdataDir, AllowFallback: true})
 	reqs, err := controller.BuildFixtureDetailRequests(FixtureDetailQuery{
 		Region: "jp",
 		Query:  "1139",
@@ -776,25 +759,7 @@ func TestFixtureFriendcodeSharedFlightMergesOperationsIntoEveryWaiter(t *testing
 	}))
 	defer server.Close()
 
-	prevURL := sekai8823FixtureFriendcodeURL
-	prevTTL := sekai8823FixtureFriendcodeTTL
-	prevClient := sekai8823FixtureHTTPClient
-	fixtureFriendcodeCacheMu.Lock()
-	fixtureFriendcodeCacheByID = nil
-	fixtureFriendcodeCacheFetchedAt = time.Time{}
-	fixtureFriendcodeCacheMu.Unlock()
-	sekai8823FixtureFriendcodeURL = server.URL
-	sekai8823FixtureFriendcodeTTL = time.Hour
-	sekai8823FixtureHTTPClient = server.Client()
-	t.Cleanup(func() {
-		sekai8823FixtureFriendcodeURL = prevURL
-		sekai8823FixtureFriendcodeTTL = prevTTL
-		sekai8823FixtureHTTPClient = prevClient
-		fixtureFriendcodeCacheMu.Lock()
-		fixtureFriendcodeCacheByID = nil
-		fixtureFriendcodeCacheFetchedAt = time.Time{}
-		fixtureFriendcodeCacheMu.Unlock()
-	})
+	source := newFixtureFriendcodeSource(FixtureFriendcodeConfig{URL: server.URL, TTL: time.Hour, Transport: server.Client().Transport})
 
 	contexts := make([]context.Context, 2)
 	traces := make([]*commandtrace.Trace, 2)
@@ -802,9 +767,9 @@ func TestFixtureFriendcodeSharedFlightMergesOperationsIntoEveryWaiter(t *testing
 		contexts[i], traces[i] = commandtrace.WithTrace(context.Background())
 	}
 	results := make(chan []string, 2)
-	go func() { results <- loadSekai8823FixtureFriendcodes(contexts[0], 1139) }()
+	go func() { results <- source.load(contexts[0], 1139) }()
 	<-started
-	go func() { results <- loadSekai8823FixtureFriendcodes(contexts[1], 1139) }()
+	go func() { results <- source.load(contexts[1], 1139) }()
 	time.Sleep(20 * time.Millisecond)
 	close(release)
 

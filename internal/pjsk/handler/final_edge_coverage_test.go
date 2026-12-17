@@ -9,10 +9,8 @@ import (
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/accountdata"
 	"haruki-cloud/internal/pjsk/drawing"
-	renderregion "haruki-cloud/internal/pjsk/region"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
-	renderdeck "haruki-cloud/internal/pjsk/render/deck"
-	"haruki-cloud/internal/pjsk/render/masterdata"
+	renderprofile "haruki-cloud/internal/pjsk/render/profile"
 	rendersnapshot "haruki-cloud/internal/pjsk/render/snapshot"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/internal/testutil"
@@ -84,6 +82,10 @@ func testFinalCustomProfileExecutionGuards(t *testing.T) {
 		t.Fatalf("missing drawing error = %v", err)
 	}
 	rc.App.Drawing = drawing.NewHarukiDrawingClient("")
+	if _, err := executeProfileCustomProfileCard(rc); err == nil || !strings.Contains(testutil.ErrorDetail(err), "profile controller") {
+		t.Fatalf("missing profile controller error = %v", err)
+	}
+	rc.App.Profiles = renderprofile.NewController(nil, rc.App.Drawing, nil, nil)
 	if _, err := executeProfileCustomProfileCard(rc); !errors.Is(err, accountdata.ErrBindingServiceUnavailable) {
 		t.Fatalf("missing binding error = %v", err)
 	}
@@ -176,7 +178,6 @@ func testFinalPublicProfileBuilderEdges(t *testing.T) {
 func TestFinalTargetSnapshotAndPlannerEdges(t *testing.T) {
 	testFinalTargetAndRegionResolution(t)
 	testFinalSnapshotProviderResolution(t)
-	testFinalPlannerEdges(t)
 }
 
 func testFinalTargetAndRegionResolution(t *testing.T) {
@@ -232,29 +233,4 @@ func testFinalSnapshotProviderResolution(t *testing.T) {
 		t.Fatalf("UID credentials = %q, %q", platform, userID)
 	}
 
-}
-
-func testFinalPlannerEdges(t *testing.T) {
-	ctx := context.Background()
-	if _, _, err := resolveEventPlannerEvent(ctx, nil, renderregion.JP, 0); err == nil {
-		t.Fatal("planner without provider resolved event")
-	}
-	simulated, warning, err := resolveEventPlannerEventFromQuery(ctx, nil, renderregion.JP, renderDeckQueryWithSimulation())
-	if err != nil || simulated.ID != 0 || warning == "" {
-		t.Fatalf("simulated planner event = %+v, %q, %v", simulated, warning, err)
-	}
-	if _, _, err := resolveEventPlannerTargetPoint(nil, renderregion.JP, nil, renderDeckQueryWithSimulation(), eventPlannerCommandParams{TargetRank: 10}); err == nil {
-		t.Fatal("rank target accepted without real event")
-	}
-	trackerApp := &renderapp.App{Tracker: sekaiapi.NewTrackerClient(nil)}
-	if _, _, err := resolveEventPlannerTargetPoint(&RequestContext{App: trackerApp}, renderregion.JP, &masterdata.Event{ID: 1}, renderDeckQueryWithSimulation(), eventPlannerCommandParams{TargetRank: 10}); err == nil {
-		t.Fatal("WL rank target accepted without chapter character")
-	}
-	if point, known, warning := resolveEventPlannerCurrentPoint(nil, nil, renderregion.JP, nil, renderDeckQueryWithSimulation(), eventPlannerCommandParams{}); point != 0 || !known || warning == "" {
-		t.Fatalf("planner current point fallback = %d, %v, %q", point, known, warning)
-	}
-}
-
-func renderDeckQueryWithSimulation() renderdeck.AutoQuery {
-	return renderdeck.AutoQuery{EventAttr: "cute"}
 }

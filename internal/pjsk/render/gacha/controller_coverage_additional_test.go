@@ -15,6 +15,7 @@ import (
 	"haruki-cloud/internal/pjsk/render/assets"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	"haruki-cloud/internal/pjsk/render/provider"
+	"haruki-cloud/internal/testutil"
 
 	_ "github.com/mattn/go-sqlite3"
 )
@@ -72,10 +73,10 @@ func TestGachaRenderEntrypoints(t *testing.T) {
 	controller := NewController(source, drawing.NewHarukiDrawingClient(server.URL), assets.NewAssetHelper("", nil))
 	for name, render := range map[string]func() ([]byte, error){
 		"list": func() ([]byte, error) {
-			return controller.RenderGachaList(ListQuery{Region: renderregion.JP, IncludePast: true})
+			return testutil.ImageBytes(controller.RenderGachaListImage(ListQuery{Region: renderregion.JP, IncludePast: true}))
 		},
 		"detail": func() ([]byte, error) {
-			return controller.RenderGachaDetail(DetailQuery{Region: renderregion.JP, GachaID: 1})
+			return testutil.ImageBytes(controller.RenderGachaDetailImage(DetailQuery{Region: renderregion.JP, GachaID: 1}))
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -86,16 +87,16 @@ func TestGachaRenderEntrypoints(t *testing.T) {
 		})
 	}
 	withoutDrawing := NewController(source, nil, nil)
-	if _, err := withoutDrawing.RenderGachaList(ListQuery{}); err == nil {
+	if _, err := testutil.ImageBytes(withoutDrawing.RenderGachaListImage(ListQuery{})); err == nil {
 		t.Fatal("list without drawing client succeeded")
 	}
-	if _, err := withoutDrawing.RenderGachaDetail(DetailQuery{}); err == nil {
+	if _, err := testutil.ImageBytes(withoutDrawing.RenderGachaDetailImage(DetailQuery{})); err == nil {
 		t.Fatal("detail without drawing client succeeded")
 	}
-	if _, err := controller.RenderGachaList(ListQuery{Region: renderregion.JP, Year: 1900}); err == nil {
+	if _, err := testutil.ImageBytes(controller.RenderGachaListImage(ListQuery{Region: renderregion.JP, Year: 1900})); err == nil {
 		t.Fatal("empty list render unexpectedly succeeded")
 	}
-	if _, err := controller.RenderGachaDetail(DetailQuery{Region: renderregion.JP, GachaID: 99}); err == nil {
+	if _, err := testutil.ImageBytes(controller.RenderGachaDetailImage(DetailQuery{Region: renderregion.JP, GachaID: 99})); err == nil {
 		t.Fatal("missing detail render unexpectedly succeeded")
 	}
 	if (*Controller)(nil).WithContext(context.Background()) != nil {

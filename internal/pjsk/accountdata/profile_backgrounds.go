@@ -47,10 +47,14 @@ func bindingUserID(binding *pjskdb.UserBinding) string {
 
 func resolveBindingProfileBG(binding *pjskdb.UserBinding) *drawing.ProfileBgSettings {
 	account := bindingGameAccount(binding)
-	if account == nil || !hasCustomProfileBGImage(account.Bg) {
+	if account == nil {
 		return nil
 	}
-	return cloneProfileBGSettings(account.Bg)
+	bg := profileBGFromStored(account.Bg)
+	if !hasCustomProfileBGImage(bg) {
+		return nil
+	}
+	return bg
 }
 
 func hasCustomProfileBGImage(bg *drawing.ProfileBgSettings) bool {
@@ -103,7 +107,7 @@ func loadProfileBackground(ctx context.Context, db *pjskdb.Client, gameAccountID
 		}
 		return nil, err
 	}
-	return cloneProfileBGSettings(row.Bg), nil
+	return profileBGFromStored(row.Bg), nil
 }
 
 func upsertProfileBackground(ctx context.Context, db *pjskdb.Client, gameAccountID int, settings *drawing.ProfileBgSettings) error {
@@ -111,7 +115,7 @@ func upsertProfileBackground(ctx context.Context, db *pjskdb.Client, gameAccount
 		return nil
 	}
 	_, err := db.GameAccount.UpdateOneID(gameAccountID).
-		SetBg(cloneProfileBGSettings(settings)).AddBgRevision(1).
+		SetBg(profileBGToStored(settings)).AddBgRevision(1).
 		Save(ctx)
 	return err
 }

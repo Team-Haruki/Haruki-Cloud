@@ -9,18 +9,56 @@ import (
 	"time"
 
 	"haruki-cloud/config"
+	"haruki-cloud/internal/core/upstream"
 	"haruki-cloud/utils/usererror"
 
 	"github.com/go-resty/resty/v2"
 )
 
+// Default third-party forecast sources (pjsk_render.sk_forecast.*_url).
 const (
-	forecast33KitURL         = "https://sekai-data.3-3.dev/predict.json"
-	forecastMoesekaiURL      = "https://rk.exmeaning.com/public/event/%d/latest?region=%s"
-	forecastSnowyLegacyURL   = "https://sekaibangdan.exmeaning.com/api/public/v1/%sdata/%d"
-	forecastSekaURL          = "https://jiiku831.github.io/%sdata/sekarun.js"
-	forecastMaxResponseBytes = 16 << 20
+	DefaultForecast33KitURL           = "https://sekai-data.3-3.dev/predict.json"
+	DefaultForecastMoesekaiBaseURL    = "https://rk.exmeaning.com"
+	DefaultForecastSnowyLegacyBaseURL = "https://sekaibangdan.exmeaning.com"
+	DefaultForecastSekaRunBaseURL     = "https://jiiku831.github.io"
+	forecastMaxResponseBytes          = 16 << 20
+	forecastMoesekaiPathFormat        = "/public/event/%d/latest?region=%s"
+	forecastSnowyLegacyPathFormat     = "/api/public/v1/%sdata/%d"
+	forecastSekaRunPathFormat         = "/%sdata/sekarun.js"
 )
+
+// ForecastSourceURLs locates the third-party forecast sources. Empty fields
+// select the Default* values. ThirtyThreeKit is the full predict.json URL;
+// the others are base URLs the source paths are appended to.
+type ForecastSourceURLs struct {
+	ThirtyThreeKit string
+	Moesekai       string
+	SnowyLegacy    string
+	SekaRun        string
+}
+
+func forecastSourceURL(configured, fallback string) string {
+	if trimmed := strings.TrimRight(strings.TrimSpace(configured), "/"); trimmed != "" {
+		return trimmed
+	}
+	return fallback
+}
+
+func (p *RemoteForecastProvider) thirtyThreeKitURL() string {
+	return forecastSourceURL(p.sources.ThirtyThreeKit, DefaultForecast33KitURL)
+}
+
+func (p *RemoteForecastProvider) moesekaiURL(region string, eventID int) string {
+	return forecastSourceURL(p.sources.Moesekai, DefaultForecastMoesekaiBaseURL) + fmt.Sprintf(forecastMoesekaiPathFormat, eventID, region)
+}
+
+func (p *RemoteForecastProvider) snowyLegacyURL(regionPrefix string, eventID int) string {
+	return forecastSourceURL(p.sources.SnowyLegacy, DefaultForecastSnowyLegacyBaseURL) + fmt.Sprintf(forecastSnowyLegacyPathFormat, regionPrefix, eventID)
+}
+
+func (p *RemoteForecastProvider) sekaRunURL(regionPrefix string) string {
+	return forecastSourceURL(p.sources.SekaRun, DefaultForecastSekaRunBaseURL) + fmt.Sprintf(forecastSekaRunPathFormat, regionPrefix)
+}
 
 // NewRemoteForecastProvider creates a forecast provider with sane HTTP defaults.
 func NewRemoteForecastProvider() *RemoteForecastProvider {
@@ -38,11 +76,13 @@ func NewRemoteForecastProviderWithConfig(cfg ForecastConfig) *RemoteForecastProv
 		http:             client,
 		external:         external,
 		localForecastURL: localBaseURL,
+		sources:          cfg.Sources,
 	}
 }
 
 func newForecastHTTPClient() *resty.Client {
 	return resty.New().
+		SetTransport(upstream.NewTunedTransport(upstream.TunedTransportConfig{MaxIdleConnsPerHost: 4})).
 		SetTimeout(config.SKForecastHTTPClientTimeout).
 		SetResponseBodyLimit(forecastMaxResponseBytes).
 		SetRetryCount(2)

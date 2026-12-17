@@ -26,10 +26,6 @@ type DataSource interface {
 	GetCharacterColorCode(id int) (string, bool)
 }
 
-type contextualDataSource interface {
-	WithContext(ctx context.Context) DataSource
-}
-
 type Controller struct {
 	sources    *regionsource.Registry[DataSource]
 	drawing    *drawing.HarukiDrawingClient

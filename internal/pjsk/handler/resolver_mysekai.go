@@ -92,7 +92,7 @@ func resolveMySekaiRenderContextWithOptions(
 
 	snap, snapshotErr := resolveTargetSnapshotWithSuiteFields(ctx, app, regionStr, platform, platformUserID, target.PJSKUserID, !opts.SuiteOnlySnapshot, opts.SuiteFields)
 	if snapshotErr != nil {
-		return mySekaiRenderContext{}, normalizeToolboxDataFetchError(snapshotErr, mySekaiSnapshotLabel(opts), target.Binding)
+		return mySekaiRenderContext{}, normalizeToolboxDataFetchError(snapshotErr, mySekaiSnapshotLabel(opts), target.Binding, tempBindingNotice(app))
 	}
 	if snap != nil {
 		result.Controller = result.Controller.WithSnapshot(snap)
@@ -181,7 +181,7 @@ func attachMySekaiPayload(
 		PJSKUserID: strings.TrimSpace(target.PJSKUserID),
 	}, false)
 	if err != nil {
-		return false, normalizeToolboxDataFetchError(err, "mysekai", target.Binding)
+		return false, normalizeToolboxDataFetchError(err, "mysekai", target.Binding, tempBindingNotice(app))
 	}
 	if len(data) == 0 {
 		return false, nil

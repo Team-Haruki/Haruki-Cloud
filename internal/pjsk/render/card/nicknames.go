@@ -1,6 +1,8 @@
 package card
 
 import (
+	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"haruki-cloud/internal/pjsk/filteralias"
@@ -8,12 +10,74 @@ import (
 )
 
 // Package-local aliases for readability at the many in-package call sites.
-// The canonical definitions live in render/common.
+// The canonical definitions live in render/common; defaultNicknames is this
+// package's private copy of the built-in table and is never modified.
 var (
-	defaultNicknames       = common.DefaultNicknames
+	defaultNicknames       = common.DefaultNicknames()
 	cloneNicknames         = common.CloneNicknames
 	normalizeNicknameQuery = common.NormalizeNicknameQuery
 )
+
+// nicknameTable is the character nickname map a Controller and its
+// per-request WithContext clones share. Writers build a new map and swap it
+// in, so a reader holding a loaded map never sees it change.
+type nicknameTable struct {
+	writeMu sync.Mutex
+	current atomic.Pointer[map[string]int]
+}
+
+func newNicknameTable(items map[string]int) *nicknameTable {
+	table := &nicknameTable{}
+	snapshot := cloneNicknames(items)
+	table.current.Store(&snapshot)
+	return table
+}
+
+// load returns the current map; callers must not modify it. A nil table
+// reads as the default nicknames.
+func (t *nicknameTable) load() map[string]int {
+	if t == nil {
+		return defaultNicknames
+	}
+	if current := t.current.Load(); current != nil {
+		return *current
+	}
+	return defaultNicknames
+}
+
+// merge adds items over the current map; see mergeNicknamesInto.
+func (t *nicknameTable) merge(items map[string]int) {
+	t.writeMu.Lock()
+	defer t.writeMu.Unlock()
+	next := cloneNicknames(t.load())
+	mergeNicknamesInto(next, items)
+	t.current.Store(&next)
+}
+
+// replace rebuilds the map as the defaults plus items, dropping every
+// nickname an earlier merge or replace added.
+func (t *nicknameTable) replace(items map[string]int) {
+	t.writeMu.Lock()
+	defer t.writeMu.Unlock()
+	next := cloneNicknames(defaultNicknames)
+	mergeNicknamesInto(next, items)
+	t.current.Store(&next)
+}
+
+// mergeNicknamesInto adds each usable nickname of items to dst. A nickname
+// dst already maps to another character keeps its existing owner.
+func mergeNicknamesInto(dst map[string]int, items map[string]int) {
+	for nickname, characterID := range items {
+		key := normalizeNicknameQuery(nickname)
+		if key == "" || characterID <= 0 {
+			continue
+		}
+		if existing, ok := dst[key]; ok && existing != characterID {
+			continue
+		}
+		dst[key] = characterID
+	}
+}
 
 func sanitizeCharacterNicknames(items map[string]int) map[string]int {
 	result := make(map[string]int, len(items))
@@ -70,17 +134,10 @@ func DefaultCharacterNicknames() map[string]int {
 	return cloneNicknames(defaultNicknames)
 }
 
+// ResolveDefaultCharacterNickname resolves query against the built-in
+// nicknames only; approved aliases are not consulted.
 func ResolveDefaultCharacterNickname(query string) (int, bool) {
-	target := normalizeNicknameQuery(query)
-	if target == "" {
-		return 0, false
-	}
-	for nickname, characterID := range defaultNicknames {
-		if normalizeNicknameQuery(nickname) == target {
-			return characterID, true
-		}
-	}
-	return 0, false
+	return common.LookupDefaultNickname(query)
 }
 
 func isAllDigits(text string) bool {

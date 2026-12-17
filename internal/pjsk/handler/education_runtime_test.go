@@ -703,7 +703,7 @@ func TestExecuteEducationMissionsFailWhenMasterdataIsUnavailable(t *testing.T) {
 		if message != nil || !errors.Is(err, cachefill.ErrUnavailable) {
 			t.Fatalf("%s %+v = %+v, %v; want ErrUnavailable", test.mode, test.params, message, err)
 		}
-		testutil.RequireUserError(t, WrapDomainError(err), usererror.CodeUnavailable, "common.unavailable")
+		testutil.RequireUserError(t, WrapDomainError(err, false), usererror.CodeUnavailable, "common.unavailable")
 	}
 }
 

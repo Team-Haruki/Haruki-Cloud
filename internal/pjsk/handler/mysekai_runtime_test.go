@@ -400,7 +400,7 @@ func TestExecuteMySekaiMissingSnapshotUsesStandardReplayError(t *testing.T) {
 		MySekai:  rendermysekai.NewController(nil, nil, renderregion.JP, nil, rendermysekai.MasterdataOptions{AllowFallback: true}),
 	}))
 
-	replyErr := testutil.RequireUserError(t, WrapDomainError(err), usererror.CodeSetup, "binding.data.not_found_account")
+	replyErr := testutil.RequireUserError(t, WrapDomainError(err, false), usererror.CodeSetup, "binding.data.not_found_account")
 	if replyErr.Message.String() != privateDataNotFoundMessage("mysekai", &accountdata.ResolvedBinding{
 		Server:     "jp",
 		PJSKUserID: "12345678901234",
@@ -460,16 +460,10 @@ func TestExecuteMySekaiReturnsBindingErrorBeforeDataMessage(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	testutil.RequireUserError(t, WrapDomainError(err), usererror.CodeSetup, "binding.required")
+	testutil.RequireUserError(t, WrapDomainError(err, false), usererror.CodeSetup, "binding.required")
 }
 
 func TestExecuteMySekaiWarnsOnBlockedCNRegion(t *testing.T) {
-	original := harukiConfig.Cfg.PJSK.AllowCNMySekai
-	harukiConfig.Cfg.PJSK.AllowCNMySekai = nil
-	t.Cleanup(func() {
-		harukiConfig.Cfg.PJSK.AllowCNMySekai = original
-	})
-
 	message, err := executeMysekai(NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMysekai,
 		Mode:   "mysekai-photo",

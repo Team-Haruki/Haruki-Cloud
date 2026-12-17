@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"haruki-cloud/internal/observability/commandtrace"
+	"haruki-cloud/internal/testutil"
 )
 
 // placeholderDrawingServer answers like Drawing: the first `flagged` renders
@@ -67,7 +68,7 @@ func expireAll(lc *localRenderCache) {
 func renderCardList(t *testing.T, client *HarukiDrawingClient) (string, map[string]int) {
 	t.Helper()
 	ctx, trace := commandtrace.WithNewTrace(t.Context())
-	data, err := client.WithContext(ctx).GenerateCardList(&CardListRequest{})
+	data, err := testutil.ImageBytes(client.WithContext(ctx).GenerateCardListImage(&CardListRequest{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +205,7 @@ func TestForcedCompleteRenderReplacesAFlaggedEntry(t *testing.T) {
 	if data, _ := renderCardList(t, client); data != "placeholder" {
 		t.Fatalf("first render = %q", data)
 	}
-	forced, err := client.WithContext(WithForceRender(t.Context())).GenerateCardList(&CardListRequest{})
+	forced, err := testutil.ImageBytes(client.WithContext(WithForceRender(t.Context())).GenerateCardListImage(&CardListRequest{}))
 	if err != nil || string(forced) != "complete" {
 		t.Fatalf("forced render = %q, %v", forced, err)
 	}
@@ -230,7 +231,7 @@ func TestFlaggedRenderOnANoStorePathIsCountedButNotCached(t *testing.T) {
 
 	for range 2 {
 		ctx, trace := commandtrace.WithNewTrace(t.Context())
-		if _, err := client.WithContext(ctx).GenerateSKSpeed(&SpeedRequest{}); err != nil {
+		if _, err := testutil.ImageBytes(client.WithContext(ctx).GenerateSKSpeedImage(&SpeedRequest{})); err != nil {
 			t.Fatal(err)
 		}
 		if ops := traceOps(trace); ops["drawing.placeholder_render"] != 1 || ops["drawing.cache_placeholder_store"] != 0 {

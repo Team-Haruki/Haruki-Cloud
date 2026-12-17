@@ -12,18 +12,6 @@ other = "饰品"
 description = "部件名称，用在 costume.* 的 Part 占位符里：发型。"
 other = "发型"
 
-[costume.part.character]
-description = "部件名称，用在 costume.combo.duplicate 的 Part 占位符里：角色。"
-other = "角色"
-
-[costume.part.outfit_color]
-description = "部件名称，用在 costume.combo.duplicate 的 Part 占位符里：服装颜色。"
-other = "服装颜色"
-
-[costume.part.accessory_color]
-description = "部件名称，用在 costume.combo.duplicate 的 Part 占位符里：饰品颜色。"
-other = "饰品颜色"
-
 [costume.param_name.color_index]
 description = "参数名称，用在 common.out_of_range 的 Param 占位符里：查服装的颜色序号。"
 other = "颜色序号"
@@ -144,38 +132,6 @@ other = "使用 Miku 时请同时写团名：ln、mmj、vbs、ws、25h 或 vs"
 description = "角色名无法对应到 3D 角色。"
 other = "无法把这个角色名对应到 3D 角色"
 
-[costume.combo.unknown_param]
-description = "3D 组合里有无法识别的参数，作为 common.bad_param 的原因行。"
-other = "无法识别这个组合参数"
-
-[costume.combo.label_missing]
-description = "3D 组合参数缺少部件标签，作为 common.bad_param 的原因行。"
-other = "缺少服装、饰品、发型或角色标签"
-
-[costume.combo.character_missing]
-description = "3D 组合的角色参数没有 ID 或角色名。"
-other = "组合里的角色缺少 ID 或完整的角色名"
-
-[costume.combo.id_missing]
-description = "3D 组合参数缺少 ID，作为 common.bad_param 的原因行。"
-other = "缺少 ID"
-
-[costume.combo.part_id_invalid]
-description = "3D 组合的部件 ID 无效。"
-other = "组合部件 ID 无效"
-
-[costume.combo.part_type_unknown]
-description = "3D 组合的部件类型无法识别，作为 common.bad_param 的原因行。"
-other = "无法识别这个组合部件类型"
-
-[costume.combo.duplicate]
-description = "3D 组合里重复写了某个部件。占位符：Part=部件名称（costume.part.*）。"
-other = "组合里重复指定了{{.Part}}"
-
-[costume.combo.color_position]
-description = "3D 组合的颜色 ID 没有紧跟在服装或饰品后面。"
-other = "颜色 ID 必须紧跟在服装或饰品后面"
-
 [costume.preview3d.disabled]
 description = "这个 Bot 没有开启 3D 预览功能。"
 other = "3D 预览功能未开启"
@@ -259,12 +215,6 @@ other = "读取 3D 部件数据失败，请稍后再试"
 [costume.preview3d.capture_failed]
 description = "3D 模型渲染失败。"
 other = "3D 模型渲染失败，请稍后再试"
-
-[costume.preview3d.fetch_failed]
-description = "获取 3D 渲染图片失败。"
-other = "获取 3D 渲染图片失败，请稍后再试"
-
-# 以下是画进图片的文字（costume.image.*）。
 
 [costume.image.list_title]
 description = "图片：服装列表的标题。占位符：Filter=筛选条件，用“ / ”分隔（部件、性别、角色、ID、关键词），没有筛选时为 costume.image.filter_all。"

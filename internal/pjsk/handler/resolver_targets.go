@@ -39,7 +39,7 @@ func resolveGameTarget(ctx context.Context, p userQueryParams, region string, re
 			hid, binding, err = app.Bindings.ResolveUserBinding(ctx, p.Platform, p.PlatformUserID, region)
 		}
 		if err != nil {
-			return ResolvedGameTarget{}, normalizeBindingLookupError(err, i18n.Message{})
+			return ResolvedGameTarget{}, normalizeBindingLookupError(err, i18n.Message{}, tempBindingNotice(app))
 		}
 		return ResolvedGameTarget{
 			HarukiUserID: hid,
@@ -51,7 +51,7 @@ func resolveGameTarget(ctx context.Context, p userQueryParams, region string, re
 	case "at_user":
 		_, binding, err := app.Bindings.ResolveUserBinding(ctx, p.Platform, p.AtUserID, region)
 		if err != nil {
-			return ResolvedGameTarget{}, normalizeBindingLookupError(err, i18n.M("binding.target_not_bound"))
+			return ResolvedGameTarget{}, normalizeBindingLookupError(err, i18n.M("binding.target_not_bound"), tempBindingNotice(app))
 		}
 		if !binding.Visibility.Allows(exposure) {
 			return ResolvedGameTarget{}, hiddenTargetError(exposure)

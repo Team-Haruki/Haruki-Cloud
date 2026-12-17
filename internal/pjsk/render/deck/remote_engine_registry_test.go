@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"haruki-cloud/utils/logger"
 )
@@ -211,4 +212,64 @@ func targetMasterdataReady(state *remoteTargetState) bool {
 	state.mu.Lock()
 	defer state.mu.Unlock()
 	return state.masterdataReady
+}
+
+func TestRemoteEngineProviderRefreshLoopStopsWithLifecycle(t *testing.T) {
+	var polls atomic.Int64
+	registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		polls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"contentHash":"aaa"}`))
+	}))
+	defer registry.Close()
+
+	lifecycle, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	provider := newRemoteEngineProvider(RecommendConfig{
+		ServiceBaseURL:            "http://example.com",
+		RegistryURL:               registry.URL,
+		MasterdataRefreshInterval: 5 * time.Millisecond,
+		Lifecycle:                 lifecycle,
+	})
+	if _, err := provider.Get("jp"); err != nil {
+		t.Fatalf("provider.Get() error = %v", err)
+	}
+
+	// The loop polls the registry on every tick while the lifecycle is live.
+	deadline := time.Now().Add(5 * time.Second)
+	for polls.Load() < 3 {
+		if time.Now().After(deadline) {
+			t.Fatalf("refresh loop never polled the registry, polls=%d", polls.Load())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	cancel()
+	// Allow an in-flight tick to finish, then require polling to stop.
+	time.Sleep(50 * time.Millisecond)
+	stopped := polls.Load()
+	time.Sleep(100 * time.Millisecond)
+	if got := polls.Load(); got != stopped {
+		t.Fatalf("refresh loop kept polling after lifecycle cancel: %d -> %d", stopped, got)
+	}
+}
+
+func TestRemoteRegistryPollSkipsAfterLifecycleEnds(t *testing.T) {
+	var polls atomic.Int64
+	registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		polls.Add(1)
+		_, _ = w.Write([]byte(`{"contentHash":"aaa"}`))
+	}))
+	defer registry.Close()
+
+	lifecycle, cancel := context.WithCancel(context.Background())
+	cancel()
+	recommender := newStandaloneTestRemoteDeckRecommender("http://127.0.0.1:1", http.DefaultClient)
+	recommender.registryURL = registry.URL
+	recommender.region = "jp"
+	recommender.lifecycle = lifecycle
+	recommender.refreshMasterdataSignature()
+	if got := polls.Load(); got != 0 {
+		t.Fatalf("expected no registry poll after lifecycle end, got %d", got)
+	}
 }

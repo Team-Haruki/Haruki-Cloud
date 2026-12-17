@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	corehandler "haruki-cloud/internal/handler"
 	json "haruki-cloud/internal/jsonutil"
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/drawing"
@@ -46,9 +45,8 @@ func TestMysekaiConvertRecipeCommand(t *testing.T) {
 			}
 		})
 	}
-	EnsureCommandHandlersRegistered()
 	found := false
-	for _, route := range corehandler.ListBotRoutes() {
+	for _, route := range Commands().ListBotRoutes() {
 		if route.Path != "mysekai/convert-recipes" {
 			continue
 		}

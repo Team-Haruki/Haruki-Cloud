@@ -379,14 +379,6 @@ func TestStoreRefOnUncachedEndpoints(t *testing.T) {
 	if err != nil || image.Ref() == nil || image.Ref().CDNPath != storeRefPath {
 		t.Fatalf("event detail ref = %+v, err = %v", image.Ref(), err)
 	}
-	// The []byte API never asks for a ref.
-	if data, err := client.postUncached("/api/pjsk/event/detail", &EventDetailRequest{}); err != nil || string(data) != "bytes-jpeg" {
-		t.Fatalf("[]byte API = %q, %v", data, err)
-	}
-	headers, hits := server.seen("/api/pjsk/event/detail")
-	if hits != 2 || harukiHeaders(headers)[http.CanonicalHeaderKey(headerArtifactMode)] != "" {
-		t.Fatalf("[]byte API sent %v", harukiHeaders(headers))
-	}
 	// An unlisted uncached endpoint keeps returning bytes.
 	image, err = client.GenerateAliasListImage(&AliasListRequest{})
 	if err != nil || image.Ref() != nil {

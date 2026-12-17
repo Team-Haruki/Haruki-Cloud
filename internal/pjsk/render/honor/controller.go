@@ -45,14 +45,7 @@ func (c *Controller) WithContext(ctx context.Context) *Controller {
 	clone.requestCtx = ctx
 	clone.drawing = c.drawing.WithContext(ctx)
 	clone.assets = c.assets.WithContext(ctx)
-	clone.sources = regionsource.NewRegistry[DataSource](c.sources.ResolveRegion(renderregion.Unknown))
-	for _, source := range c.sources.OrderedSources() {
-		if contextual, ok := any(source).(contextualDataSource); ok {
-			clone.sources.RegisterSource(contextual.WithContext(ctx))
-			continue
-		}
-		clone.sources.RegisterSource(source)
-	}
+	clone.sources = regionsource.BindContext(c.sources, ctx)
 	return &clone
 }
 
@@ -65,23 +58,4 @@ func (c *Controller) BuildHonorRequest(query Query) (*drawing.HonorRequest, erro
 		return nil, usererror.Misconfigured(errors.New("honor data source not configured"))
 	}
 	return NewBuilder(src, c.assets).WithAssetReader(c.requestCtx, c.assetReader).BuildHonorRequest(query)
-}
-
-func (c *Controller) RenderHonor(query Query) ([]byte, error) {
-	image, err := c.RenderHonorImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
-func (c *Controller) RenderHonorImage(query Query) (drawing.ImageResult, error) {
-	if c.drawing == nil {
-		return drawing.ImageResult{}, drawing.ErrNotConfigured
-	}
-	req, err := c.BuildHonorRequest(query)
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateHonorImage(req)
 }

@@ -36,6 +36,8 @@ type authV3TestEnv struct {
 	credJWT string
 	ban     *stubGlobalBanChecker
 	svc     *UserService
+	// internal is the verify-session service, for tests that attach a policy.
+	internal *InternalService
 }
 
 func newAuthV3TestEnv(t *testing.T) *authV3TestEnv {
@@ -75,10 +77,11 @@ func newAuthV3TestEnv(t *testing.T) *authV3TestEnv {
 	ban := &stubGlobalBanChecker{}
 	svc := NewUserServiceWithDependencies(client, store).WithGlobalBanChecker(ban)
 	userHandler := NewUserHandler(svc)
-	internalHandler := NewInternalHandler(NewInternalServiceWithStore(client, store).WithGlobalBanChecker(ban))
+	internalSvc := NewInternalServiceWithStore(client, store).WithGlobalBanChecker(ban)
+	internalHandler := NewInternalHandler(internalSvc)
 
 	app := fiber.New()
-	registerAuthV3Routes(app, userHandler, ring, nil)
+	registerAuthV3Routes(app, userHandler, secure.Config{KeyRing: ring}, nil)
 	// Deliberately unwrapped mount to prove the handler refuses plaintext.
 	app.Post("/unwrapped/:bot_id/auth", userHandler.AuthV3)
 	app.Group("/internal/bot", api.VerifyAPIAuthorization()).Post("/verify-session", internalHandler.VerifySession)
@@ -96,6 +99,7 @@ func newAuthV3TestEnv(t *testing.T) *authV3TestEnv {
 	return &authV3TestEnv{
 		app: app, client: client, ring: ring, current: current, next: next,
 		botID: botID, botStr: botStr, credJWT: signTestCredential(t, botStr, credential), ban: ban, svc: svc,
+		internal: internalSvc,
 	}
 }
 

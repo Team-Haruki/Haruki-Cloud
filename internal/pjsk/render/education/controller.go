@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"time"
 
-	"haruki-cloud/internal/observability/commandtrace"
 	"path/filepath"
 	"strings"
 
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/assets"
+	"haruki-cloud/internal/pjsk/render/common"
 	"haruki-cloud/internal/pjsk/render/snapshot"
 	rendersource "haruki-cloud/internal/pjsk/render/source"
 	"haruki-cloud/utils/usererror"
@@ -42,14 +42,7 @@ func (c *Controller) WithContext(ctx context.Context) *Controller {
 	clone.requestCtx = ctx
 	clone.drawing = c.drawing.WithContext(ctx)
 	clone.assets = c.assets.WithContext(ctx)
-	clone.sources = rendersource.NewRegistry[DataSource](c.sources.ResolveRegion(renderregion.Unknown))
-	for _, source := range c.sources.OrderedSources() {
-		if contextual, ok := any(source).(contextualDataSource); ok {
-			clone.sources.RegisterSource(contextual.WithContext(ctx))
-			continue
-		}
-		clone.sources.RegisterSource(source)
-	}
+	clone.sources = rendersource.BindContext(c.sources, ctx)
 	return &clone
 }
 
@@ -67,7 +60,7 @@ func (c *Controller) BuildChallengeLiveDetailsRequest(query ChallengeLiveQuery) 
 	}
 	scores, ranks, claimedRewards := challengeLiveLookups(challenge)
 	characterChallenges, maxScore := c.buildCharacterChallenges(source, scores, ranks, claimedRewards)
-	displayMax := maxInt(c.estimateChallengeMaxScore(region, source), maxScore)
+	displayMax := max(c.estimateChallengeMaxScore(region, source), maxScore)
 	request := &drawing.ChallengeLiveDetailsRequest{
 		Profile:             *profile,
 		CharacterChallenges: characterChallenges,
@@ -161,25 +154,11 @@ func (c *Controller) applyChallengeRewardIcons(request *drawing.ChallengeLiveDet
 	}
 }
 
-func (c *Controller) RenderChallengeLiveDetails(query ChallengeLiveQuery) ([]byte, error) {
-	image, err := c.RenderChallengeLiveDetailsImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderChallengeLiveDetailsImage(query ChallengeLiveQuery) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, payloadBuildStage)
-	payload, err := c.BuildChallengeLiveDetailsRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateChallengeLiveDetailsImage(payload)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildChallengeLiveDetailsRequest, query, c.drawing.GenerateChallengeLiveDetailsImage)
 }
 
 func (c *Controller) BuildPowerBonusDetailRequest(req drawing.PowerBonusDetailRequest) (*drawing.PowerBonusDetailRequest, error) {
@@ -189,25 +168,11 @@ func (c *Controller) BuildPowerBonusDetailRequest(req drawing.PowerBonusDetailRe
 	return &req, nil
 }
 
-func (c *Controller) RenderPowerBonusDetail(req drawing.PowerBonusDetailRequest) ([]byte, error) {
-	image, err := c.RenderPowerBonusDetailImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderPowerBonusDetailImage(req drawing.PowerBonusDetailRequest) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, payloadBuildStage)
-	payload, err := c.BuildPowerBonusDetailRequest(req)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GeneratePowerBonusDetailImage(payload)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildPowerBonusDetailRequest, req, c.drawing.GeneratePowerBonusDetailImage)
 }
 
 func (c *Controller) BuildAreaItemUpgradeMaterialsRequest(req drawing.AreaItemUpgradeMaterialsRequest) (*drawing.AreaItemUpgradeMaterialsRequest, error) {
@@ -217,25 +182,11 @@ func (c *Controller) BuildAreaItemUpgradeMaterialsRequest(req drawing.AreaItemUp
 	return &req, nil
 }
 
-func (c *Controller) RenderAreaItemUpgradeMaterials(req drawing.AreaItemUpgradeMaterialsRequest) ([]byte, error) {
-	image, err := c.RenderAreaItemUpgradeMaterialsImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderAreaItemUpgradeMaterialsImage(req drawing.AreaItemUpgradeMaterialsRequest) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, payloadBuildStage)
-	payload, err := c.BuildAreaItemUpgradeMaterialsRequest(req)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateAreaItemUpgradeMaterialsImage(payload)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildAreaItemUpgradeMaterialsRequest, req, c.drawing.GenerateAreaItemUpgradeMaterialsImage)
 }
 
 func (c *Controller) BuildBondsRequest(req drawing.BondsRequest) (*drawing.BondsRequest, error) {
@@ -245,25 +196,11 @@ func (c *Controller) BuildBondsRequest(req drawing.BondsRequest) (*drawing.Bonds
 	return &req, nil
 }
 
-func (c *Controller) RenderBonds(req drawing.BondsRequest) ([]byte, error) {
-	image, err := c.RenderBondsImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderBondsImage(req drawing.BondsRequest) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, payloadBuildStage)
-	payload, err := c.BuildBondsRequest(req)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateBondsImage(payload)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildBondsRequest, req, c.drawing.GenerateBondsImage)
 }
 
 func (c *Controller) BuildLeaderCountRequest(req drawing.LeaderCountRequest) (*drawing.LeaderCountRequest, error) {
@@ -273,25 +210,11 @@ func (c *Controller) BuildLeaderCountRequest(req drawing.LeaderCountRequest) (*d
 	return &req, nil
 }
 
-func (c *Controller) RenderLeaderCount(req drawing.LeaderCountRequest) ([]byte, error) {
-	image, err := c.RenderLeaderCountImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderLeaderCountImage(req drawing.LeaderCountRequest) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, payloadBuildStage)
-	payload, err := c.BuildLeaderCountRequest(req)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateLeaderCountImage(payload)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildLeaderCountRequest, req, c.drawing.GenerateLeaderCountImage)
 }
 
 func (c *Controller) pickChallengeRewards(source DataSource, charID int, claimed map[int]struct{}) (int, int) {

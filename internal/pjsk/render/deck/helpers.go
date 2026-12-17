@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"haruki-cloud/internal/pjsk/filteralias"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/assets"
 	"haruki-cloud/internal/pjsk/render/masterdata"
@@ -263,13 +264,13 @@ func normalizeRecommendAttr(raw string) string {
 	}
 }
 
+// normalizeRecommendUnit accepts only a canonical unit key (any case); long
+// game unit names and anything else read as no unit.
 func normalizeRecommendUnit(raw string) string {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "light_sound", "idol", "street", "theme_park", "school_refusal", "piapro":
-		return strings.ToLower(strings.TrimSpace(raw))
-	default:
-		return ""
+	if key := strings.ToLower(strings.TrimSpace(raw)); filteralias.IsUnit(key) {
+		return key
 	}
+	return ""
 }
 
 func normalizeRecommendStrategy(raw string) string {

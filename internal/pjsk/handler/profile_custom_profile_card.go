@@ -13,6 +13,7 @@ import (
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/drawing"
 	"haruki-cloud/internal/pjsk/parser"
+	renderregion "haruki-cloud/internal/pjsk/region"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/utils/usererror"
 )
@@ -74,6 +75,9 @@ func executeProfileCustomProfileCard(rc *RequestContext) (onebot11.Message, erro
 	if rc.App.Drawing == nil {
 		return nil, drawing.ErrNotConfigured
 	}
+	if rc.App.Profiles == nil {
+		return nil, usererror.Misconfigured(errors.New("profile service unavailable: profile controller not configured"))
+	}
 
 	var params profileCustomProfileCardParams
 	mergeParams(rc.Cmd.Params, &params)
@@ -104,13 +108,13 @@ func executeProfileCustomProfileCard(rc *RequestContext) (onebot11.Message, erro
 	if err != nil {
 		return nil, err
 	}
-	resources, err := buildCustomProfileResources(rc.Ctx, rc.App, region, *card, resp)
+	profiles := rc.App.Profiles.WithContext(rc.Ctx)
+	resources, err := profiles.BuildCustomProfileResources(renderregion.Normalize(region), *card, resp)
 	if err != nil {
 		return nil, usererror.Wrap(usererror.CodeUnavailable, i18n.M("profile.custom_card.failed"), fmt.Errorf("resolve custom profile resources: %w", err))
 	}
-	req := drawing.NewCustomProfileCardRenderRequest(region, *card, resp, resources)
 	finishBuild()
-	data, err := rc.App.Drawing.WithContext(rc.Ctx).GenerateCustomProfileCardImage(req)
+	data, err := profiles.RenderCustomProfileCardImage(region, *card, resp, resources)
 	if err != nil {
 		return nil, customProfileRenderError(err)
 	}

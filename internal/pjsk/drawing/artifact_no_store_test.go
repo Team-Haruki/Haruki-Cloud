@@ -2,6 +2,7 @@ package drawing
 
 import (
 	"context"
+	"haruki-cloud/internal/testutil"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -92,7 +93,7 @@ func TestNoStorePathSkipsIndexAndReturnsBytes(t *testing.T) {
 	}
 
 	// The []byte API of a no-store path works unchanged.
-	if data, err := client.GenerateDeckRecommendation(&DeckRequest{}); err != nil || string(data) != "inline-jpeg" {
+	if data, err := testutil.ImageBytes(client.GenerateDeckRecommendationImage(&DeckRequest{})); err != nil || string(data) != "inline-jpeg" {
 		t.Fatalf("deck bytes = %q, %v", data, err)
 	}
 	if headers, _ := server.seen("/api/pjsk/deck/recommend"); harukiHeaders(headers)[headerCacheStore] != "0" {

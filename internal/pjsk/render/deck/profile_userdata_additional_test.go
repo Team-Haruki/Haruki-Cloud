@@ -11,7 +11,7 @@ import (
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	"haruki-cloud/internal/pjsk/render/snapshot"
-	"haruki-cloud/internal/pjsk/sekai"
+	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/internal/testutil"
 )
 
@@ -391,12 +391,12 @@ func TestCurrentDeckAndFixedCardHelpersAdditional(t *testing.T) {
 	assertApplyCurrentDeckHelpers(t, profile, deck)
 }
 
-func assertCurrentDeckCardHelpers(t *testing.T) (*sekai.GetAnotherProfileResponse, *snapshot.RawUserDeck) {
+func assertCurrentDeckCardHelpers(t *testing.T) (*sekaiapi.GetAnotherProfileResponse, *snapshot.RawUserDeck) {
 	t.Helper()
-	if publicProfileCurrentDeck(nil) != nil || publicProfileCurrentDeck(&sekai.GetAnotherProfileResponse{}) != nil {
+	if publicProfileCurrentDeck(nil) != nil || publicProfileCurrentDeck(&sekaiapi.GetAnotherProfileResponse{}) != nil {
 		t.Fatal("empty public profile returned a current deck")
 	}
-	profile := &sekai.GetAnotherProfileResponse{UserDeck: sekai.UserDeck{DeckID: 1, Leader: 3, Member1: 1, Member2: 2, Member3: 3, Member4: 4, Member5: 5}}
+	profile := &sekaiapi.GetAnotherProfileResponse{UserDeck: sekaiapi.UserDeck{DeckID: 1, Leader: 3, Member1: 1, Member2: 2, Member3: 3, Member4: 4, Member5: 5}}
 	deck := publicProfileCurrentDeck(profile)
 	if deck == nil || deck.DeckID != 1 || deck.Member5 != 5 {
 		t.Fatalf("public current deck = %#v", deck)
@@ -420,7 +420,7 @@ func assertCurrentDeckCardHelpers(t *testing.T) (*sekai.GetAnotherProfileRespons
 	return profile, deck
 }
 
-func assertApplyCurrentDeckHelpers(t *testing.T, profile *sekai.GetAnotherProfileResponse, deck *snapshot.RawUserDeck) {
+func assertApplyCurrentDeckHelpers(t *testing.T, profile *sekaiapi.GetAnotherProfileResponse, deck *snapshot.RawUserDeck) {
 	t.Helper()
 	controller := &Controller{}
 	option := map[string]any{"fixed_characters": []int{1}}
@@ -436,7 +436,7 @@ func assertApplyCurrentDeckHelpers(t *testing.T, profile *sekai.GetAnotherProfil
 	if err := controller.applyCurrentDeckOption(nil, &snapshot.RawUserData{}, "event", AutoQuery{UseCurrentDeck: true}, option); err == nil {
 		t.Fatal("missing active deck unexpectedly succeeded")
 	}
-	badProfile := &sekai.GetAnotherProfileResponse{UserDeck: sekai.UserDeck{DeckID: 1, Member1: 1}}
+	badProfile := &sekaiapi.GetAnotherProfileResponse{UserDeck: sekaiapi.UserDeck{DeckID: 1, Member1: 1}}
 	if err := controller.applyCurrentDeckOption(nil, nil, "event", AutoQuery{UseCurrentDeck: true, PublicProfileResp: badProfile}, option); err == nil {
 		t.Fatal("incomplete public current deck unexpectedly succeeded")
 	}
@@ -687,20 +687,30 @@ func assertPreparedCardComparison(t *testing.T) {
 func assertPreparedJSONNormalization(t *testing.T) {
 	t.Helper()
 	normalizePreparedUserCardJSON(nil)
-	cardMap := map[string]any{"episodes": nil}
+	cardMap := jsonObject{"episodes": json.RawMessage(`null`)}
 	normalizePreparedUserCardJSON(cardMap)
 	if _, ok := cardMap["episodes"]; ok {
 		t.Fatal("nil episode JSON was not removed")
 	}
+	cardMap = jsonObject{"episodes": json.RawMessage(`[]`)}
+	normalizePreparedUserCardJSON(cardMap)
+	if string(cardMap["episodes"]) != `[]` {
+		t.Fatal("non-null episode JSON was removed")
+	}
 	normalizePreparedUserAreaJSON(nil)
-	areaMap := map[string]any{}
+	areaMap := jsonObject{}
 	normalizePreparedUserAreaJSON(areaMap)
-	if areaMap["userAreaStatus"] == nil {
+	if string(areaMap["userAreaStatus"]) != `{}` {
 		t.Fatal("missing user area status was not added")
 	}
-	areaMap = map[string]any{"userAreaStatus": map[string]any{"ok": true}}
+	areaMap = jsonObject{"userAreaStatus": json.RawMessage(` null `)}
 	normalizePreparedUserAreaJSON(areaMap)
-	if areaMap["userAreaStatus"].(map[string]any)["ok"] != true {
+	if string(areaMap["userAreaStatus"]) != `{}` {
+		t.Fatal("null user area status was not replaced")
+	}
+	areaMap = jsonObject{"userAreaStatus": json.RawMessage(`{"ok":true}`)}
+	normalizePreparedUserAreaJSON(areaMap)
+	if string(areaMap["userAreaStatus"]) != `{"ok":true}` {
 		t.Fatal("existing user area status changed")
 	}
 }

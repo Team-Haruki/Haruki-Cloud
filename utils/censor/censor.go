@@ -7,7 +7,6 @@ import (
 	"time"
 
 	ent "haruki-cloud/database/censor"
-	"haruki-cloud/database/censor/imagemodcache"
 	"haruki-cloud/database/censor/namelog"
 	"haruki-cloud/database/censor/result"
 	"haruki-cloud/database/censor/shortbio"
@@ -23,8 +22,11 @@ const (
 	ResultNonCompliant ResultStatus = "不合规"
 )
 
+// ImageModerator moderates image bytes. Implementations must submit exactly
+// the given bytes (never a URL the provider would fetch on its own), so the
+// verdict applies to what Cloud stores and serves.
 type ImageModerator interface {
-	ImageModerationURL(ctx context.Context, imageURL string) (IMSSuggestion, error)
+	ImageModerationContent(ctx context.Context, content []byte) (IMSSuggestion, error)
 }
 
 type TextModerator interface {
@@ -40,6 +42,11 @@ type Service struct {
 	TextCensorAPI  TextModerator  // text censor (Baidu)
 	ImageCensorAPI ImageModerator // image censor (Tencent IMS); nil = disabled
 	Logger         *logger.Logger
+	// ImageVerdictTTL bounds how long a cached image verdict is reused before
+	// the same bytes are moderated again. Zero means DefaultImageVerdictTTL.
+	ImageVerdictTTL time.Duration
+
+	now func() time.Time
 }
 
 func (s *Service) CensorName(ctx context.Context, harukiUserID int, userID string, name string, server string) bool {
@@ -160,52 +167,6 @@ func (s *Service) CensorShortBio(ctx context.Context, harukiUserID int, userID s
 	}
 
 	return censorResult == ResultCompliant
-}
-
-// CensorImage submits an image CDN URL to Tencent IMS for content moderation.
-// Results are cached in the ent image_mod_cache table to avoid redundant API calls.
-// Returns true if the image passes, the image censor is not configured, or the request fails.
-func (s *Service) CensorImage(ctx context.Context, harukiUserID int, imageURL string) bool {
-	ctx = censorContext(ctx)
-	if s.ImageCensorAPI == nil {
-		return true
-	}
-	// Check ent cache first
-	finishCache := commandtrace.MeasureOperation(ctx, censorCacheStage)
-	existing, err := s.Client.ImageModCache.
-		Query().
-		Where(imagemodcache.URLEQ(imageURL)).
-		Only(ctx)
-	finishCache()
-	if err == nil && existing != nil {
-		return existing.Result == string(IMSSuggestionPass)
-	}
-
-	suggestion, err := s.ImageCensorAPI.ImageModerationURL(ctx, imageURL)
-	if err != nil {
-		s.Logger.ErrorContext(ctx, "image moderation request failed", "error_type", fmt.Sprintf("%T", err))
-		return true
-	}
-	if suggestion != IMSSuggestionPass {
-		s.Logger.Debug("image moderation rejected", "suggestion", suggestion)
-	}
-
-	// Insert into cache
-	create := s.Client.ImageModCache.Create().
-		SetURL(imageURL).
-		SetResult(string(suggestion)).
-		SetCreatedAt(time.Now())
-	if harukiUserID > 0 {
-		create = create.SetHarukiUserID(harukiUserID)
-	}
-	finishStore := commandtrace.MeasureOperation(ctx, censorStoreStage)
-	_, err = create.Save(ctx)
-	finishStore()
-	if err != nil {
-		s.Logger.ErrorContext(ctx, "image moderation cache store failed", "error_type", fmt.Sprintf("%T", err))
-	}
-
-	return suggestion == IMSSuggestionPass
 }
 
 func censorContext(ctx context.Context) context.Context {

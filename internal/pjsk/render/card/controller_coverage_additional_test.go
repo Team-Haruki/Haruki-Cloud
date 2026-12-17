@@ -13,6 +13,7 @@ import (
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/masterdata"
+	"haruki-cloud/internal/testutil"
 )
 
 type controllerCoverageContextKey struct{}
@@ -31,6 +32,7 @@ func (s *controllerCoverageContextSource) WithContext(ctx context.Context) DataS
 func TestControllerMergeNicknamesBranches(t *testing.T) {
 	var nilController *Controller
 	nilController.MergeNicknames(map[string]int{"new": 1})
+	nilController.ReplaceApprovedNicknames(map[string]int{"new": 1})
 
 	controller := NewController(&lookupTestSource{}, nil, nil, nil)
 	controller.MergeNicknames(nil)
@@ -41,14 +43,49 @@ func TestControllerMergeNicknamesBranches(t *testing.T) {
 		"invalid":            0,
 	})
 	key := normalizeNicknameQuery("coverage alias")
-	if controller.nicknames[key] != 5 {
-		t.Fatalf("merged nicknames = %+v", controller.nicknames)
+	if controller.nicknameMap()[key] != 5 {
+		t.Fatalf("merged nicknames = %+v", controller.nicknameMap())
 	}
 	controller.MergeNicknames(map[string]int{"coverage alias": 6})
-	if controller.nicknames[key] != 5 {
-		t.Fatalf("conflicting nickname overwrote existing value: %+v", controller.nicknames)
+	if controller.nicknameMap()[key] != 5 {
+		t.Fatalf("conflicting nickname overwrote existing value: %+v", controller.nicknameMap())
 	}
 	controller.MergeNicknames(map[string]int{"coverage alias": 5})
+}
+
+func TestControllerReplaceApprovedNicknamesReachesClones(t *testing.T) {
+	controller := NewController(&lookupTestSource{}, nil, nil, nil)
+	controller.MergeNicknames(map[string]int{"old alias": 5})
+	clone := controller.WithContext(context.Background())
+	held := clone.nicknameMap()
+
+	controller.ReplaceApprovedNicknames(map[string]int{"new alias": 6})
+
+	if _, ok := clone.nicknameMap()[normalizeNicknameQuery("old alias")]; ok {
+		t.Fatal("replaced nickname set still holds an alias it no longer lists")
+	}
+	if got := clone.nicknameMap()[normalizeNicknameQuery("new alias")]; got != 6 {
+		t.Fatalf("clone nickname = %d, want 6: an existing request clone must see the refresh", got)
+	}
+	for nickname, characterID := range defaultNicknames {
+		if got := clone.nicknameMap()[nickname]; got != characterID {
+			t.Fatalf("default nickname %q = %d, want %d", nickname, got, characterID)
+		}
+	}
+	if id, ok := clone.ResolveCharacterNickname("  New Alias "); !ok || id != 6 {
+		t.Fatalf("ResolveCharacterNickname = %d, %t", id, ok)
+	}
+	if _, ok := clone.ResolveCharacterNickname("  "); ok {
+		t.Fatal("a blank nickname should not resolve")
+	}
+	if got := held[normalizeNicknameQuery("old alias")]; got != 5 {
+		t.Fatalf("a loaded map changed under its reader: %d", got)
+	}
+	controller.nicknames = nil
+	controller.ReplaceApprovedNicknames(nil)
+	if len(controller.nicknameMap()) != len(defaultNicknames) {
+		t.Fatal("replace on a controller without a table should start from the defaults")
+	}
 }
 
 func TestControllerWithContextClonesContextualAndPlainSources(t *testing.T) {
@@ -90,13 +127,13 @@ func TestControllerRenderEntryPointsSuccessAndErrors(t *testing.T) {
 		unitByCard: map[int]string{1: "idol"},
 	}
 	withoutDrawing := NewController(source, nil, nil, nil)
-	if _, err := withoutDrawing.RenderCardDetail(Query{Query: "1"}); err == nil {
+	if _, err := testutil.ImageBytes(withoutDrawing.RenderCardDetailImage(Query{Query: "1"})); err == nil {
 		t.Fatal("detail render without drawing client succeeded")
 	}
-	if _, err := withoutDrawing.RenderCardList(ListRequest{CardIDs: []int{1}}); err == nil {
+	if _, err := testutil.ImageBytes(withoutDrawing.RenderCardListImage(ListRequest{CardIDs: []int{1}})); err == nil {
 		t.Fatal("list render without drawing client succeeded")
 	}
-	if _, err := withoutDrawing.RenderCardBox([]Query{{Query: "1"}}); err == nil {
+	if _, err := testutil.ImageBytes(withoutDrawing.RenderCardBoxImage([]Query{{Query: "1"}})); err == nil {
 		t.Fatal("box render without drawing client succeeded")
 	}
 
@@ -119,13 +156,13 @@ func TestControllerRenderEntryPointsSuccessAndErrors(t *testing.T) {
 		run  func() ([]byte, error)
 	}{
 		{name: "detail", path: "/api/pjsk/card/detail", run: func() ([]byte, error) {
-			return controller.RenderCardDetail(Query{Query: "1", Region: "jp"})
+			return testutil.ImageBytes(controller.RenderCardDetailImage(Query{Query: "1", Region: "jp"}))
 		}},
 		{name: "list", path: "/api/pjsk/card/list", run: func() ([]byte, error) {
-			return controller.RenderCardList(ListRequest{CardIDs: []int{1}, Region: "jp"})
+			return testutil.ImageBytes(controller.RenderCardListImage(ListRequest{CardIDs: []int{1}, Region: "jp"}))
 		}},
 		{name: "box", path: "/api/pjsk/card/box", run: func() ([]byte, error) {
-			return controller.RenderCardBox([]Query{{Query: "1", Region: "jp"}})
+			return testutil.ImageBytes(controller.RenderCardBoxImage([]Query{{Query: "1", Region: "jp"}}))
 		}},
 	}
 	for _, tt := range tests {
@@ -150,13 +187,13 @@ func TestControllerRenderEntryPointsSuccessAndErrors(t *testing.T) {
 		t.Fatalf("drawing endpoints = %+v, want %+v", gotSeen, want)
 	}
 
-	if _, err := controller.RenderCardDetail(Query{Query: "not a card"}); err == nil {
+	if _, err := testutil.ImageBytes(controller.RenderCardDetailImage(Query{Query: "not a card"})); err == nil {
 		t.Fatal("invalid detail query rendered")
 	}
-	if _, err := controller.RenderCardList(ListRequest{}); err == nil {
+	if _, err := testutil.ImageBytes(controller.RenderCardListImage(ListRequest{})); err == nil {
 		t.Fatal("empty list query rendered")
 	}
-	if _, err := controller.RenderCardBox(nil); err == nil {
+	if _, err := testutil.ImageBytes(controller.RenderCardBoxImage(nil)); err == nil {
 		t.Fatal("empty box query rendered")
 	}
 }

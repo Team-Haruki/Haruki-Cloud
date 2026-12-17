@@ -166,17 +166,23 @@ Bot 命令调用记录，由 `api/bot/auth/telemetry.go` 的 `RecordCommandLog` 
 
 索引：`haruki_user_id`
 
-### 4.4 `image_mod_cache` 表
+### 4.4 `image_mod_verdict` 表
 
-图片审核结果缓存，由 `utils/censor` 读写（同一 URL 不重复送审）。
+个人信息背景的图片审核结果缓存，由 `utils/censor`（`CensorImageContent`）读写。
+Cloud 只下载一次背景图，把重新编码后的 JPEG 字节以 `FileContent`（base64）送腾讯
+IMS，存储的也是这同一份字节；缓存键是这份字节的 SHA-256，不再按 URL。缓存有效期
+默认 7 天（`censor.DefaultImageVerdictTTL`），过期后同一份字节会重新送审并覆盖这一行。
+IMS 出错或超时一律拒绝上传（不计违规次数），失败结果不写缓存。
 
 | 字段 | 类型 | 约束 | 说明 |
 |------|------|------|------|
 | `id` | int | PK, immutable | 主键 |
-| `url` | string(2048) | NOT NULL, UNIQUE | 被审核的图片 URL |
-| `haruki_user_id` | int | optional | 提交图片的 Haruki 用户 ID（index） |
+| `content_sha256` | string(64) | NOT NULL, UNIQUE | 送审字节的 SHA-256（小写十六进制） |
+| `haruki_user_id` | int | optional | 最近一次提交该图片的 Haruki 用户 ID（index） |
 | `result` | string(20) | NOT NULL | 审核建议：`Pass` / `Review` / `Block` |
-| `created_at` | time | immutable | 记录时间 |
+| `checked_at` | time | default now | IMS 给出结论的时间，用于判断是否过期 |
+
+旧的按 URL 缓存的 `image_mod_cache` 表已不再读写；auto-migrate 不会删表，确认无用后可手动 `DROP TABLE image_mod_cache`。
 
 ---
 
@@ -305,7 +311,7 @@ CHUNITHM 数据分为两个独立数据库：**maindb**（用户数据）和 **m
 | `id` | int | PK | 主键 |
 | `user_id` | string(30) | — | PJSK 游戏内 UID |
 | `server` | string(2) | — | 服务器区域（jp/cn/tw/en/kr） |
-| `bg` | JSONB | optional | 个人信息背景图设置（`drawing.ProfileBgSettings`） |
+| `bg` | JSONB | optional | 个人信息背景图设置（`schema.ProfileBG`，JSON 与 `drawing.ProfileBgSettings` 完全一致） |
 
 唯一索引：`(server, user_id)`  
 Edge：`← user_bindings`（一对多）
@@ -369,6 +375,7 @@ Edge：`← user_bindings`（多对一，CASCADE 删除）
 
 1. `settings` 当前承载 `pjsk_enabled_difficulties`、`noncompliant_bg_count`、`time_zone`、`chart_style`、`sk_layout` 等配置。
 2. 新增设置项通过 JSONB 向后兼容，不再为每个选项单独开列。
+3. JSON 列的值类型（`UserSettings`、`ProfileBG`、`MusicDifficulty`）由 `ent/pjsk/schema` 自己定义，不引用 `internal/pjsk/drawing` 或 `internal/pjsk/sekai`；字段名、tag 和枚举字符串就是存储格式，改动需要数据迁移。`accountdata/stored_types.go` 负责和领域类型互转，`stored_types_test.go` 用旧数据样本校验编码逐字节不变。
 
 ### 6.7 `alias_admins` 表（别名管理员）
 
@@ -722,8 +729,9 @@ c, _ := client.Card.Query().
 ### 8.15 自定义名片系统（14 张）
 
 `customProfile*` 系列与 `omikujis`、`unitStoryEpisodeGroups` 由 Cloud 整行转发给 Drawing
-（`internal/pjsk/handler/profile_custom_profile_resources.go`），因此所有顶层键都有对应列，
-读取走 `provider.MySekai()` 的原生 SQL 行存储（`SELECT *` → camelCase 键，NULL 列省略）。
+（`internal/pjsk/render/profile/custom_profile_resources.go`），因此所有顶层键都有对应列，
+读取走 `provider.MySekai()` 的原生 SQL 行存储（`SELECT *` → camelCase 键，NULL 列省略），
+表不可用时回退到 provider 配置的本地 masterdata，不再另读其他目录。
 
 | Schema 类型 | 主要字段 | 说明 |
 |------------|---------|------|

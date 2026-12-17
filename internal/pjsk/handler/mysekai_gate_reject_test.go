@@ -1,11 +1,12 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
-	harukiConfig "haruki-cloud/config"
 	usersenttest "haruki-cloud/database/users/enttest"
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/onebot11"
@@ -15,6 +16,7 @@ import (
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	renderinventory "haruki-cloud/internal/pjsk/render/inventory"
 	rendermysekai "haruki-cloud/internal/pjsk/render/mysekai"
+	harukiLogger "haruki-cloud/utils/logger"
 )
 
 func rejectionText(t *testing.T, message onebot11.Message) string {
@@ -39,9 +41,6 @@ func TestRejectCNMySekaiWithoutTrackingStillNotifies(t *testing.T) {
 }
 
 func TestCNMySekaiWarningsAreSharedAcrossCommandsAndGroups(t *testing.T) {
-	original := harukiConfig.Cfg.PJSK.AllowCNMySekai
-	harukiConfig.Cfg.PJSK.AllowCNMySekai = nil
-	t.Cleanup(func() { harukiConfig.Cfg.PJSK.AllowCNMySekai = original })
 	client := usersenttest.Open(t, "sqlite3", "file:cn_mysekai_reject?mode=memory&cache=shared&_fk=1")
 	t.Cleanup(func() { _ = client.Close() })
 	app := &renderapp.App{
@@ -80,5 +79,70 @@ func TestCNMySekaiWarningsAreSharedAcrossCommandsAndGroups(t *testing.T) {
 		} else {
 			assertEmptyMySekaiMessage(t, msg)
 		}
+	}
+}
+
+// RequesterBanReply is the ban check shared with the birthday monitor routes.
+func TestRequesterBanReplyRefusesBannedRequesterOnly(t *testing.T) {
+	ctx := context.Background()
+	usersClient := usersenttest.Open(t, "sqlite3", fmt.Sprintf("file:requester_ban_reply_%s?mode=memory&cache=shared&_fk=1", t.Name()))
+	t.Cleanup(func() { _ = usersClient.Close() })
+	if _, err := usersClient.User.Create().
+		SetPlatform("qq").
+		SetUserID("banned").
+		SetPjskMysekaiBanState(true).
+		SetPjskMysekaiBanReason("shared ban reason").
+		Save(ctx); err != nil {
+		t.Fatalf("create banned user: %v", err)
+	}
+	app := &renderapp.App{BanChecker: accountdata.NewBanService(usersClient)}
+
+	reply, banned := RequesterBanReply(ctx, app, "qq", " banned ", parser.ModuleMysekai)
+	if !banned || !strings.Contains(rejectionText(t, reply), "shared ban reason") {
+		t.Fatalf("banned requester reply = %+v, banned=%t", reply, banned)
+	}
+	for _, tt := range []struct {
+		app            *renderapp.App
+		platform, user string
+		module         parser.TargetModule
+	}{
+		{app, "qq", "other", parser.ModuleMysekai},
+		{app, "qq", "banned", parser.ModuleMusic},
+		{app, "", "banned", parser.ModuleMysekai},
+		{app, "qq", "", parser.ModuleMysekai},
+		{nil, "qq", "banned", parser.ModuleMysekai},
+		{&renderapp.App{}, "qq", "banned", parser.ModuleMysekai},
+	} {
+		if reply, banned := RequesterBanReply(ctx, tt.app, tt.platform, tt.user, tt.module); banned || reply != nil {
+			t.Errorf("RequesterBanReply(%q, %q, %v) = %+v, %t; want not banned", tt.platform, tt.user, tt.module, reply, banned)
+		}
+	}
+}
+
+// S22: a tracking failure is logged with error_type only, never the
+// requester's platform user id or the raw driver error.
+func TestRejectCNMySekaiTrackingFailureLogsErrorTypeOnly(t *testing.T) {
+	client := usersenttest.Open(t, "sqlite3", "file:cn_mysekai_reject_log?mode=memory&cache=shared&_fk=1")
+	_ = client.Close() // every query now fails
+	var buf bytes.Buffer
+	prevLevel := harukiLogger.GetGlobalLogLevel()
+	harukiLogger.SetGlobalLogLevel("INFO")
+	harukiLogger.SetGlobalFileWriter(&buf)
+	t.Cleanup(func() {
+		harukiLogger.SetGlobalFileWriter(nil)
+		harukiLogger.SetGlobalLogLevel(prevLevel)
+	})
+
+	const qq = "1234567890123"
+	msg := RejectCNMySekaiReply(context.Background(), &renderapp.App{BanChecker: accountdata.NewBanService(client)}, "qq", qq)
+	if rejectionText(t, msg) != cnMySekaiNotice() {
+		t.Fatalf("message = %+v", msg)
+	}
+	out := buf.String()
+	if !strings.Contains(out, "cn mysekai attempt tracking failed") || !strings.Contains(out, "error_type=") {
+		t.Fatalf("tracking failure not logged with error_type: %q", out)
+	}
+	if strings.Contains(out, qq) || strings.Contains(out, "user_id") || strings.Contains(out, "closed") {
+		t.Fatalf("log leaks the user id or error text: %q", out)
 	}
 }

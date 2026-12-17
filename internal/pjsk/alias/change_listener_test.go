@@ -24,7 +24,10 @@ func TestApproveAndDeleteNotifyChangeListener(t *testing.T) {
 	ctx := context.Background()
 	deps := newAliasTestDeps(t)
 	var recorded recordedChanges
-	deps.service.SetChangeListener(recorded.listener())
+	deps.service.AddChangeListener(recorded.listener())
+	var second recordedChanges
+	deps.service.AddChangeListener(second.listener())
+	deps.service.AddChangeListener(nil)
 
 	deps.addMusic(t, ctx, 5301, "群青讃歌")
 	deps.addAdmin(t, ctx, "qq", "9101", "Alias Admin")
@@ -41,6 +44,9 @@ func TestApproveAndDeleteNotifyChangeListener(t *testing.T) {
 	want := []AliasChange{{AliasType: PjskAliasTypeMusic, AliasTypeID: 5301, Alias: "蓝歌"}}
 	if !reflect.DeepEqual(recorded.changes, want) {
 		t.Fatalf("approve changes = %+v, want %+v", recorded.changes, want)
+	}
+	if !reflect.DeepEqual(second.changes, want) {
+		t.Fatalf("second listener changes = %+v, want %+v", second.changes, want)
 	}
 
 	recorded.changes = nil
@@ -62,7 +68,7 @@ func TestApproveAndDeleteNotifyChangeListener(t *testing.T) {
 
 func TestChangeListenerNilSafe(t *testing.T) {
 	var s *Service
-	s.SetChangeListener(func(context.Context, []AliasChange) {})
+	s.AddChangeListener(func(context.Context, []AliasChange) {})
 	s.notifyChanged(context.Background(), []AliasChange{{AliasType: "music"}})
 	(&Service{}).notifyChanged(context.Background(), []AliasChange{{AliasType: "music"}})
 }

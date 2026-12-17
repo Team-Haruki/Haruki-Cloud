@@ -7,6 +7,7 @@ import (
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
+	"haruki-cloud/internal/pjsk/render/common"
 )
 
 func (c *Controller) BuildSpeedRequest(req drawing.SpeedRequest) (*drawing.SpeedRequest, error) {
@@ -63,23 +64,9 @@ func (c *Controller) BuildSpeedRequestFromTracker(req TrackerRankQuery) (*drawin
 	return c.BuildSpeedRequest(payload)
 }
 
-func (c *Controller) RenderSpeed(req drawing.SpeedRequest) ([]byte, error) {
-	image, err := c.RenderSpeedImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.contextOrBackground())
-}
-
 func (c *Controller) RenderSpeedImage(req drawing.SpeedRequest) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.contextOrBackground(), "payload.build")
-	payload, err := c.BuildSpeedRequest(req)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateSKSpeedImage(payload)
+	return common.RenderImage(c.contextOrBackground(), c.drawing, c.BuildSpeedRequest, req, c.drawing.GenerateSKSpeedImage)
 }

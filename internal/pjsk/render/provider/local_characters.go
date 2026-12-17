@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
 	"haruki-cloud/internal/pjsk/render/common"
@@ -33,11 +34,13 @@ func (p *localCharacterProvider) ensureCharacters() error {
 		byID := make(map[int]*masterdata.Character, len(items))
 		for _, item := range items {
 			byID[item.ID] = &masterdata.Character{
-				ID:        item.ID,
-				FirstName: item.FirstName,
-				GivenName: item.GivenName,
-				Unit:      item.Unit,
-				Gender:    item.Gender,
+				ID:               item.ID,
+				FirstName:        item.FirstName,
+				GivenName:        item.GivenName,
+				FirstNameEnglish: item.FirstNameEnglish,
+				GivenNameEnglish: item.GivenNameEnglish,
+				Unit:             item.Unit,
+				Gender:           item.Gender,
 			}
 		}
 		return byID, nil
@@ -84,6 +87,22 @@ func (p *localCharacterProvider) GetByID(_ context.Context, id int) (*masterdata
 		return nil, fmt.Errorf("character %d not found", id)
 	}
 	return common.CloneCharacter(ch), nil
+}
+
+func (p *localCharacterProvider) List(_ context.Context) ([]*masterdata.Character, error) {
+	if err := p.ensureCharacters(); err != nil {
+		return nil, err
+	}
+	byID := p.chars.v()
+	result := make([]*masterdata.Character, 0, len(byID))
+	for id, ch := range byID {
+		if id <= 0 {
+			continue
+		}
+		result = append(result, common.CloneCharacter(ch))
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].ID < result[j].ID })
+	return result, nil
 }
 
 func (p *localCharacterProvider) GetColorCode(_ context.Context, id int) (string, bool) {

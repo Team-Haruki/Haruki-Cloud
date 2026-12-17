@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"haruki-cloud/internal/core/dbpool"
 	"haruki-cloud/utils/logger"
 
 	_ "github.com/lib/pq"
@@ -48,12 +49,13 @@ const (
 	BackendGarage     = "garage"
 )
 
-// Pool defaults. Before these limits the pool was unbounded.
-const (
-	DefaultPGMaxOpen     = 8
-	defaultPGMaxIdle     = 4
-	defaultPGConnMaxLife = 30 * time.Minute
-)
+// DefaultPGMaxOpen bounds the index pool when PGStoreOptions.MaxOpen is
+// unset. The other limits are the shared dbpool defaults (MaxIdle = MaxOpen,
+// 30m lifetime, 5m idle time).
+const DefaultPGMaxOpen = 8
+
+// pgPoolName is the expvar "db_pools" entry of the index pool.
+const pgPoolName = "image_cache"
 
 // widenedProbeSQL detects the widened image_cache_entries schema. The widening
 // DDL ships in a later release, so the store reads and writes both shapes.
@@ -173,6 +175,7 @@ func NewPGStoreWithOptions(dsn string, opts PGStoreOptions) (*PGStore, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("imagecache pgstore: ping: %w", err)
 	}
+	dbpool.Register(pgPoolName, db)
 	return store, nil
 }
 
@@ -184,13 +187,17 @@ func NewPGStoreFromDB(db *sql.DB, opts PGStoreOptions) *PGStore {
 }
 
 func configurePool(db *sql.DB, opts PGStoreOptions) {
+	dbpool.Apply(db, pgPoolConfig(opts))
+}
+
+// pgPoolConfig is the index pool's limits: the shared dbpool defaults sized
+// by opts.MaxOpen (<= 0 selects DefaultPGMaxOpen).
+func pgPoolConfig(opts PGStoreOptions) dbpool.Config {
 	maxOpen := opts.MaxOpen
 	if maxOpen <= 0 {
 		maxOpen = DefaultPGMaxOpen
 	}
-	db.SetMaxOpenConns(maxOpen)
-	db.SetMaxIdleConns(min(defaultPGMaxIdle, maxOpen))
-	db.SetConnMaxLifetime(defaultPGConnMaxLife)
+	return dbpool.Defaults(maxOpen)
 }
 
 // Init creates the image_cache_entries table if it does not exist, runs any
@@ -406,5 +413,6 @@ func (s *PGStore) Close() error {
 	if s == nil {
 		return nil
 	}
+	dbpool.Unregister(pgPoolName, s.db)
 	return s.db.Close()
 }

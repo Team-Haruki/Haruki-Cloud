@@ -13,7 +13,7 @@ import (
 	"haruki-cloud/internal/pjsk/chartstyle"
 	"haruki-cloud/internal/pjsk/displaytime"
 	renderregion "haruki-cloud/internal/pjsk/region"
-	"haruki-cloud/internal/pjsk/sekai"
+	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/internal/pjsk/sklayout"
 	"haruki-cloud/utils/usererror"
 )
@@ -46,8 +46,8 @@ const (
 )
 
 type ProfileDifficultyToggle struct {
-	Difficulty sekai.MusicDifficultyType `json:"difficulty"`
-	Enabled    bool                      `json:"enabled"`
+	Difficulty sekaiapi.MusicDifficultyType `json:"difficulty"`
+	Enabled    bool                         `json:"enabled"`
 }
 
 type ProfileSettingsCommandParams struct {
@@ -347,14 +347,15 @@ func executeProfileArrestDifficultyMode(ctx context.Context, service *BindingSer
 	if err != nil {
 		return nil, err
 	}
-	settings.PJSKEnabledDifficulties, err = applyProfileDifficultyToggles(settings.PJSKEnabledDifficulties, params.DifficultyToggles)
+	enabled, err := applyProfileDifficultyToggles(EnabledDifficulties(settings), params.DifficultyToggles)
 	if err != nil {
 		return nil, err
 	}
+	settings.PJSKEnabledDifficulties = difficultiesToStored(enabled)
 	if err := UpsertUserSettings(ctx, service.pjskDB, userID, settings); err != nil {
 		return nil, usererror.Wrap(usererror.CodeUnavailable, i18n.M("profile.settings.save_failed"), fmt.Errorf("save arrest difficulties: %w", err))
 	}
-	return []byte(formatProfileDifficultySummary(settings.PJSKEnabledDifficulties)), nil
+	return []byte(formatProfileDifficultySummary(enabled)), nil
 }
 
 func executeProfileChartStyleMode(ctx context.Context, service *BindingService, params ProfileSettingsCommandParams) ([]byte, error) {
@@ -529,27 +530,27 @@ func formatTimeZoneCandidatesText(candidates []string) string {
 	})
 }
 
-func normalizeProfileDifficulty(value sekai.MusicDifficultyType) sekai.MusicDifficultyType {
+func normalizeProfileDifficulty(value sekaiapi.MusicDifficultyType) sekaiapi.MusicDifficultyType {
 	switch strings.ToLower(strings.TrimSpace(string(value))) {
-	case string(sekai.MusicDifficultyEasy):
-		return sekai.MusicDifficultyEasy
-	case string(sekai.MusicDifficultyNormal):
-		return sekai.MusicDifficultyNormal
-	case string(sekai.MusicDifficultyHard):
-		return sekai.MusicDifficultyHard
-	case string(sekai.MusicDifficultyExpert):
-		return sekai.MusicDifficultyExpert
-	case string(sekai.MusicDifficultyMaster):
-		return sekai.MusicDifficultyMaster
-	case string(sekai.MusicDifficultyAppend):
-		return sekai.MusicDifficultyAppend
+	case string(sekaiapi.MusicDifficultyEasy):
+		return sekaiapi.MusicDifficultyEasy
+	case string(sekaiapi.MusicDifficultyNormal):
+		return sekaiapi.MusicDifficultyNormal
+	case string(sekaiapi.MusicDifficultyHard):
+		return sekaiapi.MusicDifficultyHard
+	case string(sekaiapi.MusicDifficultyExpert):
+		return sekaiapi.MusicDifficultyExpert
+	case string(sekaiapi.MusicDifficultyMaster):
+		return sekaiapi.MusicDifficultyMaster
+	case string(sekaiapi.MusicDifficultyAppend):
+		return sekaiapi.MusicDifficultyAppend
 	default:
 		return ""
 	}
 }
 
-func applyProfileDifficultyToggles(current []sekai.MusicDifficultyType, toggles []ProfileDifficultyToggle) ([]sekai.MusicDifficultyType, error) {
-	enabled := make(map[sekai.MusicDifficultyType]bool, len(sekai.AllMusicDifficulties))
+func applyProfileDifficultyToggles(current []sekaiapi.MusicDifficultyType, toggles []ProfileDifficultyToggle) ([]sekaiapi.MusicDifficultyType, error) {
+	enabled := make(map[sekaiapi.MusicDifficultyType]bool, len(sekaiapi.AllMusicDifficulties))
 	for _, diff := range current {
 		normalized := normalizeProfileDifficulty(diff)
 		if normalized != "" {
@@ -564,8 +565,8 @@ func applyProfileDifficultyToggles(current []sekai.MusicDifficultyType, toggles 
 		enabled[diff] = toggle.Enabled
 	}
 
-	result := make([]sekai.MusicDifficultyType, 0, len(sekai.AllMusicDifficulties))
-	for _, diff := range sekai.AllMusicDifficulties {
+	result := make([]sekaiapi.MusicDifficultyType, 0, len(sekaiapi.AllMusicDifficulties))
+	for _, diff := range sekaiapi.AllMusicDifficulties {
 		if enabled[diff] {
 			result = append(result, diff)
 		}
@@ -575,8 +576,8 @@ func applyProfileDifficultyToggles(current []sekai.MusicDifficultyType, toggles 
 
 // formatProfileDifficultySummary is the reply after changing the arrest
 // difficulties: the enabled and the disabled ones, in game order.
-func formatProfileDifficultySummary(enabled []sekai.MusicDifficultyType) string {
-	enabledSet := make(map[sekai.MusicDifficultyType]bool, len(enabled))
+func formatProfileDifficultySummary(enabled []sekaiapi.MusicDifficultyType) string {
+	enabledSet := make(map[sekaiapi.MusicDifficultyType]bool, len(enabled))
 	for _, diff := range enabled {
 		normalized := normalizeProfileDifficulty(diff)
 		if normalized != "" {
@@ -585,7 +586,7 @@ func formatProfileDifficultySummary(enabled []sekai.MusicDifficultyType) string 
 	}
 
 	var on, off []string
-	for _, diff := range sekai.AllMusicDifficulties {
+	for _, diff := range sekaiapi.AllMusicDifficulties {
 		label := i18n.DifficultyLabel(string(diff)).String()
 		if enabledSet[diff] {
 			on = append(on, label)
@@ -608,9 +609,9 @@ func difficultyListOrNone(labels []string) string {
 
 func newDefaultUserSettings() *pjskschema.UserSettings {
 	return &pjskschema.UserSettings{
-		PJSKEnabledDifficulties: []sekai.MusicDifficultyType{
-			sekai.MusicDifficultyExpert,
-			sekai.MusicDifficultyMaster,
+		PJSKEnabledDifficulties: []pjskschema.MusicDifficulty{
+			pjskschema.MusicDifficultyExpert,
+			pjskschema.MusicDifficultyMaster,
 		},
 	}
 }

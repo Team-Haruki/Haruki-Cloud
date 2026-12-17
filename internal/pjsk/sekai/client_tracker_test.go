@@ -214,8 +214,11 @@ func TestTrackerClientDoesNotCacheServerErrors(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := NewTrackerClient(&config.TrackerConfig{BaseURL: server.URL, Timeout: 2 * time.Second})
-	client.http.SetRetryWaitTime(time.Millisecond)
+	client := NewTrackerClient(&config.TrackerConfig{
+		BaseURL: server.URL,
+		Timeout: 2 * time.Second,
+		Retry:   config.UpstreamRetryConfig{Wait: time.Millisecond, MaxWait: time.Millisecond},
+	})
 	if _, err := client.GetCloudSKQuery("jp", 101, nil, []int{100}, nil, false, false, 3600); err == nil {
 		t.Fatal("expected first request to fail")
 	}

@@ -45,14 +45,7 @@ func (c *Controller) WithContext(ctx context.Context) *Controller {
 	clone.requestCtx = ctx
 	clone.drawing = c.drawing.WithContext(ctx)
 	clone.assets = c.assets.WithContext(ctx)
-	clone.sources = regionsource.NewRegistry[DataSource](c.sources.ResolveRegion(renderregion.Unknown))
-	for _, source := range c.sources.OrderedSources() {
-		if contextual, ok := any(source).(contextualDataSource); ok {
-			clone.sources.RegisterSource(contextual.WithContext(ctx))
-			continue
-		}
-		clone.sources.RegisterSource(source)
-	}
+	clone.sources = regionsource.BindContext(c.sources, ctx)
 	return &clone
 }
 
@@ -110,14 +103,6 @@ func (c *Controller) BuildStampListRequests(query ListQuery) ([]*drawing.StampLi
 	return []*drawing.StampListRequest{buildPage(page)}, nil
 }
 
-func (c *Controller) RenderStampList(query ListQuery) ([]byte, error) {
-	image, err := c.RenderStampListImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderStampListImage(query ListQuery) (drawing.ImageResult, error) {
 	if c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
@@ -127,22 +112,6 @@ func (c *Controller) RenderStampListImage(query ListQuery) (drawing.ImageResult,
 		return drawing.ImageResult{}, err
 	}
 	return c.drawing.GenerateStampListImage(req)
-}
-
-func (c *Controller) RenderStampListPages(query ListQuery) ([][]byte, error) {
-	images, err := c.RenderStampListPagesImage(query)
-	if err != nil {
-		return nil, err
-	}
-	results := make([][]byte, 0, len(images))
-	for _, image := range images {
-		data, err := image.Bytes(c.requestCtx)
-		if err != nil {
-			return nil, err
-		}
-		results = append(results, data)
-	}
-	return results, nil
 }
 
 func (c *Controller) RenderStampListPagesImage(query ListQuery) ([]drawing.ImageResult, error) {

@@ -31,7 +31,7 @@ func TestNormalizeDeckUserFacingError(t *testing.T) {
 		{"deck service needs suite data", deck.ErrUserDataRequired, usererror.CodeSetup, "binding.data.not_found"},
 		{"binding missing", accountdata.ErrNoBinding, usererror.CodeSetup, "binding.required"},
 		{"upstream timeout", upstreamerr.Transport(upstreamerr.ServiceToolbox, "toolbox: request failed after retries", context.DeadlineExceeded), usererror.CodeTimeout, "common.timeout"},
-		{"future event locked", &deckEventLockedError{EventID: 170}, usererror.CodeForbidden, "deck.event.locked"},
+		{"future event locked", &deck.EventLockedError{EventID: 170}, usererror.CodeForbidden, "deck.event.locked"},
 		{"deck masterdata event missing", deckRemoteError(404, "Event not found for eventId: 167"), usererror.CodeUnavailable, "upstream.deck.data_not_synced"},
 		{"unclassified deck failure", deckRemoteError(500, "boom"), usererror.CodeUnavailable, "upstream.failed"},
 	}
@@ -81,12 +81,12 @@ func TestExecuteDeckReturnsDisabledMessage(t *testing.T) {
 }
 
 func TestNormalizeDeckUserFacingErrorForEventMusicNotFound(t *testing.T) {
-	err := normalizeDeckUserFacingErrorForCommand(notfound.Music("虾ex"), "jp", "deck-event")
+	err := normalizeDeckUserFacingErrorForCommand(notfound.Music("虾ex"), "jp", "deck-event", false)
 	testutil.RequireUserError(t, err, usererror.CodeNotFound, "music.not_found_in_region")
 }
 
 func TestNormalizeDeckUserFacingErrorForFutureEventMasterdataMissing(t *testing.T) {
-	err := normalizeDeckUserFacingErrorForCommand(deckRemoteError(404, "Event not found for eventId: 204"), "jp", "deck-event")
+	err := normalizeDeckUserFacingErrorForCommand(deckRemoteError(404, "Event not found for eventId: 204"), "jp", "deck-event", false)
 	testutil.RequireUserError(t, err, usererror.CodeUnavailable, "deck.event.data_not_synced")
 }
 

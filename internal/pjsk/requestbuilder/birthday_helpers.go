@@ -4,100 +4,25 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
-	sekaidb "haruki-cloud/database/sekai"
-	sekaicard "haruki-cloud/database/sekai/card"
-	"haruki-cloud/database/sekai/gamecharacterunit"
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/render/assets"
+	renderprovider "haruki-cloud/internal/pjsk/render/provider"
 	"haruki-cloud/utils/usererror"
 )
 
-func matchBirthdayCharacterIDs(rows []*sekaidb.Gamecharacter, query string) []int {
-	target := normalizeBirthdayCharacterText(query)
-	if target == "" {
-		return nil
+// loadBirthdayCards lists the character's birthday cards in release order
+// from the region's card provider.
+func loadBirthdayCards(ctx context.Context, app *renderapp.App, src renderprovider.MasterDataProvider, region renderregion.Value, cid int) ([]drawing.CharaBirthdayCard, string, error) {
+	if src == nil || src.Cards() == nil {
+		return nil, "", usererror.Misconfigured(fmt.Errorf("misc birthday service unavailable: card masterdata not configured for region %s", region))
 	}
-
-	matched := make(map[int]struct{})
-	for _, row := range rows {
-		if row == nil || row.GameID <= 0 {
-			continue
-		}
-		if !birthdayCharacterMatches(row, target) {
-			continue
-		}
-		matched[int(row.GameID)] = struct{}{}
-	}
-	if len(matched) == 0 {
-		return nil
-	}
-
-	ids := make([]int, 0, len(matched))
-	for id := range matched {
-		ids = append(ids, id)
-	}
-	sort.Ints(ids)
-	return ids
-}
-
-func birthdayCharacterMatches(row *sekaidb.Gamecharacter, target string) bool {
-	for _, candidate := range birthdayCharacterNames(row) {
-		if normalizeBirthdayCharacterText(candidate) == target {
-			return true
-		}
-	}
-	return false
-}
-
-func birthdayCharacterNames(row *sekaidb.Gamecharacter) []string {
-	values := make([]string, 0, 8)
-	appendBirthdayCharacterName(&values, strings.TrimSpace(row.FirstName+row.GivenName))
-	appendBirthdayCharacterName(&values, strings.TrimSpace(strings.TrimSpace(row.FirstName)+" "+strings.TrimSpace(row.GivenName)))
-	appendBirthdayCharacterName(&values, strings.TrimSpace(row.FirstNameEnglish+row.GivenNameEnglish))
-	appendBirthdayCharacterName(&values, strings.TrimSpace(strings.TrimSpace(row.FirstNameEnglish)+" "+strings.TrimSpace(row.GivenNameEnglish)))
-	appendBirthdayCharacterName(&values, row.FirstName)
-	appendBirthdayCharacterName(&values, row.GivenName)
-	appendBirthdayCharacterName(&values, row.FirstNameEnglish)
-	appendBirthdayCharacterName(&values, row.GivenNameEnglish)
-	return values
-}
-
-func appendBirthdayCharacterName(values *[]string, value string) {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return
-	}
-	for _, existing := range *values {
-		if strings.EqualFold(existing, value) {
-			return
-		}
-	}
-	*values = append(*values, value)
-}
-
-func normalizeBirthdayCharacterText(text string) string {
-	return strings.ToLower(strings.Join(strings.Fields(strings.TrimSpace(text)), ""))
-}
-
-func loadBirthdayCards(ctx context.Context, app *renderapp.App, region renderregion.Value, cid int) ([]drawing.CharaBirthdayCard, string, error) {
-	if ctx == nil {
-		ctx = context.TODO()
-	}
-	entities, err := app.Sekai.Card.Query().
-		Where(
-			sekaicard.ServerRegionEQ(region.String()),
-			sekaicard.CharacterIDEQ(int64(cid)),
-			sekaicard.CardRarityTypeEQ("rarity_birthday"),
-		).
-		Order(sekaicard.ByReleaseAt()).
-		All(ctx)
+	entities, err := src.Cards().Filter(ctx, &renderprovider.CardFilter{CharacterID: cid, Rarity: "rarity_birthday"})
 	if err != nil {
 		return nil, "", fmt.Errorf("query birthday cards failed: %w", err)
 	}
@@ -108,23 +33,18 @@ func loadBirthdayCards(ctx context.Context, app *renderapp.App, region renderreg
 	cards := make([]drawing.CharaBirthdayCard, 0, len(entities))
 	cardImagePath := ""
 	for _, entity := range entities {
-		cardID := int(entity.GameID)
-		if cardID <= 0 {
-			cardID = entity.ID
-		}
-
 		thumbPath := assets.ResolveRegionAssetPath(
 			app.Assets,
 			region.String(),
-			filepath.Join("thumbnail", "chara", entity.AssetbundleName+"_normal.png"),
+			filepath.Join("thumbnail", "chara", entity.AssetBundleName+"_normal.png"),
 		)
 
 		cards = append(cards, drawing.CharaBirthdayCard{
-			ID:            cardID,
+			ID:            entity.ID,
 			ThumbnailPath: thumbPath,
 		})
 
-		cardImagePath = birthdayCardImagePath(app, region, entity.AssetbundleName)
+		cardImagePath = birthdayCardImagePath(app, region, entity.AssetBundleName)
 		if cardImagePath == "" {
 			cardImagePath = thumbPath
 		}
@@ -144,19 +64,11 @@ func birthdayCardImagePath(app *renderapp.App, region renderregion.Value, assetB
 	)
 }
 
-func resolveBirthdayColorCode(ctx context.Context, app *renderapp.App, region renderregion.Value, cid int) string {
-	if ctx == nil {
-		ctx = context.TODO()
-	}
-	entity, err := app.Sekai.Gamecharacterunit.Query().
-		Where(
-			gamecharacterunit.ServerRegionEQ(region.String()),
-			gamecharacterunit.GameCharacterIDEQ(int64(cid)),
-		).
-		Order(gamecharacterunit.ByID()).
-		First(ctx)
-	if err == nil && strings.TrimSpace(entity.ColorCode) != "" {
-		return entity.ColorCode
+func resolveBirthdayColorCode(ctx context.Context, src renderprovider.MasterDataProvider, cid int) string {
+	if src != nil && src.Characters() != nil {
+		if color, ok := src.Characters().GetColorCode(ctx, cid); ok {
+			return color
+		}
 	}
 	return "#FFFFFF"
 }

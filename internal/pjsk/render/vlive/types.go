@@ -19,10 +19,6 @@ type DataSource interface {
 	GetResourceBoxByPurpose(purpose string, id int) *provider.ResourceBox
 }
 
-type contextualDataSource interface {
-	WithContext(ctx context.Context) DataSource
-}
-
 type eventBannerDataSource interface {
 	GetEventByVirtualLiveID(id int) (*masterdata.Event, error)
 }

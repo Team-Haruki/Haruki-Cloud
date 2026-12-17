@@ -1,8 +1,8 @@
 package source
 
 import (
+	"context"
 	"reflect"
-	"slices"
 
 	renderregion "haruki-cloud/internal/pjsk/region"
 )
@@ -14,7 +14,11 @@ type Regioned interface {
 type Registry[T Regioned] struct {
 	defaultRegion renderregion.Value
 	sources       map[renderregion.Value]T
-	order         []T
+	// order lists registered regions in first-registration order. Sources are
+	// always read back through sources, so replacing a region's source keeps
+	// its original position while OrderedSources and fallbacks observe the
+	// replacement instead of the stale value.
+	order []renderregion.Value
 }
 
 func NewRegistry[T Regioned](defaultRegion renderregion.Value) *Registry[T] {
@@ -38,7 +42,7 @@ func (r *Registry[T]) RegisterSource(src T) {
 		region = r.ResolveRegion(renderregion.Unknown)
 	}
 	if _, ok := r.sources[region]; !ok {
-		r.order = append(r.order, src)
+		r.order = append(r.order, region)
 	}
 	r.sources[region] = src
 	if r.defaultRegion.IsZero() {
@@ -53,10 +57,7 @@ func (r *Registry[T]) ResolveRegion(requested renderregion.Value) renderregion.V
 	if !r.defaultRegion.IsZero() {
 		return r.defaultRegion
 	}
-	for _, src := range r.order {
-		if isNilValue(src) {
-			continue
-		}
+	for _, src := range r.orderedSources() {
 		if normalized := NormalizeRegion(src.DefaultRegion()); !normalized.IsZero() {
 			return normalized
 		}
@@ -78,10 +79,8 @@ func (r *Registry[T]) SourceForRegion(region renderregion.Value) (T, bool) {
 	if src, ok := r.sources[normalized]; ok && !isNilValue(src) {
 		return src, true
 	}
-	for _, src := range r.order {
-		if !isNilValue(src) {
-			return src, true
-		}
+	if ordered := r.orderedSources(); len(ordered) > 0 {
+		return ordered[0], true
 	}
 
 	var zero T
@@ -89,10 +88,67 @@ func (r *Registry[T]) SourceForRegion(region renderregion.Value) (T, bool) {
 }
 
 func (r *Registry[T]) OrderedSources() []T {
-	if r == nil || len(r.order) == 0 {
+	if r == nil {
 		return nil
 	}
-	return slices.Clone(r.order)
+	return r.orderedSources()
+}
+
+func (r *Registry[T]) orderedSources() []T {
+	if len(r.order) == 0 {
+		return nil
+	}
+	out := make([]T, 0, len(r.order))
+	for _, region := range r.order {
+		if src, ok := r.sources[region]; ok && !isNilValue(src) {
+			out = append(out, src)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// Map returns a new registry with r's resolved default region that holds
+// fn(src) for every source of r, registered in r's order. A source fn maps
+// to nil is dropped. A nil registry maps to nil.
+func (r *Registry[T]) Map(fn func(T) T) *Registry[T] {
+	if r == nil {
+		return nil
+	}
+	out := NewRegistry[T](r.ResolveRegion(renderregion.Unknown))
+	for _, src := range r.orderedSources() {
+		out.RegisterSource(fn(src))
+	}
+	return out
+}
+
+// BindContext returns a copy of r in which every source that has a
+// WithContext(context.Context) T method is replaced by the clone it returns
+// for ctx; other sources are kept as they are. It is the per-request clone
+// step of a controller's WithContext. A nil registry yields nil.
+func BindContext[T Regioned](r *Registry[T], ctx context.Context) *Registry[T] {
+	return BindContextAs[T, T](r, ctx)
+}
+
+// BindContextAs is BindContext for sources whose WithContext returns a wider
+// type U than the registry holds, such as a deck CardSource backed by a card
+// DataSource. The bound value is used when it is a T; otherwise the source
+// is kept unbound.
+func BindContextAs[T Regioned, U any](r *Registry[T], ctx context.Context) *Registry[T] {
+	return r.Map(func(src T) T {
+		binder, ok := any(src).(interface {
+			WithContext(context.Context) U
+		})
+		if !ok {
+			return src
+		}
+		if bound, ok := any(binder.WithContext(ctx)).(T); ok {
+			return bound
+		}
+		return src
+	})
 }
 
 func isNilValue(value any) bool {

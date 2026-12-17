@@ -10,26 +10,25 @@ import (
 )
 
 func (p *dbEducationProvider) GetMysekaiGateLevel(ctx context.Context, gateID, level int) *MysekaiGateLevel {
-	if gateID <= 0 || level <= 0 || !p.ensureGateLevelsLoaded(ctx) {
+	if gateID <= 0 || level <= 0 {
 		return nil
 	}
-
-	p.gateMu.RLock()
-	defer p.gateMu.RUnlock()
-	if levels, ok := p.gateByID[gateID]; ok {
+	byID, ok := p.gateLevels(ctx)
+	if !ok {
+		return nil
+	}
+	if levels, ok := byID[gateID]; ok {
 		return cloneEdMysekaiGateLevel(levels[level])
 	}
 	return nil
 }
 
 func (p *dbEducationProvider) GetMysekaiGateMaxLevels(ctx context.Context) map[int]int {
-	if !p.ensureGateLevelsLoaded(ctx) {
+	byID, ok := p.gateLevels(ctx)
+	if !ok {
 		return nil
 	}
-
-	p.gateMu.RLock()
-	defer p.gateMu.RUnlock()
-	return mysekaiGateMaxLevels(p.gateByID)
+	return mysekaiGateMaxLevels(byID)
 }
 
 // mysekaiGateMaxLevels reduces a gate -> level -> row index to the highest
@@ -57,84 +56,69 @@ func mysekaiGateMaxLevels(byID map[int]map[int]*MysekaiGateLevel) map[int]int {
 }
 
 func (p *dbEducationProvider) GetShopItemByResourceBoxID(ctx context.Context, resourceBoxID int) *ShopItem {
-	if resourceBoxID <= 0 || !p.ensureShopItemsLoaded(ctx) {
+	if resourceBoxID <= 0 {
 		return nil
 	}
-
-	p.shopMu.RLock()
-	defer p.shopMu.RUnlock()
-	return cloneEdShopItem(p.shopByBoxID[resourceBoxID])
+	master, ok := p.shopMaster(ctx)
+	if !ok {
+		return nil
+	}
+	return cloneEdShopItem(master.byBoxID[resourceBoxID])
 }
 
 func (p *dbEducationProvider) GetShopItems(ctx context.Context) []*ShopItem {
-	if !p.ensureShopItemsLoaded(ctx) {
+	master, ok := p.shopMaster(ctx)
+	if !ok {
 		return nil
 	}
-
-	p.shopMu.RLock()
-	defer p.shopMu.RUnlock()
-	return cloneEdShopItems(p.shopItems)
+	return cloneEdShopItems(master.items)
 }
 
-func (p *dbEducationProvider) ensureGateLevelsLoaded(ctx context.Context) bool {
+func (p *dbEducationProvider) gateLevels(ctx context.Context) (map[int]map[int]*MysekaiGateLevel, bool) {
 	p.init()
-	p.gateMu.RLock()
-	if p.gatesLoaded {
-		p.gateMu.RUnlock()
-		return true
-	}
-	p.gateMu.RUnlock()
+	byID, err := p.gates.get(ctx, "education.gate_level_index", p.loadGateLevels)
+	return byID, err == nil
+}
 
-	p.gateMu.Lock()
-	defer p.gateMu.Unlock()
-
-	if p.gatesLoaded {
-		return true
-	}
-
+func (p *dbEducationProvider) loadGateLevels(ctx context.Context) (map[int]map[int]*MysekaiGateLevel, error) {
 	items, err := p.client.Mysekaigatelevel.Query().
 		Where(mysekaigatelevel.ServerRegionEQ(p.region.String())).
 		All(ctx)
 	if err != nil {
-		return false
+		return nil, err
 	}
+	byID := make(map[int]map[int]*MysekaiGateLevel)
 	for _, item := range items {
 		level := &MysekaiGateLevel{
 			GateID:         int(item.MysekaiGateID),
 			Level:          int(item.Level),
 			PowerBonusRate: item.PowerBonusRate,
 		}
-		if _, ok := p.gateByID[level.GateID]; !ok {
-			p.gateByID[level.GateID] = make(map[int]*MysekaiGateLevel)
+		if _, ok := byID[level.GateID]; !ok {
+			byID[level.GateID] = make(map[int]*MysekaiGateLevel)
 		}
-		p.gateByID[level.GateID][level.Level] = level
+		byID[level.GateID][level.Level] = level
 	}
-	p.gatesLoaded = true
-	return true
+	return byID, nil
 }
 
-func (p *dbEducationProvider) ensureShopItemsLoaded(ctx context.Context) bool {
+func (p *dbEducationProvider) shopMaster(ctx context.Context) (edShopMaster, bool) {
 	p.init()
-	p.shopMu.RLock()
-	if p.shopsLoaded {
-		p.shopMu.RUnlock()
-		return true
-	}
-	p.shopMu.RUnlock()
+	master, err := p.shops.get(ctx, "education.shop_item_index", p.loadShopItems)
+	return master, err == nil
+}
 
-	p.shopMu.Lock()
-	defer p.shopMu.Unlock()
-
-	if p.shopsLoaded {
-		return true
-	}
-
+func (p *dbEducationProvider) loadShopItems(ctx context.Context) (edShopMaster, error) {
 	items, err := p.client.Shopitem.Query().
 		Where(shopitem.ServerRegionEQ(p.region.String())).
 		Order(shopitem.ByShopID(), shopitem.BySeq(), shopitem.ByGameID()).
 		All(ctx)
 	if err != nil {
-		return false
+		return edShopMaster{}, err
+	}
+	master := edShopMaster{
+		byBoxID: make(map[int]*ShopItem, len(items)),
+		items:   make([]*ShopItem, 0, len(items)),
 	}
 	for _, item := range items {
 		shopEntry := &ShopItem{
@@ -156,11 +140,10 @@ func (p *dbEducationProvider) ensureShopItemsLoaded(ctx context.Context) bool {
 				}
 			}
 		}
-		p.shopByBoxID[shopEntry.ResourceBoxID] = shopEntry
-		p.shopItems = append(p.shopItems, shopEntry)
+		master.byBoxID[shopEntry.ResourceBoxID] = shopEntry
+		master.items = append(master.items, shopEntry)
 	}
-	p.shopsLoaded = true
-	return true
+	return master, nil
 }
 
 func cloneEdMysekaiGateLevel(source *MysekaiGateLevel) *MysekaiGateLevel {

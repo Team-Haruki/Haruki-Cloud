@@ -6,8 +6,8 @@ import (
 	"entgo.io/ent/dialect/sql"
 )
 
-// ImageModCache is the predicate function for imagemodcache builders.
-type ImageModCache func(*sql.Selector)
+// ImageModVerdict is the predicate function for imagemodverdict builders.
+type ImageModVerdict func(*sql.Selector)
 
 // NameLog is the predicate function for namelog builders.
 type NameLog func(*sql.Selector)

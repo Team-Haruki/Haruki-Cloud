@@ -311,6 +311,37 @@ func (p *localEventProvider) GetWorldBloomChapters(_ context.Context, eventID in
 	return result
 }
 
+// GetPublishedEventIDs returns nil: local files have no database, so every
+// listed event counts as published.
+func (p *localEventProvider) GetPublishedEventIDs(context.Context) (map[int]struct{}, error) {
+	return nil, nil
+}
+
+// GetRankingRecords lists the events in events.json with their ranking
+// columns.
+func (p *localEventProvider) GetRankingRecords(context.Context) ([]*masterdata.EventRankingRecord, error) {
+	items, err := p.store.loadJSON[localEventJSON]("events.json")
+	if err != nil {
+		return nil, err
+	}
+	records := make([]*masterdata.EventRankingRecord, 0, len(items))
+	for i := range items {
+		item := &items[i]
+		records = append(records, &masterdata.EventRankingRecord{
+			ID:                  item.ID,
+			EventType:           item.EventType,
+			Name:                item.Name,
+			AssetBundleName:     item.AssetBundleName,
+			StartAt:             item.StartAt,
+			AggregateAt:         item.AggregateAt,
+			RankingAnnounceAt:   item.RankingAnnounceAt,
+			ClosedAt:            item.ClosedAt,
+			RankingRewardRanges: item.EventRankingRewardRanges,
+		})
+	}
+	return records, nil
+}
+
 func (p *localEventProvider) GetWorldBloomChapterRankingRewardRanges(_ context.Context, eventID, gameCharacterID int) ([]masterdata.WorldBloomChapterRankingRewardRange, error) {
 	if eventID <= 0 || gameCharacterID <= 0 {
 		return nil, nil

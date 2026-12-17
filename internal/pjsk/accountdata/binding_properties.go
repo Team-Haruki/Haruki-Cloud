@@ -10,6 +10,7 @@ import (
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/pjsk/drawing"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
+	"haruki-cloud/utils/censor"
 	"haruki-cloud/utils/usererror"
 )
 
@@ -36,7 +37,24 @@ func (s *BindingService) setBindingProfileBG(ctx context.Context, platform, plat
 		return nil, unverifiedBindingProfileBGError(binding)
 	}
 
-	if err := s.validateProfileBGUpload(ctx, binding, imageURL); err != nil {
+	currentCount, err := s.profileBGNoncompliantCount(ctx, binding)
+	if err != nil {
+		return nil, err
+	}
+	// Refuse before downloading when moderation is required but cannot run.
+	if err := s.requireImageModerationAvailable(); err != nil {
+		return nil, err
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, profileBGMutationTimeout)
+	defer cancel()
+	// Download once; the same bytes are moderated and then stored, so the
+	// moderation verdict always describes the served background (audit S5).
+	prepared, err := s.bgStorage.PrepareProfileBackground(ctx, imageURL)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.moderateProfileBG(ctx, binding, currentCount, prepared); err != nil {
 		return nil, err
 	}
 
@@ -48,10 +66,8 @@ func (s *BindingService) setBindingProfileBG(ctx context.Context, platform, plat
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, profileBGMutationTimeout)
-	defer cancel()
 	var intentID int
-	uploadedSettings, err := s.bgStorage.SaveProfileBackgroundTracked(ctx, server, userID, imageURL, func(settings *drawing.ProfileBgSettings) error {
+	uploadedSettings, err := s.bgStorage.StoreProfileBackgroundTracked(ctx, server, userID, prepared, func(settings *drawing.ProfileBgSettings) error {
 		var reserveErr error
 		intentID, reserveErr = s.reserveProfileBGUpload(ctx, gameAccountID, settings)
 		return reserveErr
@@ -71,33 +87,66 @@ func (s *BindingService) setBindingProfileBG(ctx context.Context, platform, plat
 	return s.bindingListItemByID(ctx, platform, platformUserID, binding.ID)
 }
 
-func (s *BindingService) validateProfileBGUpload(
-	ctx context.Context,
-	binding *pjskdb.UserBinding,
-	imageURL string,
-) error {
+const maxNoncompliantProfileBGCount = 3
+
+// profileBGNoncompliantCount returns the user's moderation strike count and
+// refuses the upload (before any download) once uploads are disabled.
+func (s *BindingService) profileBGNoncompliantCount(ctx context.Context, binding *pjskdb.UserBinding) (int, error) {
 	userSettings, err := GetUserSettings(ctx, s.pjskDB, binding.HarukiUserID)
 	if err != nil && !errors.Is(err, ErrUserSettingsNotFound) {
-		return usererror.Unavailable(i18n.FeatureAccount, fmt.Errorf("read user settings: %w", err))
+		return 0, usererror.Unavailable(i18n.FeatureAccount, fmt.Errorf("read user settings: %w", err))
 	}
 	currentCount := 0
 	if userSettings != nil {
 		currentCount = userSettings.NoncompliantBGCount
 	}
-	if currentCount >= 3 {
-		return usererror.Forbidden(i18n.M("profile.bg.upload_disabled", i18n.Data{"Count": currentCount, "Max": 3}))
+	if currentCount >= maxNoncompliantProfileBGCount {
+		return currentCount, usererror.Forbidden(i18n.M("profile.bg.upload_disabled", i18n.Data{"Count": currentCount, "Max": maxNoncompliantProfileBGCount}))
 	}
-	if s.censor == nil || s.censor.CensorImage(ctx, binding.HarukiUserID, imageURL) {
+	return currentCount, nil
+}
+
+// requireImageModerationAvailable fails closed when image moderation is
+// required (Tencent IMS credentials configured) but the censor service could
+// not be built, e.g. an unset or unreachable censor database. No strike is
+// counted: the user did nothing wrong.
+func (s *BindingService) requireImageModerationAvailable() error {
+	if !s.imageModerationRequired || s.censor.ImageModerationEnabled() {
+		return nil
+	}
+	return usererror.Wrap(usererror.CodeUnavailable, i18n.M("profile.bg.moderation_unavailable"),
+		fmt.Errorf("%w: image moderation is required but the censor service is not available", censor.ErrImageModerationUnavailable))
+}
+
+// moderateProfileBG moderates exactly the prepared bytes. It fails closed: when
+// no verdict can be obtained the upload is refused without counting a strike.
+// Without a censor service it passes only when moderation is not required.
+func (s *BindingService) moderateProfileBG(ctx context.Context, binding *pjskdb.UserBinding, currentCount int, prepared *PreparedProfileBG) error {
+	if err := s.requireImageModerationAvailable(); err != nil {
+		return err
+	}
+	if s.censor == nil || prepared == nil {
+		return nil
+	}
+	passed, err := s.censor.CensorImageContent(ctx, binding.HarukiUserID, prepared.Data)
+	switch {
+	case errors.Is(err, censor.ErrImageTooLargeForModeration):
+		return usererror.Wrap(usererror.CodeInput, i18n.M("profile.bg.image_too_large", i18n.Data{"MaxMB": censor.MaxImageModerationBytes / (1024 * 1024)}), err)
+	case errors.Is(err, censor.ErrImageUnsupportedForModeration):
+		return usererror.Wrap(usererror.CodeInput, i18n.M("profile.bg.image_size_unsupported"), err)
+	case err != nil:
+		return usererror.Wrap(usererror.CodeUnavailable, i18n.M("profile.bg.moderation_unavailable"), err)
+	case passed:
 		return nil
 	}
 	newCount, err := IncrNoncompliantBGCount(ctx, s.pjskDB, binding.HarukiUserID)
 	if err != nil {
-		return usererror.Wrap(usererror.CodeInput, i18n.M("profile.bg.rejected", i18n.Data{"Count": currentCount + 1, "Max": 3}), fmt.Errorf("update noncompliant background count: %w", err))
+		return usererror.Wrap(usererror.CodeInput, i18n.M("profile.bg.rejected", i18n.Data{"Count": currentCount + 1, "Max": maxNoncompliantProfileBGCount}), fmt.Errorf("update noncompliant background count: %w", err))
 	}
-	if newCount >= 3 {
-		return usererror.Forbidden(i18n.M("profile.bg.rejected_disabled", i18n.Data{"Max": 3}))
+	if newCount >= maxNoncompliantProfileBGCount {
+		return usererror.Forbidden(i18n.M("profile.bg.rejected_disabled", i18n.Data{"Max": maxNoncompliantProfileBGCount}))
 	}
-	return usererror.Invalid(i18n.M("profile.bg.rejected", i18n.Data{"Count": newCount, "Max": 3}))
+	return usererror.Invalid(i18n.M("profile.bg.rejected", i18n.Data{"Count": newCount, "Max": maxNoncompliantProfileBGCount}))
 }
 
 func (s *BindingService) clearBindingProfileBG(ctx context.Context, platform, platformUserID string, binding *pjskdb.UserBinding) (*BindingListItem, error) {

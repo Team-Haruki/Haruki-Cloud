@@ -301,10 +301,6 @@ other = "缺少 bot_id"
 description = "Bot 统计上报接口：上报成功。"
 other = "已记录统计"
 
-[account.api.credential_invalid]
-description = "Bot 登录接口：凭证无效（签名错误、已撤销或不属于这个 Bot）。"
-other = "凭证无效"
-
 [account.api.payload_invalid]
 description = "Bot 登录接口：加密的登录载荷无法解析。"
 other = "加密载荷无效"

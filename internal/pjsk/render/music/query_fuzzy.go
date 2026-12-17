@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/text/width"
 
@@ -30,24 +31,52 @@ func resolveFuzzyMusicQuery(source DataSource, query string, allowUnreleased boo
 	}
 
 	now := currentMusicVisibilityTime()
-	matches, bestScores := collectFuzzyMusicMatches(source, normalizedQuery, now, allowUnreleased)
+	// One list and one title lookup serve both passes below.
+	musics := source.GetMusics()
+	titles := musicFuzzyTitleLookup(source)
+	matches, bestScores := collectFuzzyMusicMatches(musics, titles, normalizedQuery, now, allowUnreleased)
 	if len(matches) > 0 {
 		return selectUniqueMusicMatch(musicMatchSourceFuzzy, bestFuzzyMusicMatches(matches, bestScores))
 	}
-	if !allowUnreleased && hasUnreleasedFuzzyMusicMatch(source, normalizedQuery, now) {
+	if !allowUnreleased && hasUnreleasedFuzzyMusicMatch(musics, titles, normalizedQuery, now) {
 		return nil, releasecheck.New(releasecheck.KindMusic, query, 0)
 	}
 	return nil, notfound.Music(query)
 }
 
-func collectFuzzyMusicMatches(source DataSource, normalizedQuery string, now int64, allowUnreleased bool) ([]*masterdata.Music, map[int]musicFuzzyScore) {
+// musicLocalizedTitleIndexSource is implemented by data sources that can
+// serve every music's localized titles from one shared, read-only index.
+type musicLocalizedTitleIndexSource interface {
+	GetMusicLocalizedTitleIndex() (map[int][]string, bool)
+}
+
+// musicFuzzyTitleLookup returns the localized titles of a music for fuzzy
+// matching. It reads the source's shared index when there is one, so a scan
+// of the whole list does not clone every music's titles; the returned
+// slices must not be modified.
+func musicFuzzyTitleLookup(source DataSource) func(musicID int) []string {
+	if indexed, ok := source.(musicLocalizedTitleIndexSource); ok {
+		if index, ok := indexed.GetMusicLocalizedTitleIndex(); ok {
+			return func(musicID int) []string { return index[musicID] }
+		}
+	}
+	return func(musicID int) []string {
+		titles, err := source.GetMusicLocalizedTitles(musicID)
+		if err != nil {
+			return nil
+		}
+		return titles
+	}
+}
+
+func collectFuzzyMusicMatches(musics []*masterdata.Music, titles func(int) []string, normalizedQuery string, now int64, allowUnreleased bool) ([]*masterdata.Music, map[int]musicFuzzyScore) {
 	matches := make([]*masterdata.Music, 0)
 	bestScores := make(map[int]musicFuzzyScore)
-	for _, musicInfo := range source.GetMusics() {
+	for _, musicInfo := range musics {
 		if !isMusicAccessibleAt(musicInfo, now, allowUnreleased) {
 			continue
 		}
-		score, ok := scoreMusicFuzzyMatch(source, musicInfo, normalizedQuery)
+		score, ok := scoreMusicFuzzyMatch(titles, musicInfo, normalizedQuery)
 		if !ok {
 			continue
 		}
@@ -57,12 +86,12 @@ func collectFuzzyMusicMatches(source DataSource, normalizedQuery string, now int
 	return matches, bestScores
 }
 
-func hasUnreleasedFuzzyMusicMatch(source DataSource, normalizedQuery string, now int64) bool {
-	for _, musicInfo := range source.GetMusics() {
+func hasUnreleasedFuzzyMusicMatch(musics []*masterdata.Music, titles func(int) []string, normalizedQuery string, now int64) bool {
+	for _, musicInfo := range musics {
 		if musicInfo == nil || isMusicVisibleAt(musicInfo, now) {
 			continue
 		}
-		if _, ok := scoreMusicFuzzyMatch(source, musicInfo, normalizedQuery); ok {
+		if _, ok := scoreMusicFuzzyMatch(titles, musicInfo, normalizedQuery); ok {
 			return true
 		}
 	}
@@ -90,31 +119,38 @@ func bestFuzzyMusicMatches(matches []*masterdata.Music, bestScores map[int]music
 	return topMatches
 }
 
-func scoreMusicFuzzyMatch(source DataSource, musicInfo *masterdata.Music, normalizedQuery string) (musicFuzzyScore, bool) {
+func scoreMusicFuzzyMatch(titles func(int) []string, musicInfo *masterdata.Music, normalizedQuery string) (musicFuzzyScore, bool) {
+	if musicInfo == nil {
+		return musicFuzzyScore{}, false
+	}
 	best := musicFuzzyScore{}
 	found := false
-	for _, candidate := range musicFuzzyCandidates(source, musicInfo) {
+	consider := func(candidate string) {
 		score, ok := scoreMusicFuzzyCandidate(normalizedQuery, candidate)
 		if !ok {
-			continue
+			return
 		}
 		if !found || compareMusicFuzzyScore(score, best) < 0 {
 			best = score
 			found = true
 		}
 	}
+	consider(musicInfo.Title)
+	consider(musicInfo.Pronunciation)
+	for _, title := range titles(musicInfo.ID) {
+		consider(title)
+	}
 	return best, found
 }
 
+// musicFuzzyCandidates lists the strings fuzzy search matches a music by:
+// its title, its pronunciation and its localized titles.
 func musicFuzzyCandidates(source DataSource, musicInfo *masterdata.Music) []string {
 	if musicInfo == nil {
 		return nil
 	}
 	result := []string{musicInfo.Title, musicInfo.Pronunciation}
-	if titles, err := source.GetMusicLocalizedTitles(musicInfo.ID); err == nil {
-		result = append(result, titles...)
-	}
-	return result
+	return append(result, musicFuzzyTitleLookup(source)(musicInfo.ID)...)
 }
 
 func scoreMusicFuzzyCandidate(normalizedQuery string, candidate string) (musicFuzzyScore, bool) {
@@ -190,10 +226,16 @@ func compareMusicFuzzyScore(a, b musicFuzzyScore) int {
 	}
 }
 
+// normalizeMusicFuzzyText lowercases and width-folds value and drops
+// spaces, punctuation and symbols. It folds rune by rune (the same table as
+// width.Fold, which maps each rune independently) instead of running the
+// string transformer, which allocated a buffer per candidate and dominated
+// fuzzy search allocations.
 func normalizeMusicFuzzyText(value string) string {
 	var builder strings.Builder
 	builder.Grow(len(value))
-	for _, r := range normalizeMusicFuzzyWidth(strings.ToLower(strings.TrimSpace(value))) {
+	for _, r := range value {
+		r = foldMusicFuzzyWidthRune(unicode.ToLower(r))
 		if unicode.IsSpace(r) || unicode.IsPunct(r) || unicode.IsSymbol(r) {
 			continue
 		}
@@ -204,14 +246,25 @@ func normalizeMusicFuzzyText(value string) string {
 
 func normalizeMusicFuzzyHanText(value string) string {
 	var builder strings.Builder
-	builder.Grow(len(value))
-	for _, r := range normalizeMusicFuzzyWidth(strings.ToLower(strings.TrimSpace(value))) {
+	for _, r := range value {
+		r = foldMusicFuzzyWidthRune(unicode.ToLower(r))
 		if !unicode.Is(unicode.Han, r) {
 			continue
 		}
 		builder.WriteRune(normalizeMusicFuzzyVariantRune(r))
 	}
 	return builder.String()
+}
+
+// foldMusicFuzzyWidthRune maps r to its canonical width (width.Fold).
+func foldMusicFuzzyWidthRune(r rune) rune {
+	if r < utf8.RuneSelf {
+		return r
+	}
+	if folded := width.LookupRune(r).Folded(); folded != 0 {
+		return folded
+	}
+	return r
 }
 
 func normalizeMusicFuzzyWidth(value string) string {
@@ -284,8 +337,8 @@ func scoreMusicFuzzySubstring(queryRunes []rune, candidateRunes []rune) (musicFu
 	}
 
 	limit := fuzzyDistanceLimit(queryLen)
-	minWindowLen := maxFuzzyInt(1, queryLen-limit)
-	maxWindowLen := minFuzzyInt(candidateLen, queryLen+limit)
+	minWindowLen := max(1, queryLen-limit)
+	maxWindowLen := min(candidateLen, queryLen+limit)
 	var scratch [128]int
 	rows := scratch[:]
 	if needed := 2 * (maxWindowLen + 1); needed > len(rows) {
@@ -412,20 +465,6 @@ func min3Int(left, middle, right int) int {
 		best = right
 	}
 	return best
-}
-
-func minFuzzyInt(left, right int) int {
-	if left < right {
-		return left
-	}
-	return right
-}
-
-func maxFuzzyInt(left, right int) int {
-	if left > right {
-		return left
-	}
-	return right
 }
 
 func absInt(value int) int {

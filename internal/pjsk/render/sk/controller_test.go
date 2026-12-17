@@ -4278,11 +4278,11 @@ func TestRenderPredictLineFromTrackerUsesCachedForecastData(t *testing.T) {
 		Ranks:   []int{100, 50},
 	}
 
-	first, err := controller.RenderPredictLineFromTracker(req)
+	first, err := testutil.ImageBytes(controller.RenderPredictLineFromTrackerImage(req))
 	if err != nil {
 		t.Fatalf("first render predict line: %v", err)
 	}
-	second, err := controller.RenderPredictLineFromTracker(req)
+	second, err := testutil.ImageBytes(controller.RenderPredictLineFromTrackerImage(req))
 	if err != nil {
 		t.Fatalf("second render predict line: %v", err)
 	}
@@ -4357,7 +4357,7 @@ func TestStartDefaultPredictWarmupPrimesDefaultPredictCache(t *testing.T) {
 		Ranks:        append([]int(nil), defaultPredictWarmupRanks...),
 		DefaultRanks: true,
 	}
-	got, err := controller.RenderPredictLineFromTracker(req)
+	got, err := testutil.ImageBytes(controller.RenderPredictLineFromTrackerImage(req))
 	if err != nil {
 		t.Fatalf("render warmed predict line: %v", err)
 	}

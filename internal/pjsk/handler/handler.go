@@ -1,12 +1,12 @@
 package handler
 
-import corehandler "haruki-cloud/internal/handler"
+import "haruki-cloud/internal/commandregistry"
 
-const DefaultPriority = corehandler.DefaultPriority
+const DefaultPriority = commandregistry.DefaultPriority
 
 type CommandHandler interface {
-	corehandler.CommandHandler
+	commandregistry.CommandHandler
 	Handle(Context) (*CommandRequest, error)
 }
 
-type CommandHandlerBase = corehandler.CommandHandlerBase
+type CommandHandlerBase = commandregistry.CommandHandlerBase

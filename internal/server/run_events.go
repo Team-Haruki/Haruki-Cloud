@@ -12,8 +12,6 @@ import (
 	"haruki-cloud/api"
 	harukiConfig "haruki-cloud/config"
 	pjskDB "haruki-cloud/database/pjsk"
-	"haruki-cloud/internal/cluster"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/realtime"
 	harukiLogger "haruki-cloud/utils/logger"
 
@@ -93,7 +91,7 @@ func openEventsPJSKClient(mainLogger *harukiLogger.Logger) *pjskDB.Client {
 func newEventsService(pjskClient *pjskDB.Client, logger *harukiLogger.Logger) *realtime.Service {
 	return realtime.NewService(pjskClient, harukiConfig.Cfg.Events, realtime.Options{
 		Logger:   logger,
-		ReadOnly: cluster.IsReadOnly,
+		ReadOnly: nodeReadOnly,
 	})
 }
 
@@ -125,16 +123,12 @@ func eventsListenAddr(cfg harukiConfig.EventsConfig) string {
 // retry hint before shutting the listener down.
 func startEventsServer(ctx context.Context, mainLogger *harukiLogger.Logger, app *fiber.App, service *realtime.Service, addr string) {
 	mainLogger.Info("events server starting", "listen_addr", addr)
-	go func() {
-		<-ctx.Done()
-		service.Shutdown()
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), harukiConfig.DefaultEventsShutdownTimeout)
-		defer cancel()
-		if err := app.ShutdownWithContext(shutdownCtx); err != nil {
-			mainLogger.Error("graceful events shutdown failed", "error_type", fmt.Sprintf("%T", err))
-		}
-	}()
-	if err := app.Listen(addr, fiber.ListenConfig{DisableStartupMessage: true}); err != nil {
+	err := serveUntilDone(ctx, app, harukiConfig.DefaultEventsShutdownTimeout, service.Shutdown, func(err error) {
+		mainLogger.Error("graceful events shutdown failed", "error_type", fmt.Sprintf("%T", err))
+	}, func() error {
+		return app.Listen(addr, fiber.ListenConfig{DisableStartupMessage: true})
+	})
+	if err != nil {
 		if ctx.Err() != nil {
 			mainLogger.Info("events server stopped")
 			return
@@ -187,10 +181,4 @@ func internalCallerUserAgent() string {
 		return ua
 	}
 	return "Haruki-Cloud"
-}
-
-func wireEventStreams(renderRuntime *renderapp.App, closer realtime.Closer) {
-	if renderRuntime != nil {
-		renderRuntime.EventStreams = closer
-	}
 }

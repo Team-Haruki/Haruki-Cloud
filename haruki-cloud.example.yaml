@@ -1,4 +1,8 @@
-profile: "dev" # production / beta / temp / dev
+# production / beta / temp / dev. HARUKI_PROFILE overrides it before profile defaults are
+# filled in, so an env-selected production gets production defaults and enforcement; an
+# unknown value (YAML or env) fails startup. Production always forces
+# backend.allow_insecure_internal_api off, after every env override.
+profile: "dev"
 
 node:
   name: ""       # optional node name, e.g. primary-cloud / vm100
@@ -29,8 +33,15 @@ backend:
   # so they keep their own TTL above that interval; 404s are cached shorter.
   # Approving or deleting an alias clears the affected keys immediately.
   # Negative alias_api_cache_ttl = api_cache_ttl; negative not-found TTL = 404s uncached.
+  # Cached 404s / empty results never live longer than 10m.
   alias_api_cache_ttl: "12h"            # env HARUKI_BACKEND_ALIAS_API_CACHE_TTL
-  alias_api_not_found_cache_ttl: "1h"   # env HARUKI_BACKEND_ALIAS_API_NOT_FOUND_CACHE_TTL
+  alias_api_not_found_cache_ttl: "10m"  # env HARUKI_BACKEND_ALIAS_API_NOT_FOUND_CACHE_TTL
+  # Main listener connection limits. 0 = default, negative = unlimited.
+  # write_timeout starts after the handler returns, so long renders are not cut;
+  # idle_timeout stays above the reverse proxy's upstream keep-alive (Caddy 2m).
+  read_timeout: "30s"    # env HARUKI_BACKEND_READ_TIMEOUT
+  write_timeout: "120s"  # env HARUKI_BACKEND_WRITE_TIMEOUT
+  idle_timeout: "180s"   # env HARUKI_BACKEND_IDLE_TIMEOUT
   enable_trust_proxy: true
   trusted_proxies:
     - "127.0.0.0/8"
@@ -61,8 +72,8 @@ pjsk:
   # one). Unset fields take the defaults shown; max_idle defaults to max_open,
   # because database/sql's default of 2 idle connections opens and closes a
   # backend per extra concurrent query during bursts. Per-process worst case
-  # with five regions: sekai 16 + 5x3 mysekai + 5x1 provider, pjsk 10,
-  # users 8, bot 10, censor 4, chunithm 2x4, image_cache 8 = 84 connections,
+  # with five regions: sekai 16 + 5x3 provider, pjsk 10, users 8, bot 10,
+  # censor 4, chunithm 2x4, image_cache 8 = 79 connections,
   # well under PostgreSQL max_connections (shared with the tracker).
   # Live stats: /debug/vars "db_pools" on the diagnostics listener.
   # Env: HARUKI_PJSK_DB_MAX_OPEN / _MAX_IDLE / _CONN_MAX_LIFETIME / _CONN_MAX_IDLE_TIME.
@@ -85,8 +96,7 @@ sekai:
   db_type: "postgres"
   db_url: "host=localhost port=5432 user=haruki password=changeme dbname=haruki_sekai sslmode=disable"
   pool: {max_open: 16}          # main ent client; master loads hold a connection for up to ~2 s (env HARUKI_SEKAI_DB_MAX_OPEN, ...)
-  mysekai_pool: {max_open: 3}   # per region: MySekai masterdata store (env HARUKI_SEKAI_MYSEKAI_DB_MAX_OPEN, ...)
-  provider_pool: {max_open: 1}  # per region: render provider raw rows (env HARUKI_SEKAI_PROVIDER_DB_MAX_OPEN, ...)
+  provider_pool: {max_open: 3}  # per region: render provider raw rows, incl. MySekai tables (env HARUKI_SEKAI_PROVIDER_DB_MAX_OPEN, ...)
   auto_migrate: false # SekaiAPI owns masterdata DB schema; enable only for local/dev bootstrap
   remote_sync:
     enabled: false
@@ -166,7 +176,15 @@ censor:
   # Text censor — Baidu AI Content Censor
   baidu_api_key: ""
   baidu_secret: ""
-  # Image censor — Tencent Cloud Image Moderation Service (IMS)
+  # Image censor — Tencent Cloud Image Moderation Service (IMS). Empty secret_id/secret_key
+  # disables image moderation (backgrounds are stored unmoderated). With both set, moderation
+  # is mandatory: if the censor DB below is unset, unreachable or its schema cannot be created,
+  # startup logs a censor_unavailable error and every profile background upload is refused
+  # (profile.bg.moderation_unavailable, no strike, nothing stored). Profile backgrounds are downloaded once and those exact bytes
+  # are sent to IMS (FileContent); verdicts are cached for 7 days by the bytes' SHA-256 in the
+  # censor DB (image_mod_verdict). Fails closed: an IMS error, timeout or empty verdict
+  # rejects the upload (no strike); images IMS cannot accept (> 7 MiB, side or aspect ratio
+  # out of range) are refused locally.
   tencent_secret_id: ""
   tencent_secret_key: ""
   tencent_region: "ap-guangzhou"   # IMS region; ap-guangzhou recommended
@@ -285,13 +303,20 @@ sekai_api:
   # `wait` growing to `max_wait`; a cancelled caller is never retried. A positive `budget` stops
   # starting retries that late after the first attempt (off by default). max_retries < 0
   # disables retries. The defaults below are the behaviour Cloud ran with through 3.7.18.
-  # Env: HARUKI_SEKAI_API_RETRY_MAX_RETRIES / _RETRY_WAIT / _RETRY_MAX_WAIT / _RETRY_BUDGET
-  # (HARUKI_TOOLBOX_RETRY_*, HARUKI_TRACKER_RETRY_*).
+  # A retry whose longest possible (jittered) backoff, min(max_wait, wait * 2^(attempt-1)),
+  # could outlast the caller's deadline is not started.
+  # mode: "transient" (default) as above; "connect" retries only failures to reach the
+  # upstream at all (dial error, refused, unknown host, reset/EOF before any response) and a
+  # 502/504 answer to the first attempt, once; 503 (maintenance), other 5xx and timeouts after
+  # the connection was made are not retried. An unknown mode fails startup.
+  # Env: HARUKI_SEKAI_API_RETRY_MAX_RETRIES / _RETRY_WAIT / _RETRY_MAX_WAIT / _RETRY_BUDGET /
+  # _RETRY_MODE (HARUKI_TOOLBOX_RETRY_*, HARUKI_TRACKER_RETRY_*).
   retry:
     max_retries: 4
     wait: "1s"
     max_wait: "2s"
     budget: "0s"
+    mode: "transient"
 
 toolbox:
   base_url: "https://toolbox.haruki.example.com"
@@ -306,6 +331,7 @@ toolbox:
   # 完整文档减去 Cloud 不读取的字段（userCostume3dStatuses、userCostume3dShopItems）。
   # 写空串读取完整 Suite（回滚开关）。字段投影和 MySekai 读取不带 profile。
   # suite_profile: ""
+  timeout: "5s"                   # per attempt, response body included (env HARUKI_TOOLBOX_TIMEOUT); 0 = 5s
   retry: {}                       # see sekai_api.retry
 
 tracker:
@@ -411,14 +437,26 @@ pjsk_render:
     refresh_interval: "30m"   # how often to re-check the upstream for music_metas updates
     output_dir: ""            # optional: persist music_metas*.json (+ *.validator ETags) here after updates; startup serves these copies at once and refreshes from the source in the background
     source: "legacy"          # legacy = sekai-data.3-3.dev file layout; registry = Haruki master registry (/v1/metas/{region}/music_metas.json, omakase rows already included)
-    base_url: ""              # required for source=registry (e.g. http://100.76.159.97:9998); optional mirror host for legacy
+    base_url: ""              # required for source=registry (e.g. http://music-registry:9998); optional mirror host for legacy
   sk_forecast:
-    local_base_url: "http://100.109.13.111:18746"
-    proxy_url: ""             # optional HTTP proxy for the third-party sources (33kit, moesekai, sekarun); the local service stays direct
-    cache_path: "/data/haruki/cache/drawing/sk_forecast_cache.json"
+    local_base_url: ""        # private address of the local SK forecast service, e.g. http://sk-forecast:18746 (env HARUKI_PJSK_RENDER_SK_FORECAST_LOCAL_BASE_URL)
+    proxy_url: ""             # optional HTTP proxy for the third-party sources (33kit, moesekai, sekarun); the local service stays direct (env HARUKI_PJSK_RENDER_SK_FORECAST_PROXY_URL)
+    cache_path: "/data/haruki/cache/drawing/sk_forecast_cache.json"  # env HARUKI_PJSK_RENDER_SK_FORECAST_CACHE_PATH
+    # Third-party source locations; empty = the built-in defaults shown here.
+    thirty_three_kit_url: ""  # https://sekai-data.3-3.dev/predict.json (full URL) (env HARUKI_PJSK_RENDER_SK_FORECAST_THIRTY_THREE_KIT_URL)
+    moesekai_base_url: ""     # https://rk.exmeaning.com (env HARUKI_PJSK_RENDER_SK_FORECAST_MOESEKAI_BASE_URL)
+    snowy_legacy_base_url: "" # https://sekaibangdan.exmeaning.com (env HARUKI_PJSK_RENDER_SK_FORECAST_SNOWY_LEGACY_BASE_URL)
+    sekarun_base_url: ""      # https://jiiku831.github.io (env HARUKI_PJSK_RENDER_SK_FORECAST_SEKARUN_BASE_URL)
   mysekai_housing_competition:
     cache_path: "/data/haruki/cache/drawing/mysekai_housing_competition_stats.json"
     refresh_interval: "10s"
+  mysekai_fixture_friendcodes:  # third-party friend-code source on fixture cards (JP)
+    disabled: false           # env HARUKI_PJSK_RENDER_MYSEKAI_FIXTURE_FRIENDCODES_DISABLED
+    url: ""                   # "" = https://pjsk-static.8823.eu.org/api/fixtures/ (env HARUKI_PJSK_RENDER_MYSEKAI_FIXTURE_FRIENDCODES_URL)
+    label: ""                 # source name shown on the card; "" = sekai.8823.eu.org (env HARUKI_PJSK_RENDER_MYSEKAI_FIXTURE_FRIENDCODES_LABEL)
+    ttl: "0s"                 # 0 = 3h (env HARUKI_PJSK_RENDER_MYSEKAI_FIXTURE_FRIENDCODES_TTL)
+    failure_ttl: "0s"         # a failed fetch suppresses refetches for this long; 0 = 5m (env HARUKI_PJSK_RENDER_MYSEKAI_FIXTURE_FRIENDCODES_FAILURE_TTL)
+    timeout: "0s"             # 0 = 10s (env HARUKI_PJSK_RENDER_MYSEKAI_FIXTURE_FRIENDCODES_TIMEOUT)
   preview_3d:
     enabled: false
     engine_base_url: "http://haruki-3d-engine:8080"
@@ -448,7 +486,7 @@ pjsk_render:
     uri: ""         # CDN base URL for generic image cache, e.g. "https://image-cache.example.com" (env HARUKI_PJSK_RENDER_IMAGE_CACHE_URI)
     dir: ""         # local filesystem directory for cached images (env HARUKI_PJSK_RENDER_IMAGE_CACHE_DIR)
     pg_url: "host=localhost port=5432 user=haruki password=changeme dbname=haruki_imagecache sslmode=disable"
-    pg_max_open: 8              # index connection pool bound (env HARUKI_PJSK_RENDER_IMAGE_CACHE_PG_MAX_OPEN)
+    pg_max_open: 8              # index connection pool bound; idle/lifetimes follow pjsk.pool defaults, stats in db_pools "image_cache" (env HARUKI_PJSK_RENDER_IMAGE_CACHE_PG_MAX_OPEN)
     render_index:
       # true: an unreachable pg_url / failed schema init stops startup; false: ERROR log, dedup off
       # (env HARUKI_PJSK_RENDER_IMAGE_CACHE_RENDER_INDEX_REQUIRE_PG)
@@ -479,6 +517,11 @@ pjsk_render:
     gc_interval: "1h"             # (env HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_INTERVAL)
     gc_batch: 500                 # rows per phase per cycle (env HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_BATCH)
     gc_object_retention_days: 30  # keeps already-sent image links alive (env HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_OBJECT_RETENTION_DAYS)
+    # Optional size cap: when garage rows sum above it, the oldest unreferenced rows (still never one a
+    # render_cache_index row points at, never one referenced within gc_size_cap_min_age) are collected
+    # ahead of the retention window, at most gc_batch per cycle. Breaks older already-sent links. 0 = no cap.
+    gc_max_total_bytes: 0         # (env HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_MAX_TOTAL_BYTES)
+    gc_size_cap_min_age: "24h"    # minimum 2h; effective protection = value - 1h touch throttle (env HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_SIZE_CAP_MIN_AGE)
     legacy_redirect:
       # true: /ic/* answers 301 to image_cache.hosts (or uri) instead of serving image_cache.dir.
       # Keep it on for at least 30 days after the cutover (env HARUKI_PJSK_RENDER_IMAGE_CACHE_LEGACY_REDIRECT_ENABLED)
@@ -613,8 +656,12 @@ pjsk_render:
     masterdata_refresh_interval: "5m" # re-check mounted masterdata files (or the registry manifest) and ask deck-service to reload
     registry_url: ""          # Haruki master registry base URL; when set, deck-service pulls master data from it (POST /update/masterdata/registry) and Cloud only tracks the published contentHash
     timeout: "10s"
-    max_retries: 3            # HTTP-level retry count for transient failures
-    retry_wait_time: "1s"     # wait between retries
+    # Same-target retries of a request the target never received (dial error, refused,
+    # connection broken while writing); 502/504 is retried once; timeouts, 503 and other 5xx
+    # are not retried. With several targets such a failure moves the command to another
+    # target instead. 0 = 3, negative disables.
+    max_retries: 3
+    retry_wait_time: "1s"     # first backoff; doubles per retry up to 8x, jittered
     default_algs: ["dfs", "ga"]
 
 security:

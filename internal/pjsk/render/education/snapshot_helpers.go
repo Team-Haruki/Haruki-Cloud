@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"haruki-cloud/internal/i18n"
+	"haruki-cloud/internal/pjsk/filteralias"
 	"haruki-cloud/internal/pjsk/render/assets"
 	"haruki-cloud/internal/pjsk/render/snapshot"
 	"haruki-cloud/utils/usererror"
@@ -181,23 +182,12 @@ func (c *Controller) materialIconPath(resourceType string, materialID int) strin
 	}
 }
 
+// normalizeUnit is filteralias.NormalizeUnit with "any" meaning no unit.
 func normalizeUnit(unit string) string {
-	switch strings.ToLower(strings.TrimSpace(unit)) {
-	case "", "any":
-		return ""
-	case "light_sound_club":
-		return "light_sound"
-	case "more_more_jump":
-		return "idol"
-	case "vivid_bad_squad":
-		return "street"
-	case "wonderlands_x_showtime":
-		return "theme_park"
-	case "25_ji_night_cord_de":
-		return "school_refusal"
-	default:
-		return strings.ToLower(strings.TrimSpace(unit))
+	if normalized := filteralias.NormalizeUnit(unit); normalized != "any" {
+		return normalized
 	}
+	return ""
 }
 
 func normalizeAttr(attr string) string {

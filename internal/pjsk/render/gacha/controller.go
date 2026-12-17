@@ -7,11 +7,11 @@ import (
 	"time"
 
 	"haruki-cloud/internal/i18n"
-	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
 	"haruki-cloud/internal/pjsk/notfound"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/assets"
+	"haruki-cloud/internal/pjsk/render/common"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	"haruki-cloud/internal/pjsk/render/releasecheck"
 	regionsource "haruki-cloud/internal/pjsk/render/source"
@@ -43,14 +43,7 @@ func (c *Controller) WithContext(ctx context.Context) *Controller {
 	clone.requestCtx = ctx
 	clone.drawing = c.drawing.WithContext(ctx)
 	clone.assets = c.assets.WithContext(ctx)
-	clone.sources = regionsource.NewRegistry[DataSource](c.sources.ResolveRegion(renderregion.Unknown))
-	for _, source := range c.sources.OrderedSources() {
-		if contextual, ok := any(source).(contextualDataSource); ok {
-			clone.sources.RegisterSource(contextual.WithContext(ctx))
-			continue
-		}
-		clone.sources.RegisterSource(source)
-	}
+	clone.sources = regionsource.BindContext(c.sources, ctx)
 	return &clone
 }
 
@@ -63,25 +56,8 @@ func (c *Controller) BuildGachaListRequest(query ListQuery) (*drawing.GachaListR
 	return NewBuilder(src, c.assets).BuildGachaListRequest(query)
 }
 
-func (c *Controller) RenderGachaList(query ListQuery) ([]byte, error) {
-	image, err := c.RenderGachaListImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderGachaListImage(query ListQuery) (drawing.ImageResult, error) {
-	if c.drawing == nil {
-		return drawing.ImageResult{}, drawing.ErrNotConfigured
-	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, "payload.build")
-	req, err := c.BuildGachaListRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateGachaListImage(req)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildGachaListRequest, query, c.drawing.GenerateGachaListImage)
 }
 
 func (c *Controller) BuildGachaDetailRequest(query DetailQuery) (*drawing.GachaDetailRequest, error) {
@@ -92,25 +68,8 @@ func (c *Controller) BuildGachaDetailRequest(query DetailQuery) (*drawing.GachaD
 	return NewBuilder(src, c.assets).BuildGachaDetailRequest(query)
 }
 
-func (c *Controller) RenderGachaDetail(query DetailQuery) ([]byte, error) {
-	image, err := c.RenderGachaDetailImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderGachaDetailImage(query DetailQuery) (drawing.ImageResult, error) {
-	if c.drawing == nil {
-		return drawing.ImageResult{}, drawing.ErrNotConfigured
-	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, "payload.build")
-	req, err := c.BuildGachaDetailRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateGachaDetailImage(req)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildGachaDetailRequest, query, c.drawing.GenerateGachaDetailImage)
 }
 
 func (c *Controller) resolveDetailQuery(query DetailQuery) (DetailQuery, DataSource, error) {

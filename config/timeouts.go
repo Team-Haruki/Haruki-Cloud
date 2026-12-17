@@ -30,4 +30,21 @@ const (
 
 	// MetaRefreshInterval is the interval between master-data refresh cycles.
 	MetaRefreshInterval = 30 * time.Minute
+
+	// HTTPServerReadTimeout bounds reading one whole request (headers and
+	// body) on the main listener, so a client trickling a body cannot hold a
+	// connection open. The largest legitimate body (the 12 MiB internal
+	// birthday event) arrives over the local network well inside it.
+	HTTPServerReadTimeout = 30 * time.Second
+
+	// HTTPServerWriteTimeout bounds writing one response. The server starts
+	// it after the handler returns, so long handlers such as deck
+	// recommendation (up to DeckRemoteEngineTimeout) are not affected.
+	HTTPServerWriteTimeout = 120 * time.Second
+
+	// HTTPServerIdleTimeout is how long a keep-alive connection may wait for
+	// its next request. It stays above the reverse proxy's upstream idle
+	// timeout (Caddy: 2m) so the proxy, not Cloud, closes idle connections
+	// and never reuses one Cloud is closing.
+	HTTPServerIdleTimeout = 180 * time.Second
 )

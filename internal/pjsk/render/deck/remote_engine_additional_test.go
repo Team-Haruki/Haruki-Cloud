@@ -123,16 +123,10 @@ func TestRemotePayloadHelpers(t *testing.T) {
 }
 
 func TestRemoteRetryAndHTTPErrorHelpersAdditional(t *testing.T) {
-	if !isRetryableError(additionalNetError{}, 0) {
-		t.Fatal("net.Error should be retryable")
-	}
-	for _, message := range []string{"connection refused", "no such host", "i/o timeout", "unexpected EOF"} {
-		if !isRetryableError(errors.New(message), 0) {
-			t.Fatalf("%q should be retryable", message)
+	for status, want := range map[int]bool{502: true, 504: true, 500: false, 503: false, 499: false} {
+		if got := isRetryableStatus(status); got != want {
+			t.Fatalf("isRetryableStatus(%d) = %v, want %v", status, got, want)
 		}
-	}
-	if isRetryableError(errors.New("bad request"), 0) || !isRetryableError(nil, 500) || isRetryableError(nil, 499) {
-		t.Fatal("unexpected retry classification")
 	}
 
 	if got := parseRemoteHTTPError(400, []byte(`{"error":"remote bad"}`)); got.Error() != "remote bad" {
@@ -200,7 +194,7 @@ func TestRemotePostAndHealthAdditional(t *testing.T) {
 			http.Error(w, `{"error":"userdata_hash user data not found"}`, http.StatusNotFound)
 		case "/retry":
 			retryCalls++
-			http.Error(w, "retry", http.StatusServiceUnavailable)
+			http.Error(w, "retry", http.StatusBadGateway)
 		default:
 			http.NotFound(w, r)
 		}
@@ -421,7 +415,8 @@ func testRemoteReadyTimeoutAndInvalidation(t *testing.T) {
 		t.Fatalf("default shared timeout = %v", got)
 	}
 	configured := &RemoteDeckRecommender{client: &http.Client{Timeout: 40 * time.Second}, maxRetries: 2, retryWaitTime: time.Second}
-	if got := configured.readySharedTimeout(); got != 244*time.Second {
+	// 2 * (3 attempts * 40s + backoff ceilings 1s + 2s)
+	if got := configured.readySharedTimeout(); got != 246*time.Second {
 		t.Fatalf("configured shared timeout = %v", got)
 	}
 	r := &RemoteDeckRecommender{}

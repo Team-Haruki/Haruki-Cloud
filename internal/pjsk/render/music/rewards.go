@@ -11,7 +11,7 @@ import (
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/snapshot"
-	"haruki-cloud/internal/pjsk/sekai"
+	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/utils/usererror"
 )
 
@@ -186,7 +186,7 @@ func (c *Controller) BuildMusicRewardsDetailRequestFromSnapshot(query RewardsDet
 	return c.BuildMusicRewardsDetailRequestFromAchievements(query, achievementsJSON)
 }
 
-func (c *Controller) BuildMusicRewardsBasicEstimateRequest(query RewardsBasicQuery, clearCounts []sekai.AnotherUserMusicDifficultyClearCount, reason string) (*drawing.BasicMusicRewardsRequest, error) {
+func (c *Controller) BuildMusicRewardsBasicEstimateRequest(query RewardsBasicQuery, clearCounts []sekaiapi.AnotherUserMusicDifficultyClearCount, reason string) (*drawing.BasicMusicRewardsRequest, error) {
 	region, source, builder, err := c.resolveBuilder(query.Region)
 	if err != nil {
 		return nil, err
@@ -213,7 +213,7 @@ func (c *Controller) BuildMusicRewardsBasicEstimateRequest(query RewardsBasicQue
 	}, nil
 }
 
-func musicClearCountsByDifficulty(clearCounts []sekai.AnotherUserMusicDifficultyClearCount) (map[string]int, map[string]int) {
+func musicClearCountsByDifficulty(clearCounts []sekaiapi.AnotherUserMusicDifficultyClearCount) (map[string]int, map[string]int) {
 	clearByDiff := make(map[string]int)
 	fcByDiff := make(map[string]int)
 	for _, item := range clearCounts {

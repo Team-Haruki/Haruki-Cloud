@@ -23,6 +23,7 @@ import (
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/assets"
 	"haruki-cloud/internal/storage"
+	"haruki-cloud/internal/testutil"
 )
 
 type housingCoverageClient struct {
@@ -118,19 +119,19 @@ func TestHousingCompetitionBuildValidationRefreshAndRenderBranches(t *testing.T)
 	controller.StartHousingCompetitionStatsRefresh(canceled, client, "")
 	time.Sleep(time.Millisecond)
 
-	if _, err := nilController.RenderHousingCompetitionLine(result); err == nil {
+	if _, err := testutil.ImageBytes(nilController.RenderHousingCompetitionLineImage(result)); err == nil {
 		t.Fatal("nil drawing controller should fail")
 	}
-	if _, err := (&Controller{}).RenderHousingCompetitionLine(nil); err == nil {
+	if _, err := testutil.ImageBytes((&Controller{}).RenderHousingCompetitionLineImage(nil)); err == nil {
 		t.Fatal("nil result should fail after drawing is configured only")
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("image")) }))
 	defer server.Close()
 	renderer := &Controller{drawing: drawing.NewHarukiDrawingClient(server.URL)}
-	if _, err := renderer.RenderHousingCompetitionLine(nil); err == nil {
+	if _, err := testutil.ImageBytes(renderer.RenderHousingCompetitionLineImage(nil)); err == nil {
 		t.Fatal("nil render result should fail")
 	}
-	image, err := renderer.RenderHousingCompetitionLine(&HousingCompetitionLineResult{Request: drawing.MysekaiHousingCompetitionRequest{}})
+	image, err := testutil.ImageBytes(renderer.RenderHousingCompetitionLineImage(&HousingCompetitionLineResult{Request: drawing.MysekaiHousingCompetitionRequest{}}))
 	if err != nil || string(image) != "image" {
 		t.Fatalf("render housing result = %q, %v", image, err)
 	}

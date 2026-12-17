@@ -68,8 +68,10 @@ Haruki-Cloud/
 │   └── trust/              # GET /api/v3/trust/keyset (serves the offline-signed keyset)
 │
 ├── internal/
+│   ├── archtest/           # layering guard test over the `go list` import graph + pinned import aliases (§3 Layering rules)
 │   ├── cachepersist/       # bounded background writer for rebuildable cache snapshots
-│   ├── cluster/            # node role / read-only mode helpers (config.Cfg.Node)
+│   ├── cluster/            # read-only write guard (EnsureWritable/ErrReadOnly); node.read_only is read once in internal/server and injected
+│   ├── commandregistry/    # command trie + bot routes as a Registry value (no package-level state)
 │   ├── core/authban/       # AuthV3 login IP ban after repeated failures (docs/build-policy.cn.md)
 │   ├── core/buildpolicy/   # AuthV3 client build allowlist / revocations (docs/build-policy.cn.md)
 │   ├── core/crypto/        # Noise protocol helpers
@@ -78,7 +80,6 @@ Haruki-Cloud/
 │   ├── core/trustsign/     # detached-payload Ed25519 signing contract (shared with Haruki-Client)
 │   ├── core/upstream/      # upstream connection pool / transport
 │   ├── core/urlhost/       # picks one public base URL out of per-node hosts
-│   ├── handler/            # cross-domain command registry / bot routing
 │   ├── httpcoding/         # zstd content coding with internal services (deck-service, Drawing)
 │   ├── i18n/               # ALL user-facing copy: TOML catalogs + help docs under locales/<locale>/ (see §12)
 │   ├── identity/           # platform user → haruki user resolution
@@ -91,7 +92,7 @@ Haruki-Cloud/
 │   ├── realtime/           # events role: SSE hub/handler, ingest, close, redelivery/stale sweeps, GC, realtime_events store
 │   ├── server/             # bootstrap (see above); run_events.go boots the events role
 │   ├── storage/            # Store abstraction: local filesystem and S3-compatible (storage/s3) backends
-│   └── testutil/           # shared test assertions / clock helpers
+│   └── testutil/           # shared test assertions / clock helpers; ImageBytes reads an ImageResult in tests
 │
 ├── config/                 # YAML config loader + timeouts
 ├── database/               # ent-generated DB clients (bot/censor/chunithm/{maindb,music}/pjsk/sekai/users)
@@ -113,16 +114,16 @@ Haruki-Cloud/
 | `chartstyle/`     | Chart rendering style helpers                                       |
 | `displaytime/`    | Time/region display helpers                                         |
 | `drawing/`        | Image rendering helpers (`ProfileBgSettings`, etc.)                 |
-| `eventutil/`      | Event window / window-aligned helpers                               |
-| `filteralias/`    | Attribute / filter keyword alias tables                             |
+| `eventutil/`      | Event windows; `SelectCurrentOrNext` is the default-event pick (deck: ranking-open window, sk: until closedAt) |
+| `filteralias/`    | Attribute / filter keyword alias tables; `NormalizeUnit` / `IsUnit` are the only unit-name normalisation |
 | `handler/`        | Bot command parsing + execution dispatch (NOT the upstream client)  |
 | `meta/`           | Static meta tables                                                  |
 | `parser/`         | Free-text command parsers (card parser lives in `render/card`)      |
-| `region/`         | Region normalisation                                                |
+| `region/`         | Region normalisation; `CutCommandPrefix` is the only "/<region>" parser; `MasterdataRepoDir` is the only region -> masterdata repo dir table |
 | `render/`         | Render runtime (controllers, providers, snapshots)                  |
 | `requestbuilder/` | Internal request builders for the render layer                      |
-| `sekai/`          | **Upstream Sekai HTTP client** — always import as alias `sekaiapi`  |
-| `subscription/`   | Subscription pushes (e.g. MySekai birthday)                         |
+| `sekai/`          | **Upstream Sekai / Toolbox / Tracker HTTP clients** — always import as alias `sekaiapi`; every URL path value is validated first (`path_params.go`, `ErrInvalidPathParam`) |
+| `subscription/`   | Subscription pushes (e.g. MySekai birthday); `HMESClient` sends the legacy HMES close call |
 
 `internal/pjsk/render/` is the bulk of the runtime:
 
@@ -133,7 +134,7 @@ render/
 ├── assets/      # asset providers
 ├── cachefill/   # per-key singleflight + failure backoff for DB-backed master data caches
 ├── card/        # card lookup / parser / detail / list
-├── common/      # shared render helpers
+├── common/      # shared render helpers; RenderImage is the shared Build* -> Generate*Image path of Render*Image
 ├── costume/     # 3D costume / preview
 ├── deck/        # deck recommend (challenge / event / WL)
 ├── education/   # leader / bonds / area
@@ -152,7 +153,7 @@ render/
 ├── score/       # score board
 ├── sk/          # SK ranking / forecast / trace
 ├── snapshot/    # **Snapshot** abstraction (was render/userdata)
-├── source/      # request-scoped sources
+├── source/      # per-region source registry; BindContext(As) is the per-request WithContext clone
 ├── stamp/       # stamp lookup
 └── vlive/       # virtual live
 ```
@@ -168,10 +169,72 @@ Redis client, and runtime config.
 - `internal/server/init_services.go` translates each `config.Cfg.*` section into
   a `renderapp.Config` and constructs the `App` via
   `renderapp.New(sekaiClient, pjskClient, renderapp.Config{...})`.
+- The `App` is built once. Services the server builds first (censor, the
+  process's single `alias.Service` with its identity resolver and change
+  listeners, the binding service, ban checker, event stream closer) go in
+  through `renderapp.Config`; `New` wires them into every consumer (music
+  alias resolver, Toolbox snapshot providers, card nicknames). Do not assign
+  `App` fields or call setters on its controllers after `New` returns, and do
+  not rebind dependencies per request (`NewRequestContext` only rebinds the
+  request context).
 - Handlers receive an `*App` (typically as `rc.App`) and must access shared
   dependencies via fields on it. **Do not introduce package-level singletons.**
+- Only the bootstrap (`internal/server`) and the `api/` auth/secret helpers
+  (session and credential signing tokens, AuthV3 session TTL, internal API
+  authorization in `api/helper.go`, plus that file's default public cache
+  TTL fallback) read `config.Cfg`. Everything else under `internal/`,
+  `utils/` and `api/` receives its settings: render and handler settings
+  through `renderapp.Config` (read back as `App.Config`, e.g.
+  `DrawingForceCooldown`, `AllowCNMySekai`, `HMES`,
+  `MySekaiFixtureFriendcodes`, `SKForecast`, `TempProfile` for the
+  temporary-environment binding notice), public API cache TTLs through the
+  route registration options, and the rest through constructor arguments.
+  The deployment profile is injected too: panic stack logging is
+  `secure.Config.LogPanicStack`, `BotAuthOptions.LogPanicStack` and
+  `BotRouteOptions.Profile` (which feeds the command trace middleware and
+  the response election). State that used to be package-level is
+  App-owned: `App.SekaiProfiles`
+  (`sekaiapi.ProfileCache`, `backend.api_cache_ttl`; nil fetches directly),
+  `App.HMES` (`subscription.HMESClient`), the MySekai fixture friend-code
+  source and the SK forecast source URLs.
+- `internal/pjsk/handler/` and `internal/pjsk/requestbuilder/` non-test code
+  imports no `database/*` package: masterdata reads go through
+  `App.ProviderForRegion` / `App.RegionProvider` (strict, never another
+  region) / `App.OrderedProviders` and the `render/provider` interfaces, and
+  rendering goes through a controller (`rc.App.<Controller>.WithContext(ctx)`).
 - Tests can construct `&renderapp.App{...}` literals and only set the fields
   they need; the unset clients are nil-safe.
+
+### Layering rules
+
+`internal/archtest` (`TestLayerImportRules`, part of `go test ./...`) loads the
+module import graph with `go list -json ./...`, test-file imports included,
+and fails on any of these edges (each path covers its whole subtree):
+
+| From                                                 | Must not import                                          |
+|------------------------------------------------------|----------------------------------------------------------|
+| `internal/**`                                        | `api/**`                                                 |
+| `internal/pjsk/render/**`                            | `internal/pjsk/handler/**`, `api/**`, `internal/server/**` |
+| `internal/pjsk/handler/**`, `internal/pjsk/requestbuilder/**` | `database/**`                                    |
+| `database/**` (generated)                            | `internal/pjsk/**`                                       |
+| `internal/core/**`                                   | `internal/pjsk/**`, `api/**`                             |
+
+Exceptions live only in the test's `allowedEdges`, each with a reason and a
+prod/test scope; an entry no import uses any more also fails the test.
+Current exceptions: `internal/server` -> `api/**` (prod and test; the
+bootstrap mounts the api route groups), and these test-only `enttest`
+fixture edges: `internal/pjsk/handler`, `internal/pjsk/requestbuilder` ->
+`database/sekai/**` (in-memory masterdata behind the DB provider) and
+`database/pjsk/enttest` (in-memory pjsk DB behind `App.PJSK`, the binding
+service and the alias service), plus `internal/pjsk/handler` ->
+`database/users/enttest` (in-memory users DB behind the identity resolver and
+the ban service). Non-test code in those two packages imports no
+`database/*` package. Fix a new violation by moving the code to the right
+layer, not by widening the allowlist.
+
+The same package also runs `TestPinnedImportAliases`: it parses the imports
+of every hand-written `.go` file (generated files are skipped) and fails when
+`internal/pjsk/sekai` is imported under any name other than `sekaiapi`.
 
 ### Sekai / Toolbox / Tracker clients
 
@@ -189,6 +252,18 @@ Redis client, and runtime config.
   (503 maintenance included) never mark down or fail over. See
   "Sekai API 入口故障转移" in `docs/architecture.cn.md`. `backup` is honoured
   only by `upstream.Pool.AcquireHealthy`; other pool users are unaffected.
+- Retries (`config.UpstreamRetryConfig`, `sekai_api` / `toolbox` / `tracker`
+  `.retry`): the default `mode: transient` retries any 5xx and transport
+  failure (the 3.8.0 narrowing caused an error spike, see #139); the opt-in
+  `mode: connect` retries only unreachable-target failures and one 502/504.
+  No retry starts when the longest backoff resty may draw for it
+  (`min(max_wait, wait * 2^(attempt-1))`) could outlast the caller's deadline.
+  `toolbox.timeout` (default 5 s) bounds one Toolbox attempt.
+- Deck-service and Drawing share `upstream.WithConnTrace` /
+  `ConnTrace.NeverProcessed` to decide that a target never received a
+  request (the only failures they resend; deck also retries 502/504 once).
+  Deck fails a command over to another target only when one may accept it;
+  a failover that finds none repeats on the same target with full retries.
 - All methods are **nil-receiver safe**; nil clients return
   `ErrClientNotConfigured` (defined in `internal/pjsk/sekai/errors.go`).
 - When writing tests that exercise a real Sekai HTTP server
@@ -226,7 +301,8 @@ event name).
   compression and no read/write/idle timeouts. `events.embedded=true` mounts
   the same routes on the main app instead (development, integration tests,
   emergency fallback), registered before any `/internal` group so the group's
-  shared-token middleware does not shadow the ingest token.
+  shared-token middleware does not shadow the ingest token; the main app then
+  drops its `backend.write_timeout` so SSE streams are not cut.
 - **Migrations and deploy order.** Only the API role migrates
   (`realtime_events` is additive). Deploy the API role first, then the events
   role.
@@ -244,6 +320,19 @@ event name).
 - **Tokens.** The ingest token is dedicated; config holds only its SHA-256
   (`events.ingest_token_sha256`). Never accept the shared internal token for
   ingest or the ingest token for anything else.
+- **Bot route guards.** The birthday monitor bot routes
+  (`mysekai/birthday-monitor`, `/render`, `/ack`) sit outside the command
+  registry, so their handlers apply the registry guards themselves: the
+  replay guard (render/ack only check `timestamp`/`nonce` when present,
+  because the Client does not stamp pushes), `handler.RequesterBanReply`
+  (subscribe/cancel/render) and the CN MySekai policy
+  `handler.MySekaiRegionAllowedFor` (subscribe via
+  `subscription.Service.SetRegionPolicy(handler.MySekaiRegionPolicy(app))`,
+  and render). Keep them in step when the command guard chain changes. The
+  policy reads `App.Config.AllowCNMySekai`, not `config.Cfg`; the bot route
+  replay, response election and manifest version/profile settings arrive
+  through `BotRouteOptions`, and the HMES SSE base through
+  `App.Config.HMES.PublicBaseURL`.
 
 ### Naming pitfalls
 
@@ -252,6 +341,8 @@ event name).
 | `internal/pjsk/handler/` (bot command parsing) ≠ `internal/pjsk/sekai/` (upstream HTTP client). The latter is **always** imported as `sekaiapi`.      |
 | `internal/pjsk/accountdata/` (user binding / profile settings) ≠ `internal/pjsk/render/snapshot/` (game snapshot data; previously `render/userdata`). |
 | `internal/pjsk/parser/` no longer contains card parsers — card query parsing lives in `internal/pjsk/render/card/parser.go`.                          |
+| `internal/commandregistry/` (trie + bot routes, imported without an alias) ≠ `internal/pjsk/handler/` (PJSK commands, imported as `pjskhandler` outside its package). The PJSK table is `pjskhandler.Commands()`; `NewCommandRegistry()` builds an isolated one. |
+| A `/<region>` command prefix is parsed only by `region.CutCommandPrefix` (case-insensitive, same folding as the trie). The bot API, the command handlers and the birthday-monitor parser all call it; do not add another prefix loop. |
 
 ---
 
@@ -275,6 +366,12 @@ event name).
 - After editing any `ent/<db>/schema/*.go`, run `go generate ./ent/<db>/...`
   and commit both the schema change **and** the regenerated files under
   `database/<db>/`.
+- Schemas and the generated `database/` clients must not import application
+  packages (`internal/`, `api/`, `utils/`, `config`); `ent/persistence_layering_test.go`
+  enforces this. A JSON column uses a value type owned by its schema package
+  (for example `ProfileBG` and `MusicDifficulty` in `ent/pjsk/schema/value_types.go`)
+  whose JSON encoding is the stored-data contract; services convert to domain
+  or Drawing-API types at their boundary (`internal/pjsk/accountdata/stored_types.go`).
 - A data step that must follow a schema change (initialising a new column
   from an old one) runs right after `Schema.Create` in `init_database.go`
   (`migratePJSKData` for the PJSK DB), only on a writable node, and must be
@@ -341,11 +438,15 @@ staticcheck ./...
 
 - Baseline: all three are **green** (no known basal failures).
 - Integration tests under `integration/` are gated by environment variable —
-  they only run when `HARUKI_RUN_INTEGRATION=1` is set.
+  they only run when `HARUKI_RUN_INTEGRATION=1` is set. They have no built-in
+  DSNs: the database-backed checks need `HARUKI_TEST_USERS_DSN` /
+  `HARUKI_TEST_PJSK_DSN` and skip without them.
 - Render-layer tests prefer constructing minimal `&renderapp.App{...}` literals
   with only the dependencies under test populated (the rest are nil-safe).
 - When adding or extending an interface, all test mock implementations of that
   interface must be updated to implement the new methods.
+- The layering guard `internal/archtest` (see §3 Layering rules) runs as an
+  ordinary test and shells out to `go list`.
 - User-copy guards (see §12) run as ordinary tests and all require zero
   findings: `internal/i18n` (catalog style, catalog integrity, every message
   renders, copylint, help-doc style, helper golden file) and
@@ -411,6 +512,14 @@ the code wins; please update the doc in the same change.
   branches sometimes resurrect `sekaiapi.GetToolboxClient()`-style APIs.
 - `parser/parser.go` no longer exists; do not re-import the deleted
   `CardParser` type.
+- Older branches may bring back removed shapes: `internal/handler/` (now
+  `internal/commandregistry/`), `config.Cfg` reads under `internal/pjsk/`
+  (see §3), a package-level SekaiAPI profile cache or HMES `http.Client`,
+  the `sekai.mysekai_pool` setting (the provider pool serves MySekai), the
+  URL-keyed `image_mod_cache` ent schema (now `image_mod_verdict`), and
+  `utils/redis` `ClearCache` (public cache keys come from `api.BuildCacheKey`).
+  `internal/archtest` and `ent/persistence_layering_test.go` catch only the
+  import-graph cases.
 - Server entry: only `main.go` at the repo root, build with `go build .`.
   Init logic (`init_*.go`, `fiber.go`, `run.go`) lives in `internal/server/`.
   Do not bring back `cmd/server/main.go`.
@@ -427,6 +536,23 @@ first):
 
 **Always check `.env` first when a config value is not taking effect.**
 A stale or incorrect env var silently overrides the YAML.
+
+`config.ReadConfig` runs in this order: parse the YAML, settle the profile
+(YAML `profile`, then `HARUKI_PROFILE` on top; an unknown value in either
+fails startup), fill the profile's defaults (`ApplyProfileDefaults`), apply
+the remaining env overrides, then enforce the profile policy last
+(`enforceProfilePolicy`: production forces
+`backend.allow_insecure_internal_api` off, logging a WARN, so neither YAML nor
+env can re-enable it), then validate (Toolbox suite profile, upstream
+`retry.mode`, render cache versions). So `HARUKI_PROFILE=production` gets
+production defaults and enforcement even when the YAML says `dev`.
+
+The repository's `docker-compose.yml` has no default passwords:
+`POSTGRES_PASSWORD`, every `{DB}_DB_PASSWORD` and `REDIS_PASSWORD` must be set
+in `.env` (`${VAR:?}`), and Redis always runs with `requirepass`. The Cloud
+containers still read `.env` through `env_file` for the `HARUKI_*` settings not
+listed under `environment:`, but `environment:` blanks `POSTGRES_PASSWORD`, so
+the postgres superuser password never reaches them.
 
 To verify what a running container actually sees:
 
@@ -729,13 +855,16 @@ The files in `.github/workflows` are thin callers:
 - `ci.yml` (`CI`) runs on `main` pushes, pull requests targeting `main`, and manual
   dispatch:
   - `go-ci`: `gofmt`, `go mod tidy -diff`, `go build` / `go vet` (`-mod=readonly`),
-    staticcheck (pinned in `.github/tools/go.mod`), then the tests **once**:
+    staticcheck (pinned in `.github/tools/go.mod`), govulncheck (fails on any known
+    vulnerability reachable from the code, including the stdlib of go.mod's `toolchain`
+    line), then the tests **once**:
     `go test -race -count=1 ./...` with coverage (`-coverpkg` leaves out `database/` and
     `ent/`, minimum 90%) and a Postgres service exposed as `HARUKI_IMAGECACHE_TEST_DSN`.
   - `sonar` scans that coverage (skipped green on Dependabot/fork PRs); the suite is not
     run a second time for Sonar.
   - `docker` does not wait for the tests. PRs build only, and only when Go sources,
-    `go.mod`/`go.sum`, the Dockerfile or the workflows change. On `main` it runs in
+    `go.mod`/`go.sum`, the Dockerfile or the workflows change (`pr-paths`, including
+    `**/*.go`). On `main` it runs in
     parallel with the tests and pushes the immutable
     `ghcr.io/team-haruki/haruki-cloud:sha-<full sha>` and `:sha-<7 chars>` as soon as the
     build finishes. The `Docker tags` job (template `docker-retag.yml`, after `CI OK`) then moves
@@ -750,7 +879,9 @@ The files in `.github/workflows` are thin callers:
 - `integration.yml` (`Integration`) is manual only and stays out of `CI`.
   `./integration/...` drives a **running** Haruki-Cloud server (`HARUKI_TEST_BASE_URL`,
   default `http://127.0.0.1:6666`) with a provisioned bot and its own users/pjsk
-  databases. The workflow starts Postgres and Redis but not that server, so it cannot pass
+  databases (`HARUKI_TEST_USERS_DSN` / `HARUKI_TEST_PJSK_DSN`; the workflow leaves them
+  unset, because its throwaway Postgres has no users/pjsk schema and secrets cannot reach a
+  reusable workflow's `with:` inputs, so the database-backed checks skip). The workflow starts Postgres and Redis but not that server, so it cannot pass
   on a hosted runner as it stands (it has never been run).
 - `release.yml` (`Release`): push a tag `v<version>` on a `main` commit whose `CI OK` is
   green. The version comes from the tag only (`version.Version` is `dev` in source and is
@@ -763,7 +894,8 @@ The files in `.github/workflows` are thin callers:
   (production pulls `:<version>`, e.g. `3.7.5`); and the GitHub Release is published with
   `SHA256SUMS-<tag>.txt`. Manual dispatch is a dry run: it builds the binaries as
   `v0.0.0-dev.<sha7>` and publishes nothing, also when started on a tag.
-- Dockerfile: modules are downloaded in their own layer, `ARG VERSION` is declared right
+- Dockerfile: both base images are pinned as `<version tag>@sha256:<index digest>`
+  (Dependabot's `docker` ecosystem bumps them), modules are downloaded in their own layer, `ARG VERSION` is declared right
   before `go build` so its per-commit value does not invalidate that layer, and the binary
   is built with `CGO_ENABLED=0` like the release binaries (the server's SQLite driver is
   `modernc.org/sqlite`; `mattn/go-sqlite3` is only used by tests).
@@ -782,7 +914,8 @@ Workflow maintenance rules:
 - Third-party actions in caller-side custom steps are pinned to a full commit SHA with a
   `# vX.Y.Z` comment; Dependabot (`github-actions`) updates them and the template refs.
 - CI uses the Go version in `go.mod` exactly (`GOTOOLCHAIN=local`); keep
-  `.github/tools/go.mod` and the Dockerfile's `golang` image on the same version.
+  `.github/tools/go.mod` and the Dockerfile's `golang` image on the same version, and
+  bump the `toolchain` line when govulncheck reports a stdlib fix.
 
 ## Release notes
 

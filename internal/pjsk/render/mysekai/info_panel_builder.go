@@ -3,8 +3,8 @@ package mysekai
 import (
 	"fmt"
 
-	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
+	"haruki-cloud/internal/pjsk/render/common"
 )
 
 // BuildInfoPanelRequest builds the standalone info panel for MySekai data: the
@@ -24,14 +24,8 @@ func (c *Controller) BuildInfoPanelRequest(query InfoPanelQuery) (*drawing.Profi
 }
 
 func (c *Controller) RenderInfoPanelImage(query InfoPanelQuery) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, "payload.build")
-	payload, err := c.BuildInfoPanelRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateInfoPanelImage(payload)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildInfoPanelRequest, query, c.drawing.GenerateInfoPanelImage)
 }

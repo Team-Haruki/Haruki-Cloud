@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"haruki-cloud/internal/core/dbpool"
+
 	"github.com/DATA-DOG/go-sqlmock"
 )
 
@@ -237,6 +239,38 @@ func TestConfigurePoolLimits(t *testing.T) {
 			t.Fatalf("MaxOpen(%d) = %d, want %d", tc.maxOpen, got, tc.want)
 		}
 		_ = db.Close()
+	}
+}
+
+func TestPGPoolConfigUsesSharedDefaults(t *testing.T) {
+	for _, tc := range []struct{ maxOpen, want int }{{0, DefaultPGMaxOpen}, {-1, DefaultPGMaxOpen}, {3, 3}} {
+		got := pgPoolConfig(PGStoreOptions{MaxOpen: tc.maxOpen})
+		if got != dbpool.Defaults(tc.want) {
+			t.Fatalf("pgPoolConfig(%d) = %+v, want %+v", tc.maxOpen, got, dbpool.Defaults(tc.want))
+		}
+		if got.MaxIdle != got.MaxOpen || got.ConnMaxIdleTime != dbpool.DefaultConnMaxIdleTime || got.ConnMaxLifetime != dbpool.DefaultConnMaxLifetime {
+			t.Fatalf("pgPoolConfig(%d) = %+v, want idle = open and shared lifetimes", tc.maxOpen, got)
+		}
+	}
+}
+
+func TestPGStoreCloseUnregistersPoolStats(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewPGStoreFromDB(db, PGStoreOptions{MaxOpen: 2})
+	dbpool.Register(pgPoolName, db)
+	stats := dbpool.Stats().(map[string]dbpool.PoolStats)
+	if got := stats[pgPoolName]; got.Pools < 1 || got.MaxOpen < 2 {
+		t.Fatalf("db_pools[%q] = %+v, want the registered pool", pgPoolName, got)
+	}
+	mock.ExpectClose()
+	if err := store.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+	if _, ok := dbpool.Stats().(map[string]dbpool.PoolStats)[pgPoolName]; ok {
+		t.Fatalf("db_pools still lists %q after Close", pgPoolName)
 	}
 }
 

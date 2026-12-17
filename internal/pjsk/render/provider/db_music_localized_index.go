@@ -7,6 +7,20 @@ import (
 	"haruki-cloud/database/sekai/music"
 )
 
+// LocalizedTitleIndex serves the shared localized title index. With a local
+// provider attached, GetLocalizedTitles answers from the local files first,
+// so the index is not equivalent and ok is false.
+func (p *dbMusicProvider) LocalizedTitleIndex(ctx context.Context) (map[int][]string, bool) {
+	if p == nil || p.local != nil || p.client == nil {
+		return nil, false
+	}
+	index, err := p.localizedTitleIndex(ctx)
+	if err != nil {
+		return nil, false
+	}
+	return index, true
+}
+
 func (p *dbMusicProvider) localizedTitleIndex(ctx context.Context) (map[int][]string, error) {
 	return p.localizedTitles.get(ctx, "musics.localized_title_index", func(loadCtx context.Context) (map[int][]string, error) {
 		var rows []struct {

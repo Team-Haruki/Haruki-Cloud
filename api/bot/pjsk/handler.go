@@ -19,17 +19,16 @@ import (
 	botDB "haruki-cloud/database/bot"
 	"haruki-cloud/database/bot/commandmanifest"
 	botuser "haruki-cloud/database/bot/user"
-	"haruki-cloud/internal/cluster"
+	"haruki-cloud/internal/commandregistry"
 	"haruki-cloud/internal/core/crypto"
 	"haruki-cloud/internal/core/secevent"
 	"haruki-cloud/internal/core/trustsign"
-	commandregistry "haruki-cloud/internal/handler"
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/middleware/secure"
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/accountdata"
-	commandhandler "haruki-cloud/internal/pjsk/handler"
+	pjskhandler "haruki-cloud/internal/pjsk/handler"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/utils/logger"
@@ -81,6 +80,23 @@ type BotRouteOptions struct {
 	SessionPolicy api.SessionPolicy
 	// Security receives replay and revocation events.
 	Security secevent.Reporter
+
+	// RequestNonceWindow and AllowRequestsWithoutNonce are
+	// harukibot_db.request_nonce_window / allow_requests_without_nonce: the
+	// replay guard's timestamp skew (<= 0 selects the default) and whether
+	// requests without a nonce pass.
+	RequestNonceWindow        time.Duration
+	AllowRequestsWithoutNonce bool
+	// ResponseElectionWindow and ResponseElectionRoster are
+	// harukibot_db.response_election_window / response_election_roster
+	// (window 0 selects the default, < 0 disables the election).
+	ResponseElectionWindow time.Duration
+	ResponseElectionRoster bool
+	// LatestHarukiClientVersion (backend.latest_haruki_client_version) and
+	// Profile are echoed in the command manifest. Outside the production
+	// profile a recovered panic is also logged with its goroutine stack.
+	LatestHarukiClientVersion string
+	Profile                   harukiConfig.Profile
 }
 
 // RegisterPJSKBotRoutes registers per-feature bot endpoints under
@@ -131,28 +147,35 @@ func RegisterPJSKBotRoutesWithOptions(initCtx context.Context, app *fiber.App, r
 		initCtx = context.Background()
 	}
 
-	commandhandler.EnsureCommandHandlersRegistered()
-	seedBotCommandManifests(initCtx, botDBClient)
-	bot := app.Group(botRouteBase+"/:botId", commandTraceMiddleware)
+	// Build the command table now, so a handler without an executor fails
+	// startup instead of the first request.
+	_ = pjskhandler.Commands()
+	readOnly := renderApp.Config.ReadOnly
+	seedBotCommandManifests(initCtx, botDBClient, readOnly)
+	logPanicStack := !opts.Profile.IsProduction()
+	bot := app.Group(botRouteBase+"/:botId", newCommandTraceMiddleware(logPanicStack))
 	ownerGuard := botOwnerGuardMiddleware(renderApp, botDBClient)
 
 	preview3DEnabled := renderApp.Config.Preview3D.Enabled
-	manifestChain := append(ownerGuard, buildManifestHandler(botDBClient, preview3DEnabled, opts.ManifestSigner))
+	manifestChain := append(ownerGuard, buildManifestHandler(botDBClient, manifestSettings{
+		Preview3DEnabled:          preview3DEnabled,
+		LatestHarukiClientVersion: opts.LatestHarukiClientVersion,
+		Profile:                   string(opts.Profile),
+	}, opts.ManifestSigner))
 	bot.Get("/command/manifests", headerSessionMiddleware(redisClient, opts.SessionPolicy, opts.Security), manifestChain...)
 
 	guard := NewRequestGuard(redisClient)
-	replay := newReplayGuard(
-		redisClient,
-		harukiConfig.Cfg.HarukiBotDB.RequestNonceWindow,
-		!harukiConfig.Cfg.HarukiBotDB.AllowRequestsWithoutNonce,
-		opts.Security,
-	)
-	election, commandElection := newBotCommandElection(initCtx, redisClient, guard)
-	telemetry := botauth.NewCommandTelemetryDispatcher(botDBClient)
+	replay := newBotReplayGuard(redisClient, opts)
+	election, commandElection := newBotCommandElection(initCtx, redisClient, guard, opts.ResponseElectionWindow, opts.ResponseElectionRoster, logPanicStack)
+	// A read-only node writes no command telemetry: a nil dispatcher drops it.
+	var telemetry *botauth.CommandTelemetryDispatcher
+	if !readOnly {
+		telemetry = botauth.NewCommandTelemetryDispatcher(botDBClient)
+	}
 
 	pjsk := bot.Group("/pjsk")
 	if opts.NoiseKeys != nil {
-		pjsk.Use(secure.New(secure.Config{KeyRing: opts.NoiseKeys}))
+		pjsk.Use(secure.New(secure.Config{KeyRing: opts.NoiseKeys, LogPanicStack: logPanicStack}))
 	}
 	// Session and owner checks run after Noise so the token is read from the
 	// decrypted body and rejections are encrypted on the way out.
@@ -160,7 +183,7 @@ func RegisterPJSKBotRoutesWithOptions(initCtx context.Context, app *fiber.App, r
 	for _, guard := range ownerGuard {
 		pjsk.Use(guard)
 	}
-	registerBirthdayMonitorRoutes(pjsk, app, renderApp, guard)
+	registerBirthdayMonitorRoutes(pjsk, app, renderApp, guard, replay)
 	if !registerBotCommandRoutes(pjsk, renderApp, commandElection, telemetry, replay, preview3DEnabled) {
 		// Keep the retired endpoint alive so older manifests can continue posting
 		// /msb until they refresh to the canonical mysekai/talk-list path.
@@ -169,8 +192,8 @@ func RegisterPJSKBotRoutesWithOptions(initCtx context.Context, app *fiber.App, r
 	return &BotRouteDispatchers{guard: guard, election: election, telemetry: telemetry}
 }
 
-func seedBotCommandManifests(ctx context.Context, client *botDB.Client) {
-	if client == nil || cluster.IsReadOnly() {
+func seedBotCommandManifests(ctx context.Context, client *botDB.Client, readOnly bool) {
+	if client == nil || readOnly {
 		return
 	}
 	startedAt := time.Now()
@@ -202,20 +225,26 @@ func botOwnerGuardMiddleware(renderApp *renderapp.App, botDBClient *botDB.Client
 	return []any{verifyBotOwnerNotBanned(botDBClient, renderApp.BanChecker)}
 }
 
-func newBotCommandElection(initCtx context.Context, redisClient *redis.Client, guard *RequestGuard) (*ResponseElectionCoordinator, commandResponseElection) {
+// newBotReplayGuard builds the request replay guard from the route options.
+func newBotReplayGuard(redisClient *redis.Client, opts BotRouteOptions) *replayGuard {
+	return newReplayGuard(redisClient, opts.RequestNonceWindow, !opts.AllowRequestsWithoutNonce, opts.Security)
+}
+
+func newBotCommandElection(initCtx context.Context, redisClient *redis.Client, guard *RequestGuard, window time.Duration, roster, logPanicStack bool) (*ResponseElectionCoordinator, commandResponseElection) {
 	election := NewResponseElectionCoordinator(
 		logger.DetachedContext(initCtx),
 		redisClient,
-		harukiConfig.Cfg.HarukiBotDB.ResponseElectionWindow,
+		window,
+		logPanicStack,
 	)
-	if harukiConfig.Cfg.HarukiBotDB.ResponseElectionRoster {
+	if roster {
 		election = election.WithRoster(newResponseElectionRoster(redisClient))
 	}
 	if election != nil {
 		return election, election
 	}
 	if guard != nil {
-		return nil, &requestGuardResponseElection{guard: guard}
+		return nil, &requestGuardResponseElection{guard: guard, logPanicStack: logPanicStack}
 	}
 	return nil, nil
 }
@@ -229,7 +258,7 @@ func registerBotCommandRoutes(
 	preview3DEnabled bool,
 ) bool {
 	hasMysekaiBlueprintRoute := false
-	for _, route := range commandregistry.ListBotRoutes() {
+	for _, route := range pjskhandler.Commands().ListBotRoutes() {
 		if !botRouteEnabled(route.Path, preview3DEnabled) {
 			continue
 		}
@@ -288,10 +317,7 @@ func makeBotHandler(renderApp *renderapp.App, election commandResponseElection, 
 		}
 		requestCtx := c.Context()
 		if !replay.allow(requestCtx, c.Params("botId"), req) {
-			// A stale or replayed request is dropped exactly like a dedup drop:
-			// empty OK, indistinguishable to the sender.
-			setCommandTraceOutcome(c, "replayed", nil)
-			return botResponse(c, fiber.StatusOK, api.ResponseOK, make(onebot11.Message, 0))
+			return writeReplayedBotDrop(c)
 		}
 		botID := strings.Clone(strings.TrimSpace(c.Params("botId")))
 		decision := runBotResponseElection(requestCtx, renderApp, election, expectedPath, traceCommand, allowCompatReroute, req, botID)
@@ -304,6 +330,14 @@ func makeBotHandler(renderApp *renderapp.App, election commandResponseElection, 
 		enqueueBotCommandTelemetry(c, telemetry, req, botID, metadata)
 		return writeEncodedBotResponse(c, decision.result.responseFor(req))
 	}
+}
+
+// writeReplayedBotDrop answers a request the replay guard refused. A stale or
+// replayed request is dropped exactly like a dedup drop: empty OK,
+// indistinguishable to the sender. Every /pjsk POST route uses it.
+func writeReplayedBotDrop(c fiber.Ctx) error {
+	setCommandTraceOutcome(c, "replayed", nil)
+	return botResponse(c, fiber.StatusOK, api.ResponseOK, make(onebot11.Message, 0))
 }
 
 // responseFor is the reply for req: the echo variant only when its client
@@ -465,7 +499,7 @@ func executeSharedBotCommand(
 	metadata.Region = resolved.Region
 	applyBotRequestRegion(resolved, req)
 
-	responseData, err := commandhandler.ExecuteCommandRequest(ctx, resolved, renderApp)
+	responseData, err := pjskhandler.ExecuteCommandRequest(ctx, resolved, renderApp)
 	metadata.Region = resolved.Region
 	forceExecutor := commandResponseDependsOnExecutor(resolved)
 	if err != nil {
@@ -510,7 +544,7 @@ func resolveBotCommandWithCompat(
 	allowCompatReroute bool,
 	req BotCommandRequest,
 	executorBotID string,
-) (*commandhandler.CommandRequest, error) {
+) (*pjskhandler.CommandRequest, error) {
 	resolved, err := resolveBotCommand(ctx, req.Message, expectedPath, req, executorBotID)
 	if err == nil || !allowCompatReroute {
 		return resolved, err
@@ -527,25 +561,25 @@ func resolveBotCommandWithCompat(
 	return resolveBotCommand(ctx, req.Message, validationErr.actualPath, req, executorBotID)
 }
 
-func applyBotRequestRegion(resolved *commandhandler.CommandRequest, req BotCommandRequest) {
+func applyBotRequestRegion(resolved *pjskhandler.CommandRequest, req BotCommandRequest) {
 	if region, ok := explicitRegionFromBotRequest(req); ok {
 		resolved.Region = region
 		resolved.RegionExplicit = true
 		syncExplicitRegionToProfileParams(resolved, region)
 		return
 	}
-	server := strings.TrimSpace(req.Server)
-	if server == "" || resolved.RegionExplicit {
+	if strings.TrimSpace(req.Server) == "" || resolved.RegionExplicit {
 		return
 	}
-	normalized := renderregion.Normalize(server)
-	if normalized.IsZero() {
-		resolved.Region = server
+	// parseBotRequest already refused a server that is not a game region;
+	// a value that still fails to parse is ignored, never passed on.
+	parsed, err := renderregion.Parse(req.Server)
+	if err != nil {
 		return
 	}
-	resolved.Region = normalized.String()
+	resolved.Region = parsed.String()
 	resolved.RegionExplicit = true
-	syncExplicitRegionToProfileParams(resolved, normalized.String())
+	syncExplicitRegionToProfileParams(resolved, parsed.String())
 }
 
 func failedSharedBotCommand(
@@ -605,7 +639,7 @@ func commandErrorEnvelope(ctx context.Context, err error, expectedPath, matchedC
 		[]onebot11.Segment{onebot11.Text(commandErrorText(ctx, err, expectedPath, matchedCommand))})
 }
 
-func commandResponseDependsOnExecutor(resolved *commandhandler.CommandRequest) bool {
+func commandResponseDependsOnExecutor(resolved *pjskhandler.CommandRequest) bool {
 	if resolved == nil || !strings.EqualFold(strings.TrimSpace(resolved.Region), "cn") {
 		return false
 	}
@@ -637,7 +671,7 @@ func isExpectedCommandError(err error) bool {
 	return usererror.IsExpected(err)
 }
 
-func syncExplicitRegionToProfileParams(resolved *commandhandler.CommandRequest, region string) {
+func syncExplicitRegionToProfileParams(resolved *pjskhandler.CommandRequest, region string) {
 	if resolved == nil {
 		return
 	}
@@ -679,7 +713,7 @@ func syncExplicitRegionToProfileParams(resolved *commandhandler.CommandRequest, 
 	}
 }
 
-func syncExplicitRegionToProfileBindingParams(resolved *commandhandler.CommandRequest, normalized renderregion.Value) {
+func syncExplicitRegionToProfileBindingParams(resolved *pjskhandler.CommandRequest, normalized renderregion.Value) {
 	params, err := accountdata.DecodeProfileBindingParams(resolved.Params)
 	if err != nil {
 		return
@@ -694,7 +728,7 @@ func syncExplicitRegionToProfileBindingParams(resolved *commandhandler.CommandRe
 	}
 }
 
-func syncExplicitRegionToProfileSettingsParams(resolved *commandhandler.CommandRequest, normalized renderregion.Value) {
+func syncExplicitRegionToProfileSettingsParams(resolved *pjskhandler.CommandRequest, normalized renderregion.Value) {
 	params, err := accountdata.DecodeProfileSettingsParams(resolved.Params)
 	if err != nil {
 		return
@@ -725,12 +759,30 @@ func parseBotRequest(c fiber.Ctx) (BotCommandRequest, error) {
 		return BotCommandRequest{}, err
 	}
 	finishDecode()
+	if err := validateBotRequestServer(req.Server); err != nil {
+		return BotCommandRequest{}, err
+	}
 	finishMessage := commandtrace.MeasureOperation(c.Context(), "request.message_parse")
 	req.Message = onebot11.ParseMessage(req.Message)
 	finishMessage()
 	finishDetach := commandtrace.MeasureOperation(c.Context(), "request.detach")
 	defer finishDetach()
 	return detachBotCommandRequest(req), nil
+}
+
+// validateBotRequestServer refuses a server field that is set but is not a
+// game region. The field picks the region of the command, which ends up as a
+// path segment of upstream URLs, so it is checked against the whitelist at
+// the request boundary. The field itself is left as sent: it is part of the
+// request the dedup and replay keys are computed from.
+func validateBotRequestServer(server string) error {
+	if strings.TrimSpace(server) == "" {
+		return nil
+	}
+	if _, err := renderregion.Parse(server); err != nil {
+		return err
+	}
+	return nil
 }
 
 func detachBotCommandRequest(req BotCommandRequest) BotCommandRequest {
@@ -783,24 +835,15 @@ func explicitRegionFromBotRequest(req BotCommandRequest) (string, bool) {
 	return "", false
 }
 
+// explicitRegionFromCommandText reports the region a "/<region>" prefix
+// names. It uses the same parser as the command handlers, so a prefix that
+// sets the region here is one the handler strips from the trigger.
 func explicitRegionFromCommandText(text string) (string, bool) {
-	text = strings.ToLower(strings.TrimSpace(text))
-	if text == "" {
+	region, _, ok := renderregion.CutCommandPrefix(text)
+	if !ok {
 		return "", false
 	}
-	for _, region := range []renderregion.Value{
-		renderregion.JP,
-		renderregion.CN,
-		renderregion.TW,
-		renderregion.KR,
-		renderregion.EN,
-	} {
-		prefix := "/" + region.String()
-		if strings.HasPrefix(text, prefix) {
-			return region.String(), true
-		}
-	}
-	return "", false
+	return region.String(), true
 }
 
 func extractBotCommandText(message onebot11.Message) string {
@@ -866,9 +909,9 @@ func botPathFamily(path string) string {
 	return path
 }
 
-func resolveBotCommand(requestCtx context.Context, message onebot11.Message, expectedPath string, req BotCommandRequest, botID string) (*commandhandler.CommandRequest, error) {
+func resolveBotCommand(requestCtx context.Context, message onebot11.Message, expectedPath string, req BotCommandRequest, botID string) (*pjskhandler.CommandRequest, error) {
 	messageType := botCommandMessageType(req.PlatformGroupID)
-	event := commandhandler.Event{
+	event := pjskhandler.Event{
 		Platform:    req.Platform,
 		MessageType: messageType,
 		Message:     message,
@@ -877,7 +920,7 @@ func resolveBotCommand(requestCtx context.Context, message onebot11.Message, exp
 	}
 
 	finishContext := commandtrace.MeasureOperation(requestCtx, "command.context_build")
-	ctx, err := commandhandler.BuildContext(requestCtx, event)
+	ctx, err := pjskhandler.BuildContext(requestCtx, event)
 	finishContext()
 	if err != nil {
 		return nil, fmt.Errorf("build command context: %w", err)
@@ -903,7 +946,7 @@ func resolveBotCommand(requestCtx context.Context, message onebot11.Message, exp
 	ctx.TriggerCmd = triggerCmd
 	ctx.ArgText = args
 	ctx.MessageType = messageType
-	executable, ok := matched.Handler.(commandhandler.CommandHandler)
+	executable, ok := matched.Handler.(pjskhandler.CommandHandler)
 	if !ok {
 		return nil, fmt.Errorf("registered handler %T does not implement the PJSK command interface", matched.Handler)
 	}
@@ -923,16 +966,16 @@ func resolveBotCommand(requestCtx context.Context, message onebot11.Message, exp
 	return resolved, nil
 }
 
-func botCommandMessageType(groupID string) commandhandler.MessageType {
+func botCommandMessageType(groupID string) pjskhandler.MessageType {
 	if groupID != "" {
-		return commandhandler.MessageTypeGroup
+		return pjskhandler.MessageTypeGroup
 	}
-	return commandhandler.MessageTypePrivate
+	return pjskhandler.MessageTypePrivate
 }
 
 func selectBotCommandMatch(requestCtx context.Context, message, expectedPath, matchedCommand string) (commandregistry.MatchedHandler, string, error) {
-	actual := commandregistry.MatchCommandHandler(message)
-	matched, ok := commandregistry.LookupCommandHandler(matchedCommand)
+	actual := pjskhandler.Commands().Match(message)
+	matched, ok := pjskhandler.Commands().Lookup(matchedCommand)
 	if shouldPreferMoreSpecificMessageMatch(message, matched, ok, actual) {
 		logger.WarnContext(requestCtx, "bot command matched route corrected", "corrected_command", actual.Command)
 		return actual, actual.Handler.GetPath(), nil
@@ -967,7 +1010,7 @@ func resolveBotCommandArgs(message string, matched commandregistry.MatchedHandle
 	if ok {
 		return args, matched.Command, nil
 	}
-	actual := commandregistry.MatchCommandHandler(message)
+	actual := pjskhandler.Commands().Match(message)
 	if actual.Handler == nil || actual.Handler.IsDisabled() || actual.Handler.GetPath() != matched.Handler.GetPath() {
 		return "", "", &botValidationError{msg: fmt.Sprintf("message does not match matched_command: %s", matchedCommand)}
 	}
@@ -1014,7 +1057,7 @@ func shouldPreferMoreSpecificMessageMatch(message string, matched commandregistr
 // the data field: the JSON bytes of ManifestResponse are the payload, signed
 // under DomainManifest. Clients verify the signature over the raw payload bytes
 // before decoding them.
-func buildManifestHandler(botDBClient *botDB.Client, preview3DEnabled bool, signer *trustsign.Signer) fiber.Handler {
+func buildManifestHandler(botDBClient *botDB.Client, settings manifestSettings, signer *trustsign.Signer) fiber.Handler {
 	cache := &manifestCache{}
 	return func(c fiber.Ctx) error {
 		if botDBClient == nil {
@@ -1022,7 +1065,7 @@ func buildManifestHandler(botDBClient *botDB.Client, preview3DEnabled bool, sign
 				"command manifest unavailable", nil)
 		}
 		entry, failure := cache.get(time.Now(), func() ([]byte, string) {
-			return buildManifestPayload(c.Context(), botDBClient, preview3DEnabled)
+			return buildManifestPayload(c.Context(), botDBClient, settings)
 		}, func(payload []byte) ([]byte, string) {
 			return encodeManifestResponse(payload, signer)
 		})
@@ -1092,7 +1135,14 @@ func (m *manifestCache) get(now time.Time, build func() ([]byte, string), encode
 
 // buildManifestPayload returns the manifest's JSON payload, or a failure
 // message for the 500 response.
-func buildManifestPayload(ctx context.Context, botDBClient *botDB.Client, preview3DEnabled bool) ([]byte, string) {
+// manifestSettings are the route options the command manifest reflects.
+type manifestSettings struct {
+	Preview3DEnabled          bool
+	LatestHarukiClientVersion string
+	Profile                   string
+}
+
+func buildManifestPayload(ctx context.Context, botDBClient *botDB.Client, settings manifestSettings) ([]byte, string) {
 	rows, err := botDBClient.CommandManifest.Query().
 		Order(commandmanifest.ByCommandPriority(sql.OrderDesc())).
 		All(ctx)
@@ -1103,7 +1153,7 @@ func buildManifestPayload(ctx context.Context, botDBClient *botDB.Client, previe
 	clientPolicyScopes := commandManifestClientPolicyScopes()
 	entries := make([]ManifestEntry, 0, len(rows))
 	for _, r := range rows {
-		if !botRouteEnabled(r.CommandPath, preview3DEnabled) {
+		if !botRouteEnabled(r.CommandPath, settings.Preview3DEnabled) {
 			continue
 		}
 		entries = append(entries, ManifestEntry{
@@ -1119,8 +1169,8 @@ func buildManifestPayload(ctx context.Context, botDBClient *botDB.Client, previe
 	manifest := ManifestResponse{
 		Entries:                   entries,
 		CurrentHarukiCloudVersion: version.Get(),
-		LatestHarukiClientVersion: harukiConfig.Cfg.Backend.LatestHarukiClientVersion,
-		Profile:                   string(harukiConfig.Cfg.Profile),
+		LatestHarukiClientVersion: settings.LatestHarukiClientVersion,
+		Profile:                   settings.Profile,
 	}
 	payload, err := json.Marshal(manifest)
 	if err != nil {

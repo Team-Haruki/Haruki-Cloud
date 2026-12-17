@@ -26,6 +26,7 @@ import (
 	sekaiDB "haruki-cloud/database/sekai"
 	usersDB "haruki-cloud/database/users"
 	"haruki-cloud/internal/pjsk/accountdata"
+	"haruki-cloud/internal/realtime"
 	harukiLogger "haruki-cloud/utils/logger"
 
 	"github.com/alicebob/miniredis/v2"
@@ -142,17 +143,17 @@ func TestCensorInitializationSuccessDisabledAndOpenFailure(t *testing.T) {
 	harukiConfig.Cfg = harukiConfig.Config{}
 	var output bytes.Buffer
 	mainLogger := startupTestLogger(&output)
-	if got := initCensorIfEnabled(nil, mainLogger, nil); got != nil {
+	if got := initCensorIfEnabled(nil, mainLogger); got != nil {
 		t.Fatal("empty censor configuration should be disabled")
 	}
 	harukiConfig.Cfg.Censor.CensorDBType = "missing-driver"
 	harukiConfig.Cfg.Censor.CensorDBURL = "dsn"
-	if got := initCensorIfEnabled(nil, mainLogger, nil); got != nil {
+	if got := initCensorIfEnabled(nil, mainLogger); got != nil {
 		t.Fatal("invalid censor driver should fail without a service")
 	}
 	harukiConfig.Cfg.Censor.CensorDBType = "sqlite3"
 	harukiConfig.Cfg.Censor.CensorDBURL = serverCoverageSQLiteDSN(t, "censor")
-	service := initCensorIfEnabled(nil, mainLogger, nil)
+	service := initCensorIfEnabled(nil, mainLogger)
 	if service == nil {
 		t.Fatalf("configured censor service was not initialized: %s", output.String())
 	}
@@ -198,31 +199,69 @@ func TestConfigureSekaiRuntimeAndRenderInitialization(t *testing.T) {
 	harukiConfig.Cfg.PJSKRender.Enabled = true
 	harukiConfig.Cfg.PJSKRender.MusicMeta.RefreshInterval = time.Hour
 	harukiConfig.Cfg.PJSKRender.MusicMeta.OutputDir = t.TempDir()
+	// Keep the runtime off the network: the built-in music meta and SK
+	// forecast hosts are public third-party sites.
+	upstream := hermeticUpstreamURL(t)
+	harukiConfig.Cfg.PJSKRender.MusicMeta.BaseURL = upstream
+	harukiConfig.Cfg.PJSKRender.SKForecast = harukiConfig.SKForecastConfig{
+		ThirtyThreeKitURL:  upstream + "/predict.json",
+		MoesekaiBaseURL:    upstream,
+		SnowyLegacyBaseURL: upstream,
+		SekaRunBaseURL:     upstream,
+	}
+	harukiConfig.Cfg.PJSKRender.MySekaiFixtureFriendcodes.Disabled = true
 	harukiConfig.Cfg.PJSKRender.AssetDirs.Primary = t.TempDir()
 	// The public asset host set is mandatory (addendum B6).
 	harukiConfig.Cfg.PJSKRender.AssetDirs.AssetsBaseURL = "https://assets.example"
 	harukiConfig.Cfg.Sekai.DBType = "sqlite3"
 	harukiConfig.Cfg.Sekai.DBURL = sekaiDSN
-	runtime := initPJSKRenderIfEnabled(ctx, mainLogger, sekaiClient, pjskClient)
-	if runtime == nil {
-		t.Fatal("enabled render runtime was not initialized")
-	}
-	defer runtime.Close()
-
-	configureSekaiRuntime(mainLogger, nil, pjskClient, usersClient, nil, nil)
-	configureSekaiRuntime(mainLogger, runtime, nil, usersClient, nil, nil)
-
 	harukiConfig.Cfg.Censor.CensorDBType = "sqlite3"
 	harukiConfig.Cfg.Censor.CensorDBURL = serverCoverageSQLiteDSN(t, "render-censor")
-	censorService := initCensorIfEnabled(ctx, mainLogger, runtime)
+	censorService := initCensorIfEnabled(ctx, mainLogger)
 	if censorService == nil {
 		t.Fatal("render censor service was not initialized")
 	}
 	defer censorService.Close()
 	banChecker := accountdata.NewBanService(usersClient)
-	configureSekaiRuntime(mainLogger, runtime, pjskClient, usersClient, banChecker, censorService)
-	if runtime.Bindings == nil || runtime.Aliases == nil || runtime.PrivateDataCache == nil || runtime.BuiltSnapshotCache == nil || runtime.BanChecker != banChecker {
+	streams := realtime.NewService(nil, harukiConfig.EventsConfig{}, realtime.Options{Logger: startupTestLogger(io.Discard)})
+
+	harukiConfig.Cfg.Profile = harukiConfig.ProfileTemp
+	runtime := initPJSKRenderIfEnabled(ctx, mainLogger, sekaiClient, pjskClient, renderRuntimeServices{
+		users:        usersClient,
+		banChecker:   banChecker,
+		censor:       censorService,
+		eventStreams: streams,
+	})
+	if runtime == nil {
+		t.Fatal("enabled render runtime was not initialized")
+	}
+	defer runtime.Close()
+	if runtime.Bindings == nil || runtime.Aliases == nil || runtime.PrivateDataCache == nil || runtime.BuiltSnapshotCache == nil ||
+		runtime.MySekaiPayloads == nil || runtime.Snapshots == nil || runtime.BanChecker != banChecker {
 		t.Fatal("Sekai runtime services were not fully configured")
+	}
+	if runtime.Censor != censorService || runtime.EventStreams != streams {
+		t.Fatal("censor service and event streams must reach the runtime through renderapp.New")
+	}
+	if !runtime.Config.TempProfile {
+		t.Fatal("profile temp must reach the handlers as App.Config.TempProfile")
+	}
+	harukiConfig.Cfg.Profile = harukiConfig.ProfileDev
+
+	// Without the users database there is no binding service, but the alias
+	// service still exists; without the PJSK database there is neither.
+	withoutUsers := initPJSKRenderIfEnabled(ctx, mainLogger, sekaiClient, pjskClient, renderRuntimeServices{banChecker: banChecker})
+	defer withoutUsers.Close()
+	if withoutUsers.Bindings != nil || withoutUsers.BanChecker != nil || withoutUsers.Aliases == nil || withoutUsers.MySekaiPayloads != nil {
+		t.Fatal("runtime without the users database should only carry the alias service")
+	}
+	if withoutUsers.Config.TempProfile {
+		t.Fatal("a non-temp profile must not select the temporary binding notice")
+	}
+	withoutPJSK := initPJSKRenderIfEnabled(ctx, mainLogger, sekaiClient, nil, renderRuntimeServices{users: usersClient})
+	defer withoutPJSK.Close()
+	if withoutPJSK.Bindings != nil || withoutPJSK.Aliases != nil {
+		t.Fatal("runtime without the PJSK database should carry no account or alias services")
 	}
 }
 
@@ -349,26 +388,52 @@ func TestSekaiRemoteSyncInitialAndBackgroundBranches(t *testing.T) {
 	base()
 	harukiConfig.Cfg.Sekai.RemoteSync.Initial = true
 	harukiConfig.Cfg.Sekai.RemoteSync.Interval = -1
-	startSekaiDBRemoteSync(nil, mainLogger)
+	if loop := initSekaiDBRemoteSync(nil, mainLogger); loop != nil {
+		t.Fatalf("negative interval must not return a background loop: %+v", loop)
+	}
 
 	if _, err := os.Stat(falsePath); err == nil {
 		base()
 		harukiConfig.Cfg.Sekai.RemoteSync.Initial = true
 		harukiConfig.Cfg.Sekai.RemoteSync.Interval = -1
 		harukiConfig.Cfg.Sekai.RemoteSync.PgDumpPath = falsePath
-		startSekaiDBRemoteSync(context.Background(), mainLogger)
+		initSekaiDBRemoteSync(context.Background(), mainLogger)
 	}
 
 	base()
 	harukiConfig.Cfg.Sekai.RemoteSync.Interval = 5 * time.Millisecond
 	backgroundCtx, cancel := context.WithCancel(context.Background())
-	startSekaiDBRemoteSync(backgroundCtx, mainLogger)
-	time.Sleep(25 * time.Millisecond)
+	loop := initSekaiDBRemoteSync(backgroundCtx, mainLogger)
+	if loop == nil {
+		t.Fatal("positive interval must return a background loop")
+	}
+	synced := make(chan struct{}, 16)
+	loop.start(backgroundCtx, func(context.Context) {
+		select {
+		case synced <- struct{}{}:
+		default:
+		}
+	})
+	select {
+	case <-synced:
+	case <-time.After(3 * time.Second):
+		t.Fatal("background sync success did not run the masterdata reset hook")
+	}
 	cancel()
 	time.Sleep(10 * time.Millisecond)
 	if !strings.Contains(output.String(), "remote sync") {
 		t.Fatalf("missing remote sync logs: %s", output.String())
 	}
+	(*sekaiDBRemoteSync)(nil).start(backgroundCtx, nil)
+}
+
+// hermeticUpstreamURL serves 404 for every path, so code that would reach a
+// public third-party default fails fast and locally instead.
+func hermeticUpstreamURL(t *testing.T) string {
+	t.Helper()
+	server := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(server.Close)
+	return server.URL
 }
 
 func TestRunMinimalServerLifecycle(t *testing.T) {
@@ -402,6 +467,9 @@ func TestRunMinimalServerLifecycle(t *testing.T) {
 		t.Fatalf("create static directory: %v", err)
 	}
 	keyHex := hex.EncodeToString(bytes.Repeat([]byte{0x2a}, 32))
+	// The render runtime is disabled here; the network sources still point
+	// at a local endpoint so the test stays hermetic if that ever changes.
+	upstream := hermeticUpstreamURL(t)
 	configPath := filepath.Join(dir, "run.yaml")
 	configBody := fmt.Sprintf(`profile: dev
 backend:
@@ -418,6 +486,15 @@ pjsk_render:
   enabled: false
   image_cache:
     dir: %q
+  music_meta:
+    base_url: %q
+  sk_forecast:
+    thirty_three_kit_url: %q
+    moesekai_base_url: %q
+    snowy_legacy_base_url: %q
+    sekarun_base_url: %q
+  mysekai_fixture_friendcodes:
+    disabled: true
 redis:
   host: %q
   port: %d
@@ -432,7 +509,7 @@ haruki_bot:
 users_db:
   db_type: sqlite3
   db_url: %q
-`, serverPort, staticDir, host, redisPort, serverCoverageSQLiteDSN(t, "run-bot"), keyHex, keyHex, serverCoverageSQLiteDSN(t, "run-users"))
+`, serverPort, staticDir, upstream, upstream+"/predict.json", upstream, upstream, upstream, host, redisPort, serverCoverageSQLiteDSN(t, "run-bot"), keyHex, keyHex, serverCoverageSQLiteDSN(t, "run-users"))
 	if err := os.WriteFile(configPath, []byte(configBody), 0o600); err != nil {
 		t.Fatalf("write Run config: %v", err)
 	}
@@ -464,9 +541,12 @@ users_db:
 		time.Sleep(20 * time.Millisecond)
 	}
 	cancel()
+	// Shutdown drains the HTTP server (bounded by httpShutdownTimeout) and
+	// flushes the log writers (logFlushTimeout); the wait covers both with
+	// headroom for a loaded -race run.
 	select {
 	case <-done:
-	case <-time.After(15 * time.Second):
+	case <-time.After(httpShutdownTimeout + logFlushTimeout + 10*time.Second):
 		t.Fatal("Run did not stop after context cancellation")
 	}
 	harukiLogger.SetGlobalFileWriter(io.Discard)

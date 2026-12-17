@@ -131,7 +131,7 @@ func TestRemoteUserdataConcurrentUpload(t *testing.T) {
 	for range 16 {
 		ctx := &userdataWaitContext{Context: t.Context(), waiting: make(chan struct{})}
 		go func() {
-			entry, err := remote.cachedUserdata(ctx, state, key, data)
+			entry, err := remote.cachedUserdata(ctx, &remoteExecution{state: state}, key, data)
 			if err == nil && entry.hash != "shared" {
 				err = errors.New("incorrect shared handle")
 			}
@@ -180,11 +180,17 @@ func TestRemoteUserdataCanceledLeaderRetriesForSurvivor(t *testing.T) {
 	leader, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	leaderDone := make(chan error, 1)
-	go func() { _, err := remote.cachedUserdata(leader, state, key, data); leaderDone <- err }()
+	go func() {
+		_, err := remote.cachedUserdata(leader, &remoteExecution{state: state}, key, data)
+		leaderDone <- err
+	}()
 	waitUserdataSignal(t, started)
 	waiter := &userdataWaitContext{Context: t.Context(), waiting: make(chan struct{})}
 	waiterDone := make(chan error, 1)
-	go func() { _, err := remote.cachedUserdata(waiter, state, key, data); waiterDone <- err }()
+	go func() {
+		_, err := remote.cachedUserdata(waiter, &remoteExecution{state: state}, key, data)
+		waiterDone <- err
+	}()
 	waitUserdataSignal(t, waiter.waiting)
 	cancel()
 	select {
@@ -250,10 +256,10 @@ func TestRemoteUserdataUploadFailureIsNotCached(t *testing.T) {
 	state := testRemoteTargetState(t, remote)
 	data := []byte("payload")
 	key := remoteUserdataDigest(t.Context(), data)
-	if _, err := remote.cachedUserdata(t.Context(), state, key, data); err == nil {
+	if _, err := remote.cachedUserdata(t.Context(), &remoteExecution{state: state}, key, data); err == nil {
 		t.Fatal("expected upload error")
 	}
-	entry, err := remote.cachedUserdata(t.Context(), state, key, data)
+	entry, err := remote.cachedUserdata(t.Context(), &remoteExecution{state: state}, key, data)
 	if err != nil || entry.hash != "retry" || calls.Load() != 2 {
 		t.Fatalf("retry=%v calls=%d", err, calls.Load())
 	}

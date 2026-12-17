@@ -22,7 +22,6 @@ import (
 	"haruki-cloud/database/pjsk/userdefaultbinding"
 	"haruki-cloud/database/pjsk/userpreference"
 	"haruki-cloud/ent/pjsk/schema"
-	"haruki-cloud/internal/pjsk/drawing"
 	"sync"
 	"time"
 
@@ -1446,7 +1445,7 @@ type GameAccountMutation struct {
 	is_banned       *bool
 	bg_revision     *int64
 	addbg_revision  *int64
-	bg              **drawing.ProfileBgSettings
+	bg              **schema.ProfileBG
 	clearedFields   map[string]struct{}
 	bindings        map[int]struct{}
 	removedbindings map[int]struct{}
@@ -1725,12 +1724,12 @@ func (m *GameAccountMutation) ResetBgRevision() {
 }
 
 // SetBg sets the "bg" field.
-func (m *GameAccountMutation) SetBg(dbs *drawing.ProfileBgSettings) {
-	m.bg = &dbs
+func (m *GameAccountMutation) SetBg(sb *schema.ProfileBG) {
+	m.bg = &sb
 }
 
 // Bg returns the value of the "bg" field in the mutation.
-func (m *GameAccountMutation) Bg() (r *drawing.ProfileBgSettings, exists bool) {
+func (m *GameAccountMutation) Bg() (r *schema.ProfileBG, exists bool) {
 	v := m.bg
 	if v == nil {
 		return
@@ -1741,7 +1740,7 @@ func (m *GameAccountMutation) Bg() (r *drawing.ProfileBgSettings, exists bool) {
 // OldBg returns the old "bg" field's value of the GameAccount entity.
 // If the GameAccount object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *GameAccountMutation) OldBg(ctx context.Context) (v *drawing.ProfileBgSettings, err error) {
+func (m *GameAccountMutation) OldBg(ctx context.Context) (v *schema.ProfileBG, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldBg is only allowed on UpdateOne operations")
 	}
@@ -1952,7 +1951,7 @@ func (m *GameAccountMutation) SetField(name string, value ent.Value) error {
 		m.SetBgRevision(v)
 		return nil
 	case gameaccount.FieldBg:
-		v, ok := value.(*drawing.ProfileBgSettings)
+		v, ok := value.(*schema.ProfileBG)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}

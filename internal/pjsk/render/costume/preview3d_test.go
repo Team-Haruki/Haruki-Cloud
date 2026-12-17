@@ -20,9 +20,10 @@ import (
 
 	"haruki-cloud/internal/observability/commandtrace"
 
+	"haruki-cloud/internal/testutil"
+
 	"github.com/andybalholm/brotli"
 	"github.com/shamaton/msgpack/v3"
-	"haruki-cloud/internal/testutil"
 )
 
 type preview3DRoundTripFunc func(*http.Request) (*http.Response, error)
@@ -1045,56 +1046,6 @@ func TestPreview3DRegistryResolveComboDeduplicatesSameRolePresets(t *testing.T) 
 	}
 	if selection.RoleID != "5:idol" {
 		t.Fatalf("expected role 5:idol, got %s", selection.RoleID)
-	}
-}
-
-func TestPreview3DCaptureTemporaryComboUsesExistingCapture(t *testing.T) {
-	const png = "cached-combo"
-	captureCalled := false
-	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodHead && strings.HasPrefix(r.URL.Path, "/captures/tmp_pjsk3d_") {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/captures/tmp_pjsk3d_") {
-			w.Header().Set("content-type", "image/png")
-			fmt.Fprint(w, png)
-			return
-		}
-		switch r.URL.Path {
-		case "/runtime/runtime-role-catalog.msgpack.br":
-			_, _ = w.Write(registryFixtureBytes(t, r.URL.Path, `{"entries":[{"character3dId":20,"characterId":20,"unit":"school_refusal","bodyCostume3dId":33001,"headCostume3dId":33011,"hairCostume3dId":33021,"status":"available"}]}`))
-		case "/runtime/parts/part-registry-compact.msgpack.br":
-			_, _ = w.Write(registryFixtureBytes(t, r.URL.Path, `{"entries":[
-				{"costume3dId":33001,"partType":"body","characterId":20,"unit":"school_refusal","colorId":1,"costume3dGroupId":330,"status":"available"},
-				{"costume3dId":33011,"partType":"head","characterId":20,"unit":"school_refusal","colorId":1,"costume3dGroupId":330,"status":"available"},
-				{"costume3dId":33021,"partType":"hair","characterId":20,"unit":"school_refusal","colorId":1,"costume3dGroupId":330,"status":"available"}
-			]}`))
-		case "/runtime/parts/head-hair-compatibility-compact.msgpack.br":
-			_, _ = w.Write(registryFixtureBytes(t, r.URL.Path, `{"rules":[{"unit":"school_refusal","headCostume3dId":33011,"hairCostume3dId":33021,"state":"available"}]}`))
-		case "/capture":
-			captureCalled = true
-			http.Error(w, "cached combo should not capture", http.StatusInternalServerError)
-		default:
-			t.Fatalf("unexpected engine request: %s %s", r.Method, r.URL.Path)
-		}
-	}))
-	defer engine.Close()
-
-	service := NewPreview3DService(Preview3DConfig{Enabled: true, EngineBaseURL: engine.URL, CaptureCacheVersion: "test"})
-	data, err := service.CaptureTemporaryCombo(context.Background(), "jp", ComboQuery{
-		Character3DID:   20,
-		BodyCostume3DID: 33001,
-		HairCostume3DID: 33021,
-	})
-	if err != nil {
-		t.Fatalf("CaptureTemporaryCombo failed: %v", err)
-	}
-	if string(data) != png {
-		t.Fatalf("unexpected png data: %q", string(data))
-	}
-	if captureCalled {
-		t.Fatalf("cached combo should not call capture")
 	}
 }
 

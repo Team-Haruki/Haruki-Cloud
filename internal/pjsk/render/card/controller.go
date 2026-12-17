@@ -12,6 +12,7 @@ import (
 	"haruki-cloud/internal/pjsk/notfound"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/assets"
+	"haruki-cloud/internal/pjsk/render/common"
 	"haruki-cloud/internal/pjsk/render/event"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	regionsource "haruki-cloud/internal/pjsk/render/source"
@@ -27,7 +28,7 @@ func NewController(defaultSource DataSource, defaultEventSource event.DataSource
 		events:    regionsource.NewRegistry[event.DataSource](renderregion.JP),
 		drawing:   drawingClient,
 		assets:    assetHelper,
-		nicknames: cloneNicknames(defaultNicknames),
+		nicknames: newNicknameTable(defaultNicknames),
 	}
 	controller.RegisterSource(defaultSource)
 	controller.RegisterEventSource(defaultEventSource)
@@ -42,23 +43,50 @@ func (c *Controller) RegisterEventSource(source event.DataSource) {
 	c.events.RegisterSource(source)
 }
 
+// MergeNicknames adds items to the character nicknames card queries
+// understand. A nickname that already names another character is kept.
 func (c *Controller) MergeNicknames(items map[string]int) {
 	if c == nil || len(items) == 0 {
 		return
 	}
 	if c.nicknames == nil {
-		c.nicknames = cloneNicknames(defaultNicknames)
+		c.nicknames = newNicknameTable(defaultNicknames)
 	}
-	for nickname, characterID := range items {
-		key := normalizeNicknameQuery(nickname)
-		if key == "" || characterID <= 0 {
-			continue
-		}
-		if existing, ok := c.nicknames[key]; ok && existing != characterID {
-			continue
-		}
-		c.nicknames[key] = characterID
+	c.nicknames.merge(items)
+}
+
+// ReplaceApprovedNicknames sets the character nicknames to the defaults plus
+// items, so an alias deleted since the last call stops matching. The
+// controller and every clone WithContext made from it see the new set.
+func (c *Controller) ReplaceApprovedNicknames(items map[string]int) {
+	if c == nil {
+		return
 	}
+	if c.nicknames == nil {
+		c.nicknames = newNicknameTable(defaultNicknames)
+	}
+	c.nicknames.replace(items)
+}
+
+// ResolveCharacterNickname returns the character a nickname names in the
+// controller's current nickname set: the defaults plus the approved
+// character aliases.
+func (c *Controller) ResolveCharacterNickname(nickname string) (int, bool) {
+	key := normalizeNicknameQuery(nickname)
+	if key == "" {
+		return 0, false
+	}
+	characterID, ok := c.nicknameMap()[key]
+	return characterID, ok
+}
+
+// nicknameMap returns the current character nickname map; callers must not
+// modify it.
+func (c *Controller) nicknameMap() map[string]int {
+	if c == nil {
+		return defaultNicknames
+	}
+	return c.nicknames.load()
 }
 
 func (c *Controller) WithContext(ctx context.Context) *Controller {
@@ -69,22 +97,8 @@ func (c *Controller) WithContext(ctx context.Context) *Controller {
 	clone.ctx = ctx
 	clone.drawing = c.drawing.WithContext(ctx)
 	clone.assets = c.assets.WithContext(ctx)
-	clone.sources = regionsource.NewRegistry[DataSource](c.sources.ResolveRegion(renderregion.Unknown))
-	for _, source := range c.sources.OrderedSources() {
-		if contextual, ok := any(source).(contextualDataSource); ok {
-			clone.sources.RegisterSource(contextual.WithContext(ctx))
-			continue
-		}
-		clone.sources.RegisterSource(source)
-	}
-	clone.events = regionsource.NewRegistry[event.DataSource](c.events.ResolveRegion(renderregion.Unknown))
-	for _, source := range c.events.OrderedSources() {
-		if contextual, ok := any(source).(contextualEventSource); ok {
-			clone.events.RegisterSource(contextual.WithContext(ctx))
-			continue
-		}
-		clone.events.RegisterSource(source)
-	}
+	clone.sources = regionsource.BindContext(c.sources, ctx)
+	clone.events = regionsource.BindContext(c.events, ctx)
 	return &clone
 }
 
@@ -93,7 +107,7 @@ func (c *Controller) BuildCardDetailRequest(query Query) (*drawing.CardDetailReq
 	if err != nil {
 		return nil, err
 	}
-	searcher := NewSearchService(source, NewParser(c.nicknames)).WithAllowUnreleased(query.AllowUnreleased)
+	searcher := NewSearchService(source, NewParser(c.nicknameMap())).WithAllowUnreleased(query.AllowUnreleased)
 	card, err := searcher.Search(query.Query)
 	if err != nil {
 		return nil, fmt.Errorf("failed to search card: %w", err)
@@ -101,25 +115,8 @@ func (c *Controller) BuildCardDetailRequest(query Query) (*drawing.CardDetailReq
 	return builder.BuildCardDetailRequest(card, region)
 }
 
-func (c *Controller) RenderCardDetail(query Query) ([]byte, error) {
-	image, err := c.RenderCardDetailImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.ctx)
-}
-
 func (c *Controller) RenderCardDetailImage(query Query) (drawing.ImageResult, error) {
-	if c.drawing == nil {
-		return drawing.ImageResult{}, drawing.ErrNotConfigured
-	}
-	finishBuild := commandtrace.MeasureOperation(c.ctx, payloadBuildStage)
-	req, err := c.BuildCardDetailRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateCardDetailImage(req)
+	return common.RenderImage(c.ctx, c.drawing, c.BuildCardDetailRequest, query, c.drawing.GenerateCardDetailImage)
 }
 
 func (c *Controller) BuildCardListRequest(query ListRequest) (*drawing.CardListRequest, error) {
@@ -159,14 +156,6 @@ func buildResolvedCardListRequest(query ListRequest, region renderregion.Value, 
 		req.UserInfo = query.DetailedProfile
 	}
 	return req, nil
-}
-
-func (c *Controller) RenderCardList(query ListRequest) ([]byte, error) {
-	image, err := c.RenderCardListImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.ctx)
 }
 
 func (c *Controller) RenderCardListImage(query ListRequest) (drawing.ImageResult, error) {
@@ -266,7 +255,7 @@ func (c *Controller) resolveCardBoxCards(source DataSource, region renderregion.
 		}
 		return cards, nil
 	}
-	searcher := NewSearchService(source, NewParser(c.nicknames))
+	searcher := NewSearchService(source, NewParser(c.nicknameMap()))
 	cards, err := searcher.SearchList(queryText)
 	if err != nil {
 		return nil, fmt.Errorf("failed to search card box: %w", err)
@@ -274,25 +263,8 @@ func (c *Controller) resolveCardBoxCards(source DataSource, region renderregion.
 	return cards, nil
 }
 
-func (c *Controller) RenderCardBox(queries []Query) ([]byte, error) {
-	image, err := c.RenderCardBoxImage(queries)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.ctx)
-}
-
 func (c *Controller) RenderCardBoxImage(queries []Query) (drawing.ImageResult, error) {
-	if c.drawing == nil {
-		return drawing.ImageResult{}, drawing.ErrNotConfigured
-	}
-	finishBuild := commandtrace.MeasureOperation(c.ctx, payloadBuildStage)
-	req, err := c.BuildCardBoxRequest(queries)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateCardBoxImage(req)
+	return common.RenderImage(c.ctx, c.drawing, c.BuildCardBoxRequest, queries, c.drawing.GenerateCardBoxImage)
 }
 
 func (c *Controller) resolveBuilder(region string) (renderregion.Value, DataSource, *Builder, error) {
@@ -362,12 +334,12 @@ func (c *Controller) searchCardsForListRequest(source DataSource, rawQuery strin
 	if query.StrictFilterOnly {
 		return c.searchStrictFilterCards(source, rawQuery, query.AllowUnreleased)
 	}
-	searcher := NewSearchService(source, NewParser(c.nicknames)).WithAllowUnreleased(query.AllowUnreleased)
+	searcher := NewSearchService(source, NewParser(c.nicknameMap())).WithAllowUnreleased(query.AllowUnreleased)
 	return searcher.SearchList(rawQuery)
 }
 
 func (c *Controller) searchStrictFilterCards(source DataSource, rawQuery string, allowUnreleased bool) ([]*masterdata.Card, error) {
-	parser := NewParser(c.nicknames)
+	parser := NewParser(c.nicknameMap())
 	info, parseErr := parser.ParseStrictFilter(rawQuery)
 	if parseErr != nil {
 		return nil, parseErr

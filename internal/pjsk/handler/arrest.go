@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	gamecharacterdb "haruki-cloud/database/sekai/gamecharacter"
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/accountdata"
@@ -15,6 +14,7 @@ import (
 	renderregion "haruki-cloud/internal/pjsk/region"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/render/common"
+	renderprovider "haruki-cloud/internal/pjsk/render/provider"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/utils/usererror"
 )
@@ -152,8 +152,8 @@ func executeArrest(rc *RequestContext) (onebot11.Message, error) {
 	enabledDiffs := defaultEnabledDiffs()
 	if p.Mode == "self" && harukiUserID > 0 && rc.App.PJSK != nil {
 		if settings, sErr := accountdata.GetUserSettings(rc.Ctx, rc.App.PJSK, harukiUserID); sErr == nil && settings != nil {
-			if len(settings.PJSKEnabledDifficulties) > 0 {
-				enabledDiffs = settings.PJSKEnabledDifficulties
+			if stored := accountdata.EnabledDifficulties(settings); len(stored) > 0 {
+				enabledDiffs = stored
 			}
 		}
 	}
@@ -203,40 +203,28 @@ func formatArrestText(resp *sekaiapi.GetAnotherProfileResponse, diffs []sekaiapi
 	return i18n.LinesText(lines)
 }
 
+// resolveArrestChallengeCharacterName returns the character's full name from
+// the first region provider, in JP, CN, TW, EN, KR order, that knows the
+// character, or "" when none does.
 func resolveArrestChallengeCharacterName(ctx context.Context, app *renderapp.App, characterID int) string {
-	if characterID <= 0 || app == nil || app.Sekai == nil {
+	if characterID <= 0 || app == nil {
 		return ""
 	}
-
-	rows, err := app.Sekai.Gamecharacter.Query().
-		Where(gamecharacterdb.GameIDEQ(int64(characterID))).
-		All(ctx)
-	if err != nil || len(rows) == 0 {
-		return ""
-	}
-
-	bestName := ""
-	bestRank := 999
-	for _, row := range rows {
-		candidates := []string{
-			strings.TrimSpace(row.FirstName + row.GivenName),
-			strings.TrimSpace(strings.TrimSpace(row.FirstName) + " " + strings.TrimSpace(row.GivenName)),
-			strings.TrimSpace(row.FirstNameEnglish + row.GivenNameEnglish),
-			strings.TrimSpace(strings.TrimSpace(row.FirstNameEnglish) + " " + strings.TrimSpace(row.GivenNameEnglish)),
+	for _, src := range app.OrderedProviders() {
+		if src.Characters() == nil {
+			continue
 		}
-		for _, candidate := range candidates {
-			if candidate == "" {
-				continue
-			}
-			rank := arrestCharacterRegionRank(row.ServerRegion)
-			if rank < bestRank {
-				bestRank = rank
-				bestName = candidate
-				break
+		character, err := src.Characters().GetByID(ctx, characterID)
+		if err != nil || character == nil {
+			continue
+		}
+		for _, name := range renderprovider.CharacterFullNames(character) {
+			if name != "" {
+				return name
 			}
 		}
 	}
-	return strings.TrimSpace(bestName)
+	return ""
 }
 
 func arrestChallengeCharacterLabel(characterID int, resolvedName string) i18n.Message {
@@ -248,23 +236,6 @@ func arrestChallengeCharacterLabel(characterID int, resolvedName string) i18n.Me
 
 func arrestDisplayUID(uid int64, visible bool) string {
 	return i18n.MaskUID(strconv.FormatInt(uid, 10), visible)
-}
-
-func arrestCharacterRegionRank(region string) int {
-	switch renderregion.Normalize(region) {
-	case renderregion.JP:
-		return 0
-	case renderregion.CN:
-		return 1
-	case renderregion.TW:
-		return 2
-	case renderregion.EN:
-		return 3
-	case renderregion.KR:
-		return 4
-	default:
-		return 999
-	}
 }
 
 func executeRegTime(rc *RequestContext) (onebot11.Message, error) {

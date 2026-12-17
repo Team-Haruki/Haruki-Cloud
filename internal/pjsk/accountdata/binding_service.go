@@ -34,7 +34,11 @@ type BindingService struct {
 	fastVerifier FastVerificationProvider
 	bgStorage    ProfileBGStorage
 	censor       *censor.Service
-	readOnly     bool
+	// imageModerationRequired is set when Tencent IMS credentials are
+	// configured: profile background uploads then fail closed unless a
+	// censor service with image moderation is attached.
+	imageModerationRequired bool
+	readOnly                bool
 }
 
 func NewBindingService(pjskClient *pjskdb.Client, identityResolver IdentityResolver, validator ProfileValidator) *BindingService {
@@ -71,6 +75,23 @@ func (s *BindingService) SetCensorService(svc *censor.Service) {
 		return
 	}
 	s.censor = svc
+}
+
+// SetImageModerationRequired marks image moderation as mandatory. With it set
+// and no image-moderating censor service attached, profile background uploads
+// are refused with profile.bg.moderation_unavailable instead of being stored
+// unmoderated.
+func (s *BindingService) SetImageModerationRequired(required bool) {
+	if s == nil {
+		return
+	}
+	s.imageModerationRequired = required
+}
+
+// ImageModerationRequired reports whether profile background uploads need an
+// image-moderating censor service.
+func (s *BindingService) ImageModerationRequired() bool {
+	return s != nil && s.imageModerationRequired
 }
 
 func (s *BindingService) SetReadOnly(readOnly bool) {

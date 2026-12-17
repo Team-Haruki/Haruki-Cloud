@@ -8,16 +8,16 @@ import (
 	"haruki-cloud/database/censor"
 )
 
-// The ImageModCacheFunc type is an adapter to allow the use of ordinary
-// function as ImageModCache mutator.
-type ImageModCacheFunc func(context.Context, *censor.ImageModCacheMutation) (censor.Value, error)
+// The ImageModVerdictFunc type is an adapter to allow the use of ordinary
+// function as ImageModVerdict mutator.
+type ImageModVerdictFunc func(context.Context, *censor.ImageModVerdictMutation) (censor.Value, error)
 
 // Mutate calls f(ctx, m).
-func (f ImageModCacheFunc) Mutate(ctx context.Context, m censor.Mutation) (censor.Value, error) {
-	if mv, ok := m.(*censor.ImageModCacheMutation); ok {
+func (f ImageModVerdictFunc) Mutate(ctx context.Context, m censor.Mutation) (censor.Value, error) {
+	if mv, ok := m.(*censor.ImageModVerdictMutation); ok {
 		return f(ctx, mv)
 	}
-	return nil, fmt.Errorf("unexpected mutation type %T. expect *censor.ImageModCacheMutation", m)
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *censor.ImageModVerdictMutation", m)
 }
 
 // The NameLogFunc type is an adapter to allow the use of ordinary

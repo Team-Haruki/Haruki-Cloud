@@ -15,6 +15,7 @@ import (
 	"haruki-cloud/internal/core/crypto"
 	"haruki-cloud/internal/i18n"
 	json "haruki-cloud/internal/jsonutil"
+	"haruki-cloud/internal/middleware/secure"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gofiber/fiber/v3"
@@ -50,7 +51,7 @@ func newIPBanTestEnv(t *testing.T, cfg authban.Config) *ipBanTestEnv {
 		TrustProxy:         true,
 		TrustProxyConfig:   fiber.TrustProxyConfig{Proxies: []string{"0.0.0.0/32"}},
 	})
-	registerAuthV3Routes(app, NewUserHandler(base.svc), base.ring, guard)
+	registerAuthV3Routes(app, NewUserHandler(base.svc), secure.Config{KeyRing: base.ring}, guard)
 	registerIPBanAdminRoutes(app, guard)
 	return &ipBanTestEnv{authV3TestEnv: base, app: app, guard: guard, mr: mr}
 }
@@ -200,7 +201,7 @@ func TestIPBanLeavesIssuedSessionsWorking(t *testing.T) {
 	}
 	logoutApp := fiber.New(fiber.Config{ProxyHeader: fiber.HeaderXForwardedFor, EnableIPValidation: true, TrustProxy: true,
 		TrustProxyConfig: fiber.TrustProxyConfig{Proxies: []string{"0.0.0.0/32"}}})
-	registerAuthV3Routes(logoutApp, NewUserHandler(env.svc), env.ring, env.guard)
+	registerAuthV3Routes(logoutApp, NewUserHandler(env.svc), secure.Config{KeyRing: env.ring}, env.guard)
 	req := httptest.NewRequest(http.MethodDelete, AuthV3RouteBase+"/"+env.botStr+"/logout", nil)
 	req.Header.Set(fiber.HeaderXForwardedFor, banTestIP)
 	req.Header.Set(api.HeaderBotSessionToken, issued.SessionToken)

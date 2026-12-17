@@ -103,15 +103,6 @@ func testArrestValueFormatting(t *testing.T) {
 	if arrestChallengeCharacterLabel(21, " Miku ").String() != "Miku" || arrestChallengeCharacterLabel(21, "").ID != "common.fallback.character" {
 		t.Fatal("challenge character label mismatch")
 	}
-	regions := []struct {
-		region string
-		want   int
-	}{{"jp", 0}, {"cn", 1}, {"tw", 2}, {"en", 3}, {"kr", 4}, {"bad", 999}}
-	for _, tt := range regions {
-		if got := arrestCharacterRegionRank(tt.region); got != tt.want {
-			t.Errorf("arrestCharacterRegionRank(%q) = %d", tt.region, got)
-		}
-	}
 	if arrestDisplayUID(1234567890, true) != "1234567890" || arrestDisplayUID(1234567890, false) == "1234567890" {
 		t.Fatal("UID visibility formatting mismatch")
 	}
@@ -383,18 +374,18 @@ func testMessageErrorHelpers(t *testing.T) {
 		t.Fatalf("unsupported error = %q", got)
 	}
 	notBound := i18n.M("binding.target_not_bound")
-	if normalizeBindingLookupError(nil, notBound) != nil {
+	if normalizeBindingLookupError(nil, notBound, false) != nil {
 		t.Fatal("nil binding error changed")
 	}
-	testutil.RequireUserError(t, normalizeBindingLookupError(accountdata.ErrNoBinding, i18n.Message{}), usererror.CodeSetup, "binding.required")
-	testutil.RequireUserError(t, normalizeBindingLookupError(accountdata.ErrNoBinding, notBound), usererror.CodeNotFound, "binding.target_not_bound")
+	testutil.RequireUserError(t, normalizeBindingLookupError(accountdata.ErrNoBinding, i18n.Message{}, false), usererror.CodeSetup, "binding.required")
+	testutil.RequireUserError(t, normalizeBindingLookupError(accountdata.ErrNoBinding, notBound, false), usererror.CodeNotFound, "binding.target_not_bound")
 	original := errors.New("original")
-	wrapped := testutil.RequireUserError(t, normalizeBindingLookupError(original, notBound), usererror.CodeUnavailable, "common.unavailable")
+	wrapped := testutil.RequireUserError(t, normalizeBindingLookupError(original, notBound, false), usererror.CodeUnavailable, "common.unavailable")
 	if !errors.Is(wrapped, original) {
 		t.Fatalf("binding storage failure must keep its cause: %v", wrapped)
 	}
 	typed := usererror.ReadOnly()
-	if normalizeBindingLookupError(typed, notBound) != typed {
+	if normalizeBindingLookupError(typed, notBound, false) != typed {
 		t.Fatal("a typed error must pass through")
 	}
 }

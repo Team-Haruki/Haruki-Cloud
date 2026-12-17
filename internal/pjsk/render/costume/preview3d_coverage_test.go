@@ -83,10 +83,6 @@ func preview3DPublicCalls() []struct {
 		{name: "ensure", call: func(s *Preview3DService) error {
 			return s.EnsureQueryPreviewCapture(context.Background(), "en", 101, Query{})
 		}},
-		{name: "combo", call: func(s *Preview3DService) error {
-			_, err := s.CaptureTemporaryCombo(context.Background(), "en", ComboQuery{Character3DID: 1})
-			return err
-		}},
 		{name: "hair ids", call: func(s *Preview3DService) error { _, err := s.HairIDsForRole(context.Background(), "en", 1); return err }},
 		{name: "accessory ids", call: func(s *Preview3DService) error {
 			_, err := s.AccessoryIDsForRole(context.Background(), "en", 1)
@@ -209,30 +205,6 @@ func TestPreview3DPublicCapturePathsPropagateEngineFailures(t *testing.T) {
 	captureStatus = http.StatusServiceUnavailable
 	if err := service.EnsureQueryPreviewCapture(context.Background(), "jp", 101, Query{}); err == nil || !strings.Contains(testutil.ErrorDetail(err), "capture failed") {
 		t.Fatalf("EnsureQueryPreviewCapture error = %v", err)
-	}
-	if _, err := service.CaptureTemporaryCombo(context.Background(), "jp", ComboQuery{Character3DID: 1}); err == nil || !strings.Contains(testutil.ErrorDetail(err), "capture failed") {
-		t.Fatalf("CaptureTemporaryCombo capture error = %v", err)
-	}
-
-	// A successful existence probe skips capture and reaches the fetch error.
-	service.cfg.CaptureExistsTTL = time.Minute
-	service.markCaptureExists(preview3DEndpoint{region: "jp", baseURL: engine.URL}, "unused")
-	service.client.Transport = preview3DRoundTripFunc(func(req *http.Request) (*http.Response, error) {
-		status := http.StatusOK
-		body := ""
-		if req.Method == http.MethodGet {
-			status = http.StatusBadGateway
-			body = "fetch failed"
-		}
-		return &http.Response{
-			StatusCode: status,
-			Body:       io.NopCloser(strings.NewReader(body)),
-			Header:     make(http.Header),
-			Request:    req,
-		}, nil
-	})
-	if _, err := service.CaptureTemporaryCombo(context.Background(), "jp", ComboQuery{Character3DID: 1}); err == nil || !strings.Contains(testutil.ErrorDetail(err), "fetch failed") {
-		t.Fatalf("CaptureTemporaryCombo fetch error = %v", err)
 	}
 }
 

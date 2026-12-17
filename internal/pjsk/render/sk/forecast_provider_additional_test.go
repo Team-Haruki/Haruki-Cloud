@@ -419,6 +419,9 @@ func TestRemoteForecastProviderLocalBranchesAdditional(t *testing.T) {
 	if got := buildLocalForecastURLs("http://local", ForecastQuery{Region: "jp"}); !reflect.DeepEqual(got, []string{"http://local/prediction/jp/total", "http://local/prediction/jp"}) {
 		t.Fatalf("total local URLs = %#v", got)
 	}
+	if got := buildLocalForecastURLs("http://local", ForecastQuery{Region: "jp/../x?y=1#"}); !reflect.DeepEqual(got, []string{"http://local/prediction/jp%2F..%2Fx%3Fy=1%23/total", "http://local/prediction/jp%2F..%2Fx%3Fy=1%23"}) {
+		t.Fatalf("escaped local URLs = %#v", got)
+	}
 
 	characterID := 22
 	got, err := provider.fetchLocalForecastByQuery(ctx, ForecastQuery{Region: "TW", EventID: 20, Scope: ForecastScopeChapter, WlCharacterID: &characterID}, map[int]struct{}{100: {}, 200: {}, 300: {}})

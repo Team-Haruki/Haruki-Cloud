@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,6 +32,7 @@ func newRemoteEngineProvider(cfg RecommendConfig) engineProvider {
 		targets:                   targets,
 		masterdataRefreshInterval: refreshInterval,
 		registryURL:               strings.TrimRight(strings.TrimSpace(cfg.RegistryURL), "/"),
+		lifecycle:                 cfg.Lifecycle,
 		coding:                    httpcoding.NewNegotiator(),
 		recommenders:              make(map[string]PjskDeckRecommender),
 	}
@@ -67,9 +69,13 @@ func (p *remoteEngineProvider) Get(region string) (PjskDeckRecommender, error) {
 		algs = []string{"ga", "dfs_ga", "rl"}
 	}
 
+	// max_retries: unset (0) is the default, negative disables retries.
 	maxRetries := p.cfg.MaxRetries
-	if maxRetries <= 0 {
+	switch {
+	case maxRetries == 0:
 		maxRetries = defaultMaxRetries
+	case maxRetries < 0:
+		maxRetries = 0
 	}
 	retryWait := p.cfg.RetryWaitTime
 	if retryWait <= 0 {
@@ -83,6 +89,7 @@ func (p *remoteEngineProvider) Get(region string) (PjskDeckRecommender, error) {
 		defaultAlgs:   algs,
 		masterdataDir: masterdataDir,
 		registryURL:   p.registryURL,
+		lifecycle:     p.lifecycle,
 		region:        region,
 		maxRetries:    maxRetries,
 		retryWaitTime: retryWait,
@@ -167,14 +174,33 @@ func (r *RemoteDeckRecommender) defaultAlgorithmsForOption(option map[string]any
 }
 
 func (r *RemoteDeckRecommender) acquireExecution(ctx context.Context) (*remoteExecution, error) {
-	return r.acquireExecutionFor(ctx, nil)
+	return r.acquireExecutionFor(ctx, nil, nil)
 }
 
-// acquireExecutionFor leases a deck target. With a userdata digest it
-// prefers the target rendezvous hashing assigns to that digest, where the
-// per-target userdata cache most likely already holds the upload; a full or
-// circuit-open target falls back to least-pending.
-func (r *RemoteDeckRecommender) acquireExecutionFor(ctx context.Context, userdataKey *[32]byte) (*remoteExecution, error) {
+// acquireExecutionFor leases a deck target whose remoteTargetKey is not in
+// exclude. With a userdata digest it prefers the target rendezvous hashing
+// assigns to that digest, where the per-target userdata cache most likely
+// already holds the upload; a full or circuit-open target falls back to
+// least-pending.
+func (r *RemoteDeckRecommender) acquireExecutionFor(ctx context.Context, userdataKey *[32]byte, exclude []string) (*remoteExecution, error) {
+	ctx = normalizeRecommendContext(ctx)
+	return r.acquireExecutionWith(ctx, userdataKey, func(target upstream.TargetConfig) bool {
+		return !slices.Contains(exclude, remoteTargetKey(target)) && r.targetAcceptsAssignment(ctx, target)
+	})
+}
+
+// acquireExecutionOn leases the target whose remoteTargetKey is key,
+// whatever its failure count: it is the last resort of a command whose
+// retries on that target were cut short for a failover that found no other
+// target (RecommendBatchContext). The circuit breaker still applies
+// (ensureCircuitClosed).
+func (r *RemoteDeckRecommender) acquireExecutionOn(ctx context.Context, userdataKey *[32]byte, key string) (*remoteExecution, error) {
+	return r.acquireExecutionWith(ctx, userdataKey, func(target upstream.TargetConfig) bool {
+		return remoteTargetKey(target) == key
+	})
+}
+
+func (r *RemoteDeckRecommender) acquireExecutionWith(ctx context.Context, userdataKey *[32]byte, accept upstream.TargetPredicate) (*remoteExecution, error) {
 	if r == nil || r.client == nil || r.pool == nil || !r.pool.Enabled() {
 		return nil, errDeckNotConfigured
 	}
@@ -183,9 +209,6 @@ func (r *RemoteDeckRecommender) acquireExecutionFor(ctx context.Context, userdat
 		return nil, err
 	}
 
-	accept := func(target upstream.TargetConfig) bool {
-		return r.targetAcceptsAssignment(ctx, target)
-	}
 	finishQueue := commandtrace.MeasureOperation(ctx, "deck.queue")
 	var lease *upstream.Lease
 	var err error
@@ -255,6 +278,33 @@ func (r *RemoteDeckRecommender) targetAcceptsAssignment(ctx context.Context, tar
 			"target", state.target.Name,
 			"consecutive_failures", failures,
 		)
+	}
+	return false
+}
+
+// otherTargetMayAccept reports that some target outside exclude could take
+// the command: targetAcceptsAssignment would admit it without a probe (few
+// enough failures, or the breaker cooldown elapsed) or would probe it now.
+// Unlike targetAcceptsAssignment it has no side effects: no probe, no
+// breaker reset. A probe that then fails is handled by the caller.
+func (r *RemoteDeckRecommender) otherTargetMayAccept(exclude []string) bool {
+	if r == nil {
+		return false
+	}
+	now := r.timeNow().UnixNano()
+	for key, state := range r.targetStates {
+		if slices.Contains(exclude, key) {
+			continue
+		}
+		if state == nil || state.consecutiveFailures.Load() < targetAssignmentSkipFailures {
+			return true
+		}
+		if last := state.lastFailureAtNanos.Load(); last > 0 && time.Duration(now-last) >= circuitBreakerCooldown {
+			return true
+		}
+		if last := state.lastHealthProbeAtNanos.Load(); last <= 0 || time.Duration(now-last) >= targetHealthProbeInterval {
+			return true
+		}
 	}
 	return false
 }

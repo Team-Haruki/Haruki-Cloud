@@ -60,6 +60,13 @@ func (h *InternalHandler) VerifySession(c fiber.Ctx) error {
 		return api.JSONResponse(c, fiber.StatusOK, api.ResponseOK, InternalVerifyResponse{Valid: false})
 	}
 
+	// 与 /pjsk、manifest 一致：会话内撤销（bot / 版本 / 构建）同样让会话失效。
+	buildID, _ := claims["bid"].(string)
+	clientVersion, _ := claims["cv"].(string)
+	if failure := api.CheckBotSessionPolicy(ctx, h.svc.sessionPolicy, h.svc.security, tokenBotID, clientVersion, buildID); failure != nil {
+		return api.JSONResponse(c, fiber.StatusOK, api.ResponseOK, InternalVerifyResponse{Valid: false})
+	}
+
 	// 获取用户信息
 	botID, err := strconv.Atoi(req.BotID)
 	if err != nil {
@@ -87,8 +94,11 @@ func (h *InternalHandler) VerifySession(c fiber.Ctx) error {
 	})
 }
 
-func registerInternalRoutes(app *fiber.App, dbClient *ent.Client, redisClient *redis.Client, checker GlobalBanChecker) {
-	svc := NewInternalService(dbClient, redisClient).WithGlobalBanChecker(checker)
+func registerInternalRoutes(app *fiber.App, dbClient *ent.Client, redisClient *redis.Client, opts BotAuthOptions) {
+	svc := NewInternalService(dbClient, redisClient).WithGlobalBanChecker(opts.BanChecker)
+	if opts.BuildPolicy != nil {
+		svc = svc.WithSessionPolicy(opts.BuildPolicy, opts.Security)
+	}
 	h := NewInternalHandler(svc)
 
 	// 内部 API（使用统一的 API 鉴权）

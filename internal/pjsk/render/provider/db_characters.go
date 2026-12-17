@@ -55,13 +55,7 @@ func (p *dbCharacterProvider) GetByID(ctx context.Context, id int) (*masterdata.
 	if err != nil {
 		return nil, fmt.Errorf("query character %d: %w", id, err)
 	}
-	model := &masterdata.Character{
-		ID:        id,
-		FirstName: entity.FirstName,
-		GivenName: entity.GivenName,
-		Unit:      entity.Unit,
-		Gender:    entity.Gender,
-	}
+	model := dbCharacterModel(entity)
 	p.charMu.Lock()
 	p.charCache[id] = model
 	p.charMu.Unlock()
@@ -88,15 +82,41 @@ func (p *dbCharacterProvider) preloadAll(ctx context.Context) error {
 		if _, ok := p.charCache[id]; ok {
 			continue
 		}
-		p.charCache[id] = &masterdata.Character{
-			ID:        id,
-			FirstName: entity.FirstName,
-			GivenName: entity.GivenName,
-			Unit:      entity.Unit,
-			Gender:    entity.Gender,
-		}
+		p.charCache[id] = dbCharacterModel(entity)
 	}
 	return nil
+}
+
+// List reads the region's characters on every call: the table is small and
+// the name lookups that use it want the current rows.
+func (p *dbCharacterProvider) List(ctx context.Context) ([]*masterdata.Character, error) {
+	entities, err := p.client.Gamecharacter.Query().
+		Where(gamecharacter.ServerRegionEQ(p.region.String())).
+		Order(gamecharacter.ByGameID()).
+		All(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("query characters for region %s: %w", p.region, err)
+	}
+	result := make([]*masterdata.Character, 0, len(entities))
+	for _, entity := range entities {
+		if entity.GameID <= 0 {
+			continue
+		}
+		result = append(result, dbCharacterModel(entity))
+	}
+	return result, nil
+}
+
+func dbCharacterModel(entity *sekaiDB.Gamecharacter) *masterdata.Character {
+	return &masterdata.Character{
+		ID:               int(entity.GameID),
+		FirstName:        entity.FirstName,
+		GivenName:        entity.GivenName,
+		FirstNameEnglish: entity.FirstNameEnglish,
+		GivenNameEnglish: entity.GivenNameEnglish,
+		Unit:             entity.Unit,
+		Gender:           entity.Gender,
+	}
 }
 
 func (p *dbCharacterProvider) GetColorCode(ctx context.Context, id int) (string, bool) {

@@ -202,7 +202,7 @@ func TestRosterRecordJoinBypassesDedupForUnknownMember(t *testing.T) {
 func TestJoinWindowSkippedOnlyForZeroWindowCreator(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-	coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second).
+	coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second, true).
 		WithRoster(newResponseElectionRoster(client))
 	t.Cleanup(func() {
 		coordinator.Close()
@@ -303,7 +303,7 @@ func TestJoinScriptZeroesWindowForSingleExpectedCandidate(t *testing.T) {
 func TestCoordinateSkipsWindowForSingleBotGroup(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-	coordinator := NewResponseElectionCoordinator(context.Background(), client, 30*time.Second).
+	coordinator := NewResponseElectionCoordinator(context.Background(), client, 30*time.Second, true).
 		WithRoster(newResponseElectionRoster(client))
 	t.Cleanup(func() {
 		coordinator.Close()
@@ -345,7 +345,7 @@ func TestCoordinateSkipsWindowForSingleBotGroup(t *testing.T) {
 func TestCoordinateKeepsFullWindowForMultiBotGroup(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-	coordinator := NewResponseElectionCoordinator(context.Background(), client, 150*time.Millisecond).
+	coordinator := NewResponseElectionCoordinator(context.Background(), client, 150*time.Millisecond, true).
 		WithRoster(newResponseElectionRoster(client))
 	t.Cleanup(func() {
 		coordinator.Close()

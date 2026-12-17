@@ -74,8 +74,9 @@ func TestApplyForceRender(t *testing.T) {
 	if forceRenderLimitKey(forced) == forceRenderLimitKey(plain) {
 		t.Fatal("trigger fallback collided with command path key")
 	}
-	if forceRenderCooldown() < 0 {
-		t.Fatal("default config disables force")
+	disabled := newForceRenderLimiter()
+	if drawing.ForceRenderFrom(applyForceRender(base, forced, disabled, -time.Second)) {
+		t.Fatal("negative cooldown did not disable --force")
 	}
 }
 

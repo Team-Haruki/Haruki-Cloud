@@ -6,7 +6,6 @@ import (
 	"sync"
 	"time"
 
-	"haruki-cloud/config"
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
 )
@@ -78,8 +77,4 @@ func applyForceRender(ctx context.Context, resolved *CommandRequest, limiter *fo
 	}
 	commandtrace.RecordOperation(ctx, "drawing.force", 0)
 	return drawing.WithForceRender(ctx)
-}
-
-func forceRenderCooldown() time.Duration {
-	return config.Cfg.PJSKRender.DrawingCache.ForceCooldown
 }

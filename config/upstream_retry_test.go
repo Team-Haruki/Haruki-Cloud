@@ -1,7 +1,10 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -134,5 +137,44 @@ func TestSekaiAPIBackupYAML(t *testing.T) {
 	}
 	if cfg.SekaiAPI.BackupBaseURL != "https://x.example.com" || len(cfg.SekaiAPI.Targets) != 2 || cfg.SekaiAPI.Targets[0].Backup || !cfg.SekaiAPI.Targets[1].Backup {
 		t.Fatalf("parsed sekai_api = %+v", cfg.SekaiAPI)
+	}
+}
+
+func TestUpstreamRetryModeAndToolboxTimeoutEnv(t *testing.T) {
+	t.Setenv("HARUKI_SEKAI_API_RETRY_MODE", "Connect")
+	t.Setenv("HARUKI_TOOLBOX_TIMEOUT", "12s")
+	var cfg Config
+	if err := ApplyEnvOverrides(&cfg); err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.SekaiAPI.Retry.ConnectOnly() || cfg.Toolbox.Retry.ConnectOnly() {
+		t.Fatalf("sekai %+v toolbox %+v", cfg.SekaiAPI.Retry, cfg.Toolbox.Retry)
+	}
+	if cfg.Toolbox.Timeout != 12*time.Second {
+		t.Fatalf("toolbox timeout = %s", cfg.Toolbox.Timeout)
+	}
+}
+
+func TestUpstreamRetryModeValidation(t *testing.T) {
+	for _, mode := range []string{"", "transient", " TRANSIENT ", "connect"} {
+		if err := (UpstreamRetryConfig{Mode: mode}).Validate("sekai_api"); err != nil {
+			t.Fatalf("mode %q: %v", mode, err)
+		}
+	}
+	err := (UpstreamRetryConfig{Mode: "never"}).Validate("toolbox")
+	if err == nil || !strings.Contains(err.Error(), "toolbox.retry.mode") {
+		t.Fatalf("unknown mode error = %v", err)
+	}
+	if (UpstreamRetryConfig{}).ConnectOnly() || (UpstreamRetryConfig{}).ResolvedMode() != UpstreamRetryModeTransient {
+		t.Fatal("the default mode is transient")
+	}
+
+	configPath := filepath.Join(t.TempDir(), "haruki-cloud.yaml")
+	data := []byte("profile: dev\ntracker:\n  retry:\n    mode: sometimes\n")
+	if err := os.WriteFile(configPath, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadConfig(configPath); err == nil || !strings.Contains(err.Error(), "tracker.retry.mode") {
+		t.Fatalf("ReadConfig() error = %v, want an unsupported tracker.retry.mode", err)
 	}
 }

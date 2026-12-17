@@ -12,13 +12,10 @@ import (
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/assets"
-	rendercard "haruki-cloud/internal/pjsk/render/card"
-	renderevent "haruki-cloud/internal/pjsk/render/event"
 	"haruki-cloud/internal/pjsk/render/masterdata"
-	rendermusic "haruki-cloud/internal/pjsk/render/music"
 	"haruki-cloud/internal/pjsk/render/snapshot"
 	regionsource "haruki-cloud/internal/pjsk/render/source"
-	"haruki-cloud/internal/pjsk/sekai"
+	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/utils/logger"
 
 	"golang.org/x/sync/singleflight"
@@ -40,18 +37,6 @@ type EventSource interface {
 type MusicSource interface {
 	DefaultRegion() renderregion.Value
 	GetMusicByID(id int) (*masterdata.Music, error)
-}
-
-type contextualCardSource interface {
-	WithContext(ctx context.Context) rendercard.DataSource
-}
-
-type contextualEventSource interface {
-	WithContext(ctx context.Context) renderevent.DataSource
-}
-
-type contextualMusicSource interface {
-	WithContext(ctx context.Context) rendermusic.DataSource
 }
 
 type allCardSource interface {
@@ -128,6 +113,11 @@ type RecommendConfig struct {
 	MaxRetries    int
 	RetryWaitTime time.Duration
 	DefaultAlgs   []string
+	// Lifecycle bounds the background masterdata refresh loop and its
+	// registry polls. It should be the owning App's lifecycle context so
+	// App.Close stops the loop; nil means the loop runs for the process
+	// lifetime.
+	Lifecycle context.Context
 }
 
 type MusicMetaSource interface {
@@ -213,6 +203,7 @@ type remoteEngineProvider struct {
 	targets                   []upstream.TargetConfig
 	masterdataRefreshInterval time.Duration
 	registryURL               string
+	lifecycle                 context.Context
 	// coding remembers which deck-service targets take zstd request bodies;
 	// shared by every region's recommender.
 	coding       *httpcoding.Negotiator
@@ -236,6 +227,9 @@ type RemoteDeckRecommender struct {
 	region              string
 	maxRetries          int
 	retryWaitTime       time.Duration
+	// lifecycle bounds background registry polls; nil polls with a
+	// standalone timeout.
+	lifecycle context.Context
 	// coding negotiates zstd request bodies per target; nil sends identity.
 	coding *httpcoding.Negotiator
 	logger *logger.Logger
@@ -267,6 +261,19 @@ type remoteExecution struct {
 	// before the lease (hasUserdataKey), so the upload reuses it.
 	userdataKey    [32]byte
 	hasUserdataKey bool
+	// failover is set while another target is left to try: a
+	// connection-level failure is then not retried on this target but
+	// returned at once, and the command moves on (RecommendBatchContext).
+	failover bool
+}
+
+// shared is the execution handed to work shared between commands (ready
+// and userdata upload flights): same target and failover setting, no lease.
+func (e *remoteExecution) shared() *remoteExecution {
+	if e == nil {
+		return &remoteExecution{}
+	}
+	return &remoteExecution{state: e.state, failover: e.failover}
 }
 
 func (e *remoteExecution) Release() {
@@ -435,7 +442,7 @@ type AutoQuery struct {
 	SkillReferenceChooseStrategy  string                              `json:"skill_reference_choose_strategy,omitempty"`
 	KeepAfterTrainingState        bool                                `json:"keep_after_training_state,omitempty"`
 	Profile                       *drawing.DetailedProfileCardRequest `json:"-"`
-	PublicProfileResp             *sekai.GetAnotherProfileResponse    `json:"-"`
+	PublicProfileResp             *sekaiapi.GetAnotherProfileResponse `json:"-"`
 }
 
 // ── Compare ─────────────────────────────────────────────────────────────────

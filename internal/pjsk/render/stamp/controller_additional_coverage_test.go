@@ -30,10 +30,10 @@ func TestStampControllerErrorsRenderingAndAssetHelpers(t *testing.T) {
 		t.Fatal("nil controller context clone should stay nil")
 	}
 	controller := NewController(newTestStampSource(renderregion.JP), nil, nil)
-	if _, err := controller.RenderStampList(ListQuery{}); err == nil {
+	if _, err := testutil.ImageBytes(controller.RenderStampListImage(ListQuery{})); err == nil {
 		t.Fatal("render without drawing client should fail")
 	}
-	if _, err := controller.RenderStampListPages(ListQuery{}); err == nil {
+	if _, err := stampPagesBytes(controller.RenderStampListPagesImage(ListQuery{})); err == nil {
 		t.Fatal("page render without drawing client should fail")
 	}
 	if _, err := NewController(errorStampSource{err: errors.New("boom")}, nil, nil).BuildStampListRequest(ListQuery{}); err == nil || err.Error() != "boom" {
@@ -59,11 +59,11 @@ func TestStampControllerErrorsRenderingAndAssetHelpers(t *testing.T) {
 	if _, err := controller.BuildStampListRequest(ListQuery{Page: 3}); err == nil {
 		t.Fatal("out-of-range page should fail")
 	}
-	data, err := controller.RenderStampList(ListQuery{CharacterIDs: []int{-1, 22}, IDs: []int{-1, 1}})
+	data, err := testutil.ImageBytes(controller.RenderStampListImage(ListQuery{CharacterIDs: []int{-1, 22}, IDs: []int{-1, 1}}))
 	if err != nil || string(data) != "image" {
 		t.Fatalf("single page render = %q,%v", data, err)
 	}
-	pages, err := controller.RenderStampListPages(ListQuery{All: true})
+	pages, err := stampPagesBytes(controller.RenderStampListPagesImage(ListQuery{All: true}))
 	if err != nil || len(pages) != 2 || string(pages[0]) != "image" || string(pages[1]) != "image" {
 		t.Fatalf("all page render = %q,%v", pages, err)
 	}

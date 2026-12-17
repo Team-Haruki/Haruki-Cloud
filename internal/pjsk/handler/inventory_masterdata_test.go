@@ -75,7 +75,7 @@ func TestExecuteInventoryFailsWhenMasterdataDatabaseIsDown(t *testing.T) {
 	if message != nil || !errors.Is(err, cachefill.ErrUnavailable) {
 		t.Fatalf("inventory with the database down = %+v, %v; want ErrUnavailable", message, err)
 	}
-	testutil.RequireUserError(t, WrapDomainError(err), usererror.CodeUnavailable, "common.unavailable")
+	testutil.RequireUserError(t, WrapDomainError(err, false), usererror.CodeUnavailable, "common.unavailable")
 }
 
 func TestExecuteInventoryServesLocalMasterdataWhenDatabaseIsDown(t *testing.T) {

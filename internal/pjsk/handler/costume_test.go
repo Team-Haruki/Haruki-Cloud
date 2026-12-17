@@ -11,7 +11,6 @@ import (
 )
 
 func TestCardCostumeCommands(t *testing.T) {
-	EnsureCommandHandlersRegistered()
 	for _, tt := range []struct {
 		command, region string
 		card, color     int

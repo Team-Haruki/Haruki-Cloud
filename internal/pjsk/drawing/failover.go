@@ -4,12 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
-	"net/http/httptrace"
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"haruki-cloud/internal/core/upstream"
@@ -89,51 +86,6 @@ func (c *HarukiDrawingClient) acquireTarget(ctx context.Context, exclude []strin
 	return c.pool.AcquireFunc(ctx, notExcluded)
 }
 
-// connTrace records how far one HTTP attempt got, to tell whether the node
-// can have received the request.
-type connTrace struct {
-	gotConn       atomic.Bool
-	writeFailed   atomic.Bool
-	gotFirstBytes atomic.Bool
-}
-
-func withConnTrace(ctx context.Context) (context.Context, *connTrace) {
-	trace := &connTrace{}
-	return httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
-		GotConn: func(httptrace.GotConnInfo) { trace.gotConn.Store(true) },
-		WroteRequest: func(info httptrace.WroteRequestInfo) {
-			if info.Err != nil {
-				trace.writeFailed.Store(true)
-			}
-		},
-		GotFirstResponseByte: func() { trace.gotFirstBytes.Store(true) },
-	}), trace
-}
-
-// failoverSafe reports that a failed attempt cannot have been processed by
-// the node, so the same request may go to another node: no connection was
-// ever obtained (dial error, connection refused, DNS or TLS handshake
-// failure), or the connection broke while the request was still being
-// written and nothing came back (Drawing reads the whole JSON body before
-// rendering). A timeout after a connection, a fully written request and any
-// HTTP response are never safe.
-func failoverSafe(err error, trace *connTrace) bool {
-	if err == nil || trace == nil || trace.gotFirstBytes.Load() {
-		return false
-	}
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return false
-	}
-	if !trace.gotConn.Load() {
-		return true
-	}
-	if !trace.writeFailed.Load() {
-		return false
-	}
-	var netErr net.Error
-	return !errors.As(err, &netErr) || !netErr.Timeout()
-}
-
 // drawingAttempt is the attempt whose response postPreparedOnce handles. Its
 // lease, when set, is released by the caller after the response is used.
 type drawingAttempt struct {
@@ -143,7 +95,7 @@ type drawingAttempt struct {
 }
 
 // sendWithFailover posts the encoded render to one node. When that node
-// fails in a way that proves it never processed the request (failoverSafe),
+// fails in a way that proves it never processed the request (ConnTrace.NeverProcessed),
 // the node is skipped for drawingNodeCooldown and the same request is sent
 // once more to another node, while the request context is still live. Store
 // and store-ref directives stay correct: the first node wrote nothing, and
@@ -174,7 +126,7 @@ func (c *HarukiDrawingClient) sendWithFailover(endpoint string, encodedBody []by
 		tPost := time.Now()
 		finishHTTP := commandtrace.MeasureOperation(requestCtx, "drawing.http")
 		httpCtx, timing := upstreamcall.Start(requestCtx)
-		httpCtx, trace := withConnTrace(httpCtx)
+		httpCtx, trace := upstream.WithConnTrace(httpCtx)
 		resp, err := c.sendPrepared(httpCtx, targetBaseURL, endpoint, encodedBody, directive)
 		finishHTTP()
 		elapsed := time.Since(tPost)
@@ -187,7 +139,9 @@ func (c *HarukiDrawingClient) sendWithFailover(endpoint string, encodedBody []by
 		}
 		lease.Release()
 
-		safe := pooled && failoverSafe(err, trace)
+		// NeverProcessed: the node never got the request, so it is safe to
+		// send it to another node.
+		safe := pooled && trace.NeverProcessed(err)
 		if safe {
 			c.health.markDown(targetName)
 		}

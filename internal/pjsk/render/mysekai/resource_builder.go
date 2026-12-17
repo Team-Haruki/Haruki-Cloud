@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"time"
 
-	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
+	"haruki-cloud/internal/pjsk/render/common"
 	"haruki-cloud/internal/pjsk/render/snapshot"
 )
 
@@ -87,24 +87,9 @@ func gateSkinMasterdataFilename(skinType string) string {
 	}
 }
 
-// RenderResource renders the MySekai resource view.
-func (c *Controller) RenderResource(query ResourceQuery) ([]byte, error) {
-	image, err := c.RenderResourceImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderResourceImage(query ResourceQuery) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, "payload.build")
-	payload, err := c.BuildResourceRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateMysekaiResourceImage(payload)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildResourceRequest, query, c.drawing.GenerateMysekaiResourceImage)
 }

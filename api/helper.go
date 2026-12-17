@@ -3,13 +3,16 @@ package api
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"haruki-cloud/config"
 	json "haruki-cloud/internal/jsonutil"
 	"haruki-cloud/internal/observability/commandtrace"
-	harukiRedis "haruki-cloud/utils/redis"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -146,8 +149,10 @@ func configuredInternalAPIAuthorization() string {
 	return AuthBearerPrefix + token
 }
 
-func CacheQuery(ctx context.Context, c fiber.Ctx, redisClient *redis.Client, namespace string) (string, []byte, bool, error) {
-	key := cacheKeyFromFiberCtx(c, namespace)
+// CacheQuery reads the cached response for the matched route and params
+// (see CacheKey). It returns the key so a miss can be written back under it.
+func CacheQuery(ctx context.Context, c fiber.Ctx, redisClient *redis.Client, namespace string, params url.Values) (string, []byte, bool, error) {
+	key := CacheKey(c, namespace, params)
 	if redisClient == nil {
 		return key, nil, false, nil
 	}
@@ -177,11 +182,13 @@ func SendCachedJSON(c fiber.Ctx, status int, encoded []byte) error {
 	return c.Status(status).Send(encoded)
 }
 
-// WithCache is a convenience wrapper that handles the cache-check boilerplate.
-// fetchFn receives the cache key and should return (data, error). On success
-// the data is written as a cached JSON response; on cache hit the handler
-// returns immediately. If fetchFn returns a *CacheBypassError the handler
-// returns that error's response directly (for 404 / 400 cases).
+// WithCache is a convenience wrapper that handles the cache-check boilerplate
+// for a route whose response depends on nothing but its route template (no
+// path or query parameters). fetchFn receives the cache key and should return
+// (data, error). On success the data is written as a cached JSON response; on
+// cache hit the handler returns immediately. If fetchFn returns a
+// *CacheBypassError the handler returns that error's response directly (for
+// 404 / 400 cases).
 func WithCache(c fiber.Ctx, redisClient *redis.Client, namespace string, fetchFn func(key string) (any, error)) error {
 	return WithCacheOptions(c, redisClient, namespace, CacheOptions{}, fetchFn)
 }
@@ -190,9 +197,32 @@ func WithCache(c fiber.Ctx, redisClient *redis.Client, namespace string, fetchFn
 type CacheOptions struct {
 	// TTL of a 200 response; <= 0 uses backend.api_cache_ttl.
 	TTL time.Duration
-	// NotFoundTTL caches a *CacheableStatusError answer under the same key;
-	// <= 0 sends it uncached.
+	// NotFoundTTL caches a negative answer (a *CacheableStatusError or an
+	// EmptyResult) under the same key, capped at
+	// config.MaxAPINegativeCacheTTL; <= 0 sends it uncached.
 	NotFoundTTL time.Duration
+	// KeyParams are the validated, normalized path and query values that
+	// select the response. Only they (plus the route template) form the cache
+	// key, so extra query parameters, letter case or a trailing slash in the
+	// request path cannot mint new keys.
+	KeyParams url.Values
+}
+
+// EmptyResult marks a 200 answer that found no rows. WithCacheOptions sends
+// Data exactly like any other 200 but caches it only for the negative TTL
+// (CacheOptions.NotFoundTTL), so probing arbitrary ids cannot fill Redis with
+// long-lived empty entries.
+type EmptyResult struct {
+	Data any
+}
+
+// negativeCacheTTL clamps the TTL of a 404 or empty answer to
+// config.MaxAPINegativeCacheTTL; <= 0 means "do not cache".
+func negativeCacheTTL(ttl time.Duration) time.Duration {
+	if ttl <= 0 {
+		return 0
+	}
+	return min(ttl, config.MaxAPINegativeCacheTTL)
 }
 
 // CacheableStatusError is a non-200 answer (typically 404) that
@@ -234,7 +264,7 @@ func cachedResponseStatus(cached []byte) int {
 // caching of *CacheableStatusError answers.
 func WithCacheOptions(c fiber.Ctx, redisClient *redis.Client, namespace string, opts CacheOptions, fetchFn func(key string) (any, error)) error {
 	ctx := c.Context()
-	key, cached, hit, err := CacheQuery(ctx, c, redisClient, namespace)
+	key, cached, hit, err := CacheQuery(ctx, c, redisClient, namespace, opts.KeyParams)
 	if err != nil {
 		return InternalError(c)
 	}
@@ -252,9 +282,16 @@ func WithCacheOptions(c fiber.Ctx, redisClient *redis.Client, namespace string, 
 		}
 		var status *CacheableStatusError
 		if errors.As(err, &status) {
-			return sendStatusResponse(ctx, c, redisClient, key, opts.NotFoundTTL, status)
+			return sendStatusResponse(ctx, c, redisClient, key, negativeCacheTTL(opts.NotFoundTTL), status)
 		}
 		return InternalError(c)
+	}
+	if empty, ok := data.(EmptyResult); ok {
+		ttl := negativeCacheTTL(opts.NotFoundTTL)
+		if ttl <= 0 {
+			redisClient = nil
+		}
+		return CachedJSONResponse(ctx, c, redisClient, ttl, key, fiber.StatusOK, ResponseOK, empty.Data)
 	}
 	ttl := opts.TTL
 	if ttl <= 0 {
@@ -322,15 +359,56 @@ func ValidateServer(server string) bool {
 	return ValidateStringLength(server, MaxServerLength)
 }
 
-func cacheKeyFromFiberCtx(c fiber.Ctx, namespace string) string {
-	fullPath := c.Path()
-	queryString := c.RequestCtx().QueryArgs().String()
-	canonicalQuery := harukiRedis.CanonicalizeQueryString(queryString)
-
-	queryHash := "none"
-	if canonicalQuery != "" {
-		queryHash = harukiRedis.CanonicalQueryHash(canonicalQuery)
+// CacheKey is the Redis key of a public API response: the namespace, the
+// matched route template (for example /api/v2/public/pjsk/alias/:alias_type/
+// :alias_type_id) and a digest of params. Raw request paths and query
+// strings never enter the key; callers pass only the parameters the
+// response depends on, already validated and normalized.
+func CacheKey(c fiber.Ctx, namespace string, params url.Values) string {
+	route := c.Path()
+	if r := c.Route(); r != nil && r.Path != "" {
+		route = r.Path
 	}
+	return BuildCacheKey(namespace, route, params)
+}
 
-	return fmt.Sprintf("%s:%s:query=%s", namespace, fullPath, queryHash)
+// BuildCacheKey is CacheKey for a known route template, used to invalidate
+// the keys a route writes. The template is lowercased (routing is
+// case-insensitive) and loses any trailing slash; params are encoded with
+// sorted keys and values and hashed, or "none" when empty.
+func BuildCacheKey(namespace, route string, params url.Values) string {
+	route = strings.ToLower(route)
+	if len(route) > 1 {
+		route = strings.TrimRight(route, "/")
+	}
+	queryHash := "none"
+	if canonical := canonicalCacheParams(params); canonical != "" {
+		sum := sha256.Sum256([]byte(canonical))
+		queryHash = hex.EncodeToString(sum[:])
+	}
+	return namespace + ":" + route + ":query=" + queryHash
+}
+
+func canonicalCacheParams(params url.Values) string {
+	if len(params) == 0 {
+		return ""
+	}
+	sorted := make(url.Values, len(params))
+	for name, values := range params {
+		if len(values) == 0 {
+			continue
+		}
+		sorted[name] = slices.Sorted(slices.Values(values))
+	}
+	return sorted.Encode()
+}
+
+// DeleteCacheKeys drops keys built with BuildCacheKey in one round trip.
+// Invalidation is best effort: a nil client or a Redis error leaves the
+// entries to expire on their TTL.
+func DeleteCacheKeys(ctx context.Context, redisClient *redis.Client, keys ...string) error {
+	if redisClient == nil || len(keys) == 0 {
+		return nil
+	}
+	return redisClient.Del(ctx, keys...).Err()
 }

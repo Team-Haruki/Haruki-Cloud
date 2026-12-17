@@ -12,7 +12,7 @@ import (
 	"haruki-cloud/internal/pjsk/render/assets"
 	"haruki-cloud/internal/pjsk/render/common"
 	"haruki-cloud/internal/pjsk/render/snapshot"
-	"haruki-cloud/internal/pjsk/sekai"
+	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/utils/usererror"
 )
 
@@ -86,15 +86,15 @@ func buildProfileCardDataSources(detail *drawing.DetailedProfileCardRequest, sna
 // identical renders.
 // UserEventResults are intentionally ignored here; profile honors are rendered from
 // the public profile payload plus aggregate clear-count data.
-func (c *Controller) BuildProfileRequestFromAPI(query Query, resp *sekai.GetAnotherProfileResponse, framesJSON []byte) (*drawing.ProfileRequest, error) {
+func (c *Controller) BuildProfileRequestFromAPI(query Query, resp *sekaiapi.GetAnotherProfileResponse, framesJSON []byte) (*drawing.ProfileRequest, error) {
 	return c.buildProfileRequestFromAPIState(query, resp, parseFramesJSON(framesJSON), nil)
 }
 
-func (c *Controller) BuildProfileRequestFromAPIWithSnapshot(query Query, resp *sekai.GetAnotherProfileResponse, snapshot snapshot.Snapshot) (*drawing.ProfileRequest, error) {
+func (c *Controller) BuildProfileRequestFromAPIWithSnapshot(query Query, resp *sekaiapi.GetAnotherProfileResponse, snapshot snapshot.Snapshot) (*drawing.ProfileRequest, error) {
 	return c.buildProfileRequestFromAPIState(query, resp, snapshotFrames(snapshot), snapshot)
 }
 
-func (c *Controller) buildProfileRequestFromAPIState(query Query, resp *sekai.GetAnotherProfileResponse, frames []snapshot.RawUserFrame, snapshot snapshot.Snapshot) (*drawing.ProfileRequest, error) {
+func (c *Controller) buildProfileRequestFromAPIState(query Query, resp *sekaiapi.GetAnotherProfileResponse, frames []snapshot.RawUserFrame, snapshot snapshot.Snapshot) (*drawing.ProfileRequest, error) {
 	if c == nil || c.sources == nil {
 		return nil, usererror.Misconfigured(errors.New("profile controller is not initialized"))
 	}
@@ -161,15 +161,15 @@ func (c *Controller) buildProfileRequestFromAPIState(query Query, resp *sekai.Ge
 	}, nil
 }
 
-func (c *Controller) BuildDetailedProfileCardFromAPI(query Query, resp *sekai.GetAnotherProfileResponse, framesJSON []byte) (*drawing.DetailedProfileCardRequest, error) {
+func (c *Controller) BuildDetailedProfileCardFromAPI(query Query, resp *sekaiapi.GetAnotherProfileResponse, framesJSON []byte) (*drawing.DetailedProfileCardRequest, error) {
 	return c.buildDetailedProfileCardFromAPIState(query, resp, parseFramesJSON(framesJSON), nil)
 }
 
-func (c *Controller) BuildDetailedProfileCardFromAPIWithSnapshot(query Query, resp *sekai.GetAnotherProfileResponse, snapshot snapshot.Snapshot) (*drawing.DetailedProfileCardRequest, error) {
+func (c *Controller) BuildDetailedProfileCardFromAPIWithSnapshot(query Query, resp *sekaiapi.GetAnotherProfileResponse, snapshot snapshot.Snapshot) (*drawing.DetailedProfileCardRequest, error) {
 	return c.buildDetailedProfileCardFromAPIState(query, resp, snapshotFrames(snapshot), snapshot)
 }
 
-func (c *Controller) buildDetailedProfileCardFromAPIState(query Query, resp *sekai.GetAnotherProfileResponse, frames []snapshot.RawUserFrame, snapshot snapshot.Snapshot) (*drawing.DetailedProfileCardRequest, error) {
+func (c *Controller) buildDetailedProfileCardFromAPIState(query Query, resp *sekaiapi.GetAnotherProfileResponse, frames []snapshot.RawUserFrame, snapshot snapshot.Snapshot) (*drawing.DetailedProfileCardRequest, error) {
 	if c == nil || c.sources == nil {
 		return nil, usererror.Misconfigured(errors.New("profile controller is not initialized"))
 	}
@@ -210,7 +210,7 @@ func (c *Controller) buildDetailedProfileCardFromAPIState(query Query, resp *sek
 	return detail, nil
 }
 
-func (c *Controller) BuildProfileCardFromAPI(query Query, resp *sekai.GetAnotherProfileResponse, framesJSON []byte) (*drawing.ProfileCardRequest, error) {
+func (c *Controller) BuildProfileCardFromAPI(query Query, resp *sekaiapi.GetAnotherProfileResponse, framesJSON []byte) (*drawing.ProfileCardRequest, error) {
 	detail, err := c.buildDetailedProfileCardFromAPIState(query, resp, parseFramesJSON(framesJSON), nil)
 	if err != nil {
 		return nil, err
@@ -231,7 +231,7 @@ func (c *Controller) BuildProfileCardFromAPI(query Query, resp *sekai.GetAnother
 	}, nil
 }
 
-func (c *Controller) BuildProfileCardFromAPIWithSnapshot(query Query, resp *sekai.GetAnotherProfileResponse, snapshot snapshot.Snapshot) (*drawing.ProfileCardRequest, error) {
+func (c *Controller) BuildProfileCardFromAPIWithSnapshot(query Query, resp *sekaiapi.GetAnotherProfileResponse, snapshot snapshot.Snapshot) (*drawing.ProfileCardRequest, error) {
 	detail, err := c.buildDetailedProfileCardFromAPIState(query, resp, snapshotFrames(snapshot), snapshot)
 	if err != nil {
 		return nil, err
@@ -253,38 +253,7 @@ func (c *Controller) BuildProfileCardFromAPIWithSnapshot(query Query, resp *seka
 	}, nil
 }
 
-// RenderProfileFromAPI is a convenience wrapper that calls BuildProfileRequestFromAPI and
-// then sends the result to the drawing service.
-func (c *Controller) RenderProfileFromAPI(query Query, resp *sekai.GetAnotherProfileResponse, framesJSON []byte) ([]byte, error) {
-	image, err := c.RenderProfileFromAPIImage(query, resp, framesJSON)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.contextOrBackground())
-}
-
-func (c *Controller) RenderProfileFromAPIImage(query Query, resp *sekai.GetAnotherProfileResponse, framesJSON []byte) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
-		return drawing.ImageResult{}, drawing.ErrNotConfigured
-	}
-	finishBuild := commandtrace.MeasureOperation(c.contextOrBackground(), "payload.build")
-	payload, err := c.BuildProfileRequestFromAPI(query, resp, framesJSON)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateProfileImage(payload)
-}
-
-func (c *Controller) RenderProfileFromAPIWithSnapshot(query Query, resp *sekai.GetAnotherProfileResponse, snapshot snapshot.Snapshot) ([]byte, error) {
-	image, err := c.RenderProfileFromAPIWithSnapshotImage(query, resp, snapshot)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.contextOrBackground())
-}
-
-func (c *Controller) RenderProfileFromAPIWithSnapshotImage(query Query, resp *sekai.GetAnotherProfileResponse, snapshot snapshot.Snapshot) (drawing.ImageResult, error) {
+func (c *Controller) RenderProfileFromAPIWithSnapshotImage(query Query, resp *sekaiapi.GetAnotherProfileResponse, snapshot snapshot.Snapshot) (drawing.ImageResult, error) {
 	if c == nil || c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}

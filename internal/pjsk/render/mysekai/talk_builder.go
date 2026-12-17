@@ -2,14 +2,15 @@ package mysekai
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	"haruki-cloud/internal/i18n"
-	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
+	"haruki-cloud/internal/pjsk/render/common"
 	"haruki-cloud/utils/usererror"
 )
 
@@ -218,7 +219,7 @@ func addTalkArchiveRead(
 		return
 	}
 	groupCuids := extractGroupCuids(group)
-	if !containsInt(groupCuids, characterUnitID) {
+	if !slices.Contains(groupCuids, characterUnitID) {
 		return
 	}
 	archiveID := intNumberFrom(talk, 0, "characterArchiveMysekaiCharacterTalkGroupId", "character_archive_mysekai_character_talk_group_id")
@@ -231,7 +232,7 @@ func addTalkArchiveRead(
 		read = &talkRead{}
 		archiveReads[archiveID] = read
 	}
-	if !containsInt(read.fixtureIDs, fixtureID) {
+	if !slices.Contains(read.fixtureIDs, fixtureID) {
 		read.fixtureIDs = append(read.fixtureIDs, fixtureID)
 	}
 	read.cuids = groupCuids
@@ -272,18 +273,9 @@ func mergeTalkRead(target map[string]*talkRead, key string, item *talkRead) {
 		grouped.read++
 		return
 	}
-	if len(item.cuids) > 1 && !containsCUIDGroup(grouped.cuidsSet, item.cuids) {
+	if len(item.cuids) > 1 && !slices.ContainsFunc(grouped.cuidsSet, func(existing []int) bool { return slices.Equal(existing, item.cuids) }) {
 		grouped.cuidsSet = append(grouped.cuidsSet, item.cuids)
 	}
-}
-
-func containsCUIDGroup(groups [][]int, candidate []int) bool {
-	for _, existing := range groups {
-		if intsEqual(existing, candidate) {
-			return true
-		}
-	}
-	return false
 }
 
 func (c *Controller) buildSingleTalkGenres(
@@ -440,24 +432,9 @@ func sortSingleTalkFixtures(items []drawing.MysekaiTalkFixtures) {
 	})
 }
 
-// RenderTalkList renders the MySekai talk list view.
-func (c *Controller) RenderTalkList(query TalkListQuery) ([]byte, error) {
-	image, err := c.RenderTalkListImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderTalkListImage(query TalkListQuery) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, "payload.build")
-	payload, err := c.BuildTalkListRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateMysekaiTalkListImage(payload)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildTalkListRequest, query, c.drawing.GenerateMysekaiTalkListImage)
 }

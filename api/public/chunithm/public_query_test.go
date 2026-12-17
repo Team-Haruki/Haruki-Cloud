@@ -41,7 +41,7 @@ func TestPublicChunithmQueryEndpoints(t *testing.T) {
 
 	seedPublicChunithmQueryData(ctx, mainClient, musicClient)
 	app := fiber.New()
-	RegisterChunithmRoutes(app, mainClient, musicClient, nil)
+	RegisterChunithmRoutes(app, mainClient, musicClient, nil, CacheConfig{})
 	assertPublicChunithmSuccessQueries(t, app)
 	assertPublicChunithmValidationErrors(t, app)
 	assertPublicChunithmBatchQueries(t, app)
@@ -154,7 +154,7 @@ func TestPublicChunithmMusicEndpointsReportDatabaseErrors(t *testing.T) {
 	t.Cleanup(func() { _ = mainClient.Close() })
 
 	app := fiber.New()
-	RegisterChunithmRoutes(app, mainClient, musicClient, nil)
+	RegisterChunithmRoutes(app, mainClient, musicClient, nil, CacheConfig{})
 
 	tests := []struct {
 		method string

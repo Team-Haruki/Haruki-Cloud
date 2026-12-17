@@ -6,7 +6,6 @@ import (
 	"haruki-cloud/api"
 	"haruki-cloud/database/bot"
 	"haruki-cloud/database/bot/requestsranking"
-	"haruki-cloud/internal/cluster"
 	"haruki-cloud/internal/i18n"
 
 	"github.com/gofiber/fiber/v3"
@@ -17,18 +16,17 @@ func (h *StatisticsHandler) RecordStatistics(c fiber.Ctx) error {
 	if botID <= 0 {
 		return api.JSONResponse(c, fiber.StatusBadRequest, i18n.T("account.api.statistics_bot_missing"))
 	}
-	if err := RecordRequestStatistics(c.Context(), h.svc.client, botID, telemetryNow()); err != nil {
-		return api.InternalError(c)
+	if !h.svc.readOnly {
+		if err := RecordRequestStatistics(c.Context(), h.svc.client, botID, telemetryNow()); err != nil {
+			return api.InternalError(c)
+		}
 	}
 
 	return api.JSONResponse(c, fiber.StatusOK, i18n.T("account.api.statistics_recorded"))
 }
 
 func (h *StatisticsHandler) updateRequestsRanking(ctx context.Context, botID int) error {
-	if h == nil || h.svc == nil {
-		return nil
-	}
-	if cluster.IsReadOnly() {
+	if h == nil || h.svc == nil || h.svc.readOnly {
 		return nil
 	}
 	return incrementStatisticCounter(
@@ -69,8 +67,8 @@ func incrementStatisticCounter(create func() error, update func() (int, error)) 
 	return nil
 }
 
-func registerStatisticsRoutes(app *fiber.App, client *bot.Client) {
-	svc := NewStatisticsService(client)
+func registerStatisticsRoutes(app *fiber.App, client *bot.Client, readOnly bool) {
+	svc := NewStatisticsService(client).WithReadOnly(readOnly)
 	h := NewStatisticsHandler(svc)
 
 	app.Post("/internal/bot/statistics/record/:botID", api.VerifyAPIAuthorization(), h.RecordStatistics)

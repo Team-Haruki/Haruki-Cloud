@@ -140,7 +140,7 @@ func TestMusicListRenderImplicitLeakAndProfileSnapshotBranches(t *testing.T) {
 	}))
 	defer server.Close()
 	controller := NewController(source, drawing.NewHarukiDrawingClient(server.URL), nil, nil, nil)
-	body, err := controller.RenderMusicList(ListQuery{Region: "cn", Difficulty: "master", Full: true})
+	body, err := testutil.ImageBytes(controller.RenderMusicListImage(ListQuery{Region: "cn", Difficulty: "master", Full: true}))
 	if err != nil || string(body) != "rendered" {
 		t.Fatalf("implicit-leak render = %q, %v", body, err)
 	}

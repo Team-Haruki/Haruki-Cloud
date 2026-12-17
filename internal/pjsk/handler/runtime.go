@@ -367,7 +367,7 @@ func (rc *RequestContext) requireVisibleSuiteSnapshot() (*accountdata.ResolvedBi
 	snap := rc.ResolveSnapshot(false)
 	if snap == nil {
 		if snapshotErr := rc.SnapshotError(false); snapshotErr != nil {
-			return binding, nil, normalizeToolboxDataFetchError(snapshotErr, "suite", binding)
+			return binding, nil, normalizeToolboxDataFetchError(snapshotErr, "suite", binding, rc.tempBindingNotice())
 		}
 		return binding, nil, suiteDataNotFoundError(binding)
 	}

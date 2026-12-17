@@ -36,7 +36,7 @@ func TestPublicPJSKAliasEndpoints(t *testing.T) {
 	client.GroupAlias.Create().SetPlatform("qq").SetGroupID("g1").SetAliasType("character").SetAliasTypeID(3001).SetAlias("miku").SaveX(ctx)
 
 	app := fiber.New()
-	RegisterPJSKRoutes(app, client, nil)
+	RegisterPJSKRoutes(app, client, nil, AliasCacheConfig{})
 
 	aliasToID := requestPJSK(t, app, http.MethodGet, "/api/v2/public/pjsk/alias/music/by-alias?alias=sekai-song", "")
 	if aliasToID.Status != fiber.StatusOK {

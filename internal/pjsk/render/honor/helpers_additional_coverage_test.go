@@ -76,9 +76,6 @@ func TestControllerNilAndContextBranches(t *testing.T) {
 	if clone == nil || clone == controller || clone.assets == nil {
 		t.Fatalf("unexpected contextual clone: %#v", clone)
 	}
-	if _, err := controller.RenderHonor(Query{}); err == nil {
-		t.Fatal("expected missing drawing client error")
-	}
 
 	builder := NewBuilder(source, assets.NewAssetHelper("", nil))
 	if builder.assetExists(" ") {

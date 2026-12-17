@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"haruki-cloud/config"
 	pjskalias "haruki-cloud/internal/pjsk/alias"
 
 	"github.com/alicebob/miniredis/v2"
@@ -16,12 +15,6 @@ import (
 )
 
 func TestPublicAliasCacheNotFoundAndInvalidation(t *testing.T) {
-	original := config.Cfg
-	config.Cfg.Backend.APICacheTTL = time.Minute
-	config.Cfg.Backend.AliasAPICacheTTL = 12 * time.Hour
-	config.Cfg.Backend.AliasAPINotFoundCacheTTL = time.Hour
-	t.Cleanup(func() { config.Cfg = original })
-
 	ctx := context.Background()
 	client := openPJSKTestClient(t)
 	defer func() { _ = client.Close() }()
@@ -33,7 +26,7 @@ func TestPublicAliasCacheNotFoundAndInvalidation(t *testing.T) {
 	defer func() { _ = redisClient.Close() }()
 
 	app := fiber.New()
-	RegisterPJSKRoutes(app, client, redisClient)
+	RegisterPJSKRoutes(app, client, redisClient, AliasCacheConfig{TTL: 12 * time.Hour, NotFoundTTL: 5 * time.Minute})
 
 	const alias = "a+b c&d"
 	byIDPath := "/api/v2/public/pjsk/alias/music/4001"
@@ -44,17 +37,31 @@ func TestPublicAliasCacheNotFoundAndInvalidation(t *testing.T) {
 			t.Fatalf("%s before approval: status %d", path, got.Status)
 		}
 	}
+	// Extra query parameters, letter case and a trailing slash route to the
+	// same handlers; they must reuse the two keys, or they could bypass the
+	// cache and escape invalidation.
+	variants := []string{
+		"/API/v2/Public/PJSK/alias/music/4001/",
+		byIDPath + "?nonce=1&alias=x",
+		byAliasPath + "&nonce=2",
+		"/api/v2/public/pjsk/ALIAS/music/by-alias/?" + url.Values{"alias": {alias}, "x": {"y"}}.Encode(),
+	}
+	for _, path := range variants {
+		if got := requestPJSK(t, app, http.MethodGet, path, ""); got.Status != fiber.StatusNotFound {
+			t.Fatalf("%s before approval: status %d", path, got.Status)
+		}
+	}
 	if keys := server.Keys(); len(keys) != 2 {
-		t.Fatalf("both 404s should be cached, keys = %v", keys)
+		t.Fatalf("both 404s should be cached under one key each, keys = %v", keys)
 	}
 	for _, key := range server.Keys() {
-		if ttl := server.TTL(key); ttl != time.Hour {
-			t.Fatalf("404 TTL for %s = %v, want 1h", key, ttl)
+		if ttl := server.TTL(key); ttl != 5*time.Minute {
+			t.Fatalf("404 TTL for %s = %v, want 5m", key, ttl)
 		}
 	}
 
 	// The alias is approved: the row appears, but the cached 404s would hide
-	// it for up to an hour without invalidation.
+	// it until they expire without invalidation.
 	client.Alias.Create().SetAliasType("music").SetAliasTypeID(4001).SetAlias(alias).SaveX(ctx)
 	if got := requestPJSK(t, app, http.MethodGet, byIDPath, ""); got.Status != fiber.StatusNotFound {
 		t.Fatalf("expected the cached 404 before invalidation, got %d", got.Status)
@@ -64,10 +71,13 @@ func TestPublicAliasCacheNotFoundAndInvalidation(t *testing.T) {
 	if keys := server.Keys(); len(keys) != 0 {
 		t.Fatalf("invalidation should clear both keys, left %v", keys)
 	}
-	for _, path := range []string{byIDPath, byAliasPath} {
+	for _, path := range append([]string{byIDPath, byAliasPath}, variants...) {
 		if got := requestPJSK(t, app, http.MethodGet, path, ""); got.Status != fiber.StatusOK {
 			t.Fatalf("%s after approval: status %d message %s", path, got.Status, got.Message)
 		}
+	}
+	if keys := server.Keys(); len(keys) != 2 {
+		t.Fatalf("200s should be cached under the same two keys, keys = %v", keys)
 	}
 	for _, key := range server.Keys() {
 		if ttl := server.TTL(key); ttl != 12*time.Hour {
@@ -78,8 +88,10 @@ func TestPublicAliasCacheNotFoundAndInvalidation(t *testing.T) {
 	// Deletion clears the positive entries the same way.
 	client.Alias.Delete().ExecX(ctx)
 	InvalidateAliasCache(ctx, redisClient, []pjskalias.AliasChange{{AliasType: "music", AliasTypeID: 4001, Alias: alias}})
-	if got := requestPJSK(t, app, http.MethodGet, byIDPath, ""); got.Status != fiber.StatusNotFound {
-		t.Fatalf("after delete: status %d", got.Status)
+	for _, path := range append([]string{byIDPath, byAliasPath}, variants...) {
+		if got := requestPJSK(t, app, http.MethodGet, path, ""); got.Status != fiber.StatusNotFound {
+			t.Fatalf("%s after delete: status %d", path, got.Status)
+		}
 	}
 }
 

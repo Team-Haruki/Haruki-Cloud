@@ -427,15 +427,6 @@ func MapRequestHasRemainingHarvestResources(payload *drawing.MysekaiMsrMapReques
 	return false
 }
 
-// RenderMapRequest renders a map request that has already been built.
-func (c *Controller) RenderMapRequest(payload *drawing.MysekaiMsrMapRequest) ([]byte, error) {
-	image, err := c.RenderMapRequestImage(payload)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderMapRequestImage(payload *drawing.MysekaiMsrMapRequest) (drawing.ImageResult, error) {
 	if c == nil || c.drawing == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
@@ -444,15 +435,6 @@ func (c *Controller) RenderMapRequestImage(payload *drawing.MysekaiMsrMapRequest
 		return drawing.ImageResult{}, fmt.Errorf("mysekai map request is nil")
 	}
 	return c.drawing.GenerateMysekaiMapImage(payload)
-}
-
-// RenderMap renders the MySekai map view.
-func (c *Controller) RenderMap(query MapQuery) ([]byte, error) {
-	image, err := c.RenderMapImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
 }
 
 func (c *Controller) RenderMapImage(query MapQuery) (drawing.ImageResult, error) {

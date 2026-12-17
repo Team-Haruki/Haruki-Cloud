@@ -17,7 +17,8 @@ func (h *AliasHandler) GetMusicIDByAlias(c fiber.Ctx) error {
 	if !api.ValidateAlias(aliasStr) {
 		return api.JSONResponse(c, fiber.StatusBadRequest, "invalid alias")
 	}
-	return api.WithCache(c, h.svc.redisClient, CacheNSAlias, func(_ string) (any, error) {
+	opts := api.CacheOptions{TTL: h.svc.cache.TTL, KeyParams: aliasByAliasKeyParams(aliasStr)}
+	return api.WithCacheOptions(c, h.svc.redisClient, CacheNSAlias, opts, func(_ string) (any, error) {
 		rows, err := h.svc.client.ChunithmMusicAlias.
 			Query().
 			Where(chunithmmusicalias.AliasEQ(aliasStr)).
@@ -38,7 +39,12 @@ func (h *AliasHandler) GetAliasesByMusicID(c fiber.Ctx) error {
 	if musicID <= 0 {
 		return api.JSONResponse(c, fiber.StatusBadRequest, "invalid music_id")
 	}
-	return api.WithCache(c, h.svc.redisClient, CacheNSAlias, func(_ string) (any, error) {
+	opts := api.CacheOptions{
+		TTL:         h.svc.cache.TTL,
+		NotFoundTTL: h.svc.cache.TTL,
+		KeyParams:   aliasByMusicIDKeyParams(musicID),
+	}
+	return api.WithCacheOptions(c, h.svc.redisClient, CacheNSAlias, opts, func(_ string) (any, error) {
 		rows, err := h.svc.client.ChunithmMusicAlias.
 			Query().
 			Where(chunithmmusicalias.MusicIDEQ(musicID)).
@@ -47,15 +53,21 @@ func (h *AliasHandler) GetAliasesByMusicID(c fiber.Ctx) error {
 			return nil, err
 		}
 		aliases := extractAliasStrings(rows)
+		if len(aliases) == 0 {
+			// Any music_id can be asked for; an empty answer is only kept
+			// for the short negative TTL.
+			return api.EmptyResult{Data: AllAliasesResponse{Aliases: aliases}}, nil
+		}
 		return AllAliasesResponse{Aliases: aliases}, nil
 	})
 }
 
-func registerAliasRoutes(router fiber.Router, client *maindb.Client, redisClient *redis.Client) {
+func registerAliasRoutes(router fiber.Router, client *maindb.Client, redisClient *redis.Client, cache CacheConfig) {
 	svc := NewAliasService(client, redisClient)
+	svc.cache = cache
 	h := NewAliasHandler(svc)
-	r := router.Group("/alias")
+	r := router.Group(aliasGroupPath)
 
-	r.Get("/music-id", h.GetMusicIDByAlias)
-	r.Get("/:music_id", h.GetAliasesByMusicID)
+	r.Get(aliasByAliasPath, h.GetMusicIDByAlias)
+	r.Get(aliasByMusicIDPath, h.GetAliasesByMusicID)
 }

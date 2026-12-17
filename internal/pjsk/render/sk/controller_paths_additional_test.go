@@ -156,13 +156,13 @@ func TestQueryAndWinRateRequestValidationAdditional(t *testing.T) {
 	}
 	{
 
-		_, err := (*Controller)(nil).RenderQuery(query)
+		_, err := testutil.ImageBytes((*Controller)(nil).RenderQueryImage(query))
 		testutil.RequireArgs(t, !(err == nil), "nil query renderer unexpectedly succeeded")
 	}
 
 	drawingController := &Controller{drawing: &drawing.HarukiDrawingClient{}}
 	{
-		_, err := drawingController.RenderQuery(drawing.SKRequest{})
+		_, err := testutil.ImageBytes(drawingController.RenderQueryImage(drawing.SKRequest{}))
 		testutil.RequireArgs(t, !(err == nil), "invalid rendered query unexpectedly succeeded")
 	}
 	{
@@ -186,12 +186,12 @@ func TestQueryAndWinRateRequestValidationAdditional(t *testing.T) {
 	}
 	{
 
-		_, err := (*Controller)(nil).RenderCheckRoom(check)
+		_, err := testutil.ImageBytes((*Controller)(nil).RenderCheckRoomImage(check))
 		testutil.RequireArgs(t, !(err == nil), "nil check-room renderer unexpectedly succeeded")
 	}
 	{
 
-		_, err := drawingController.RenderCheckRoom(drawing.CFRequest{})
+		_, err := testutil.ImageBytes(drawingController.RenderCheckRoomImage(drawing.CFRequest{}))
 		testutil.RequireArgs(t, !(err == nil), "invalid rendered check-room request unexpectedly succeeded")
 	}
 	{
@@ -215,12 +215,12 @@ func TestQueryAndWinRateRequestValidationAdditional(t *testing.T) {
 	}
 	{
 
-		_, err := (*Controller)(nil).RenderCSB(csb)
+		_, err := testutil.ImageBytes((*Controller)(nil).RenderCSBImage(csb))
 		testutil.RequireArgs(t, !(err == nil), "nil CSB renderer unexpectedly succeeded")
 	}
 	{
 
-		_, err := drawingController.RenderCSB(drawing.CSBRequest{})
+		_, err := testutil.ImageBytes(drawingController.RenderCSBImage(drawing.CSBRequest{}))
 		testutil.RequireArgs(t, !(err == nil), "invalid rendered CSB request unexpectedly succeeded")
 	}
 	{
@@ -249,12 +249,12 @@ func TestQueryAndWinRateRequestValidationAdditional(t *testing.T) {
 	}
 	{
 
-		_, err := (*Controller)(nil).RenderWinRate(winRate)
+		_, err := testutil.ImageBytes((*Controller)(nil).RenderWinRateImage(winRate))
 		testutil.RequireArgs(t, !(err == nil), "nil win-rate renderer unexpectedly succeeded")
 	}
 	{
 
-		_, err := drawingController.RenderWinRate(drawing.WinRateRequest{})
+		_, err := testutil.ImageBytes(drawingController.RenderWinRateImage(drawing.WinRateRequest{}))
 		testutil.RequireArgs(t, !(err == nil), "invalid rendered win-rate request unexpectedly succeeded")
 	}
 
@@ -671,12 +671,12 @@ func TestTrackerValidationAndSpeedAdditional(t *testing.T) {
 	}
 	{
 
-		_, err := (*Controller)(nil).RenderSpeed(speedRequest)
+		_, err := testutil.ImageBytes((*Controller)(nil).RenderSpeedImage(speedRequest))
 		testutil.RequireArgs(t, !(err == nil), "nil speed renderer unexpectedly succeeded")
 	}
 	{
 
-		_, err := (&Controller{drawing: &drawing.HarukiDrawingClient{}}).RenderSpeed(drawing.SpeedRequest{})
+		_, err := testutil.ImageBytes((&Controller{drawing: &drawing.HarukiDrawingClient{}}).RenderSpeedImage(drawing.SpeedRequest{}))
 		testutil.RequireArgs(t, !(err == nil), "invalid rendered speed request unexpectedly succeeded")
 	}
 	{

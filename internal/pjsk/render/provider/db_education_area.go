@@ -10,100 +10,97 @@ import (
 )
 
 func (p *dbEducationProvider) GetAreaItem(ctx context.Context, id int) *AreaItem {
-	if id <= 0 || !p.ensureAreaMasterLoaded(ctx) {
+	if id <= 0 {
 		return nil
 	}
-
-	p.areaMu.RLock()
-	defer p.areaMu.RUnlock()
-	return cloneEdAreaItem(p.areaByID[id])
+	master, ok := p.areaMaster(ctx)
+	if !ok {
+		return nil
+	}
+	return cloneEdAreaItem(master.byID[id])
 }
 
 func (p *dbEducationProvider) GetAreaItems(ctx context.Context) []*AreaItem {
-	if !p.ensureAreaMasterLoaded(ctx) {
+	master, ok := p.areaMaster(ctx)
+	if !ok {
 		return nil
 	}
-
-	p.areaMu.RLock()
-	defer p.areaMu.RUnlock()
-
-	items := make([]*AreaItem, 0, len(p.areaByID))
-	for _, item := range p.areaByID {
+	items := make([]*AreaItem, 0, len(master.byID))
+	for _, item := range master.byID {
 		items = append(items, cloneEdAreaItem(item))
 	}
 	return items
 }
 
 func (p *dbEducationProvider) GetAreaItemLevels(ctx context.Context, areaItemID int) []*AreaItemLevel {
-	if areaItemID <= 0 || !p.ensureAreaMasterLoaded(ctx) {
+	if areaItemID <= 0 {
 		return nil
 	}
-
-	p.areaMu.RLock()
-	defer p.areaMu.RUnlock()
-	return cloneEdAreaItemLevels(p.areaLevelsByItem[areaItemID])
+	master, ok := p.areaMaster(ctx)
+	if !ok {
+		return nil
+	}
+	return cloneEdAreaItemLevels(master.levelsByItem[areaItemID])
 }
 
 func (p *dbEducationProvider) GetAreaItemLevelRows(ctx context.Context, areaItemID, level int) []*AreaItemLevel {
-	if areaItemID <= 0 || level <= 0 || !p.ensureAreaMasterLoaded(ctx) {
+	if areaItemID <= 0 || level <= 0 {
 		return nil
 	}
-
-	p.areaMu.RLock()
-	defer p.areaMu.RUnlock()
-	if levels, ok := p.areaLevelByItem[areaItemID]; ok {
+	master, ok := p.areaMaster(ctx)
+	if !ok {
+		return nil
+	}
+	if levels, ok := master.levelByItem[areaItemID]; ok {
 		return cloneEdAreaItemLevels(levels[level])
 	}
 	return nil
 }
 
 func (p *dbEducationProvider) GetCharacterRank(ctx context.Context, characterID, rank int) *CharacterRank {
-	if characterID <= 0 || rank <= 0 || !p.ensureCharacterRanksLoaded(ctx) {
+	if characterID <= 0 || rank <= 0 {
 		return nil
 	}
-
-	p.rankMu.RLock()
-	defer p.rankMu.RUnlock()
-	if ranks, ok := p.rankByChar[characterID]; ok {
+	p.init()
+	byChar, err := p.ranks.get(ctx, "education.rank_index", p.loadCharacterRanks)
+	if err != nil {
+		return nil
+	}
+	if ranks, ok := byChar[characterID]; ok {
 		return cloneEdCharacterRank(ranks[rank])
 	}
 	return nil
 }
 
 func (p *dbEducationProvider) GetCharacterLevels(ctx context.Context) []*CharacterLevel {
-	if !p.ensureCharacterLevelsLoaded(ctx) {
+	p.init()
+	levels, err := p.levels.get(ctx, "education.character_level_index", p.loadCharacterLevels)
+	if err != nil {
 		return nil
 	}
-
-	p.levelMu.RLock()
-	defer p.levelMu.RUnlock()
-	return cloneEdCharacterLevels(p.characterLevels)
+	return cloneEdCharacterLevels(levels)
 }
 
-func (p *dbEducationProvider) ensureAreaMasterLoaded(ctx context.Context) bool {
+func (p *dbEducationProvider) areaMaster(ctx context.Context) (edAreaMaster, bool) {
 	p.init()
-	p.areaMu.RLock()
-	if p.areaMasterLoaded {
-		p.areaMu.RUnlock()
-		return true
-	}
-	p.areaMu.RUnlock()
+	master, err := p.areas.get(ctx, "education.area_index", p.loadAreaMaster)
+	return master, err == nil
+}
 
-	p.areaMu.Lock()
-	defer p.areaMu.Unlock()
-
-	if p.areaMasterLoaded {
-		return true
-	}
-
+func (p *dbEducationProvider) loadAreaMaster(ctx context.Context) (edAreaMaster, error) {
 	items, err := p.client.Areaitem.Query().
 		Where(areaitem.ServerRegionEQ(p.region.String())).
 		All(ctx)
 	if err != nil {
-		return false
+		return edAreaMaster{}, err
+	}
+	master := edAreaMaster{
+		byID:         make(map[int]*AreaItem, len(items)),
+		levelsByItem: make(map[int][]*AreaItemLevel),
+		levelByItem:  make(map[int]map[int][]*AreaItemLevel),
 	}
 	for _, item := range items {
-		p.areaByID[int(item.GameID)] = &AreaItem{
+		master.byID[int(item.GameID)] = &AreaItem{
 			ID:              int(item.GameID),
 			AreaID:          int(item.AreaID),
 			Name:            item.Name,
@@ -117,7 +114,7 @@ func (p *dbEducationProvider) ensureAreaMasterLoaded(ctx context.Context) bool {
 		Order(areaitemlevel.ByID()).
 		All(ctx)
 	if err != nil {
-		return false
+		return edAreaMaster{}, err
 	}
 	for _, item := range levels {
 		level := &AreaItemLevel{
@@ -128,89 +125,56 @@ func (p *dbEducationProvider) ensureAreaMasterLoaded(ctx context.Context) bool {
 			TargetGameCharacterID: int(item.TargetGameCharacterID),
 			Power1BonusRate:       item.Power1BonusRate,
 		}
-		p.areaLevelsByItem[level.AreaItemID] = append(p.areaLevelsByItem[level.AreaItemID], level)
-		if _, ok := p.areaLevelByItem[level.AreaItemID]; !ok {
-			p.areaLevelByItem[level.AreaItemID] = make(map[int][]*AreaItemLevel)
+		master.levelsByItem[level.AreaItemID] = append(master.levelsByItem[level.AreaItemID], level)
+		if _, ok := master.levelByItem[level.AreaItemID]; !ok {
+			master.levelByItem[level.AreaItemID] = make(map[int][]*AreaItemLevel)
 		}
-		p.areaLevelByItem[level.AreaItemID][level.Level] = append(p.areaLevelByItem[level.AreaItemID][level.Level], level)
+		master.levelByItem[level.AreaItemID][level.Level] = append(master.levelByItem[level.AreaItemID][level.Level], level)
 	}
-
-	p.areaMasterLoaded = true
-	return true
+	return master, nil
 }
 
-func (p *dbEducationProvider) ensureCharacterRanksLoaded(ctx context.Context) bool {
-	p.init()
-	p.rankMu.RLock()
-	if p.ranksLoaded {
-		p.rankMu.RUnlock()
-		return true
-	}
-	p.rankMu.RUnlock()
-
-	p.rankMu.Lock()
-	defer p.rankMu.Unlock()
-
-	if p.ranksLoaded {
-		return true
-	}
-
+func (p *dbEducationProvider) loadCharacterRanks(ctx context.Context) (map[int]map[int]*CharacterRank, error) {
 	items, err := p.client.Characterrank.Query().
 		Where(characterrank.ServerRegionEQ(p.region.String())).
 		All(ctx)
 	if err != nil {
-		return false
+		return nil, err
 	}
+	byChar := make(map[int]map[int]*CharacterRank)
 	for _, item := range items {
 		rank := &CharacterRank{
 			CharacterID:     int(item.CharacterID),
 			Rank:            int(item.CharacterRank),
 			Power1BonusRate: item.Power1BonusRate,
 		}
-		if _, ok := p.rankByChar[rank.CharacterID]; !ok {
-			p.rankByChar[rank.CharacterID] = make(map[int]*CharacterRank)
+		if _, ok := byChar[rank.CharacterID]; !ok {
+			byChar[rank.CharacterID] = make(map[int]*CharacterRank)
 		}
-		p.rankByChar[rank.CharacterID][rank.Rank] = rank
+		byChar[rank.CharacterID][rank.Rank] = rank
 	}
-	p.ranksLoaded = true
-	return true
+	return byChar, nil
 }
 
-func (p *dbEducationProvider) ensureCharacterLevelsLoaded(ctx context.Context) bool {
-	p.init()
-	p.levelMu.RLock()
-	if p.characterLevelsLoaded {
-		p.levelMu.RUnlock()
-		return true
-	}
-	p.levelMu.RUnlock()
-
-	p.levelMu.Lock()
-	defer p.levelMu.Unlock()
-
-	if p.characterLevelsLoaded {
-		return true
-	}
-
+func (p *dbEducationProvider) loadCharacterLevels(ctx context.Context) ([]*CharacterLevel, error) {
 	items, err := p.client.Level.Query().
 		Where(level.ServerRegionEQ(p.region.String()), level.LevelTypeEQ("character")).
 		Order(level.ByLevel()).
 		All(ctx)
 	if err != nil {
-		return false
+		return nil, err
 	}
-	p.characterLevels = make([]*CharacterLevel, 0, len(items))
+	levels := make([]*CharacterLevel, 0, len(items))
 	for _, item := range items {
 		if item.Level <= 0 {
 			continue
 		}
-		p.characterLevels = append(p.characterLevels, &CharacterLevel{
+		levels = append(levels, &CharacterLevel{
 			Level:    int(item.Level),
 			TotalExp: int(item.TotalExp),
 		})
 	}
-	p.characterLevelsLoaded = true
-	return true
+	return levels, nil
 }
 
 func cloneEdAreaItem(source *AreaItem) *AreaItem {

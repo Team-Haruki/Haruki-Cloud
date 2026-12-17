@@ -69,6 +69,10 @@ func (p *dbCardProvider) GetGachaByCardID(ctx context.Context, cardID int) (*mas
 	return nil, fmt.Errorf("gacha not found for card: %d", cardID)
 }
 
+// GetCostume3dsByCardID returns the card's 3D costumes in costume ID order,
+// read with one link query and one batched costume query. Links to costumes
+// the database lacks are skipped. A query error is returned and nothing is
+// cached, so a transient failure never pins a partial costume list.
 func (p *dbCardProvider) GetCostume3dsByCardID(ctx context.Context, cardID int) ([]*masterdata.Costume3d, error) {
 	if cardID == 0 {
 		return nil, nil
@@ -82,6 +86,10 @@ func (p *dbCardProvider) GetCostume3dsByCardID(ctx context.Context, cardID int) 
 	}
 	p.costumeMu.RUnlock()
 
+	p.cardMu.RLock()
+	generation := p.cardGeneration
+	p.cardMu.RUnlock()
+
 	links, err := p.client.Cardcostume3D.Query().
 		Where(cardcostume3d.ServerRegionEQ(p.region.String()), cardcostume3d.CardIDEQ(int64(cardID))).
 		Order(cardcostume3d.ByCostume3DID()).
@@ -93,15 +101,25 @@ func (p *dbCardProvider) GetCostume3dsByCardID(ctx context.Context, cardID int) 
 		return nil, nil
 	}
 
-	costumes := make([]*masterdata.Costume3d, 0, len(links))
+	costumeIDs := make([]int64, 0, len(links))
 	for _, link := range links {
-		entity, err := p.client.Costume3D.Query().
-			Where(costume3d.ServerRegionEQ(p.region.String()), costume3d.GameIDEQ(link.Costume3DID)).
-			Only(ctx)
-		if err != nil {
-			continue
-		}
+		costumeIDs = append(costumeIDs, link.Costume3DID)
+	}
+	entities, err := p.client.Costume3D.Query().
+		Where(costume3d.ServerRegionEQ(p.region.String()), costume3d.GameIDIn(costumeIDs...)).
+		All(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("query costumes for card %d: %w", cardID, err)
+	}
+	byID := make(map[int64]*masterdata.Costume3d, len(entities))
+	for _, entity := range entities {
 		if costumeInfo := common.ConvertCostumeEntity(entity); costumeInfo != nil {
+			byID[entity.GameID] = costumeInfo
+		}
+	}
+	costumes := make([]*masterdata.Costume3d, 0, len(links))
+	for _, id := range costumeIDs {
+		if costumeInfo, ok := byID[id]; ok {
 			costumes = append(costumes, costumeInfo)
 		}
 	}
@@ -109,8 +127,15 @@ func (p *dbCardProvider) GetCostume3dsByCardID(ctx context.Context, cardID int) 
 		return nil, nil
 	}
 
+	// Cache only for the masterdata generation the rows were read in; a
+	// reset bumps cardGeneration before it clears costumeByCard.
 	p.costumeMu.Lock()
-	p.costumeByCard[cardID] = costumes
+	p.cardMu.RLock()
+	current := p.cardGeneration == generation
+	p.cardMu.RUnlock()
+	if current {
+		p.costumeByCard[cardID] = costumes
+	}
 	p.costumeMu.Unlock()
 	return common.CloneCostumes(costumes), nil
 }

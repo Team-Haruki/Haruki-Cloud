@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"haruki-cloud/database/sekai/gamecharacter"
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/pjsk/drawing"
 	"haruki-cloud/internal/pjsk/parser"
@@ -17,6 +16,7 @@ import (
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/render/assets"
 	rendercard "haruki-cloud/internal/pjsk/render/card"
+	renderprovider "haruki-cloud/internal/pjsk/render/provider"
 	"haruki-cloud/utils/usererror"
 )
 
@@ -114,14 +114,15 @@ var (
 )
 
 func BuildMiscBirthdayRequest(ctx context.Context, r *CommandInput, app *renderapp.App) (*drawing.CharaBirthdayRequest, error) {
-	if app == nil || app.Sekai == nil {
-		return nil, usererror.Misconfigured(errors.New("misc birthday service unavailable: sekai client not configured"))
+	if app == nil || len(app.OrderedProviders()) == 0 {
+		return nil, usererror.Misconfigured(errors.New("misc birthday service unavailable: masterdata provider not configured"))
 	}
 	if ctx == nil {
 		ctx = context.TODO()
 	}
 
 	region := renderregion.WithDefault(renderregion.Normalize(r.Region))
+	src := app.RegionProvider(region)
 	selection, err := normalizeBirthdaySelection(r)
 	if err != nil {
 		return nil, err
@@ -139,7 +140,7 @@ func BuildMiscBirthdayRequest(ctx context.Context, r *CommandInput, app *rendera
 		return nil, err
 	}
 
-	cards, cardImagePath, err := loadBirthdayCards(ctx, app, region, info.Cid)
+	cards, cardImagePath, err := loadBirthdayCards(ctx, app, src, region, info.Cid)
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +158,7 @@ func BuildMiscBirthdayRequest(ctx context.Context, r *CommandInput, app *rendera
 		Day:               info.Day,
 		RegionName:        birthdayRegionName(region),
 		DaysUntilBirthday: birthdayDaysUntil(now, nextTime),
-		ColorCode:         resolveBirthdayColorCode(ctx, app, region, info.Cid),
+		ColorCode:         resolveBirthdayColorCode(ctx, src, info.Cid),
 		SdImagePath: assets.ResolveRegionAssetPath(
 			app.Assets,
 			region.String(),
@@ -298,29 +299,15 @@ func resolveBirthdayCharacterID(ctx context.Context, app *renderapp.App, region 
 }
 
 func lookupBirthdayCharacterIDs(ctx context.Context, app *renderapp.App, region renderregion.Value, query string) ([]int, error) {
-	if app == nil || app.Sekai == nil {
-		return nil, usererror.Misconfigured(errors.New("misc birthday service unavailable: sekai client not configured"))
+	if app == nil || len(app.OrderedProviders()) == 0 {
+		return nil, usererror.Misconfigured(errors.New("misc birthday service unavailable: masterdata provider not configured"))
 	}
 	if ctx == nil {
 		ctx = context.TODO()
 	}
-
-	rows, err := app.Sekai.Gamecharacter.Query().
-		Where(gamecharacter.ServerRegionEQ(region.String())).
-		All(ctx)
+	ids, err := renderprovider.LookupCharacterIDs(ctx, app.RegionProvider(region), app.OrderedProviders(), query)
 	if err != nil {
 		return nil, fmt.Errorf("query birthday characters failed: %w", err)
 	}
-	ids := matchBirthdayCharacterIDs(rows, query)
-	if len(ids) > 0 {
-		return ids, nil
-	}
-
-	rows, err = app.Sekai.Gamecharacter.Query().
-		Where(gamecharacter.GameIDGT(0)).
-		All(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("query birthday characters failed: %w", err)
-	}
-	return matchBirthdayCharacterIDs(rows, query), nil
+	return ids, nil
 }

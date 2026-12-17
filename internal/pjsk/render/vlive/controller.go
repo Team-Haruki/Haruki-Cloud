@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"haruki-cloud/internal/i18n"
-	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/assets"
+	"haruki-cloud/internal/pjsk/render/common"
 	"haruki-cloud/internal/pjsk/render/provider"
 	regionsource "haruki-cloud/internal/pjsk/render/source"
 	"haruki-cloud/utils/usererror"
@@ -61,16 +61,7 @@ func (c *Controller) WithContext(ctx context.Context) *Controller {
 	clone.requestCtx = ctx
 	clone.drawing = c.drawing.WithContext(ctx)
 	clone.assets = c.assets.WithContext(ctx)
-	clone.sources = regionsource.NewRegistry[DataSource](c.resolveRegion(""))
-	if c.sources != nil {
-		for _, source := range c.sources.OrderedSources() {
-			if contextual, ok := any(source).(contextualDataSource); ok {
-				clone.sources.RegisterSource(contextual.WithContext(ctx))
-				continue
-			}
-			clone.sources.RegisterSource(source)
-		}
-	}
+	clone.sources = regionsource.BindContext(c.sources, ctx)
 	return &clone
 }
 
@@ -234,25 +225,11 @@ func (c *Controller) BuildListRequest(query ListQuery) (*drawing.VLiveListReques
 	return req, nil
 }
 
-func (c *Controller) RenderList(query ListQuery) ([]byte, error) {
-	image, err := c.RenderListImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderListImage(query ListQuery) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
+	if c == nil {
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, "payload.build")
-	req, err := c.BuildListRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateVLiveListImage(req)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildListRequest, query, c.drawing.GenerateVLiveListImage)
 }
 
 func (c *Controller) resolveRegion(region string) renderregion.Value {

@@ -26,4 +26,7 @@ type Service struct {
 	rawFilePath    string
 	musicMetaPath  string
 	rawJSON        []byte
+	// views memoizes read-only views of rawJSON. It is a pointer so the
+	// request-local copies made by WithPlayerFrames share one memo.
+	views *rawViews
 }

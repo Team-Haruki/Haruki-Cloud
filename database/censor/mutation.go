@@ -6,7 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"haruki-cloud/database/censor/imagemodcache"
+	"haruki-cloud/database/censor/imagemodverdict"
 	"haruki-cloud/database/censor/namelog"
 	"haruki-cloud/database/censor/predicate"
 	"haruki-cloud/database/censor/result"
@@ -27,40 +27,40 @@ const (
 	OpUpdateOne = ent.OpUpdateOne
 
 	// Node types.
-	TypeImageModCache = "ImageModCache"
-	TypeNameLog       = "NameLog"
-	TypeResult        = "Result"
-	TypeShortBio      = "ShortBio"
+	TypeImageModVerdict = "ImageModVerdict"
+	TypeNameLog         = "NameLog"
+	TypeResult          = "Result"
+	TypeShortBio        = "ShortBio"
 )
 
-// ImageModCacheMutation represents an operation that mutates the ImageModCache nodes in the graph.
-type ImageModCacheMutation struct {
+// ImageModVerdictMutation represents an operation that mutates the ImageModVerdict nodes in the graph.
+type ImageModVerdictMutation struct {
 	config
 	op                Op
 	typ               string
 	id                *int
-	url               *string
+	content_sha256    *string
 	haruki_user_id    *int
 	addharuki_user_id *int
 	result            *string
-	created_at        *time.Time
+	checked_at        *time.Time
 	clearedFields     map[string]struct{}
 	done              bool
-	oldValue          func(context.Context) (*ImageModCache, error)
-	predicates        []predicate.ImageModCache
+	oldValue          func(context.Context) (*ImageModVerdict, error)
+	predicates        []predicate.ImageModVerdict
 }
 
-var _ ent.Mutation = (*ImageModCacheMutation)(nil)
+var _ ent.Mutation = (*ImageModVerdictMutation)(nil)
 
-// imagemodcacheOption allows management of the mutation configuration using functional options.
-type imagemodcacheOption func(*ImageModCacheMutation)
+// imagemodverdictOption allows management of the mutation configuration using functional options.
+type imagemodverdictOption func(*ImageModVerdictMutation)
 
-// newImageModCacheMutation creates new mutation for the ImageModCache entity.
-func newImageModCacheMutation(c config, op Op, opts ...imagemodcacheOption) *ImageModCacheMutation {
-	m := &ImageModCacheMutation{
+// newImageModVerdictMutation creates new mutation for the ImageModVerdict entity.
+func newImageModVerdictMutation(c config, op Op, opts ...imagemodverdictOption) *ImageModVerdictMutation {
+	m := &ImageModVerdictMutation{
 		config:        c,
 		op:            op,
-		typ:           TypeImageModCache,
+		typ:           TypeImageModVerdict,
 		clearedFields: make(map[string]struct{}),
 	}
 	for _, opt := range opts {
@@ -69,20 +69,20 @@ func newImageModCacheMutation(c config, op Op, opts ...imagemodcacheOption) *Ima
 	return m
 }
 
-// withImageModCacheID sets the ID field of the mutation.
-func withImageModCacheID(id int) imagemodcacheOption {
-	return func(m *ImageModCacheMutation) {
+// withImageModVerdictID sets the ID field of the mutation.
+func withImageModVerdictID(id int) imagemodverdictOption {
+	return func(m *ImageModVerdictMutation) {
 		var (
 			err   error
 			once  sync.Once
-			value *ImageModCache
+			value *ImageModVerdict
 		)
-		m.oldValue = func(ctx context.Context) (*ImageModCache, error) {
+		m.oldValue = func(ctx context.Context) (*ImageModVerdict, error) {
 			once.Do(func() {
 				if m.done {
 					err = errors.New("querying old values post mutation is not allowed")
 				} else {
-					value, err = m.Client().ImageModCache.Get(ctx, id)
+					value, err = m.Client().ImageModVerdict.Get(ctx, id)
 				}
 			})
 			return value, err
@@ -91,10 +91,10 @@ func withImageModCacheID(id int) imagemodcacheOption {
 	}
 }
 
-// withImageModCache sets the old ImageModCache of the mutation.
-func withImageModCache(node *ImageModCache) imagemodcacheOption {
-	return func(m *ImageModCacheMutation) {
-		m.oldValue = func(context.Context) (*ImageModCache, error) {
+// withImageModVerdict sets the old ImageModVerdict of the mutation.
+func withImageModVerdict(node *ImageModVerdict) imagemodverdictOption {
+	return func(m *ImageModVerdictMutation) {
+		m.oldValue = func(context.Context) (*ImageModVerdict, error) {
 			return node, nil
 		}
 		m.id = &node.ID
@@ -103,7 +103,7 @@ func withImageModCache(node *ImageModCache) imagemodcacheOption {
 
 // Client returns a new `ent.Client` from the mutation. If the mutation was
 // executed in a transaction (ent.Tx), a transactional client is returned.
-func (m ImageModCacheMutation) Client() *Client {
+func (m ImageModVerdictMutation) Client() *Client {
 	client := &Client{config: m.config}
 	client.init()
 	return client
@@ -111,7 +111,7 @@ func (m ImageModCacheMutation) Client() *Client {
 
 // Tx returns an `ent.Tx` for mutations that were executed in transactions;
 // it returns an error otherwise.
-func (m ImageModCacheMutation) Tx() (*Tx, error) {
+func (m ImageModVerdictMutation) Tx() (*Tx, error) {
 	if _, ok := m.driver.(*txDriver); !ok {
 		return nil, errors.New("censor: mutation is not running in a transaction")
 	}
@@ -121,14 +121,14 @@ func (m ImageModCacheMutation) Tx() (*Tx, error) {
 }
 
 // SetID sets the value of the id field. Note that this
-// operation is only accepted on creation of ImageModCache entities.
-func (m *ImageModCacheMutation) SetID(id int) {
+// operation is only accepted on creation of ImageModVerdict entities.
+func (m *ImageModVerdictMutation) SetID(id int) {
 	m.id = &id
 }
 
 // ID returns the ID value in the mutation. Note that the ID is only available
 // if it was provided to the builder or after it was returned from the database.
-func (m *ImageModCacheMutation) ID() (id int, exists bool) {
+func (m *ImageModVerdictMutation) ID() (id int, exists bool) {
 	if m.id == nil {
 		return
 	}
@@ -139,7 +139,7 @@ func (m *ImageModCacheMutation) ID() (id int, exists bool) {
 // That means, if the mutation is applied within a transaction with an isolation level such
 // as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
 // or updated by the mutation.
-func (m *ImageModCacheMutation) IDs(ctx context.Context) ([]int, error) {
+func (m *ImageModVerdictMutation) IDs(ctx context.Context) ([]int, error) {
 	switch {
 	case m.op.Is(OpUpdateOne | OpDeleteOne):
 		id, exists := m.ID()
@@ -148,56 +148,56 @@ func (m *ImageModCacheMutation) IDs(ctx context.Context) ([]int, error) {
 		}
 		fallthrough
 	case m.op.Is(OpUpdate | OpDelete):
-		return m.Client().ImageModCache.Query().Where(m.predicates...).IDs(ctx)
+		return m.Client().ImageModVerdict.Query().Where(m.predicates...).IDs(ctx)
 	default:
 		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
 	}
 }
 
-// SetURL sets the "url" field.
-func (m *ImageModCacheMutation) SetURL(s string) {
-	m.url = &s
+// SetContentSha256 sets the "content_sha256" field.
+func (m *ImageModVerdictMutation) SetContentSha256(s string) {
+	m.content_sha256 = &s
 }
 
-// URL returns the value of the "url" field in the mutation.
-func (m *ImageModCacheMutation) URL() (r string, exists bool) {
-	v := m.url
+// ContentSha256 returns the value of the "content_sha256" field in the mutation.
+func (m *ImageModVerdictMutation) ContentSha256() (r string, exists bool) {
+	v := m.content_sha256
 	if v == nil {
 		return
 	}
 	return *v, true
 }
 
-// OldURL returns the old "url" field's value of the ImageModCache entity.
-// If the ImageModCache object wasn't provided to the builder, the object is fetched from the database.
+// OldContentSha256 returns the old "content_sha256" field's value of the ImageModVerdict entity.
+// If the ImageModVerdict object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *ImageModCacheMutation) OldURL(ctx context.Context) (v string, err error) {
+func (m *ImageModVerdictMutation) OldContentSha256(ctx context.Context) (v string, err error) {
 	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldURL is only allowed on UpdateOne operations")
+		return v, errors.New("OldContentSha256 is only allowed on UpdateOne operations")
 	}
 	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldURL requires an ID field in the mutation")
+		return v, errors.New("OldContentSha256 requires an ID field in the mutation")
 	}
 	oldValue, err := m.oldValue(ctx)
 	if err != nil {
-		return v, fmt.Errorf("querying old value for OldURL: %w", err)
+		return v, fmt.Errorf("querying old value for OldContentSha256: %w", err)
 	}
-	return oldValue.URL, nil
+	return oldValue.ContentSha256, nil
 }
 
-// ResetURL resets all changes to the "url" field.
-func (m *ImageModCacheMutation) ResetURL() {
-	m.url = nil
+// ResetContentSha256 resets all changes to the "content_sha256" field.
+func (m *ImageModVerdictMutation) ResetContentSha256() {
+	m.content_sha256 = nil
 }
 
 // SetHarukiUserID sets the "haruki_user_id" field.
-func (m *ImageModCacheMutation) SetHarukiUserID(i int) {
+func (m *ImageModVerdictMutation) SetHarukiUserID(i int) {
 	m.haruki_user_id = &i
 	m.addharuki_user_id = nil
 }
 
 // HarukiUserID returns the value of the "haruki_user_id" field in the mutation.
-func (m *ImageModCacheMutation) HarukiUserID() (r int, exists bool) {
+func (m *ImageModVerdictMutation) HarukiUserID() (r int, exists bool) {
 	v := m.haruki_user_id
 	if v == nil {
 		return
@@ -205,10 +205,10 @@ func (m *ImageModCacheMutation) HarukiUserID() (r int, exists bool) {
 	return *v, true
 }
 
-// OldHarukiUserID returns the old "haruki_user_id" field's value of the ImageModCache entity.
-// If the ImageModCache object wasn't provided to the builder, the object is fetched from the database.
+// OldHarukiUserID returns the old "haruki_user_id" field's value of the ImageModVerdict entity.
+// If the ImageModVerdict object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *ImageModCacheMutation) OldHarukiUserID(ctx context.Context) (v *int, err error) {
+func (m *ImageModVerdictMutation) OldHarukiUserID(ctx context.Context) (v *int, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldHarukiUserID is only allowed on UpdateOne operations")
 	}
@@ -223,7 +223,7 @@ func (m *ImageModCacheMutation) OldHarukiUserID(ctx context.Context) (v *int, er
 }
 
 // AddHarukiUserID adds i to the "haruki_user_id" field.
-func (m *ImageModCacheMutation) AddHarukiUserID(i int) {
+func (m *ImageModVerdictMutation) AddHarukiUserID(i int) {
 	if m.addharuki_user_id != nil {
 		*m.addharuki_user_id += i
 	} else {
@@ -232,7 +232,7 @@ func (m *ImageModCacheMutation) AddHarukiUserID(i int) {
 }
 
 // AddedHarukiUserID returns the value that was added to the "haruki_user_id" field in this mutation.
-func (m *ImageModCacheMutation) AddedHarukiUserID() (r int, exists bool) {
+func (m *ImageModVerdictMutation) AddedHarukiUserID() (r int, exists bool) {
 	v := m.addharuki_user_id
 	if v == nil {
 		return
@@ -241,32 +241,32 @@ func (m *ImageModCacheMutation) AddedHarukiUserID() (r int, exists bool) {
 }
 
 // ClearHarukiUserID clears the value of the "haruki_user_id" field.
-func (m *ImageModCacheMutation) ClearHarukiUserID() {
+func (m *ImageModVerdictMutation) ClearHarukiUserID() {
 	m.haruki_user_id = nil
 	m.addharuki_user_id = nil
-	m.clearedFields[imagemodcache.FieldHarukiUserID] = struct{}{}
+	m.clearedFields[imagemodverdict.FieldHarukiUserID] = struct{}{}
 }
 
 // HarukiUserIDCleared returns if the "haruki_user_id" field was cleared in this mutation.
-func (m *ImageModCacheMutation) HarukiUserIDCleared() bool {
-	_, ok := m.clearedFields[imagemodcache.FieldHarukiUserID]
+func (m *ImageModVerdictMutation) HarukiUserIDCleared() bool {
+	_, ok := m.clearedFields[imagemodverdict.FieldHarukiUserID]
 	return ok
 }
 
 // ResetHarukiUserID resets all changes to the "haruki_user_id" field.
-func (m *ImageModCacheMutation) ResetHarukiUserID() {
+func (m *ImageModVerdictMutation) ResetHarukiUserID() {
 	m.haruki_user_id = nil
 	m.addharuki_user_id = nil
-	delete(m.clearedFields, imagemodcache.FieldHarukiUserID)
+	delete(m.clearedFields, imagemodverdict.FieldHarukiUserID)
 }
 
 // SetResult sets the "result" field.
-func (m *ImageModCacheMutation) SetResult(s string) {
+func (m *ImageModVerdictMutation) SetResult(s string) {
 	m.result = &s
 }
 
 // Result returns the value of the "result" field in the mutation.
-func (m *ImageModCacheMutation) Result() (r string, exists bool) {
+func (m *ImageModVerdictMutation) Result() (r string, exists bool) {
 	v := m.result
 	if v == nil {
 		return
@@ -274,10 +274,10 @@ func (m *ImageModCacheMutation) Result() (r string, exists bool) {
 	return *v, true
 }
 
-// OldResult returns the old "result" field's value of the ImageModCache entity.
-// If the ImageModCache object wasn't provided to the builder, the object is fetched from the database.
+// OldResult returns the old "result" field's value of the ImageModVerdict entity.
+// If the ImageModVerdict object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *ImageModCacheMutation) OldResult(ctx context.Context) (v string, err error) {
+func (m *ImageModVerdictMutation) OldResult(ctx context.Context) (v string, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldResult is only allowed on UpdateOne operations")
 	}
@@ -292,55 +292,55 @@ func (m *ImageModCacheMutation) OldResult(ctx context.Context) (v string, err er
 }
 
 // ResetResult resets all changes to the "result" field.
-func (m *ImageModCacheMutation) ResetResult() {
+func (m *ImageModVerdictMutation) ResetResult() {
 	m.result = nil
 }
 
-// SetCreatedAt sets the "created_at" field.
-func (m *ImageModCacheMutation) SetCreatedAt(t time.Time) {
-	m.created_at = &t
+// SetCheckedAt sets the "checked_at" field.
+func (m *ImageModVerdictMutation) SetCheckedAt(t time.Time) {
+	m.checked_at = &t
 }
 
-// CreatedAt returns the value of the "created_at" field in the mutation.
-func (m *ImageModCacheMutation) CreatedAt() (r time.Time, exists bool) {
-	v := m.created_at
+// CheckedAt returns the value of the "checked_at" field in the mutation.
+func (m *ImageModVerdictMutation) CheckedAt() (r time.Time, exists bool) {
+	v := m.checked_at
 	if v == nil {
 		return
 	}
 	return *v, true
 }
 
-// OldCreatedAt returns the old "created_at" field's value of the ImageModCache entity.
-// If the ImageModCache object wasn't provided to the builder, the object is fetched from the database.
+// OldCheckedAt returns the old "checked_at" field's value of the ImageModVerdict entity.
+// If the ImageModVerdict object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *ImageModCacheMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+func (m *ImageModVerdictMutation) OldCheckedAt(ctx context.Context) (v time.Time, err error) {
 	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+		return v, errors.New("OldCheckedAt is only allowed on UpdateOne operations")
 	}
 	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+		return v, errors.New("OldCheckedAt requires an ID field in the mutation")
 	}
 	oldValue, err := m.oldValue(ctx)
 	if err != nil {
-		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+		return v, fmt.Errorf("querying old value for OldCheckedAt: %w", err)
 	}
-	return oldValue.CreatedAt, nil
+	return oldValue.CheckedAt, nil
 }
 
-// ResetCreatedAt resets all changes to the "created_at" field.
-func (m *ImageModCacheMutation) ResetCreatedAt() {
-	m.created_at = nil
+// ResetCheckedAt resets all changes to the "checked_at" field.
+func (m *ImageModVerdictMutation) ResetCheckedAt() {
+	m.checked_at = nil
 }
 
-// Where appends a list predicates to the ImageModCacheMutation builder.
-func (m *ImageModCacheMutation) Where(ps ...predicate.ImageModCache) {
+// Where appends a list predicates to the ImageModVerdictMutation builder.
+func (m *ImageModVerdictMutation) Where(ps ...predicate.ImageModVerdict) {
 	m.predicates = append(m.predicates, ps...)
 }
 
-// WhereP appends storage-level predicates to the ImageModCacheMutation builder. Using this method,
+// WhereP appends storage-level predicates to the ImageModVerdictMutation builder. Using this method,
 // users can use type-assertion to append predicates that do not depend on any generated package.
-func (m *ImageModCacheMutation) WhereP(ps ...func(*sql.Selector)) {
-	p := make([]predicate.ImageModCache, len(ps))
+func (m *ImageModVerdictMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.ImageModVerdict, len(ps))
 	for i := range ps {
 		p[i] = ps[i]
 	}
@@ -348,36 +348,36 @@ func (m *ImageModCacheMutation) WhereP(ps ...func(*sql.Selector)) {
 }
 
 // Op returns the operation name.
-func (m *ImageModCacheMutation) Op() Op {
+func (m *ImageModVerdictMutation) Op() Op {
 	return m.op
 }
 
 // SetOp allows setting the mutation operation.
-func (m *ImageModCacheMutation) SetOp(op Op) {
+func (m *ImageModVerdictMutation) SetOp(op Op) {
 	m.op = op
 }
 
-// Type returns the node type of this mutation (ImageModCache).
-func (m *ImageModCacheMutation) Type() string {
+// Type returns the node type of this mutation (ImageModVerdict).
+func (m *ImageModVerdictMutation) Type() string {
 	return m.typ
 }
 
 // Fields returns all fields that were changed during this mutation. Note that in
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
-func (m *ImageModCacheMutation) Fields() []string {
+func (m *ImageModVerdictMutation) Fields() []string {
 	fields := make([]string, 0, 4)
-	if m.url != nil {
-		fields = append(fields, imagemodcache.FieldURL)
+	if m.content_sha256 != nil {
+		fields = append(fields, imagemodverdict.FieldContentSha256)
 	}
 	if m.haruki_user_id != nil {
-		fields = append(fields, imagemodcache.FieldHarukiUserID)
+		fields = append(fields, imagemodverdict.FieldHarukiUserID)
 	}
 	if m.result != nil {
-		fields = append(fields, imagemodcache.FieldResult)
+		fields = append(fields, imagemodverdict.FieldResult)
 	}
-	if m.created_at != nil {
-		fields = append(fields, imagemodcache.FieldCreatedAt)
+	if m.checked_at != nil {
+		fields = append(fields, imagemodverdict.FieldCheckedAt)
 	}
 	return fields
 }
@@ -385,16 +385,16 @@ func (m *ImageModCacheMutation) Fields() []string {
 // Field returns the value of a field with the given name. The second boolean
 // return value indicates that this field was not set, or was not defined in the
 // schema.
-func (m *ImageModCacheMutation) Field(name string) (ent.Value, bool) {
+func (m *ImageModVerdictMutation) Field(name string) (ent.Value, bool) {
 	switch name {
-	case imagemodcache.FieldURL:
-		return m.URL()
-	case imagemodcache.FieldHarukiUserID:
+	case imagemodverdict.FieldContentSha256:
+		return m.ContentSha256()
+	case imagemodverdict.FieldHarukiUserID:
 		return m.HarukiUserID()
-	case imagemodcache.FieldResult:
+	case imagemodverdict.FieldResult:
 		return m.Result()
-	case imagemodcache.FieldCreatedAt:
-		return m.CreatedAt()
+	case imagemodverdict.FieldCheckedAt:
+		return m.CheckedAt()
 	}
 	return nil, false
 }
@@ -402,63 +402,63 @@ func (m *ImageModCacheMutation) Field(name string) (ent.Value, bool) {
 // OldField returns the old value of the field from the database. An error is
 // returned if the mutation operation is not UpdateOne, or the query to the
 // database failed.
-func (m *ImageModCacheMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+func (m *ImageModVerdictMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
 	switch name {
-	case imagemodcache.FieldURL:
-		return m.OldURL(ctx)
-	case imagemodcache.FieldHarukiUserID:
+	case imagemodverdict.FieldContentSha256:
+		return m.OldContentSha256(ctx)
+	case imagemodverdict.FieldHarukiUserID:
 		return m.OldHarukiUserID(ctx)
-	case imagemodcache.FieldResult:
+	case imagemodverdict.FieldResult:
 		return m.OldResult(ctx)
-	case imagemodcache.FieldCreatedAt:
-		return m.OldCreatedAt(ctx)
+	case imagemodverdict.FieldCheckedAt:
+		return m.OldCheckedAt(ctx)
 	}
-	return nil, fmt.Errorf("unknown ImageModCache field %s", name)
+	return nil, fmt.Errorf("unknown ImageModVerdict field %s", name)
 }
 
 // SetField sets the value of a field with the given name. It returns an error if
 // the field is not defined in the schema, or if the type mismatched the field
 // type.
-func (m *ImageModCacheMutation) SetField(name string, value ent.Value) error {
+func (m *ImageModVerdictMutation) SetField(name string, value ent.Value) error {
 	switch name {
-	case imagemodcache.FieldURL:
+	case imagemodverdict.FieldContentSha256:
 		v, ok := value.(string)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
-		m.SetURL(v)
+		m.SetContentSha256(v)
 		return nil
-	case imagemodcache.FieldHarukiUserID:
+	case imagemodverdict.FieldHarukiUserID:
 		v, ok := value.(int)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetHarukiUserID(v)
 		return nil
-	case imagemodcache.FieldResult:
+	case imagemodverdict.FieldResult:
 		v, ok := value.(string)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetResult(v)
 		return nil
-	case imagemodcache.FieldCreatedAt:
+	case imagemodverdict.FieldCheckedAt:
 		v, ok := value.(time.Time)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
-		m.SetCreatedAt(v)
+		m.SetCheckedAt(v)
 		return nil
 	}
-	return fmt.Errorf("unknown ImageModCache field %s", name)
+	return fmt.Errorf("unknown ImageModVerdict field %s", name)
 }
 
 // AddedFields returns all numeric fields that were incremented/decremented during
 // this mutation.
-func (m *ImageModCacheMutation) AddedFields() []string {
+func (m *ImageModVerdictMutation) AddedFields() []string {
 	var fields []string
 	if m.addharuki_user_id != nil {
-		fields = append(fields, imagemodcache.FieldHarukiUserID)
+		fields = append(fields, imagemodverdict.FieldHarukiUserID)
 	}
 	return fields
 }
@@ -466,9 +466,9 @@ func (m *ImageModCacheMutation) AddedFields() []string {
 // AddedField returns the numeric value that was incremented/decremented on a field
 // with the given name. The second boolean return value indicates that this field
 // was not set, or was not defined in the schema.
-func (m *ImageModCacheMutation) AddedField(name string) (ent.Value, bool) {
+func (m *ImageModVerdictMutation) AddedField(name string) (ent.Value, bool) {
 	switch name {
-	case imagemodcache.FieldHarukiUserID:
+	case imagemodverdict.FieldHarukiUserID:
 		return m.AddedHarukiUserID()
 	}
 	return nil, false
@@ -477,9 +477,9 @@ func (m *ImageModCacheMutation) AddedField(name string) (ent.Value, bool) {
 // AddField adds the value to the field with the given name. It returns an error if
 // the field is not defined in the schema, or if the type mismatched the field
 // type.
-func (m *ImageModCacheMutation) AddField(name string, value ent.Value) error {
+func (m *ImageModVerdictMutation) AddField(name string, value ent.Value) error {
 	switch name {
-	case imagemodcache.FieldHarukiUserID:
+	case imagemodverdict.FieldHarukiUserID:
 		v, ok := value.(int)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
@@ -487,103 +487,103 @@ func (m *ImageModCacheMutation) AddField(name string, value ent.Value) error {
 		m.AddHarukiUserID(v)
 		return nil
 	}
-	return fmt.Errorf("unknown ImageModCache numeric field %s", name)
+	return fmt.Errorf("unknown ImageModVerdict numeric field %s", name)
 }
 
 // ClearedFields returns all nullable fields that were cleared during this
 // mutation.
-func (m *ImageModCacheMutation) ClearedFields() []string {
+func (m *ImageModVerdictMutation) ClearedFields() []string {
 	var fields []string
-	if m.FieldCleared(imagemodcache.FieldHarukiUserID) {
-		fields = append(fields, imagemodcache.FieldHarukiUserID)
+	if m.FieldCleared(imagemodverdict.FieldHarukiUserID) {
+		fields = append(fields, imagemodverdict.FieldHarukiUserID)
 	}
 	return fields
 }
 
 // FieldCleared returns a boolean indicating if a field with the given name was
 // cleared in this mutation.
-func (m *ImageModCacheMutation) FieldCleared(name string) bool {
+func (m *ImageModVerdictMutation) FieldCleared(name string) bool {
 	_, ok := m.clearedFields[name]
 	return ok
 }
 
 // ClearField clears the value of the field with the given name. It returns an
 // error if the field is not defined in the schema.
-func (m *ImageModCacheMutation) ClearField(name string) error {
+func (m *ImageModVerdictMutation) ClearField(name string) error {
 	switch name {
-	case imagemodcache.FieldHarukiUserID:
+	case imagemodverdict.FieldHarukiUserID:
 		m.ClearHarukiUserID()
 		return nil
 	}
-	return fmt.Errorf("unknown ImageModCache nullable field %s", name)
+	return fmt.Errorf("unknown ImageModVerdict nullable field %s", name)
 }
 
 // ResetField resets all changes in the mutation for the field with the given name.
 // It returns an error if the field is not defined in the schema.
-func (m *ImageModCacheMutation) ResetField(name string) error {
+func (m *ImageModVerdictMutation) ResetField(name string) error {
 	switch name {
-	case imagemodcache.FieldURL:
-		m.ResetURL()
+	case imagemodverdict.FieldContentSha256:
+		m.ResetContentSha256()
 		return nil
-	case imagemodcache.FieldHarukiUserID:
+	case imagemodverdict.FieldHarukiUserID:
 		m.ResetHarukiUserID()
 		return nil
-	case imagemodcache.FieldResult:
+	case imagemodverdict.FieldResult:
 		m.ResetResult()
 		return nil
-	case imagemodcache.FieldCreatedAt:
-		m.ResetCreatedAt()
+	case imagemodverdict.FieldCheckedAt:
+		m.ResetCheckedAt()
 		return nil
 	}
-	return fmt.Errorf("unknown ImageModCache field %s", name)
+	return fmt.Errorf("unknown ImageModVerdict field %s", name)
 }
 
 // AddedEdges returns all edge names that were set/added in this mutation.
-func (m *ImageModCacheMutation) AddedEdges() []string {
+func (m *ImageModVerdictMutation) AddedEdges() []string {
 	edges := make([]string, 0, 0)
 	return edges
 }
 
 // AddedIDs returns all IDs (to other nodes) that were added for the given edge
 // name in this mutation.
-func (m *ImageModCacheMutation) AddedIDs(name string) []ent.Value {
+func (m *ImageModVerdictMutation) AddedIDs(name string) []ent.Value {
 	return nil
 }
 
 // RemovedEdges returns all edge names that were removed in this mutation.
-func (m *ImageModCacheMutation) RemovedEdges() []string {
+func (m *ImageModVerdictMutation) RemovedEdges() []string {
 	edges := make([]string, 0, 0)
 	return edges
 }
 
 // RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
 // the given name in this mutation.
-func (m *ImageModCacheMutation) RemovedIDs(name string) []ent.Value {
+func (m *ImageModVerdictMutation) RemovedIDs(name string) []ent.Value {
 	return nil
 }
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
-func (m *ImageModCacheMutation) ClearedEdges() []string {
+func (m *ImageModVerdictMutation) ClearedEdges() []string {
 	edges := make([]string, 0, 0)
 	return edges
 }
 
 // EdgeCleared returns a boolean which indicates if the edge with the given name
 // was cleared in this mutation.
-func (m *ImageModCacheMutation) EdgeCleared(name string) bool {
+func (m *ImageModVerdictMutation) EdgeCleared(name string) bool {
 	return false
 }
 
 // ClearEdge clears the value of the edge with the given name. It returns an error
 // if that edge is not defined in the schema.
-func (m *ImageModCacheMutation) ClearEdge(name string) error {
-	return fmt.Errorf("unknown ImageModCache unique edge %s", name)
+func (m *ImageModVerdictMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown ImageModVerdict unique edge %s", name)
 }
 
 // ResetEdge resets all changes to the edge with the given name in this mutation.
 // It returns an error if the edge is not defined in the schema.
-func (m *ImageModCacheMutation) ResetEdge(name string) error {
-	return fmt.Errorf("unknown ImageModCache edge %s", name)
+func (m *ImageModVerdictMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown ImageModVerdict edge %s", name)
 }
 
 // NameLogMutation represents an operation that mutates the NameLog nodes in the graph.

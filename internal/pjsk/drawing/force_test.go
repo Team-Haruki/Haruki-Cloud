@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"haruki-cloud/internal/core/upstream"
+	"haruki-cloud/internal/testutil"
 )
 
 func TestForceRenderContextHelpers(t *testing.T) {
@@ -31,7 +32,7 @@ func TestForceRenderContextHelpers(t *testing.T) {
 }
 
 func TestRunSharedRenderFlightKeepsForce(t *testing.T) {
-	result := runSharedRenderFlight(WithForceRender(t.Context()), func(ctx context.Context) ([]byte, error) {
+	result := runSharedRenderFlight(WithForceRender(t.Context()), 0, func(ctx context.Context) ([]byte, error) {
 		if !ForceRenderFrom(ctx) {
 			t.Error("shared flight dropped the force flag")
 		}
@@ -62,7 +63,7 @@ func TestForcedRenderBypassesAndRefreshesRenderCache(t *testing.T) {
 
 	render := func(ctx context.Context) string {
 		t.Helper()
-		data, err := client.WithContext(ctx).GenerateCardList(&CardListRequest{})
+		data, err := testutil.ImageBytes(client.WithContext(ctx).GenerateCardListImage(&CardListRequest{}))
 		if err != nil {
 			t.Fatal(err)
 		}

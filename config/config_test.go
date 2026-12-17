@@ -93,22 +93,112 @@ func TestApplyProfileDefaultsDoesNotOverrideExplicit(t *testing.T) {
 
 }
 
-func TestApplyProfileDefaultsProductionForcesInsecureOff(t *testing.T) {
+func TestEnforceProfilePolicyProductionForcesInsecureOff(t *testing.T) {
 	cfg := &Config{
 		Profile: ProfileProduction,
 		Backend: BackendConfig{AllowInsecureInternalAPI: true},
 	}
-	ApplyProfileDefaults(cfg)
+	forced := enforceProfilePolicy(cfg)
 	testutil.CheckArgs(t, !(cfg.Backend.AllowInsecureInternalAPI), "production must force AllowInsecureInternalAPI = false even if YAML says true")
+	testutil.Check(t, slices.Equal(forced, []string{"backend.allow_insecure_internal_api"}), "forced = %v", forced)
+}
 
+func TestEnforceProfilePolicyNonProductionKeepsInsecure(t *testing.T) {
+	cfg := &Config{
+		Profile: ProfileDev,
+		Backend: BackendConfig{AllowInsecureInternalAPI: true},
+	}
+	forced := enforceProfilePolicy(cfg)
+	testutil.Check(t, cfg.Backend.AllowInsecureInternalAPI, "dev must keep AllowInsecureInternalAPI")
+	testutil.Check(t, len(forced) == 0, "forced = %v, want none", forced)
 }
 
 func TestEnvOverrideProfile(t *testing.T) {
 	t.Setenv("HARUKI_PROFILE", "production")
 	cfg := &Config{}
-	ApplyEnvOverrides(cfg)
+	err := ApplyEnvOverrides(cfg)
+	testutil.Require(t, err == nil, "ApplyEnvOverrides() error = %v", err)
 	testutil.Check(t, !(cfg.Profile != ProfileProduction), "HARUKI_PROFILE override = %q, want production", cfg.Profile)
 
+}
+
+func TestEnvOverrideProfileRejectsUnknown(t *testing.T) {
+	t.Setenv("HARUKI_PROFILE", "prodution")
+	cfg := &Config{Profile: ProfileDev}
+	err := ApplyEnvOverrides(cfg)
+	testutil.Require(t, err != nil, "expected unknown HARUKI_PROFILE to be rejected")
+	testutil.Check(t, strings.Contains(err.Error(), "HARUKI_PROFILE"), "error should name HARUKI_PROFILE, got %q", err.Error())
+}
+
+func writeProfileTestConfig(t *testing.T, yamlText string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "haruki-cloud.yaml")
+	err := os.WriteFile(path, []byte(yamlText), 0o600)
+	testutil.Require(t, err == nil, "write config: %v", err)
+	return path
+}
+
+func TestReadConfigEnvProfileGetsProductionDefaults(t *testing.T) {
+	// A YAML copied from the example (profile: dev) deployed with
+	// HARUKI_PROFILE=production must get production defaults, not dev ones.
+	t.Setenv("HARUKI_PROFILE", "production")
+	cfg, err := ReadConfig(writeProfileTestConfig(t, "profile: dev\n"))
+	testutil.Require(t, err == nil, "ReadConfig() error = %v", err)
+	testutil.Check(t, cfg.Profile == ProfileProduction, "profile = %q, want production", cfg.Profile)
+	testutil.Check(t, cfg.Backend.LogLevel == LogLevelWarn, "log_level = %q, want WARN", cfg.Backend.LogLevel)
+	testutil.Check(t, cfg.Backend.APICacheTTL == 120*time.Second, "api_cache_ttl = %v, want 120s", cfg.Backend.APICacheTTL)
+}
+
+func TestReadConfigEnvProfileEnforcesProductionPolicy(t *testing.T) {
+	t.Setenv("HARUKI_PROFILE", "production")
+	cfg, err := ReadConfig(writeProfileTestConfig(t, "profile: dev\nbackend:\n  allow_insecure_internal_api: true\n"))
+	testutil.Require(t, err == nil, "ReadConfig() error = %v", err)
+	testutil.Check(t, !cfg.Backend.AllowInsecureInternalAPI, "env-selected production must force allow_insecure_internal_api off")
+}
+
+func TestReadConfigEnvCannotReenableInsecureInProduction(t *testing.T) {
+	t.Setenv("HARUKI_BACKEND_ALLOW_INSECURE_INTERNAL_API", "true")
+	cfg, err := ReadConfig(writeProfileTestConfig(t, "profile: production\n"))
+	testutil.Require(t, err == nil, "ReadConfig() error = %v", err)
+	testutil.Check(t, !cfg.Backend.AllowInsecureInternalAPI, "env must not re-enable allow_insecure_internal_api in production")
+}
+
+func TestReadConfigRejectsUnknownEnvProfile(t *testing.T) {
+	t.Setenv("HARUKI_PROFILE", "prodution")
+	_, err := ReadConfig(writeProfileTestConfig(t, "profile: production\n"))
+	testutil.Require(t, err != nil, "expected unknown HARUKI_PROFILE to fail startup")
+	testutil.Check(t, strings.Contains(err.Error(), "HARUKI_PROFILE"), "error should name HARUKI_PROFILE, got %q", err.Error())
+}
+
+func TestReadConfigRejectsUnknownYAMLProfile(t *testing.T) {
+	_, err := ReadConfig(writeProfileTestConfig(t, "profile: prodution\n"))
+	testutil.Require(t, err != nil, "expected unknown YAML profile to fail startup")
+}
+
+func TestReadConfigBlankEnvProfileKeepsYAMLProfile(t *testing.T) {
+	t.Setenv("HARUKI_PROFILE", "  ")
+	cfg, err := ReadConfig(writeProfileTestConfig(t, "profile: production\n"))
+	testutil.Require(t, err == nil, "ReadConfig() error = %v", err)
+	testutil.Check(t, cfg.Profile == ProfileProduction, "profile = %q, want production", cfg.Profile)
+	testutil.Check(t, cfg.Backend.LogLevel == LogLevelWarn, "log_level = %q, want WARN", cfg.Backend.LogLevel)
+}
+
+func TestReadConfigEnvProfileDowngradeUsesDevDefaults(t *testing.T) {
+	t.Setenv("HARUKI_PROFILE", "dev")
+	cfg, err := ReadConfig(writeProfileTestConfig(t, "profile: production\nbackend:\n  allow_insecure_internal_api: true\n"))
+	testutil.Require(t, err == nil, "ReadConfig() error = %v", err)
+	testutil.Check(t, cfg.Profile == ProfileDev, "profile = %q, want dev", cfg.Profile)
+	testutil.Check(t, cfg.Backend.APICacheTTL == 10*time.Second, "api_cache_ttl = %v, want 10s", cfg.Backend.APICacheTTL)
+	testutil.Check(t, cfg.Backend.AllowInsecureInternalAPI, "dev profile keeps allow_insecure_internal_api")
+}
+
+func TestReadConfigExplicitValuesBeatProfileDefaults(t *testing.T) {
+	t.Setenv("HARUKI_PROFILE", "production")
+	t.Setenv("HARUKI_BACKEND_LOG_LEVEL", "INFO")
+	cfg, err := ReadConfig(writeProfileTestConfig(t, "profile: dev\nbackend:\n  api_cache_ttl: 5m\n"))
+	testutil.Require(t, err == nil, "ReadConfig() error = %v", err)
+	testutil.Check(t, cfg.Backend.APICacheTTL == 5*time.Minute, "YAML api_cache_ttl = %v, want 5m", cfg.Backend.APICacheTTL)
+	testutil.Check(t, cfg.Backend.LogLevel == "INFO", "env log_level = %q, want INFO", cfg.Backend.LogLevel)
 }
 
 func TestApplyEnvOverridesModerationAdminQQIDs(t *testing.T) {
@@ -244,7 +334,7 @@ func TestApplyEnvOverridesPJSKRenderDeckRecommendMasterdataDir(t *testing.T) {
 	t.Setenv("HARUKI_PJSK_RENDER_DECK_RECOMMEND_MASTERDATA_DIR", "/srv/masterdata")
 	t.Setenv("HARUKI_PJSK_RENDER_MUSIC_META_REFRESH_INTERVAL", "45m")
 	t.Setenv("HARUKI_PJSK_RENDER_MUSIC_META_OUTPUT_DIR", "/srv/masterdata")
-	t.Setenv("HARUKI_PJSK_RENDER_SK_FORECAST_LOCAL_BASE_URL", "http://100.109.13.111:18746")
+	t.Setenv("HARUKI_PJSK_RENDER_SK_FORECAST_LOCAL_BASE_URL", "http://sk-forecast.internal:18746")
 	t.Setenv("HARUKI_PJSK_RENDER_SK_FORECAST_CACHE_PATH", "/data/haruki/cache/sk_forecast_cache.json")
 	t.Setenv("HARUKI_PJSK_RENDER_SK_FORECAST_PROXY_URL", "http://proxy.invalid:7890")
 	t.Setenv("HARUKI_PJSK_RENDER_MYSEKAI_HOUSING_COMPETITION_CACHE_PATH", "/data/haruki/cache/housing_stats.json")
@@ -290,7 +380,7 @@ func TestApplyEnvOverridesPJSKRenderDeckRecommendMasterdataDir(t *testing.T) {
 	testutil.Require(t, cfg.PJSKRender.LocalMasterdata.AllowFallback, "expected local masterdata allow_fallback override to be true")
 	testutil.Require(t, !(cfg.PJSKRender.MusicMeta.RefreshInterval != 45*time.Minute), "unexpected music meta refresh interval: %v", cfg.PJSKRender.MusicMeta.RefreshInterval)
 	testutil.Require(t, !(cfg.PJSKRender.MusicMeta.OutputDir != "/srv/masterdata"), "unexpected music meta output dir override: %q", cfg.PJSKRender.MusicMeta.OutputDir)
-	testutil.Require(t, !(cfg.PJSKRender.SKForecast.LocalBaseURL != "http://100.109.13.111:18746"), "unexpected sk forecast local base url override: %q", cfg.PJSKRender.SKForecast.LocalBaseURL)
+	testutil.Require(t, !(cfg.PJSKRender.SKForecast.LocalBaseURL != "http://sk-forecast.internal:18746"), "unexpected sk forecast local base url override: %q", cfg.PJSKRender.SKForecast.LocalBaseURL)
 	testutil.Require(t, !(cfg.PJSKRender.SKForecast.CachePath != "/data/haruki/cache/sk_forecast_cache.json"), "unexpected sk forecast cache path override: %q", cfg.PJSKRender.SKForecast.CachePath)
 	testutil.Require(t, cfg.PJSKRender.SKForecast.ProxyURL == "http://proxy.invalid:7890", "unexpected sk forecast proxy url override: %q", cfg.PJSKRender.SKForecast.ProxyURL)
 	testutil.Require(t, !(cfg.PJSKRender.MySekaiHousingCompetition.CachePath != "/data/haruki/cache/housing_stats.json"), "unexpected mysekai housing competition cache path override: %q", cfg.PJSKRender.MySekaiHousingCompetition.CachePath)
@@ -717,7 +807,8 @@ func TestImageCacheGCAndLegacyRedirectConfig(t *testing.T) {
 	cfg := &Config{}
 	testutil.Require(t, ApplyEnvOverrides(cfg) == nil, "ApplyEnvOverrides failed")
 	gc := cfg.PJSKRender.ImageCache.GC
-	testutil.Require(t, !gc.Enabled && gc.DryRun == nil && gc.DryRunEnabled() && gc.Interval == 0 && gc.Batch == 0 && gc.ObjectRetentionDays == 0,
+	testutil.Require(t, !gc.Enabled && gc.DryRun == nil && gc.DryRunEnabled() && gc.Interval == 0 && gc.Batch == 0 && gc.ObjectRetentionDays == 0 &&
+		gc.MaxTotalBytes == 0 && gc.SizeCapMinAge == 0,
 		"gc defaults = %+v", gc)
 	testutil.Require(t, !cfg.PJSKRender.ImageCache.LegacyRedirect.Enabled, "legacy redirect defaults on")
 
@@ -726,18 +817,22 @@ func TestImageCacheGCAndLegacyRedirectConfig(t *testing.T) {
 	t.Setenv("HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_INTERVAL", "15m")
 	t.Setenv("HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_BATCH", "250")
 	t.Setenv("HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_OBJECT_RETENTION_DAYS", "45")
+	t.Setenv("HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_MAX_TOTAL_BYTES", "5000000000000")
+	t.Setenv("HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_SIZE_CAP_MIN_AGE", "6h")
 	t.Setenv("HARUKI_PJSK_RENDER_IMAGE_CACHE_LEGACY_REDIRECT_ENABLED", "true")
 	cfg = &Config{}
 	testutil.Require(t, ApplyEnvOverrides(cfg) == nil, "ApplyEnvOverrides failed")
 	gc = cfg.PJSKRender.ImageCache.GC
-	testutil.Require(t, gc.Enabled && !gc.DryRunEnabled() && gc.Interval == 15*time.Minute && gc.Batch == 250 && gc.ObjectRetentionDays == 45,
+	testutil.Require(t, gc.Enabled && !gc.DryRunEnabled() && gc.Interval == 15*time.Minute && gc.Batch == 250 && gc.ObjectRetentionDays == 45 &&
+		gc.MaxTotalBytes == 5_000_000_000_000 && gc.SizeCapMinAge == 6*time.Hour,
 		"gc env = %+v", gc)
 	testutil.Require(t, cfg.PJSKRender.ImageCache.LegacyRedirect.Enabled, "legacy redirect env ignored")
 
 	var decoded PJSKRenderConfig
-	err := yaml.Unmarshal([]byte("image_cache:\n  gc_enabled: true\n  gc_dry_run: true\n  gc_interval: 2h\n  gc_batch: 10\n  gc_object_retention_days: 7\n  legacy_redirect:\n    enabled: true\n"), &decoded)
+	err := yaml.Unmarshal([]byte("image_cache:\n  gc_enabled: true\n  gc_dry_run: true\n  gc_interval: 2h\n  gc_batch: 10\n  gc_object_retention_days: 7\n  gc_max_total_bytes: 1073741824\n  gc_size_cap_min_age: 12h\n  legacy_redirect:\n    enabled: true\n"), &decoded)
 	gc = decoded.ImageCache.GC
-	testutil.Require(t, err == nil && gc.Enabled && gc.DryRunEnabled() && gc.DryRun != nil && gc.Interval == 2*time.Hour && gc.Batch == 10 && gc.ObjectRetentionDays == 7,
+	testutil.Require(t, err == nil && gc.Enabled && gc.DryRunEnabled() && gc.DryRun != nil && gc.Interval == 2*time.Hour && gc.Batch == 10 && gc.ObjectRetentionDays == 7 &&
+		gc.MaxTotalBytes == 1<<30 && gc.SizeCapMinAge == 12*time.Hour,
 		"yaml gc = %+v, %v", gc, err)
 	testutil.Require(t, decoded.ImageCache.LegacyRedirect.Enabled, "yaml legacy redirect ignored")
 

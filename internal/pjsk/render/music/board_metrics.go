@@ -62,7 +62,7 @@ func populateMusicBoardLiveMetrics(row *musicBoardRow, liveType string, score, s
 		pt = math.Floor(float64(base) * eventRate * deckRate)
 	case "multi":
 		otherScore := realScore * 4
-		base := 110 + int(realScore/17000) + minInt(13, int(otherScore/340000))
+		base := 110 + int(realScore/17000) + min(13, int(otherScore/340000))
 		pt = math.Floor(float64(base) * eventRate * deckRate)
 	}
 

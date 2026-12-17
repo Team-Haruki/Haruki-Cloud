@@ -3,9 +3,10 @@ package deck
 import (
 	"bytes"
 	"fmt"
+	"maps"
+
 	json "haruki-cloud/internal/jsonutil"
 	"haruki-cloud/internal/observability/commandtrace"
-
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/snapshot"
 )
@@ -17,7 +18,9 @@ func (c *Controller) prepareRecommendUserData(region renderregion.Value, recType
 	if original == nil {
 		return nil, nil, fmt.Errorf("raw user snapshot is unavailable")
 	}
-	originalBytes, err := c.snapshot.RawBytes()
+	// Read-only: the bytes are only hashed, uploaded (the upload clones them)
+	// or indexed, so the shared cached buffer is lent instead of copied.
+	originalBytes, err := snapshot.RawBytesView(c.snapshot)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -60,6 +63,11 @@ func (c *Controller) prepareRecommendUserData(region renderregion.Value, recType
 	return raw, userBytes, nil
 }
 
+// encodePreparedRecommendUserData re-encodes the original snapshot with the
+// four prepared arrays swapped in. Only those members are decoded (shallowly,
+// one object level per element); every other member, and every unchanged
+// field of a merged element, keeps its original bytes, so fields the typed
+// model does not know survive the round trip.
 func encodePreparedRecommendUserData(originalBytes []byte, original, raw *snapshot.RawUserData) ([]byte, error) {
 	if raw == nil {
 		return nil, fmt.Errorf("raw user snapshot is unavailable")
@@ -68,15 +76,17 @@ func encodePreparedRecommendUserData(originalBytes []byte, original, raw *snapsh
 		return snapshot.EncodeRawUserData(raw)
 	}
 
-	var payload map[string]any
-	decoder := json.NewDecoder(bytes.NewReader(originalBytes))
-	decoder.UseNumber()
-	if err := decoder.Decode(&payload); err != nil {
+	// The index aliases originalBytes (often the shared cached snapshot); it
+	// is only read and its entries are replaced, never modified in place.
+	index, err := snapshot.IndexJSONObject(originalBytes)
+	if err != nil {
 		return nil, fmt.Errorf("decode original user snapshot: %w", err)
 	}
-	if payload == nil {
+	if index == nil {
 		return snapshot.EncodeRawUserData(raw)
 	}
+	payload := make(map[string]json.RawMessage, len(index))
+	maps.Copy(payload, index)
 
 	var originalCards []snapshot.RawUserCard
 	if original != nil {
@@ -99,10 +109,18 @@ func encodePreparedRecommendUserData(originalBytes []byte, original, raw *snapsh
 		return nil, err
 	}
 
-	payload["userCards"] = userCards
-	payload["userAreas"] = userAreas
-	payload["userHonors"] = userHonors
-	payload["userProfileHonors"] = userProfileHonors
+	for key, value := range map[string]any{
+		"userCards":         userCards,
+		"userAreas":         userAreas,
+		"userHonors":        userHonors,
+		"userProfileHonors": userProfileHonors,
+	} {
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return nil, fmt.Errorf("encode prepared user snapshot %s: %w", key, err)
+		}
+		payload[key] = encoded
+	}
 
 	encoded, err := json.Marshal(payload)
 	if err != nil {
@@ -111,36 +129,42 @@ func encodePreparedRecommendUserData(originalBytes []byte, original, raw *snapsh
 	return encoded, nil
 }
 
-func mergePreparedUserCards(original any, originalCards, cards []snapshot.RawUserCard) ([]any, error) {
+func mergePreparedUserCards(original json.RawMessage, originalCards, cards []snapshot.RawUserCard) ([]jsonObject, error) {
 	if len(cards) == 0 {
-		return []any{}, nil
+		return []jsonObject{}, nil
 	}
 
 	originalItems := jsonArrayToObjects(original)
-	originalByCardID := make(map[int]map[string]any, len(originalItems))
+	originalByCardID := make(map[int]jsonObject, len(originalItems))
 	for _, item := range originalItems {
 		cardID, _ := jsonNumberToInt(item["cardId"])
 		if cardID > 0 {
 			originalByCardID[cardID] = item
 		}
 	}
+	// First match wins, as with snapshot.FindUserCard.
+	typedByCardID := make(map[int]*snapshot.RawUserCard, len(originalCards))
+	for i := range originalCards {
+		if _, ok := typedByCardID[originalCards[i].CardID]; !ok {
+			typedByCardID[originalCards[i].CardID] = &originalCards[i]
+		}
+	}
 
-	merged := make([]any, 0, len(cards))
+	merged := make([]jsonObject, 0, len(cards))
 	for _, card := range cards {
-		if existing := originalByCardID[card.CardID]; existing != nil {
-			if samePreparedUserCard(snapshot.FindUserCard(originalCards, card.CardID), &card) {
-				cardMap := copyJSONObject(existing)
-				normalizePreparedUserCardJSON(cardMap)
-				merged = append(merged, cardMap)
-				continue
-			}
+		existing := originalByCardID[card.CardID]
+		if existing != nil && samePreparedUserCard(typedByCardID[card.CardID], &card) {
+			cardMap := copyJSONObject(existing)
+			normalizePreparedUserCardJSON(cardMap)
+			merged = append(merged, cardMap)
+			continue
 		}
 
 		cardMap, err := structToJSONObject(card)
 		if err != nil {
 			return nil, fmt.Errorf("encode prepared user card %d: %w", card.CardID, err)
 		}
-		if existing := originalByCardID[card.CardID]; existing != nil {
+		if existing != nil {
 			cardMap = mergeJSONObjects(existing, cardMap)
 		}
 		normalizePreparedUserCardJSON(cardMap)
@@ -149,45 +173,45 @@ func mergePreparedUserCards(original any, originalCards, cards []snapshot.RawUse
 	return merged, nil
 }
 
-func mergePreparedUserAreas(original any, areas []snapshot.RawUserArea) ([]any, error) {
+func mergePreparedUserAreas(original json.RawMessage, areas []snapshot.RawUserArea) ([]jsonObject, error) {
 	if len(areas) == 0 {
-		return []any{}, nil
+		return []jsonObject{}, nil
 	}
 
 	originalAreas := jsonArrayToObjects(original)
-	merged := make([]any, 0, len(areas))
+	merged := make([]jsonObject, 0, len(areas))
 	for i := range areas {
 		areaMap, err := structToJSONObject(areas[i])
 		if err != nil {
 			return nil, fmt.Errorf("encode prepared user area %d: %w", i, err)
 		}
+		var originalItems json.RawMessage
 		if existing := objectAt(originalAreas, i); existing != nil {
 			areaMap = mergeJSONObjects(existing, areaMap)
-			areaItems, err := mergePreparedAreaItems(existing["areaItems"], areas[i].AreaItems)
-			if err != nil {
-				return nil, err
-			}
-			areaMap["areaItems"] = areaItems
-		} else {
-			areaItems, err := mergePreparedAreaItems(nil, areas[i].AreaItems)
-			if err != nil {
-				return nil, err
-			}
-			areaMap["areaItems"] = areaItems
+			originalItems = existing["areaItems"]
 		}
+		areaItems, err := mergePreparedAreaItems(originalItems, areas[i].AreaItems)
+		if err != nil {
+			return nil, err
+		}
+		encodedItems, err := json.Marshal(areaItems)
+		if err != nil {
+			return nil, fmt.Errorf("encode prepared area items %d: %w", i, err)
+		}
+		areaMap["areaItems"] = encodedItems
 		normalizePreparedUserAreaJSON(areaMap)
 		merged = append(merged, areaMap)
 	}
 	return merged, nil
 }
 
-func mergePreparedAreaItems(original any, items []snapshot.RawUserAreaItem) ([]any, error) {
+func mergePreparedAreaItems(original json.RawMessage, items []snapshot.RawUserAreaItem) ([]jsonObject, error) {
 	if len(items) == 0 {
-		return []any{}, nil
+		return []jsonObject{}, nil
 	}
 
 	originalItems := jsonArrayToObjects(original)
-	originalByItemID := make(map[int]map[string]any, len(originalItems))
+	originalByItemID := make(map[int]jsonObject, len(originalItems))
 	for _, item := range originalItems {
 		itemID, _ := jsonNumberToInt(item["areaItemId"])
 		if itemID > 0 {
@@ -195,7 +219,7 @@ func mergePreparedAreaItems(original any, items []snapshot.RawUserAreaItem) ([]a
 		}
 	}
 
-	merged := make([]any, 0, len(items))
+	merged := make([]jsonObject, 0, len(items))
 	for _, item := range items {
 		itemMap, err := structToJSONObject(item)
 		if err != nil {
@@ -209,13 +233,13 @@ func mergePreparedAreaItems(original any, items []snapshot.RawUserAreaItem) ([]a
 	return merged, nil
 }
 
-func mergePreparedUserHonors(original any, honors []snapshot.RawUserHonor) ([]any, error) {
+func mergePreparedUserHonors(original json.RawMessage, honors []snapshot.RawUserHonor) ([]jsonObject, error) {
 	if len(honors) == 0 {
-		return []any{}, nil
+		return []jsonObject{}, nil
 	}
 
 	originalItems := jsonArrayToObjects(original)
-	originalByHonorID := make(map[int]map[string]any, len(originalItems))
+	originalByHonorID := make(map[int]jsonObject, len(originalItems))
 	for _, item := range originalItems {
 		honorID, _ := jsonNumberToInt(item["honorId"])
 		if honorID > 0 {
@@ -223,7 +247,7 @@ func mergePreparedUserHonors(original any, honors []snapshot.RawUserHonor) ([]an
 		}
 	}
 
-	merged := make([]any, 0, len(honors))
+	merged := make([]jsonObject, 0, len(honors))
 	for _, honor := range honors {
 		honorMap, err := structToJSONObject(honor)
 		if err != nil {
@@ -237,13 +261,13 @@ func mergePreparedUserHonors(original any, honors []snapshot.RawUserHonor) ([]an
 	return merged, nil
 }
 
-func mergePreparedUserProfileHonors(original any, honors []snapshot.RawUserProfileHonor) ([]any, error) {
+func mergePreparedUserProfileHonors(original json.RawMessage, honors []snapshot.RawUserProfileHonor) ([]jsonObject, error) {
 	if len(honors) == 0 {
-		return []any{}, nil
+		return []jsonObject{}, nil
 	}
 
 	originalItems := jsonArrayToObjects(original)
-	originalBySeq := make(map[int]map[string]any, len(originalItems))
+	originalBySeq := make(map[int]jsonObject, len(originalItems))
 	for _, item := range originalItems {
 		seq, _ := jsonNumberToInt(item["seq"])
 		if seq > 0 {
@@ -251,7 +275,7 @@ func mergePreparedUserProfileHonors(original any, honors []snapshot.RawUserProfi
 		}
 	}
 
-	merged := make([]any, 0, len(honors))
+	merged := make([]jsonObject, 0, len(honors))
 	for _, honor := range honors {
 		honorMap, err := structToJSONObject(honor)
 		if err != nil {
@@ -290,21 +314,21 @@ func samePreparedUserCard(original, current *snapshot.RawUserCard) bool {
 	return true
 }
 
-func normalizePreparedUserCardJSON(card map[string]any) {
+func normalizePreparedUserCardJSON(card jsonObject) {
 	if card == nil {
 		return
 	}
-	if value, ok := card["episodes"]; ok && value == nil {
+	if value, ok := card["episodes"]; ok && isJSONNull(value) {
 		delete(card, "episodes")
 	}
 }
 
-func normalizePreparedUserAreaJSON(area map[string]any) {
+func normalizePreparedUserAreaJSON(area jsonObject) {
 	if area == nil {
 		return
 	}
-	if value, ok := area["userAreaStatus"]; !ok || value == nil {
-		area["userAreaStatus"] = map[string]any{}
+	if value, ok := area["userAreaStatus"]; !ok || isJSONNull(value) {
+		area["userAreaStatus"] = json.RawMessage(`{}`)
 	}
 }
 

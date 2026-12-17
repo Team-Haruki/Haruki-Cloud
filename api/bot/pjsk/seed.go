@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	botDB "haruki-cloud/database/bot"
-	commandhandler "haruki-cloud/internal/handler"
+	"haruki-cloud/internal/commandregistry"
 	pjskhandler "haruki-cloud/internal/pjsk/handler"
 )
 
@@ -86,14 +86,14 @@ func seedCommandManifests(ctx context.Context, client *botDB.Client) (manifestSe
 // manifestRowMatchesRoute reports whether the stored protocol fields already
 // equal the route's; nil and empty lists compare equal because the JSON
 // columns round-trip both as an empty array.
-func manifestRowMatchesRoute(row *botDB.CommandManifest, route commandhandler.BotRoute) bool {
+func manifestRowMatchesRoute(row *botDB.CommandManifest, route commandregistry.BotRoute) bool {
 	return row.CommandMode == route.CommandMode &&
 		slices.Equal(row.CommandPrefixes, route.Commands) &&
 		slices.Equal(row.CommandAdditionalParams, route.AdditionalParams)
 }
 
-func commandManifestRoutes() []commandhandler.BotRoute {
-	routes := commandhandler.ListBotRoutes()
+func commandManifestRoutes() []commandregistry.BotRoute {
+	routes := pjskhandler.Commands().ListBotRoutes()
 	routes = appendSpecialCommandManifestRoute(routes, birthdayMonitorManifestRoute())
 	routes = appendSpecialCommandManifestRoute(routes, customProfileClientPolicyManifestRoute())
 	return withDefaultClientPolicyScopes(routes)
@@ -101,13 +101,12 @@ func commandManifestRoutes() []commandhandler.BotRoute {
 
 const birthdayMonitorClientPolicyScope = "birthday_monitor"
 
-func birthdayMonitorManifestRoute() commandhandler.BotRoute {
-	return commandhandler.BotRoute{
+func birthdayMonitorManifestRoute() commandregistry.BotRoute {
+	return commandregistry.BotRoute{
 		Path:              birthdayMonitorCommandPath,
 		Module:            pjskhandler.BotModulePJSK,
 		Commands:          slices.Clone(birthdayMonitorManifestCommandPrefixes),
-		CommandMode:       commandhandler.DefaultBotCommandMode,
-		AdditionalParams:  slices.Clone(commandhandler.DefaultBotAdditionalParams),
+		CommandMode:       commandregistry.DefaultBotCommandMode,
 		ClientPolicyScope: birthdayMonitorClientPolicyScope,
 	}
 }
@@ -115,15 +114,15 @@ func birthdayMonitorManifestRoute() commandhandler.BotRoute {
 const customProfileCommandPath = "profile/custom-profile-card"
 const customProfileClientPolicyScope = "custom_profile"
 
-func customProfileClientPolicyManifestRoute() commandhandler.BotRoute {
-	return commandhandler.BotRoute{
+func customProfileClientPolicyManifestRoute() commandregistry.BotRoute {
+	return commandregistry.BotRoute{
 		Path:              customProfileCommandPath,
 		Module:            pjskhandler.BotModulePJSK,
 		ClientPolicyScope: customProfileClientPolicyScope,
 	}
 }
 
-func appendSpecialCommandManifestRoute(routes []commandhandler.BotRoute, special commandhandler.BotRoute) []commandhandler.BotRoute {
+func appendSpecialCommandManifestRoute(routes []commandregistry.BotRoute, special commandregistry.BotRoute) []commandregistry.BotRoute {
 	specialKey := manifestKey(special.Module, special.Path)
 	for index := range routes {
 		if manifestKey(routes[index].Module, routes[index].Path) != specialKey {
@@ -144,7 +143,7 @@ func appendSpecialCommandManifestRoute(routes []commandhandler.BotRoute, special
 	return append(routes, special)
 }
 
-func withDefaultClientPolicyScopes(routes []commandhandler.BotRoute) []commandhandler.BotRoute {
+func withDefaultClientPolicyScopes(routes []commandregistry.BotRoute) []commandregistry.BotRoute {
 	for index := range routes {
 		if routes[index].ClientPolicyScope != "" {
 			continue
@@ -154,7 +153,7 @@ func withDefaultClientPolicyScopes(routes []commandhandler.BotRoute) []commandha
 	return routes
 }
 
-func defaultClientPolicyScope(route commandhandler.BotRoute) string {
+func defaultClientPolicyScope(route commandregistry.BotRoute) string {
 	module := strings.TrimSpace(route.Module)
 	if module != pjskhandler.BotModulePJSK {
 		return module

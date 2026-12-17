@@ -71,7 +71,8 @@ func TestDBMySekaiProviderDatabaseAndFallbackPaths(t *testing.T) {
 	}
 
 	missingFile := newDBMySekaiProvider(base.client, renderregion.JP, databaseProviderConfig{sekaiDBType: "sqlite3", sekaiDSN: filepath.Join(t.TempDir(), "missing", "db.sqlite") + "?mode=rw"})
-	testutil.RequireArgs(t, !(missingFile.db != nil), "failed SQLite ping should leave MySekai DB unset")
+	t.Cleanup(func() { _ = missingFile.Close() })
+	testutil.RequireArgs(t, missingFile.DatabaseConfigured(), "a failed startup ping must keep the MySekai DB handle so it can recover")
 
 	p := newDBMySekaiProvider(base.client, renderregion.JP, databaseProviderConfig{sekaiDBType: " sqlite3 ", sekaiDSN: " " + dsn + " "})
 	{
@@ -354,10 +355,16 @@ func TestDBMySekaiQueryWhitelistsMatchFileMapping(t *testing.T) {
 		}
 		wantPostgres := `SELECT * FROM "` + table + `" WHERE server_region = $1`
 		wantQuestion := `SELECT * FROM ` + table + ` WHERE server_region = ?`
-		if table == "virtuallives_solo" {
+		switch table {
+		case "virtuallives_solo":
 			// The solo slice of virtuallives, not a table of its own.
 			wantPostgres = `SELECT * FROM "virtuallives" WHERE server_region = $1 AND virtual_live_type = 'solo_virtual_live'`
 			wantQuestion = `SELECT * FROM virtuallives WHERE server_region = ? AND virtual_live_type = 'solo_virtual_live'`
+		case "resourceboxes":
+			// Only the MySekai converter boxes are served as rows.
+			const purposes = ` AND resource_box_purpose IN ('mysekai_convert_consumption', 'mysekai_convert_obtain')`
+			wantPostgres += purposes
+			wantQuestion += purposes
 		}
 		testutil.Check(t, !(postgresQuery != wantPostgres || questionQuery != wantQuestion), "fixed queries for table %q = (%q, %q), want (%q, %q)", table, postgresQuery, questionQuery, wantPostgres, wantQuestion)
 
@@ -413,7 +420,13 @@ func TestProviderAdapterBaseRemainingBranches(t *testing.T) {
 	cloned = base.CloneWithContext(nil)
 	{
 		testutil.Require(t, !(cloned.P != p), "nil-context provider adapter clone = %+v", cloned)
-		testutil.Require(t, !(cloned.Ctx == nil), "nil-context provider adapter clone = %+v", cloned)
+		testutil.Require(t, cloned.Ctx == nil, "nil-context clone should stay unbound: %+v", cloned)
+		testutil.Require(t, cloned.Context() == context.Background(), "unbound clone should run detached: %+v", cloned)
 	}
+	testutil.Require(t, NewProviderAdapterBase(p).Ctx == nil, "new provider adapter base should be unbound")
+
+	type ctxKey struct{}
+	bound := base.CloneWithContext(context.WithValue(t.Context(), ctxKey{}, "request"))
+	testutil.Require(t, bound.Context().Value(ctxKey{}) == "request", "bound adapter lost its request context")
 
 }

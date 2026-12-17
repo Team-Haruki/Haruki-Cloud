@@ -9,7 +9,6 @@ import (
 
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/onebot11"
-	commandhandler "haruki-cloud/internal/pjsk/handler"
 	"haruki-cloud/internal/pjsk/notfound"
 	"haruki-cloud/utils/usererror"
 )
@@ -79,7 +78,6 @@ func paramEchoNumericErrors() map[string]struct {
 }
 
 func TestCommandErrorTextHidesNumbersWithoutParamEcho(t *testing.T) {
-	commandhandler.EnsureCommandHandlersRegistered()
 	secret := fmt.Sprint(paramEchoNumber)
 	for name, tc := range paramEchoNumericErrors() {
 		t.Run(name, func(t *testing.T) {
@@ -99,7 +97,6 @@ func TestCommandErrorTextHidesNumbersWithoutParamEcho(t *testing.T) {
 }
 
 func TestCommandErrorTextHidesUserInputWithoutParamEcho(t *testing.T) {
-	commandhandler.EnsureCommandHandlersRegistered()
 	for name, tc := range paramEchoTypedErrors() {
 		t.Run(name, func(t *testing.T) {
 			got := commandErrorText(context.Background(), tc.err, tc.path, tc.typed)
@@ -119,7 +116,6 @@ func TestCommandErrorTextHidesUserInputWithoutParamEcho(t *testing.T) {
 }
 
 func TestCommandErrorTextEchoesUserInputWhenEnabled(t *testing.T) {
-	commandhandler.EnsureCommandHandlersRegistered()
 	ctx := i18n.WithParamEcho(context.Background(), true)
 	for name, tc := range paramEchoTypedErrors() {
 		t.Run(name, func(t *testing.T) {
@@ -154,7 +150,6 @@ func TestCommandErrorTextNeverEchoesUntypedErrors(t *testing.T) {
 // The route guidance for unrecognized arguments never quotes the arguments,
 // and the help pointer names the registered command, not the user's text.
 func TestCommandErrorTextGuidanceDoesNotEchoArguments(t *testing.T) {
-	commandhandler.EnsureCommandHandlersRegistered()
 	for _, echo := range []bool{false, true} {
 		ctx := i18n.WithParamEcho(context.Background(), echo)
 		got := commandErrorText(ctx, usererror.Unrecognized(), "deck/event", "/活动组卡 "+paramEchoSecret)

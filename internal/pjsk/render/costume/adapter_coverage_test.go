@@ -83,6 +83,10 @@ func (p *costumeAdapterCoverageCharacters) GetByID(ctx context.Context, id int) 
 	return p.character, p.err
 }
 
+func (*costumeAdapterCoverageCharacters) List(context.Context) ([]*masterdata.Character, error) {
+	return nil, nil
+}
+
 func (*costumeAdapterCoverageCharacters) GetColorCode(context.Context, int) (string, bool) {
 	return "", false
 }

@@ -43,7 +43,7 @@ func Run(ctx context.Context) {
 	timer.phase("redis")
 	usersClient := initUsers(ctx, mainLogger)
 	banChecker := accountdata.NewBanService(usersClient)
-	banChecker.SetReadOnly(harukiConfig.Cfg.Node.ReadOnly)
+	banChecker.SetReadOnly(nodeReadOnly())
 	banChecker.SetAdminQQIDs(harukiConfig.Cfg.Moderation.AdminQQIDs)
 	timer.phase("users_db")
 	chunithmMainClient, chunithmMusicClient := initChunithmIfEnabled(ctx, mainLogger, app, redisClient)
@@ -51,20 +51,25 @@ func Run(ctx context.Context) {
 	pjskClient := initPJSKIfEnabled(ctx, mainLogger, app, redisClient)
 	timer.phase("pjsk_db")
 	embeddedEvents := initEmbeddedEvents(ctx, mainLogger, app, pjskClient)
-	startSekaiDBRemoteSync(ctx, mainLogger)
+	remoteSync := initSekaiDBRemoteSync(ctx, mainLogger)
 	sekaiClient := initSekaiIfEnabled(ctx, mainLogger)
 	timer.phase("sekai_db")
-	renderRuntime := initPJSKRenderIfEnabled(ctx, mainLogger, sekaiClient, pjskClient)
-	timer.phase("render_runtime")
-	censorService := initCensorIfEnabled(ctx, mainLogger, renderRuntime)
+	censorService := initCensorIfEnabled(ctx, mainLogger)
 	timer.phase("censor_db")
-	configureSekaiRuntime(mainLogger, renderRuntime, pjskClient, usersClient, banChecker, censorService)
-	wireEventStreams(renderRuntime, eventStreamCloser(embeddedEvents))
-	wireAliasCacheInvalidation(renderRuntime, redisClient)
+	renderRuntime := initPJSKRenderIfEnabled(ctx, mainLogger, sekaiClient, pjskClient, renderRuntimeServices{
+		users:                   usersClient,
+		banChecker:              banChecker,
+		censor:                  censorService,
+		imageModerationRequired: imageModerationConfigured(),
+		redis:                   redisClient,
+		eventStreams:            eventStreamCloser(embeddedEvents),
+	})
+	timer.phase("render_runtime")
 	startRenderHostProbers(ctx, renderRuntime)
 	startMasterdataWarmup(ctx, app, renderRuntime)
+	remoteSync.start(ctx, renderMasterdataResetHook(renderRuntime))
 	startStorageDiagnostics(ctx, renderRuntime, mainLogger)
-	if renderRuntime != nil && renderRuntime.Bindings != nil && !harukiConfig.Cfg.Node.ReadOnly {
+	if renderRuntime != nil && renderRuntime.Bindings != nil && !nodeReadOnly() {
 		go renderRuntime.Bindings.RunProfileBGCleanup(ctx)
 	}
 	startImageCacheGC(ctx, harukiConfig.Cfg.PJSKRender.ImageCache, renderRuntime, mainLogger)
@@ -84,6 +89,9 @@ func Run(ctx context.Context) {
 		BuildPolicy: buildPolicy,
 		Security:    securityMonitor,
 		IPBan:       authIPBan,
+		ReadOnly:    nodeReadOnly(),
+		// Production logs a recovered panic without its stack.
+		LogPanicStack: !harukiConfig.Cfg.Profile.IsProduction(),
 	})
 	timer.phase("bot_db")
 	botRouteDispatchers := botPJSK.RegisterPJSKBotRoutesWithOptions(ctx, app, renderRuntime, redisClient, botDBClient, botPJSK.BotRouteOptions{
@@ -91,6 +99,13 @@ func Run(ctx context.Context) {
 		ManifestSigner: manifestSigner,
 		SessionPolicy:  sessionPolicyFor(buildPolicy),
 		Security:       securityMonitor,
+
+		RequestNonceWindow:        harukiConfig.Cfg.HarukiBotDB.RequestNonceWindow,
+		AllowRequestsWithoutNonce: harukiConfig.Cfg.HarukiBotDB.AllowRequestsWithoutNonce,
+		ResponseElectionWindow:    harukiConfig.Cfg.HarukiBotDB.ResponseElectionWindow,
+		ResponseElectionRoster:    harukiConfig.Cfg.HarukiBotDB.ResponseElectionRoster,
+		LatestHarukiClientVersion: harukiConfig.Cfg.Backend.LatestHarukiClientVersion,
+		Profile:                   harukiConfig.Cfg.Profile,
 	})
 	trustAPI.RegisterTrustRoutes(app, harukiConfig.Cfg.HarukiBotDB.TrustKeysetPath)
 

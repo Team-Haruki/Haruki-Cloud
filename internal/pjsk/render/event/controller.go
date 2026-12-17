@@ -7,12 +7,12 @@ import (
 	"time"
 
 	"haruki-cloud/internal/i18n"
-	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
 	"haruki-cloud/internal/pjsk/eventutil"
 	"haruki-cloud/internal/pjsk/notfound"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/assets"
+	"haruki-cloud/internal/pjsk/render/common"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	"haruki-cloud/internal/pjsk/render/releasecheck"
 	regionsource "haruki-cloud/internal/pjsk/render/source"
@@ -44,14 +44,7 @@ func (c *Controller) WithContext(ctx context.Context) *Controller {
 	clone.requestCtx = ctx
 	clone.drawing = c.drawing.WithContext(ctx)
 	clone.assets = c.assets.WithContext(ctx)
-	clone.sources = regionsource.NewRegistry[DataSource](c.sources.ResolveRegion(renderregion.Unknown))
-	for _, source := range c.sources.OrderedSources() {
-		if contextual, ok := any(source).(contextualDataSource); ok {
-			clone.sources.RegisterSource(contextual.WithContext(ctx))
-			continue
-		}
-		clone.sources.RegisterSource(source)
-	}
+	clone.sources = regionsource.BindContext(c.sources, ctx)
 	return &clone
 }
 
@@ -63,25 +56,8 @@ func (c *Controller) BuildEventDetailRequest(query DetailQuery) (*drawing.EventD
 	return NewBuilder(src, c.assets).BuildEventDetailRequest(query)
 }
 
-func (c *Controller) RenderEventDetail(query DetailQuery) ([]byte, error) {
-	image, err := c.RenderEventDetailImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderEventDetailImage(query DetailQuery) (drawing.ImageResult, error) {
-	if c.drawing == nil {
-		return drawing.ImageResult{}, drawing.ErrNotConfigured
-	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, payloadBuildStage)
-	req, err := c.BuildEventDetailRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateEventDetailImage(req)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildEventDetailRequest, query, c.drawing.GenerateEventDetailImage)
 }
 
 func (c *Controller) BuildEventListRequest(query ListQuery) (*drawing.EventListRequest, error) {
@@ -93,25 +69,8 @@ func (c *Controller) BuildEventListRequest(query ListQuery) (*drawing.EventListR
 	return NewBuilder(src, c.assets).BuildEventListRequest(query)
 }
 
-func (c *Controller) RenderEventList(query ListQuery) ([]byte, error) {
-	image, err := c.RenderEventListImage(query)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderEventListImage(query ListQuery) (drawing.ImageResult, error) {
-	if c.drawing == nil {
-		return drawing.ImageResult{}, drawing.ErrNotConfigured
-	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, payloadBuildStage)
-	req, err := c.BuildEventListRequest(query)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateEventListImage(req)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildEventListRequest, query, c.drawing.GenerateEventListImage)
 }
 
 func (c *Controller) BuildEventRecordRequest(req drawing.EventRecordRequest) (*drawing.EventRecordRequest, error) {
@@ -130,25 +89,8 @@ func (c *Controller) BuildEventRecordRequest(req drawing.EventRecordRequest) (*d
 	return &req, nil
 }
 
-func (c *Controller) RenderEventRecord(req drawing.EventRecordRequest) ([]byte, error) {
-	image, err := c.RenderEventRecordImage(req)
-	if err != nil {
-		return nil, err
-	}
-	return image.Bytes(c.requestCtx)
-}
-
 func (c *Controller) RenderEventRecordImage(req drawing.EventRecordRequest) (drawing.ImageResult, error) {
-	if c.drawing == nil {
-		return drawing.ImageResult{}, drawing.ErrNotConfigured
-	}
-	finishBuild := commandtrace.MeasureOperation(c.requestCtx, payloadBuildStage)
-	payload, err := c.BuildEventRecordRequest(req)
-	finishBuild()
-	if err != nil {
-		return drawing.ImageResult{}, err
-	}
-	return c.drawing.GenerateEventRecordImage(payload)
+	return common.RenderImage(c.requestCtx, c.drawing, c.BuildEventRecordRequest, req, c.drawing.GenerateEventRecordImage)
 }
 
 func (c *Controller) resolveDetailQuery(query DetailQuery) (DetailQuery, DataSource, error) {

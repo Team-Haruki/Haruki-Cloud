@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -15,16 +16,25 @@ import (
 	"haruki-cloud/internal/observability/commandtrace"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/cachefill"
+	"haruki-cloud/utils/logger"
 )
+
+var providerLogger = logger.NewLoggerFromGlobal("MasterdataProvider")
 
 // mysekaiFileToTable maps a master JSON file to the table that holds its
 // rows. Besides the MySekai tables it lists the tables Cloud forwards as
 // whole rows (custom profile resources, omikujis, unit story episode groups,
 // event stories), which need the camelCase map shape rather than a typed
-// model.
+// model. It also serves every table the MySekai controller reads from the
+// database; resourceBoxes.json carries only the MySekai converter boxes
+// (see mysekaiPostgresTableQueries), typed resource box reads go through ent.
 var mysekaiFileToTable = map[string]string{
-	"playerFrameParts.json": "playerframeparts",
-	"cards.json":            "cards",
+	"playerFrameParts.json":                                   "playerframeparts",
+	"cards.json":                                              "cards",
+	"birthdayParties.json":                                    "birthdayparties",
+	"birthdayPartyDeliveryTotalRewards.json":                  "birthdaypartydeliverytotalrewards",
+	"boostItems.json":                                         "boostitems",
+	"resourceBoxes.json":                                      "resourceboxes",
 	"characterArchiveMysekaiCharacterTalkGroups.json":         "characterarchivemysekaicharactertalkgroups",
 	"customMusicScoreTags.json":                               "custommusicscoretags",
 	"customProfileCharacterIconResources.json":                "customprofilecharactericonresources",
@@ -112,6 +122,14 @@ type MasterRowSource interface {
 // cache was reset while it ran; the caller fills again.
 var errCacheFillStale = errors.New("cache fill result predates a reset")
 
+// ErrMySekaiDatabaseUnconfigured reports a row store without a database
+// handle (no DSN, or the driver rejected it). A database that is only
+// unreachable keeps its handle and fails per fill instead.
+var ErrMySekaiDatabaseUnconfigured = errors.New("master row database is not configured")
+
+// ErrMySekaiTableUnmapped reports a master file that has no database table.
+var ErrMySekaiTableUnmapped = errors.New("master file has no database table")
+
 type dbMySekaiProvider struct {
 	client *sekaiDB.Client
 	region renderregion.Value
@@ -151,17 +169,38 @@ func newDBMySekaiProvider(client *sekaiDB.Client, region renderregion.Value, cfg
 		return p
 	}
 	dbpool.Apply(db, cfg.sekaiPool.WithDefaults(dbpool.Defaults(1)))
-	if err := db.Ping(); err != nil {
-		_ = db.Close()
-		return p
+	// sql.DB connects lazily and reconnects on demand, so a database that
+	// does not answer yet (Cloud started while PostgreSQL was still coming
+	// up) keeps its handle: fills fail into the fill backoff until it
+	// answers, and the rows come back without a restart.
+	if err := pingMySekaiDatabase(db); err != nil {
+		providerLogger.Warn("sekai row database did not answer at startup; rows load once it does",
+			slog.String("region", region.String()), slog.Any("error", err))
 	}
 	dbpool.Register(providerPoolName, db)
 	p.db = db
 	return p
 }
 
+// mysekaiStartupPingTimeout bounds the startup reachability check so an
+// unroutable database host does not stall provider construction.
+const mysekaiStartupPingTimeout = 5 * time.Second
+
+func pingMySekaiDatabase(db *sql.DB) error {
+	ctx, cancel := context.WithTimeout(context.Background(), mysekaiStartupPingTimeout)
+	defer cancel()
+	return db.PingContext(ctx)
+}
+
 func (p *dbMySekaiProvider) Configured() bool {
 	return p != nil && (p.db != nil || p.local != nil && p.local.Configured())
+}
+
+// DatabaseConfigured reports whether a database handle backs the store,
+// whatever the local fallback. It stays true while the database is
+// unreachable, so consumers keep asking and recover when it answers.
+func (p *dbMySekaiProvider) DatabaseConfigured() bool {
+	return p != nil && p.db != nil
 }
 
 func (p *dbMySekaiProvider) LoadList(filename string) []map[string]any {
@@ -239,19 +278,27 @@ func (p *dbMySekaiProvider) Close() error {
 
 const providerPoolName = "sekai_provider"
 
-// loadDBList serves one table from the database. The rows are cached until
-// the masterdata cache is reset (the registry poll resets it after an
-// ingest); a fill that straddles a reset is discarded and run again so rows
-// read before the ingest are never cached. Concurrent callers share one
-// query, and a query error is not cached: the table is not served again
-// until the fill backoff elapses, after which the next call retries.
 func (p *dbMySekaiProvider) loadDBList(ctx context.Context, filename string) ([]map[string]any, bool) {
+	items, err := p.LoadDatabaseList(ctx, filename)
+	return items, err == nil
+}
+
+// LoadDatabaseList serves one table from the database only, without the
+// local fallback. The rows are cached until the masterdata cache is reset
+// (the registry poll and the Sekai DB sync reset it after an ingest); a
+// fill that straddles a reset is discarded and run again so rows read
+// before the ingest are never cached. Concurrent callers share one query,
+// and a query error is returned and not cached: the table is not queried
+// again until the fill backoff elapses (the failure is logged once per
+// window), after which the next call retries. A served but empty table
+// returns no rows and a nil error.
+func (p *dbMySekaiProvider) LoadDatabaseList(ctx context.Context, filename string) ([]map[string]any, error) {
 	if p == nil || p.db == nil {
-		return nil, false
+		return nil, ErrMySekaiDatabaseUnconfigured
 	}
 	table, ok := mysekaiFileToTable[filename]
 	if !ok {
-		return nil, false
+		return nil, fmt.Errorf("%w: %s", ErrMySekaiTableUnmapped, filename)
 	}
 
 	for {
@@ -259,14 +306,14 @@ func (p *dbMySekaiProvider) loadDBList(ctx context.Context, filename string) ([]
 		items, ok := p.lists[filename]
 		p.mu.Unlock()
 		if ok {
-			return items, true
+			return items, nil
 		}
 
 		err := p.fill.Do(ctx, filename, func(fillCtx context.Context) error {
 			return p.fillDBList(fillCtx, filename, table)
 		})
 		if err != nil && !errors.Is(err, errCacheFillStale) {
-			return nil, false
+			return nil, err
 		}
 	}
 }
@@ -301,36 +348,52 @@ func (p *dbMySekaiProvider) fillDBList(ctx context.Context, filename, table stri
 }
 
 func (p *dbMySekaiProvider) loadDBMapByID(ctx context.Context, filename string) (map[int]map[string]any, bool) {
+	rows, err := p.LoadDatabaseMapByID(ctx, filename)
+	return rows, err == nil
+}
+
+// LoadDatabaseMapByID is LoadDatabaseList indexed by the game id (rows
+// without one are skipped). The index is cached with the rows and dropped
+// by the same reset; an index built from rows that a reset replaced while
+// it was built is discarded and built again.
+func (p *dbMySekaiProvider) LoadDatabaseMapByID(ctx context.Context, filename string) (map[int]map[string]any, error) {
 	if p == nil || p.db == nil {
-		return nil, false
+		return nil, ErrMySekaiDatabaseUnconfigured
 	}
 
-	p.mu.Lock()
-	if cached, ok := p.mapsByID[filename]; ok {
-		p.mu.Unlock()
-		return cached, true
-	}
-	p.mu.Unlock()
-
-	items, ok := p.loadDBList(ctx, filename)
-	if !ok {
-		return nil, false
-	}
-	result := make(map[int]map[string]any, len(items))
-	for _, item := range items {
-		if id, ok := interfaceToInt(item["id"]); ok && id != 0 {
-			result[id] = item
+	for {
+		p.mu.Lock()
+		if cached, ok := p.mapsByID[filename]; ok {
+			p.mu.Unlock()
+			return cached, nil
 		}
-	}
-
-	p.mu.Lock()
-	if cached, ok := p.mapsByID[filename]; ok {
+		generation := p.generation
 		p.mu.Unlock()
-		return cached, true
+
+		items, err := p.LoadDatabaseList(ctx, filename)
+		if err != nil {
+			return nil, err
+		}
+		result := make(map[int]map[string]any, len(items))
+		for _, item := range items {
+			if id, ok := interfaceToInt(item["id"]); ok && id != 0 {
+				result[id] = item
+			}
+		}
+
+		p.mu.Lock()
+		if generation != p.generation {
+			p.mu.Unlock()
+			continue
+		}
+		if cached, ok := p.mapsByID[filename]; ok {
+			p.mu.Unlock()
+			return cached, nil
+		}
+		p.mapsByID[filename] = result
+		p.mu.Unlock()
+		return result, nil
 	}
-	p.mapsByID[filename] = result
-	p.mu.Unlock()
-	return result, true
 }
 
 func (p *dbMySekaiProvider) queryTable(ctx context.Context, table string) ([]map[string]any, error) {
@@ -389,8 +452,13 @@ func (p *dbMySekaiProvider) queryTable(ctx context.Context, table string) ([]map
 // Keep complete statements in these whitelists because SQL identifiers cannot
 // be passed as bind parameters.
 var mysekaiPostgresTableQueries = map[string]string{
-	"playerframeparts": `SELECT * FROM "playerframeparts" WHERE server_region = $1`,
-	"cards":            `SELECT * FROM "cards" WHERE server_region = $1`,
+	"playerframeparts":                  `SELECT * FROM "playerframeparts" WHERE server_region = $1`,
+	"cards":                             `SELECT * FROM "cards" WHERE server_region = $1`,
+	"birthdayparties":                   `SELECT * FROM "birthdayparties" WHERE server_region = $1`,
+	"birthdaypartydeliverytotalrewards": `SELECT * FROM "birthdaypartydeliverytotalrewards" WHERE server_region = $1`,
+	"boostitems":                        `SELECT * FROM "boostitems" WHERE server_region = $1`,
+	// Only the MySekai converter reads resource boxes as rows.
+	"resourceboxes": `SELECT * FROM "resourceboxes" WHERE server_region = $1 AND resource_box_purpose IN ('mysekai_convert_consumption', 'mysekai_convert_obtain')`,
 	"characterarchivemysekaicharactertalkgroups":         `SELECT * FROM "characterarchivemysekaicharactertalkgroups" WHERE server_region = $1`,
 	"custommusicscoretags":                               `SELECT * FROM "custommusicscoretags" WHERE server_region = $1`,
 	"customprofilecharactericonresources":                `SELECT * FROM "customprofilecharactericonresources" WHERE server_region = $1`,
@@ -467,8 +535,12 @@ var mysekaiPostgresTableQueries = map[string]string{
 }
 
 var mysekaiQuestionMarkTableQueries = map[string]string{
-	"playerframeparts": "SELECT * FROM playerframeparts WHERE server_region = ?",
-	"cards":            `SELECT * FROM cards WHERE server_region = ?`,
+	"playerframeparts":                  "SELECT * FROM playerframeparts WHERE server_region = ?",
+	"cards":                             `SELECT * FROM cards WHERE server_region = ?`,
+	"birthdayparties":                   `SELECT * FROM birthdayparties WHERE server_region = ?`,
+	"birthdaypartydeliverytotalrewards": `SELECT * FROM birthdaypartydeliverytotalrewards WHERE server_region = ?`,
+	"boostitems":                        `SELECT * FROM boostitems WHERE server_region = ?`,
+	"resourceboxes":                     `SELECT * FROM resourceboxes WHERE server_region = ? AND resource_box_purpose IN ('mysekai_convert_consumption', 'mysekai_convert_obtain')`,
 	"characterarchivemysekaicharactertalkgroups":         `SELECT * FROM characterarchivemysekaicharactertalkgroups WHERE server_region = ?`,
 	"custommusicscoretags":                               `SELECT * FROM custommusicscoretags WHERE server_region = ?`,
 	"customprofilecharactericonresources":                `SELECT * FROM customprofilecharactericonresources WHERE server_region = ?`,

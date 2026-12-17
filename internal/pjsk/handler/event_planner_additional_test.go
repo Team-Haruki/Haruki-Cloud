@@ -2,13 +2,11 @@ package handler
 
 import (
 	"context"
-	"errors"
-	"haruki-cloud/internal/i18n"
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
+	"haruki-cloud/config"
 	"haruki-cloud/internal/pjsk/accountdata"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
@@ -16,6 +14,7 @@ import (
 	renderdeck "haruki-cloud/internal/pjsk/render/deck"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	rendermusic "haruki-cloud/internal/pjsk/render/music"
+	renderprovider "haruki-cloud/internal/pjsk/render/provider"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 )
 
@@ -143,31 +142,7 @@ func testEventPlannerDifficultyAndDigits(t *testing.T) {
 	}
 }
 
-func TestEventPlannerSongSelectionSources(t *testing.T) {
-	explicit := eventPlannerCommandParams{Songs: []eventPlannerSongSelection{{Query: "龙"}}}
-	got := eventPlannerSongsForRequest(explicit, renderdeck.AutoQuery{})
-	if len(got) != 1 || got[0].Difficulty != "hard" || got[0].MusicID != eventPlannerLostAndFoundMusicID {
-		t.Fatalf("explicit songs = %+v", got)
-	}
-
-	musicID := 42
-	got = eventPlannerSongsForRequest(eventPlannerCommandParams{}, renderdeck.AutoQuery{MusicID: &musicID, MusicQuery: "id query"})
-	if len(got) != 1 || got[0].MusicID != 42 || got[0].Difficulty != "master" {
-		t.Fatalf("id song = %+v", got)
-	}
-
-	got = eventPlannerSongsForRequest(eventPlannerCommandParams{}, renderdeck.AutoQuery{MusicQuery: "龙"})
-	if len(got) != 1 || got[0].Difficulty != "hard" || got[0].MusicID != eventPlannerLostAndFoundMusicID {
-		t.Fatalf("query song = %+v", got)
-	}
-
-	got = eventPlannerSongsForRequest(eventPlannerCommandParams{}, renderdeck.AutoQuery{})
-	if len(got) != 3 || got[2].MusicID != eventPlannerOmakaseMusicID {
-		t.Fatalf("default songs = %+v", got)
-	}
-}
-
-func TestEventPlannerQueryAndSimulationHelpers(t *testing.T) {
+func TestEventPlannerBaseDeckQueryKeepsExplicitOptions(t *testing.T) {
 	eventID := 12
 	params := deckAutoQueryParams{
 		EventID:        &eventID,
@@ -185,164 +160,57 @@ func TestEventPlannerQueryAndSimulationHelpers(t *testing.T) {
 	if query.FixedCards[0] != 1 {
 		t.Fatal("fixed cards were not cloned")
 	}
+}
 
-	turn := 3
-	simulated, warning, err := resolveEventPlannerEventFromQuery(context.Background(), nil, renderregion.JP, renderdeck.AutoQuery{WorldBloomEventTurn: &turn})
-	if err != nil || simulated.EventType != "world_bloom" || simulated.Name != i18n.T("event.planner.simulated_wl", i18n.Data{"Turn": 3}) || warning == "" {
-		t.Fatalf("simulated event = %+v, warning = %q, err = %v", simulated, warning, err)
+func TestEventPlannerInputCarriesParsedCommand(t *testing.T) {
+	params := eventPlannerCommandParams{
+		TargetPoint: 1, TargetRank: 2, CurrentPoint: 3, CurrentPointSet: true, TotalRanking: true,
+		Songs:  []eventPlannerSongSelection{{Query: "虾", Difficulty: "expert"}},
+		Boosts: []int{5},
 	}
-	simulated, _, err = resolveEventPlannerEventFromQuery(context.Background(), nil, renderregion.JP, renderdeck.AutoQuery{EventAttr: "cool"})
-	if err != nil || simulated.Name != i18n.T("event.planner.simulated") || simulated.EventType != "" {
-		t.Fatalf("attribute simulation = %+v, err = %v", simulated, err)
+	query := renderdeck.AutoQuery{Region: "cn", EventID: drawing.IntPtr(7)}
+	input := eventPlannerInput(renderregion.CN, query, params, &accountdata.ResolvedBinding{PJSKUserID: "123"})
+	want := renderdeck.EventPlannerInput{
+		Region: renderregion.CN, Query: query,
+		TargetPoint: 1, TargetRank: 2, CurrentPoint: 3, CurrentPointSet: true, TotalRanking: true,
+		Songs: params.Songs, Boosts: params.Boosts, UserID: "123",
 	}
-	if _, _, err := resolveEventPlannerEventFromQuery(context.Background(), nil, renderregion.JP, renderdeck.AutoQuery{}); err == nil {
-		t.Fatal("expected missing provider error")
+	if !reflect.DeepEqual(input, want) {
+		t.Fatalf("planner input = %+v, want %+v", input, want)
 	}
-	if got := eventPlannerEventBannerPath(nil, renderregion.JP, simulated); got != "" {
-		t.Fatalf("nil app banner = %q", got)
-	}
-	if got := eventPlannerEventBannerPath(&renderapp.App{}, renderregion.JP, nil); got != "" {
-		t.Fatalf("nil event banner = %q", got)
+	if input := eventPlannerInput(renderregion.CN, query, params, nil); input.UserID != "" {
+		t.Fatalf("input without binding has user ID %q", input.UserID)
 	}
 }
 
-func TestEventPlannerTargetAndCurrentPointGuardPaths(t *testing.T) {
-	testEventPlannerTargetAndCurrentPoints(t)
-	testEventPlannerRankingAndBindingHelpers(t)
-	testEventPlannerWorldBloomHelpers(t)
-}
-
-func testEventPlannerTargetAndCurrentPoints(t *testing.T) {
-	rc := &RequestContext{Ctx: context.Background(), App: &renderapp.App{}}
-	event := &masterdata.Event{ID: 123, EventType: "world_bloom"}
-
-	point, source, err := resolveEventPlannerTargetPoint(rc, renderregion.JP, event, renderdeck.AutoQuery{}, eventPlannerCommandParams{TargetPoint: 99})
-	if err != nil || point != 99 || source != i18n.T("event.planner.source.input") {
-		t.Fatalf("direct target = %d %q %v", point, source, err)
+func TestEventPlannerSourcesBindRegionProviderAndTracker(t *testing.T) {
+	if sources := eventPlannerSources(nil, renderregion.JP); sources.Events != nil || sources.Tracker != nil || sources.ResolveMusic != nil {
+		t.Fatalf("nil request sources = %+v", sources)
 	}
-	if _, _, err := resolveEventPlannerTargetPoint(rc, renderregion.JP, event, renderdeck.AutoQuery{}, eventPlannerCommandParams{}); err == nil {
-		t.Fatal("expected missing target error")
+	bare := eventPlannerSources(&RequestContext{Ctx: context.Background(), App: &renderapp.App{}}, renderregion.JP)
+	if bare.Events != nil || bare.Tracker != nil || bare.ResolveMusic == nil {
+		t.Fatalf("sources without provider or tracker = %+v", bare)
 	}
-	if _, _, err := resolveEventPlannerTargetPoint(rc, renderregion.JP, &masterdata.Event{}, renderdeck.AutoQuery{}, eventPlannerCommandParams{TargetRank: 100}); err == nil {
-		t.Fatal("expected simulated rank error")
-	}
-	if _, _, err := resolveEventPlannerTargetPoint(rc, renderregion.JP, event, renderdeck.AutoQuery{}, eventPlannerCommandParams{TargetRank: 100}); err == nil {
-		t.Fatal("expected missing tracker error")
+	if err := bare.ResolveMusic(&renderdeck.AutoQuery{MusicQuery: "song"}); err == nil {
+		t.Fatal("song resolver without a music controller succeeded")
 	}
 
-	current, known, warning := resolveEventPlannerCurrentPoint(rc, nil, renderregion.JP, event, renderdeck.AutoQuery{}, eventPlannerCommandParams{CurrentPoint: 77, CurrentPointSet: true})
-	if current != 77 || !known || warning != "" {
-		t.Fatalf("explicit current = %d %v %q", current, known, warning)
+	events := &bridgeDeckTestEventProvider{events: []*masterdata.Event{{ID: 5, Name: "Five"}}}
+	provider := bridgeDeckTestMasterProvider{region: renderregion.JP, events: events}
+	app := &renderapp.App{
+		Providers: map[renderregion.Value]renderprovider.MasterDataProvider{renderregion.JP: provider},
+		Tracker:   sekaiapi.NewTrackerClient(&config.TrackerConfig{BaseURL: "http://tracker.invalid"}),
 	}
-	current, known, warning = resolveEventPlannerCurrentPoint(rc, nil, renderregion.JP, event, renderdeck.AutoQuery{}, eventPlannerCommandParams{})
-	if current != 0 || !known || warning != i18n.T("event.planner.current_zero.unavailable") {
-		t.Fatalf("missing tracker current = %d %v %q", current, known, warning)
+	sources := eventPlannerSources(&RequestContext{Ctx: context.Background(), App: app}, renderregion.JP)
+	if sources.Events == nil || sources.Tracker == nil {
+		t.Fatalf("configured sources = %+v", sources)
 	}
-
-}
-
-func testEventPlannerRankingAndBindingHelpers(t *testing.T) {
-	event := &masterdata.Event{ID: 123, EventType: "world_bloom"}
-	if eventPlannerUseWorldBloomRanking(nil, eventPlannerCommandParams{}) || eventPlannerUseWorldBloomRanking(event, eventPlannerCommandParams{TotalRanking: true}) || !eventPlannerUseWorldBloomRanking(event, eventPlannerCommandParams{}) {
-		t.Fatal("world bloom ranking classification mismatch")
-	}
-	if _, ok := eventPlannerBindingUID(nil); ok {
-		t.Fatal("nil binding should not resolve")
-	}
-	if _, ok := eventPlannerBindingUID(&accountdata.ResolvedBinding{PJSKUserID: "invalid"}); ok {
-		t.Fatal("invalid binding should not resolve")
-	}
-	if uid, ok := eventPlannerBindingUID(&accountdata.ResolvedBinding{PJSKUserID: " 123 "}); !ok || uid != 123 {
-		t.Fatalf("binding uid = %d %v", uid, ok)
-	}
-
-}
-
-func testEventPlannerWorldBloomHelpers(t *testing.T) {
-	primary := 9
-	metadata := 10
-	if id, ok := eventPlannerWorldBloomCharacterID(renderdeck.AutoQuery{WorldBloomCharacterID: &primary}); !ok || id != 9 {
-		t.Fatalf("primary character = %d %v", id, ok)
-	}
-	if id, ok := eventPlannerWorldBloomCharacterID(renderdeck.AutoQuery{MetadataWorldBloomCharacterID: &metadata}); !ok || id != 10 {
-		t.Fatalf("metadata character = %d %v", id, ok)
-	}
-	if _, ok := eventPlannerWorldBloomCharacterID(renderdeck.AutoQuery{}); ok {
-		t.Fatal("unexpected character")
-	}
-	if !strings.Contains(eventPlannerCurrentPointTrackerWarning(sekaiapi.ErrRankingNotFound, true), "WL") {
-		t.Fatal("expected world bloom tracker warning")
-	}
-	if !strings.Contains(eventPlannerCurrentPointTrackerWarning(errors.New("offline"), false), "当前活动") {
-		t.Fatal("expected normal tracker warning")
+	if got, err := sources.Events.GetByID(context.Background(), 5); err != nil || got == nil || got.Name != "Five" {
+		t.Fatalf("event through sources = %+v, %v", got, err)
 	}
 }
 
-func TestEventPlannerFormattingAndGuardPaths(t *testing.T) {
-	testEventPlannerDailyAndDeckFormatting(t)
-	testEventPlannerPointerFormatting(t)
-	testEventPlannerDependencyGuards(t)
-}
-
-func testEventPlannerDailyAndDeckFormatting(t *testing.T) {
-	day := int64(24 * time.Hour / time.Millisecond)
-	if got := eventPlannerDailyPoint(0, 0, 0, day, 0, false); got != 0 {
-		t.Fatalf("zero target daily point = %d", got)
-	}
-	if got := eventPlannerDailyPoint(100, 0, day, day, 0, false); got != 0 {
-		t.Fatalf("invalid interval daily point = %d", got)
-	}
-	if got := eventPlannerDailyPoint(100, 200, 0, day, day/2, true); got != 0 {
-		t.Fatalf("completed target daily point = %d", got)
-	}
-
-	cards := eventPlannerDeckCards([]drawing.DeckCardData{{
-		CardThumbnail:  drawing.CardFullThumbnailRequest{CardID: 1, CardThumbnailPath: "a"},
-		SkillLevel:     "2",
-		SkillRate:      3.5,
-		EventBonusRate: 4.5,
-	}})
-	if len(cards) != 1 || cards[0].CardThumbnail.CardThumbnailPath != "a" || cards[0].SkillLevel != "2" {
-		t.Fatalf("deck cards = %+v", cards)
-	}
-	for _, tt := range []struct {
-		query renderdeck.AutoQuery
-		label string
-	}{
-		{query: renderdeck.AutoQuery{FixedCards: []int{1}}, label: i18n.T("event.planner.deck.fixed")},
-		{query: renderdeck.AutoQuery{UseCurrentDeck: true}, label: i18n.T("event.planner.deck.current")},
-		{query: renderdeck.AutoQuery{MaxProfile: true}, label: i18n.T("event.planner.deck.max_profile")},
-		{query: renderdeck.AutoQuery{SubMaxProfile: true}, label: i18n.T("event.planner.deck.sub_max_profile")},
-		{query: renderdeck.AutoQuery{}, label: i18n.T("event.planner.deck.optimal")},
-	} {
-		got := buildEventPlannerDeckSummary(tt.query, 123456, 12.34, 45)
-		if !strings.HasPrefix(got, tt.label+" / ") || !strings.Contains(got, "123,456") || !strings.Contains(got, "12.3%") {
-			t.Errorf("summary = %q", got)
-		}
-	}
-
-}
-
-func testEventPlannerPointerFormatting(t *testing.T) {
-	value := 7
-	rate := 1.25
-	textValue := " title "
-	if eventPlannerIntValue(nil) != 0 || eventPlannerIntValue(&value) != 7 {
-		t.Fatal("int pointer helper mismatch")
-	}
-	if eventPlannerFloatValue(nil) != 0 || eventPlannerFloatValue(&rate) != 1.25 {
-		t.Fatal("float pointer helper mismatch")
-	}
-	if eventPlannerStringValue(nil, "fallback") != "fallback" || eventPlannerStringValue(new(string), "fallback") != "fallback" || eventPlannerStringValue(&textValue, "fallback") != textValue {
-		t.Fatal("string pointer helper mismatch")
-	}
-
-}
-
-func testEventPlannerDependencyGuards(t *testing.T) {
-	if _, err := buildEventPlannerDrawingRequest(nil, renderregion.JP, nil, nil, renderdeck.AutoQuery{}, eventPlannerCommandParams{}, nil, 0, "", 0, false); err == nil {
-		t.Fatal("expected nil event error")
-	}
+func TestEventPlannerExecuteDependencyGuards(t *testing.T) {
 	cmd := &CommandRequest{}
 	for _, app := range []*renderapp.App{
 		nil,

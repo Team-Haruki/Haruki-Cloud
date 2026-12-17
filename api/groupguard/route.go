@@ -1,18 +1,30 @@
 package groupguard
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"haruki-cloud/api"
 	"haruki-cloud/internal/i18n"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 
 	"github.com/gofiber/fiber/v3"
+	"golang.org/x/sync/errgroup"
 )
 
-const maxBindingCheckBatchPlatformUserIDs = 100
+const (
+	maxBindingCheckBatchPlatformUserIDs = 100
+	// maxBindingCheckBatchConcurrency bounds in-flight Toolbox lookups per
+	// batch request so a full batch neither runs 100 calls serially nor
+	// fans out 100 at once.
+	maxBindingCheckBatchConcurrency = 8
+	// bindingCheckBatchTimeout caps the whole batch, independent of the
+	// per-request Toolbox timeout and retries.
+	bindingCheckBatchTimeout = 30 * time.Second
+)
 
 type bindingCheckRequest struct {
 	Platform       string `json:"platform"`
@@ -61,7 +73,7 @@ func (h *Handler) CheckBinding(c fiber.Ctx) error {
 		return api.JSONResponse(c, fiber.StatusBadRequest, api.ErrMissingPlatformInfo)
 	}
 
-	result, err := h.lookupBinding(req.Platform, req.PlatformUserID)
+	result, err := h.lookupBinding(c.Context(), req.Platform, req.PlatformUserID)
 	if err != nil {
 		return respondBindingLookupError(c, err)
 	}
@@ -84,23 +96,10 @@ func (h *Handler) CheckBindingBatch(c fiber.Ctx) error {
 		))
 	}
 
-	results := make(map[string]BindingCheckResult)
-	seen := make(map[string]struct{})
-	for _, rawID := range req.PlatformUserIDs {
-		platformUserID := strings.TrimSpace(rawID)
-		if platformUserID == "" {
-			continue
-		}
-		if _, ok := seen[platformUserID]; ok {
-			continue
-		}
-		seen[platformUserID] = struct{}{}
-
-		result, err := h.lookupBinding(req.Platform, platformUserID)
-		if err != nil {
-			return respondBindingLookupError(c, err)
-		}
-		results[platformUserID] = result
+	platformUserIDs := uniquePlatformUserIDs(req.PlatformUserIDs)
+	results, err := h.lookupBindings(c.Context(), req.Platform, platformUserIDs)
+	if err != nil {
+		return respondBindingLookupError(c, err)
 	}
 	if len(results) == 0 {
 		return api.JSONResponse(c, fiber.StatusBadRequest, "platform_user_ids is required")
@@ -110,7 +109,61 @@ func (h *Handler) CheckBindingBatch(c fiber.Ctx) error {
 	})
 }
 
-func (h *Handler) lookupBinding(platform string, platformUserID string) (BindingCheckResult, error) {
+// uniquePlatformUserIDs trims ids and drops blanks and duplicates, keeping
+// first-seen order.
+func uniquePlatformUserIDs(rawIDs []string) []string {
+	out := make([]string, 0, len(rawIDs))
+	seen := make(map[string]struct{}, len(rawIDs))
+	for _, rawID := range rawIDs {
+		platformUserID := strings.TrimSpace(rawID)
+		if platformUserID == "" {
+			continue
+		}
+		if _, ok := seen[platformUserID]; ok {
+			continue
+		}
+		seen[platformUserID] = struct{}{}
+		out = append(out, platformUserID)
+	}
+	return out
+}
+
+// lookupBindings resolves every id with bounded concurrency under one batch
+// deadline. The first failure cancels the remaining lookups and is returned.
+func (h *Handler) lookupBindings(ctx context.Context, platform string, platformUserIDs []string) (map[string]BindingCheckResult, error) {
+	results := make(map[string]BindingCheckResult, len(platformUserIDs))
+	if len(platformUserIDs) == 0 {
+		return results, nil
+	}
+	batchCtx, cancel := context.WithTimeout(ctx, bindingCheckBatchTimeout)
+	defer cancel()
+
+	ordered := make([]BindingCheckResult, len(platformUserIDs))
+	group, groupCtx := errgroup.WithContext(batchCtx)
+	group.SetLimit(maxBindingCheckBatchConcurrency)
+	for i, platformUserID := range platformUserIDs {
+		group.Go(func() error {
+			if err := groupCtx.Err(); err != nil {
+				return err
+			}
+			result, err := h.lookupBinding(groupCtx, platform, platformUserID)
+			if err != nil {
+				return err
+			}
+			ordered[i] = result
+			return nil
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return nil, err
+	}
+	for i, platformUserID := range platformUserIDs {
+		results[platformUserID] = ordered[i]
+	}
+	return results, nil
+}
+
+func (h *Handler) lookupBinding(ctx context.Context, platform string, platformUserID string) (BindingCheckResult, error) {
 	result := BindingCheckResult{
 		Bound:    false,
 		Bindings: []BindingInfo{},
@@ -120,7 +173,7 @@ func (h *Handler) lookupBinding(platform string, platformUserID string) (Binding
 		return result, sekaiapi.ErrClientNotConfigured
 	}
 
-	bindings, err := h.toolbox.GetToolboxUserFastVerificationGameAccountBindings(platform, platformUserID)
+	bindings, err := h.toolbox.GetToolboxUserFastVerificationGameAccountBindingsContext(ctx, platform, platformUserID)
 	if err == nil {
 		result.Bindings = convertBindings(bindings)
 		result.Bound = len(result.Bindings) > 0

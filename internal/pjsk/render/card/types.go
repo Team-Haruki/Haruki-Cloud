@@ -29,14 +29,6 @@ type DataSource interface {
 	GetCostume3dsByCardID(cardID int) ([]*masterdata.Costume3d, error)
 }
 
-type contextualDataSource interface {
-	WithContext(ctx context.Context) DataSource
-}
-
-type contextualEventSource interface {
-	WithContext(ctx context.Context) event.DataSource
-}
-
 // ── Controller & builder ────────────────────────────────────────────────────
 
 const (
@@ -46,12 +38,14 @@ const (
 )
 
 type Controller struct {
-	ctx       context.Context
-	sources   *regionsource.Registry[DataSource]
-	events    *regionsource.Registry[event.DataSource]
-	drawing   *drawing.HarukiDrawingClient
-	assets    *assets.AssetHelper
-	nicknames map[string]int
+	ctx     context.Context
+	sources *regionsource.Registry[DataSource]
+	events  *regionsource.Registry[event.DataSource]
+	drawing *drawing.HarukiDrawingClient
+	assets  *assets.AssetHelper
+	// nicknames is shared with WithContext clones so a refresh of the
+	// approved character aliases reaches every clone at once.
+	nicknames *nicknameTable
 }
 
 type Builder struct {

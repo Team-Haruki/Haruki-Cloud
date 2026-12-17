@@ -248,21 +248,25 @@ func assertDeckJSONHelpers(t *testing.T) {
 	}{A: 1}); err != nil || object["a"] == nil {
 		t.Fatalf("struct object = %#v,%v", object, err)
 	}
-	if jsonArrayToObjects(nil) != nil || jsonArrayToObjects([]any{}) != nil {
-		t.Fatal("empty JSON array should be nil")
+	if jsonArrayToObjects(nil) != nil || jsonArrayToObjects(json.RawMessage(`[]`)) != nil || jsonArrayToObjects(json.RawMessage(`{"a":1}`)) != nil {
+		t.Fatal("empty or non-array JSON should be nil")
 	}
-	objects := jsonArrayToObjects([]any{map[string]any{"a": 1}, "skip"})
-	if len(objects) != 1 || objectAt(objects, -1) != nil || objectAt(objects, 1) != nil || objectAt(objects, 0)["a"] != 1 {
+	objects := jsonArrayToObjects(json.RawMessage(`[{"a":1},"skip",null,{}]`))
+	if len(objects) != 2 || objectAt(objects, -1) != nil || objectAt(objects, 2) != nil || string(objectAt(objects, 0)["a"]) != "1" || len(objectAt(objects, 1)) != 0 {
 		t.Fatalf("JSON object helpers = %#v", objects)
 	}
-	if got := mergeJSONObjects(nil, map[string]any{"a": 1}); got["a"] != 1 {
+	if got := mergeJSONObjects(nil, jsonObject{"a": json.RawMessage(`1`)}); string(got["a"]) != "1" {
 		t.Fatalf("merge empty = %#v", got)
 	}
-	if got := mergeJSONObjects(map[string]any{"a": 1}, map[string]any{"a": 2, "b": 3}); got["a"] != 2 || got["b"] != 3 {
-		t.Fatalf("merge objects = %#v", got)
+	base := jsonObject{"a": json.RawMessage(`1`)}
+	if got := mergeJSONObjects(base, jsonObject{"a": json.RawMessage(`2`), "b": json.RawMessage(`3`)}); string(got["a"]) != "2" || string(got["b"]) != "3" || string(base["a"]) != "1" {
+		t.Fatalf("merge objects = %#v (base %#v)", got, base)
 	}
 	if len(copyJSONObject(nil)) != 0 {
 		t.Fatal("nil copy should be empty")
+	}
+	if !isJSONNull(json.RawMessage(" null ")) || isJSONNull(json.RawMessage(`"null"`)) || isJSONNull(nil) {
+		t.Fatal("isJSONNull misclassified a value")
 	}
 	assertDeckJSONNumberHelpers(t)
 }
@@ -270,13 +274,22 @@ func assertDeckJSONHelpers(t *testing.T) {
 func assertDeckJSONNumberHelpers(t *testing.T) {
 	t.Helper()
 	for _, tc := range []struct {
-		value any
+		value string
 		want  int
 		ok    bool
-	}{{json.Number("1"), 1, true}, {json.Number("bad"), 0, false}, {float64(2.5), 2, true}, {3, 3, true}, {int64(4), 4, true}, {"5", 0, false}} {
-		got, ok := jsonNumberToInt(tc.value)
+	}{
+		{"1", 1, true},
+		{" -7 ", -7, true},
+		{"bad", 0, false},
+		{"2.5", 0, false},
+		{"1e3", 0, false},
+		{`"5"`, 0, false},
+		{"null", 0, false},
+		{"", 0, false},
+	} {
+		got, ok := jsonNumberToInt(json.RawMessage(tc.value))
 		if got != tc.want || ok != tc.ok {
-			t.Fatalf("jsonNumberToInt(%v) = %d,%v", tc.value, got, ok)
+			t.Fatalf("jsonNumberToInt(%q) = %d,%v", tc.value, got, ok)
 		}
 	}
 }

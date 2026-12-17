@@ -187,7 +187,7 @@ func resolveDeckRenderProfileSnapshotAndPublic(rc *RequestContext, selector stri
 	})
 	_ = group.Wait()
 	if snapshotErr != nil {
-		return nil, nil, region, nil, normalizeToolboxDataFetchError(snapshotErr, "suite", target.Binding)
+		return nil, nil, region, nil, normalizeToolboxDataFetchError(snapshotErr, "suite", target.Binding, rc.tempBindingNotice())
 	}
 
 	if target.Binding != nil && snapshot == nil {
@@ -251,10 +251,10 @@ func buildDeckDetailedProfileForTargetWithResponse(rc *RequestContext, target Re
 }
 
 func normalizeDeckUserFacingError(err error) error {
-	return normalizeDeckUserFacingErrorForCommand(err, DefaultRegionStr, "")
+	return normalizeDeckUserFacingErrorForCommand(err, DefaultRegionStr, "", false)
 }
 
-func normalizeDeckUserFacingErrorForCommand(err error, region string, mode string) error {
+func normalizeDeckUserFacingErrorForCommand(err error, region string, mode string, tempNotice bool) error {
 	if err == nil {
 		return nil
 	}
@@ -267,7 +267,7 @@ func normalizeDeckUserFacingErrorForCommand(err error, region string, mode strin
 	if mode == deckEventCommand && upstreamerr.Is(err, upstreamerr.KindDataNotSynced) {
 		return usererror.Wrap(usererror.CodeUnavailable, i18n.M("deck.event.data_not_synced"), err)
 	}
-	if wrapped := WrapDomainError(err); wrapped != err {
+	if wrapped := WrapDomainError(err, tempNotice); wrapped != err {
 		return wrapped
 	}
 	return normalizeDeckServiceUserFacingError(err)
@@ -301,29 +301,9 @@ func isCharacterNotFoundError(err error) bool {
 }
 
 func resolveDeckCharacterUnit(charID int) string {
-	switch {
-	case charID >= 1 && charID <= 4:
-		return "light_sound"
-	case charID >= 5 && charID <= 8:
-		return "idol"
-	case charID >= 9 && charID <= 12:
-		return "street"
-	case charID >= 13 && charID <= 16:
-		return "theme_park"
-	case charID >= 17 && charID <= 20:
-		return "school_refusal"
-	case charID >= 21 && charID <= 26:
-		return "piapro"
-	default:
-		return ""
-	}
+	return deck.CharacterUnit(charID)
 }
 
 func normalizeDeckUnit(raw string) string {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "light_sound", "idol", "street", "theme_park", "school_refusal", "piapro":
-		return strings.ToLower(strings.TrimSpace(raw))
-	default:
-		return ""
-	}
+	return deck.NormalizeUnit(raw)
 }

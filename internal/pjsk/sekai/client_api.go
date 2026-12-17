@@ -116,8 +116,16 @@ func (c *HarukiSekaiAPIClient) GetUserProfile(server, userID string) (*GetAnothe
 	if c == nil {
 		return nil, ErrClientNotConfigured
 	}
-	url := fmt.Sprintf("/api/%s/%s/profile", server, userID)
-	body, err := c.get(url)
+	serverSegment, err := serverPathSegment(upstreamerr.ServiceGameData, server)
+	if err != nil {
+		return nil, err
+	}
+	// A user id that is not a number names no player.
+	userSegment, err := numericPathSegment(upstreamerr.ServiceGameData, "user_id", userID)
+	if err != nil {
+		return nil, ErrUserNotFound
+	}
+	body, err := c.get("/api/" + serverSegment + "/" + userSegment + "/profile")
 	if err != nil {
 		return nil, err
 	}
@@ -143,8 +151,11 @@ func (c *HarukiSekaiAPIClient) GetSystem(server string) (*GetSystemResponse, err
 	if c == nil {
 		return nil, ErrClientNotConfigured
 	}
-	url := fmt.Sprintf("/api/%s/system", server)
-	body, err := c.get(url)
+	serverSegment, err := serverPathSegment(upstreamerr.ServiceGameData, server)
+	if err != nil {
+		return nil, err
+	}
+	body, err := c.get("/api/" + serverSegment + "/system")
 	if err != nil {
 		return nil, err
 	}
@@ -165,8 +176,11 @@ func (c *HarukiSekaiAPIClient) GetInformation(server string) (*GetInformationRes
 	if c == nil {
 		return nil, ErrClientNotConfigured
 	}
-	url := fmt.Sprintf("/api/%s/information", server)
-	body, err := c.get(url)
+	serverSegment, err := serverPathSegment(upstreamerr.ServiceGameData, server)
+	if err != nil {
+		return nil, err
+	}
+	body, err := c.get("/api/" + serverSegment + "/information")
 	if err != nil {
 		return nil, err
 	}
@@ -190,8 +204,15 @@ func (c *HarukiSekaiAPIClient) GetMySekaiImage(server, imagePath string) ([]byte
 	if c == nil {
 		return nil, ErrClientNotConfigured
 	}
-	url := fmt.Sprintf("/image/%s/mysekai/%s", server, imagePath)
-	return c.get(url)
+	serverSegment, err := serverPathSegment(upstreamerr.ServiceGameData, server)
+	if err != nil {
+		return nil, err
+	}
+	imageSegments, err := subPathSegments(upstreamerr.ServiceGameData, "image_path", imagePath)
+	if err != nil {
+		return nil, err
+	}
+	return c.get("/image/" + serverSegment + "/mysekai/" + imageSegments)
 }
 
 // GetMySekaiHousingCompetitionList fetches the MySekai housing competition
@@ -202,13 +223,17 @@ func (c *HarukiSekaiAPIClient) GetMySekaiHousingCompetitionList(server string, h
 	if c == nil {
 		return nil, ErrClientNotConfigured
 	}
+	serverSegment, err := serverPathSegment(upstreamerr.ServiceGameData, server)
+	if err != nil {
+		return nil, err
+	}
 	query := url.Values{}
 	if isLottery {
 		query.Set("isLottery", "True")
 	} else {
 		query.Set("isLottery", "False")
 	}
-	path := fmt.Sprintf("/api/%s/user/mysekai/housing-competition/%d/list?%s", server, housingID, query.Encode())
+	path := fmt.Sprintf("/api/%s/user/mysekai/housing-competition/%d/list?%s", serverSegment, housingID, query.Encode())
 	body, err := c.get(path)
 	if err != nil {
 		return nil, err
@@ -224,6 +249,10 @@ func (c *HarukiSekaiAPIClient) EnterMySekaiHousingCompetitionEntry(server string
 	if c == nil {
 		return nil, ErrClientNotConfigured
 	}
+	serverSegment, err := serverPathSegment(upstreamerr.ServiceGameData, server)
+	if err != nil {
+		return nil, err
+	}
 	query := url.Values{}
 	query.Set("mysekaiOwnerUserSubmittedAt", fmt.Sprintf("%d", submittedAt))
 	if isBackNumber {
@@ -233,7 +262,7 @@ func (c *HarukiSekaiAPIClient) EnterMySekaiHousingCompetitionEntry(server string
 	}
 	path := fmt.Sprintf(
 		"/api/%s/user/mysekai/housing-competition/%d/mysekai-owner/%d/entry?%s",
-		server,
+		serverSegment,
 		housingID,
 		ownerUserID,
 		query.Encode(),
@@ -253,8 +282,11 @@ func (c *HarukiSekaiAPIClient) GetMySekaiHousingCompetitionBackNumberTopList(ser
 	if c == nil {
 		return nil, ErrClientNotConfigured
 	}
-	path := fmt.Sprintf("/api/%s/mysekai/housing-competition/back-number-top-list", server)
-	body, err := c.get(path)
+	serverSegment, err := serverPathSegment(upstreamerr.ServiceGameData, server)
+	if err != nil {
+		return nil, err
+	}
+	body, err := c.get("/api/" + serverSegment + "/mysekai/housing-competition/back-number-top-list")
 	if err != nil {
 		return nil, err
 	}
@@ -269,8 +301,11 @@ func (c *HarukiSekaiAPIClient) GetMySekaiHousingCompetitionBackNumberList(server
 	if c == nil {
 		return nil, ErrClientNotConfigured
 	}
-	path := fmt.Sprintf("/api/%s/mysekai/housing-competition/%d/back-number-list", server, competitionID)
-	body, err := c.get(path)
+	serverSegment, err := serverPathSegment(upstreamerr.ServiceGameData, server)
+	if err != nil {
+		return nil, err
+	}
+	body, err := c.get(fmt.Sprintf("/api/%s/mysekai/housing-competition/%d/back-number-list", serverSegment, competitionID))
 	if err != nil {
 		return nil, err
 	}
@@ -284,8 +319,15 @@ func (c *HarukiSekaiAPIClient) GetMySekaiHousingThumbnail(server, imagePath stri
 	if c == nil {
 		return nil, ErrClientNotConfigured
 	}
-	path := fmt.Sprintf("/image/%s/mysekai-housing/%s", server, strings.TrimLeft(imagePath, "/"))
-	return c.get(path)
+	serverSegment, err := serverPathSegment(upstreamerr.ServiceGameData, server)
+	if err != nil {
+		return nil, err
+	}
+	imageSegments, err := subPathSegments(upstreamerr.ServiceGameData, "image_path", imagePath)
+	if err != nil {
+		return nil, err
+	}
+	return c.get("/image/" + serverSegment + "/mysekai-housing/" + imageSegments)
 }
 
 // GetCustomProfileCardThumbnail downloads a custom profile card thumbnail image.
@@ -298,8 +340,15 @@ func (c *HarukiSekaiAPIClient) GetCustomProfileCardThumbnail(server, imagePath s
 	if c == nil {
 		return nil, ErrClientNotConfigured
 	}
-	url := fmt.Sprintf("/image/%s/custom-profile-card/thumbnail/%s", server, imagePath)
-	return c.get(url)
+	serverSegment, err := serverPathSegment(upstreamerr.ServiceGameData, server)
+	if err != nil {
+		return nil, err
+	}
+	imageSegments, err := subPathSegments(upstreamerr.ServiceGameData, "image_path", imagePath)
+	if err != nil {
+		return nil, err
+	}
+	return c.get("/image/" + serverSegment + "/custom-profile-card/thumbnail/" + imageSegments)
 }
 
 // GetCustomMusicScorePublished fetches a published custom music score by its
@@ -314,9 +363,13 @@ func (c *HarukiSekaiAPIClient) GetCustomMusicScorePublished(server, scoreID stri
 	if scoreID == "" {
 		return nil, ErrUserNotFound
 	}
+	serverSegment, err := serverPathSegment(upstreamerr.ServiceGameData, server)
+	if err != nil {
+		return nil, err
+	}
 	path := fmt.Sprintf(
 		"/api/%s/user/%%25user_id/custom-music-score/published/search/%s",
-		server,
+		serverSegment,
 		url.PathEscape(scoreID),
 	)
 	body, err := c.get(path)
@@ -346,8 +399,15 @@ func (c *HarukiSekaiAPIClient) GetCustomMusicScore(server, scorePath string) ([]
 	if c == nil {
 		return nil, ErrClientNotConfigured
 	}
-	url := fmt.Sprintf("/image/%s/blob/custom-music-score/full/%s", server, strings.TrimLeft(scorePath, "/"))
-	return c.get(url)
+	serverSegment, err := serverPathSegment(upstreamerr.ServiceGameData, server)
+	if err != nil {
+		return nil, err
+	}
+	scoreSegments, err := subPathSegments(upstreamerr.ServiceGameData, "score_path", scorePath)
+	if err != nil {
+		return nil, err
+	}
+	return c.get("/image/" + serverSegment + "/blob/custom-music-score/full/" + scoreSegments)
 }
 
 // get executes a GET request with auth and maps HTTP status codes to typed

@@ -2,51 +2,62 @@ package deck
 
 import (
 	"bytes"
+	"strconv"
+
 	json "haruki-cloud/internal/jsonutil"
 )
 
-func structToJSONObject(value any) (map[string]any, error) {
+// jsonObject is one JSON object decoded a single level deep: member values
+// keep their original bytes and are never modified in place.
+type jsonObject = map[string]json.RawMessage
+
+// structToJSONObject encodes value and splits the result into its top-level
+// members. A null encoding yields an empty object.
+func structToJSONObject(value any) (jsonObject, error) {
 	encoded, err := json.Marshal(value)
 	if err != nil {
 		return nil, err
 	}
 
-	var object map[string]any
-	decoder := json.NewDecoder(bytes.NewReader(encoded))
-	decoder.UseNumber()
-	if err := decoder.Decode(&object); err != nil {
+	var object jsonObject
+	if err := json.Unmarshal(encoded, &object); err != nil {
 		return nil, err
 	}
 	if object == nil {
-		return map[string]any{}, nil
+		return jsonObject{}, nil
 	}
 	return object, nil
 }
 
-func jsonArrayToObjects(value any) []map[string]any {
-	items, ok := value.([]any)
-	if !ok || len(items) == 0 {
+// jsonArrayToObjects splits a JSON array into its object elements, skipping
+// anything that is not an object. A value that is not an array yields nil.
+func jsonArrayToObjects(value json.RawMessage) []jsonObject {
+	if len(value) == 0 {
+		return nil
+	}
+	var items []json.RawMessage
+	if err := json.Unmarshal(value, &items); err != nil || len(items) == 0 {
 		return nil
 	}
 
-	result := make([]map[string]any, 0, len(items))
+	result := make([]jsonObject, 0, len(items))
 	for _, item := range items {
-		object, _ := item.(map[string]any)
-		if object != nil {
+		var object jsonObject
+		if err := json.Unmarshal(item, &object); err == nil && object != nil {
 			result = append(result, object)
 		}
 	}
 	return result
 }
 
-func objectAt(items []map[string]any, index int) map[string]any {
+func objectAt(items []jsonObject, index int) jsonObject {
 	if index < 0 || index >= len(items) {
 		return nil
 	}
 	return items[index]
 }
 
-func mergeJSONObjects(base, overlay map[string]any) map[string]any {
+func mergeJSONObjects(base, overlay jsonObject) jsonObject {
 	if len(base) == 0 {
 		return copyJSONObject(overlay)
 	}
@@ -57,32 +68,31 @@ func mergeJSONObjects(base, overlay map[string]any) map[string]any {
 	return merged
 }
 
-func copyJSONObject(source map[string]any) map[string]any {
+func copyJSONObject(source jsonObject) jsonObject {
 	if len(source) == 0 {
-		return map[string]any{}
+		return jsonObject{}
 	}
-	result := make(map[string]any, len(source))
+	result := make(jsonObject, len(source))
 	for key, value := range source {
 		result[key] = value
 	}
 	return result
 }
 
-func jsonNumberToInt(value any) (int, bool) {
-	switch typed := value.(type) {
-	case json.Number:
-		parsed, err := typed.Int64()
-		if err != nil {
-			return 0, false
-		}
-		return int(parsed), true
-	case float64:
-		return int(typed), true
-	case int:
-		return typed, true
-	case int64:
-		return int(typed), true
-	default:
+func isJSONNull(value json.RawMessage) bool {
+	return bytes.Equal(bytes.TrimSpace(value), []byte("null"))
+}
+
+// jsonNumberToInt reads an integral JSON number. Strings, fractions and
+// exponents are rejected, matching json.Number.Int64.
+func jsonNumberToInt(value json.RawMessage) (int, bool) {
+	trimmed := bytes.TrimSpace(value)
+	if len(trimmed) == 0 || (trimmed[0] != '-' && (trimmed[0] < '0' || trimmed[0] > '9')) {
 		return 0, false
 	}
+	parsed, err := strconv.ParseInt(string(trimmed), 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return int(parsed), true
 }

@@ -95,11 +95,7 @@ func (c *Controller) queryUsesMultiCardSelection(mode string, rawQuery string, s
 		return mode == "box"
 	}
 
-	parserNicknames := cloneNicknames(defaultNicknames)
-	if c != nil && len(c.nicknames) > 0 {
-		parserNicknames = cloneNicknames(c.nicknames)
-	}
-	parser := NewParser(parserNicknames)
+	parser := NewParser(c.nicknameMap())
 
 	var (
 		info *PjskCardQueryInfo
@@ -131,10 +127,7 @@ func (c *Controller) describeQueryParts(mode string, rawQuery string, strictFilt
 		return nil
 	}
 
-	parserNicknames := cloneNicknames(defaultNicknames)
-	if c != nil && len(c.nicknames) > 0 {
-		parserNicknames = cloneNicknames(c.nicknames)
-	}
+	parserNicknames := c.nicknameMap()
 	parser := NewParser(parserNicknames)
 
 	var (

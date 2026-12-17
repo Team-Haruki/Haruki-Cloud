@@ -6,7 +6,6 @@ import (
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	renderassets "haruki-cloud/internal/pjsk/render/assets"
-	renderevent "haruki-cloud/internal/pjsk/render/event"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	renderprofile "haruki-cloud/internal/pjsk/render/profile"
 	regionsource "haruki-cloud/internal/pjsk/render/source"
@@ -89,10 +88,6 @@ type EventSource interface {
 	GetEvents() []*masterdata.Event
 }
 
-type contextualEventSource interface {
-	WithContext(ctx context.Context) renderevent.DataSource
-}
-
 type WorldBloomChapterSource interface {
 	GetWorldBloomChapters(ctx context.Context, eventID int) []*masterdata.WorldBloom
 }
@@ -168,6 +163,7 @@ type RemoteForecastProvider struct {
 	// when ForecastConfig.ProxyURL is set.
 	external         *resty.Client
 	localForecastURL string
+	sources          ForecastSourceURLs
 }
 
 type ForecastConfig struct {
@@ -175,6 +171,8 @@ type ForecastConfig struct {
 	// ProxyURL routes the third-party forecast sources (not LocalBaseURL)
 	// through an HTTP proxy, e.g. http://proxy:7890. Empty means direct.
 	ProxyURL string
+	// Sources overrides the third-party forecast source URLs.
+	Sources ForecastSourceURLs
 	// CacheStore/CacheKey name the persisted forecast cache object. When
 	// CacheStore is nil, CachePath (a local file, "" -> no persistence) is
 	// used instead.

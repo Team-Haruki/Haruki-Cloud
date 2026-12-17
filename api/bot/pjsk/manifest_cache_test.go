@@ -144,7 +144,11 @@ func TestManifestOmitsPersistedKillCommand(t *testing.T) {
 		}
 	}
 	for _, previewEnabled := range []bool{false, true} {
-		payload, failure := buildManifestPayload(ctx, client, previewEnabled)
+		payload, failure := buildManifestPayload(ctx, client, manifestSettings{
+			Preview3DEnabled:          previewEnabled,
+			LatestHarukiClientVersion: "v9.9.9",
+			Profile:                   "beta",
+		})
 		if failure != "" {
 			t.Fatal(failure)
 		}
@@ -154,6 +158,11 @@ func TestManifestOmitsPersistedKillCommand(t *testing.T) {
 		}
 		if len(manifest.Entries) != 1 || manifest.Entries[0].CommandPath != "admin/back" {
 			t.Fatalf("unexpected manifest entries: %+v", manifest.Entries)
+		}
+		// The client version and profile come from the route options, not
+		// the process-wide config.
+		if manifest.LatestHarukiClientVersion != "v9.9.9" || manifest.Profile != "beta" {
+			t.Fatalf("manifest version/profile = %q/%q", manifest.LatestHarukiClientVersion, manifest.Profile)
 		}
 	}
 }

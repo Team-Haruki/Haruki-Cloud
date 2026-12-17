@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	corehandler "haruki-cloud/internal/handler"
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/accountdata"
 	"haruki-cloud/internal/pjsk/parser"
@@ -20,7 +19,7 @@ func dispatchForTest(ctx context.Context, event Event) (*CommandRequest, error) 
 		return nil, fmt.Errorf("构建命令上下文失败: %w", err)
 	}
 
-	matched := corehandler.MatchCommandHandler(handlerContext.GetArgs())
+	matched := Commands().Match(handlerContext.GetArgs())
 	if matched.Handler == nil || matched.Handler.IsDisabled() {
 		return nil, nil
 	}
@@ -36,10 +35,7 @@ func dispatchForTest(ctx context.Context, event Event) (*CommandRequest, error) 
 }
 
 func TestRegisterCommandHandler(t *testing.T) {
-
-	RegisterSekaiCommandHandler()
-
-	corehandler.PrintTree()
+	Commands().LogTree()
 	v, err := dispatchForTest(context.Background(), Event{
 		Message: onebot11.Message{
 			{Type: "text", Data: map[string]string{"text": "/cn查谱面 虾"}},
@@ -111,8 +107,6 @@ func TestSekaiHandlerCanDisableUIDArgParsing(t *testing.T) {
 }
 
 func TestDispatchKeepsCustomChartIDWithEmbeddedUSelector(t *testing.T) {
-	EnsureCommandHandlersRegistered()
-
 	const scoreID = "7ao-at6p85d-g9jvnqu5f-pvekg3"
 	resolved, err := dispatchForTest(context.Background(), Event{
 		Platform: "qq",
@@ -139,8 +133,6 @@ func TestDispatchKeepsCustomChartIDWithEmbeddedUSelector(t *testing.T) {
 }
 
 func TestDispatchDistinguishesBPMDetailAndSearch(t *testing.T) {
-	EnsureCommandHandlersRegistered()
-
 	tests := []struct {
 		name      string
 		text      string
@@ -178,8 +170,6 @@ func TestDispatchDistinguishesBPMDetailAndSearch(t *testing.T) {
 }
 
 func TestDispatchSupportsRegionPrefixedSKCommandWithMapSegments(t *testing.T) {
-	EnsureCommandHandlersRegistered()
-
 	resolved, err := dispatchForTest(context.Background(), Event{
 		Platform: "qq",
 		Message: onebot11.Message{
@@ -202,8 +192,6 @@ func TestDispatchSupportsRegionPrefixedSKCommandWithMapSegments(t *testing.T) {
 }
 
 func TestDispatchSupportsRegionPrefixedCheckRoomWithoutWhitespace(t *testing.T) {
-	EnsureCommandHandlersRegistered()
-
 	resolved, err := dispatchForTest(context.Background(), Event{
 		Platform: "qq",
 		Message: onebot11.Message{
@@ -235,8 +223,6 @@ func TestDispatchSupportsRegionPrefixedCheckRoomWithoutWhitespace(t *testing.T) 
 }
 
 func TestDispatchSupportsRegionPrefixedWorldBloomSKLineWithCharacterOnly(t *testing.T) {
-	EnsureCommandHandlersRegistered()
-
 	resolved, err := dispatchForTest(context.Background(), Event{
 		Platform: "qq",
 		Message: onebot11.Message{
@@ -274,8 +260,6 @@ func TestDispatchSupportsRegionPrefixedWorldBloomSKLineWithCharacterOnly(t *test
 }
 
 func TestDispatchSupportsAtMentionFromMapSegmentsInSK(t *testing.T) {
-	EnsureCommandHandlersRegistered()
-
 	resolved, err := dispatchForTest(context.Background(), Event{
 		Platform: "qq",
 		Message: onebot11.Message{
@@ -301,8 +285,6 @@ func TestDispatchSupportsAtMentionFromMapSegmentsInSK(t *testing.T) {
 }
 
 func TestDispatchSupportsSKPredictMode(t *testing.T) {
-	EnsureCommandHandlersRegistered()
-
 	resolved, err := dispatchForTest(context.Background(), Event{
 		Platform: "qq",
 		Message: onebot11.Message{
@@ -322,8 +304,6 @@ func TestDispatchSupportsSKPredictMode(t *testing.T) {
 }
 
 func TestDispatchSupportsCSBMode(t *testing.T) {
-	EnsureCommandHandlersRegistered()
-
 	cases := []struct {
 		message  string
 		wantMode string
@@ -335,7 +315,7 @@ func TestDispatchSupportsCSBMode(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.message, func(t *testing.T) {
-			matched := corehandler.MatchCommandHandler(tc.message)
+			matched := Commands().Match(tc.message)
 			if matched.Handler == nil {
 				t.Fatalf("expected matched handler, got nil")
 			}
@@ -362,8 +342,6 @@ func TestDispatchSupportsCSBMode(t *testing.T) {
 // The style command starts with "/sk", the ranking query's trigger: it must
 // reach the setting, not draw a ranking.
 func TestDispatchRoutesSKStyleToTheSettingNotTheQuery(t *testing.T) {
-	EnsureCommandHandlersRegistered()
-
 	for _, message := range []string{"/sk样式 新", "/sk style new", "/sk版本 旧", "/pjsk sk style old", "/查榜样式 rich"} {
 		t.Run(message, func(t *testing.T) {
 			resolved, err := dispatchForTest(context.Background(), Event{
@@ -387,9 +365,7 @@ func TestDispatchRoutesSKStyleToTheSettingNotTheQuery(t *testing.T) {
 }
 
 func TestMatchCommandHandlerPrefersArrestDifficultyOverArrest(t *testing.T) {
-	EnsureCommandHandlersRegistered()
-
-	matched := corehandler.MatchCommandHandler("/逮捕难度 master关闭")
+	matched := Commands().Match("/逮捕难度 master关闭")
 	if matched.Handler == nil {
 		t.Fatal("expected matched handler, got nil")
 	}
@@ -399,12 +375,10 @@ func TestMatchCommandHandlerPrefersArrestDifficultyOverArrest(t *testing.T) {
 }
 
 func TestRegisteredCommandAliasesDoNotConsumeArgumentPrefix(t *testing.T) {
-	EnsureCommandHandlersRegistered()
-
-	for _, route := range corehandler.ListBotRoutes() {
+	for _, route := range Commands().ListBotRoutes() {
 		for _, command := range route.Commands {
 			message := command + " saki"
-			matched := corehandler.MatchCommandHandler(message)
+			matched := Commands().Match(message)
 			if matched.Handler == nil {
 				t.Fatalf("%q did not match any command", message)
 			}
@@ -419,8 +393,6 @@ func TestRegisteredCommandAliasesDoNotConsumeArgumentPrefix(t *testing.T) {
 }
 
 func TestDispatchSupportsMysekaiOverviewAlias(t *testing.T) {
-	EnsureCommandHandlersRegistered()
-
 	resolved, err := dispatchForTest(context.Background(), Event{
 		Platform: "qq",
 		Message: onebot11.Message{
@@ -440,8 +412,6 @@ func TestDispatchSupportsMysekaiOverviewAlias(t *testing.T) {
 }
 
 func TestDispatchSupportsMysekaiResourceAliasWithoutMapMode(t *testing.T) {
-	EnsureCommandHandlersRegistered()
-
 	resolved, err := dispatchForTest(context.Background(), Event{
 		Platform: "qq",
 		Message: onebot11.Message{
@@ -461,8 +431,6 @@ func TestDispatchSupportsMysekaiResourceAliasWithoutMapMode(t *testing.T) {
 }
 
 func TestDispatchSupportsRegionPrefixedProfileUID(t *testing.T) {
-	EnsureCommandHandlersRegistered()
-
 	resolved, err := dispatchForTest(context.Background(), Event{
 		Platform: "qq",
 		Message: onebot11.Message{

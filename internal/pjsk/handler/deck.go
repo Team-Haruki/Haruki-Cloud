@@ -189,7 +189,7 @@ func executeDeck(rc *RequestContext) (message onebot11.Message, err error) {
 				mode = rc.Cmd.Mode
 			}
 		}
-		err = normalizeDeckUserFacingErrorForCommand(err, region, mode)
+		err = normalizeDeckUserFacingErrorForCommand(err, region, mode, rc.tempBindingNotice())
 	}()
 
 	if msg, disabled := deckRecommendDisabledMessage(rc); disabled {
@@ -280,7 +280,7 @@ func executeMySekaiDeck(rc *RequestContext) (onebot11.Message, error) {
 	}
 	mergeParams(rc.Cmd.Params, &combined)
 	regionStr := regionWithDefault(rc.Cmd.Region)
-	if !isMySekaiDeckRegionAllowed(rc.Cmd, regionStr) {
+	if !isMySekaiDeckRegionAllowed(rc.App, rc.Cmd, regionStr) {
 		return rejectCNMySekai(rc)
 	}
 	query := deck.AutoQuery{Region: regionStr, RecommendType: "mysekai"}
@@ -309,13 +309,13 @@ func executeTargetMySekaiDeck(rc *RequestContext, query deck.AutoQuery, params u
 		return nil, err
 	}
 	regionStr = resolvedTargetRegion(regionStr, target)
-	if !isMySekaiDeckRegionAllowed(rc.Cmd, regionStr) {
+	if !isMySekaiDeckRegionAllowed(rc.App, rc.Cmd, regionStr) {
 		return rejectCNMySekai(rc)
 	}
 	platform, platformUserID := platformCredentials(params)
 	targetSnapshot, err := resolveTargetSnapshotWithError(rc.Ctx, rc.App, regionStr, platform, platformUserID, target.PJSKUserID, false)
 	if err != nil {
-		return nil, normalizeToolboxDataFetchError(err, "suite", target.Binding)
+		return nil, normalizeToolboxDataFetchError(err, "suite", target.Binding, rc.tempBindingNotice())
 	}
 	if target.Binding != nil && targetSnapshot == nil {
 		return nil, suiteDataNotFoundError(target.Binding)

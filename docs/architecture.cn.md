@@ -766,7 +766,7 @@ Toolbox 在内容变化时推进 `upload_time`，Cloud 沿用该值标识版本�
 
 Toolbox 对私有数据读取的拒绝答复（`ErrAccountBindingNotFound`、`ErrInvalidPlatformUser`、`ErrAccountOwnerBanned`）由 `snapshot.PrivateDataDenialCache` 短暂复用（`pjsk_render.user_snapshot.negative_cache_ttl`，默认 20 秒，负值关闭，env `HARUKI_PJSK_RENDER_USER_SNAPSHOT_NEGATIVE_CACHE_TTL`），Suite 快照与 MySekai 载荷两条路径共用。键是完整请求身份：请求者平台与平台用户 ID、区服、数据类型、游戏账号、字段集与 profile，从不只按游戏账号——Toolbox 先校验请求者授权再判断数据是否存在，一个请求者得到的答复不能用于另一个请求者。`ErrGameDataNotFound`（未上传数据）不缓存：用户上传后会立即重试。传输错误、超时、其他上游错误与本地错误也不缓存。命中时不发请求，trace 记 `toolbox.negative_cache_hit`。读取失败的 WARN `toolbox private data fetch failed` 每次真实读取只记一次，带 `error_kind`（上游分类如 `data_not_uploaded` / `access_denied`，或 `canceled` / `deadline` / `local`）；同一命令复用请求缓存里已失败的结果、或命中拒绝缓存时降为 debug。
 
-已构建的 Snapshot 在多个请求间共享，派生视图只计算一次：`RawValue` 第一次调用时扫描一遍原始 JSON，建立顶层字段到原字节片段的索引（不复制、不解码），之后按 key 直接取值并只复制该字段。只读取不修改的调用方（MySekai 时间检查与解码、曲目成就的嵌套回退、Deck 上传）通过 `snapshot.RawBytesView` 借用共享字节，不再复制整份文档；需要可修改副本时仍用 `RawBytes`。养成"队长次数"的调试摘要只在 debug 日志开启时才读取原始 JSON。
+已构建的 Snapshot 在多个请求间共享，派生视图只计算一次：`RawValue` 第一次调用时扫描一遍原始 JSON，建立顶层字段到原字节片段的索引（不复制、不解码），之后按 key 直接取值并只复制该字段。只读取不修改的调用方（MySekai 时间检查与解码、曲目成就的嵌套回退、Deck 上传）通过 `snapshot.RawBytesView` 借用共享字节，不再复制整份文档；需要可修改副本时仍用 `RawBytes`。养成"队长次数"的调试摘要只在 debug 日志开启时才读取原始 JSON。MySekai 控制器的整份解码按请求只做一次：`WithSnapshot` / `WithMySekaiData` 为该文档挂上一个请求级备忘（由 `WithContext`、按区服派生的克隆共享，不跨请求），同一请求里的多个 builder（如总览先建地图载荷、资源图再读同一文档）复用第一次成功的解码结果，`mysekai.snapshot_decode_reused` 记录复用次数；解码失败不记忆，下次照常重试。解码结果在 builder 之间共享，builder 只读不改（测试对全部 builder 前后的结构做哈希校验）。
 
 商店、对话列表和大门升级通过 `ResolveOptions.SuiteFields` 选择已核对的 Suite 顶层字段；其他命令读取完整 Suite，MySekai 始终完整读取。字段集排序去重，并包含身份和 `upload_time`，参与请求缓存和共享构建键。普通 Suite + MySekai JSON 以 `RawMessage` 按字段合并，保留既有覆盖和空数组规则；Extended JSON、数组导出及重复键文档仍使用原规范化路径。
 

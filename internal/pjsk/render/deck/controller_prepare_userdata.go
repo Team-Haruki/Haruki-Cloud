@@ -18,15 +18,15 @@ func (c *Controller) prepareRecommendUserData(region renderregion.Value, recType
 	if original == nil {
 		return nil, nil, fmt.Errorf("raw user snapshot is unavailable")
 	}
-	// Read-only: the bytes are only hashed, uploaded (the upload clones them)
-	// or indexed, so the shared cached buffer is lent instead of copied.
-	originalBytes, err := snapshot.RawBytesView(c.snapshot)
+	// Only the members deck-service reads are sent; the projection is built
+	// from the snapshot's shared member index without touching the rest.
+	payload, err := c.deckUserdataPayload()
 	if err != nil {
 		return nil, nil, err
 	}
 
 	if !shouldPrepareRecommendUserData(query) {
-		return original, originalBytes, nil
+		return original, payload, nil
 	}
 
 	raw, err := snapshot.CloneRawUserData(original)
@@ -56,34 +56,35 @@ func (c *Controller) prepareRecommendUserData(region renderregion.Value, recType
 		return nil, nil, err
 	}
 
-	userBytes, err := encodePreparedRecommendUserData(originalBytes, original, raw)
+	userBytes, err := encodePreparedRecommendUserData(payload, original, raw)
 	if err != nil {
 		return nil, nil, err
 	}
 	return raw, userBytes, nil
 }
 
-// encodePreparedRecommendUserData re-encodes the original snapshot with the
-// four prepared arrays swapped in. Only those members are decoded (shallowly,
-// one object level per element); every other member, and every unchanged
-// field of a merged element, keeps its original bytes, so fields the typed
-// model does not know survive the round trip.
+// encodePreparedRecommendUserData re-encodes the deck userdata payload
+// (projectDeckUserdata) with the three prepared arrays deck-service reads
+// swapped in. Only those members are decoded (shallowly, one object level per
+// element); every other member, and every unchanged field of a merged
+// element, keeps its original bytes, so fields the typed model does not know
+// survive the round trip. The result holds deckUserdataKeys members only.
 func encodePreparedRecommendUserData(originalBytes []byte, original, raw *snapshot.RawUserData) ([]byte, error) {
 	if raw == nil {
 		return nil, fmt.Errorf("raw user snapshot is unavailable")
 	}
 	if len(bytes.TrimSpace(originalBytes)) == 0 {
-		return snapshot.EncodeRawUserData(raw)
+		return encodeTypedDeckUserdata(raw)
 	}
 
-	// The index aliases originalBytes (often the shared cached snapshot); it
-	// is only read and its entries are replaced, never modified in place.
+	// The index aliases originalBytes; it is only read and its entries are
+	// replaced, never modified in place.
 	index, err := snapshot.IndexJSONObject(originalBytes)
 	if err != nil {
 		return nil, fmt.Errorf("decode original user snapshot: %w", err)
 	}
 	if index == nil {
-		return snapshot.EncodeRawUserData(raw)
+		return encodeTypedDeckUserdata(raw)
 	}
 	payload := make(map[string]json.RawMessage, len(index))
 	maps.Copy(payload, index)
@@ -104,16 +105,12 @@ func encodePreparedRecommendUserData(originalBytes []byte, original, raw *snapsh
 	if err != nil {
 		return nil, err
 	}
-	userProfileHonors, err := mergePreparedUserProfileHonors(payload["userProfileHonors"], raw.UserProfileHonors)
-	if err != nil {
-		return nil, err
-	}
-
+	// userProfileHonors is prepared on the typed model for the drawing
+	// request only; deck-service never reads it.
 	for key, value := range map[string]any{
-		"userCards":         userCards,
-		"userAreas":         userAreas,
-		"userHonors":        userHonors,
-		"userProfileHonors": userProfileHonors,
+		"userCards":  userCards,
+		"userAreas":  userAreas,
+		"userHonors": userHonors,
 	} {
 		encoded, err := json.Marshal(value)
 		if err != nil {
@@ -122,11 +119,21 @@ func encodePreparedRecommendUserData(originalBytes []byte, original, raw *snapsh
 		payload[key] = encoded
 	}
 
-	encoded, err := json.Marshal(payload)
+	return projectDeckUserdata(payload)
+}
+
+// encodeTypedDeckUserdata encodes the typed model as deck userdata when no
+// original JSON is available.
+func encodeTypedDeckUserdata(raw *snapshot.RawUserData) ([]byte, error) {
+	encoded, err := snapshot.EncodeRawUserData(raw)
 	if err != nil {
-		return nil, fmt.Errorf("encode prepared user snapshot: %w", err)
+		return nil, err
 	}
-	return encoded, nil
+	index, err := snapshot.IndexJSONObject(encoded)
+	if err != nil {
+		return nil, fmt.Errorf("decode encoded user snapshot: %w", err)
+	}
+	return projectDeckUserdata(index)
 }
 
 func mergePreparedUserCards(original json.RawMessage, originalCards, cards []snapshot.RawUserCard) ([]jsonObject, error) {
@@ -254,34 +261,6 @@ func mergePreparedUserHonors(original json.RawMessage, honors []snapshot.RawUser
 			return nil, fmt.Errorf("encode prepared user honor %d: %w", honor.HonorID, err)
 		}
 		if existing := originalByHonorID[honor.HonorID]; existing != nil {
-			honorMap = mergeJSONObjects(existing, honorMap)
-		}
-		merged = append(merged, honorMap)
-	}
-	return merged, nil
-}
-
-func mergePreparedUserProfileHonors(original json.RawMessage, honors []snapshot.RawUserProfileHonor) ([]jsonObject, error) {
-	if len(honors) == 0 {
-		return []jsonObject{}, nil
-	}
-
-	originalItems := jsonArrayToObjects(original)
-	originalBySeq := make(map[int]jsonObject, len(originalItems))
-	for _, item := range originalItems {
-		seq, _ := jsonNumberToInt(item["seq"])
-		if seq > 0 {
-			originalBySeq[seq] = item
-		}
-	}
-
-	merged := make([]jsonObject, 0, len(honors))
-	for _, honor := range honors {
-		honorMap, err := structToJSONObject(honor)
-		if err != nil {
-			return nil, fmt.Errorf("encode prepared user profile honor seq %d: %w", honor.Seq, err)
-		}
-		if existing := originalBySeq[honor.Seq]; existing != nil {
 			honorMap = mergeJSONObjects(existing, honorMap)
 		}
 		merged = append(merged, honorMap)

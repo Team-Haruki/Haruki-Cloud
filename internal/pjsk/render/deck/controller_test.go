@@ -1137,8 +1137,11 @@ func TestPrepareRecommendUserDataPreservesUnknownSnapshotFields(t *testing.T) {
 	}
 
 	text := string(userBytes)
-	if !strings.Contains(text, `"userCustomUnknown":{"keep":"me"}`) {
-		t.Fatalf("expected unknown snapshot fields to be preserved: %s", text)
+	// Top-level members deck-service does not read are not sent.
+	for _, dropped := range []string{`"userCustomUnknown"`, `"userProfile"`, `"now"`, `"name"`} {
+		if strings.Contains(text, dropped) {
+			t.Fatalf("expected %s to be projected away: %s", dropped, text)
+		}
 	}
 	if !strings.Contains(text, `"userDecks":`) || !strings.Contains(text, `"deckId":1`) {
 		t.Fatalf("expected original unmodeled top-level fields to remain: %s", text)
@@ -2274,7 +2277,9 @@ func TestBuildAutoRecommendRequestMaxProfilePreparesSyntheticUserCards(t *testin
 	if !request.IsMaxDeck {
 		t.Fatalf("expected max profile request to set is_max_deck")
 	}
-	if cached.UserGamedata.UserID != 1 || cached.UserGamedata.Name != "MaxProfile" {
+	// The upload carries only the userGamedata fields deck-service reads
+	// (no name), so the synthetic identity shows as user ID 1.
+	if cached.UserGamedata.UserID != 1 || cached.UserGamedata.Name != "" {
 		t.Fatalf("expected max profile request to ignore existing snapshot identity, got %+v", cached.UserGamedata)
 	}
 	if len(cached.UserCards) != 7 {

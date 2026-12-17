@@ -773,9 +773,11 @@ registry 轮询循环每轮先读 sekai 库的 `master_ingest_version`（ingest 
 
 HTTP 监听建立后（fiber OnListen 钩子），各区服的卡牌索引和相关小表在后台预热，预热不阻塞就绪，并发上限为 2 个区服，与重置后的重新加载共用同一个名额。
 
-带筛卡、满配、固定卡、区域道具等级或当前编队选项的组卡请求，需要在用户数据上修改后再上传：`CloneRawUserData` 按类型深拷贝（共享缓存中的 Snapshot 不被修改），最终字节只替换 `userCards`、`userAreas`、`userHonors`、`userProfileHonors` 四个顶层字段，其余字段保留原始字节；被替换的数组只按元素解码一层，未变化的卡牌复用原对象，变化的元素以类型字段覆盖原对象，模型未知的字段照旧保留。无需修改时直接上传共享的原始字节。
+发往 deck-service 的 userdata 只含它读取的顶层字段（`internal/pjsk/render/deck/remote_userdata_payload.go` 的 `deckUserdataKeys`，对应 deck-service `UserData::loadFromJson` 与 npm 包的 `USER_DATA_KEYS`）：`userAreas`、`userCards`、`userChallengeLiveSoloDecks`、`userCharacters`、`userDecks`、`userGamedata`、`userHonors`、`userMysekaiCanvases`、`userMysekaiFixtureGameCharacterPerformanceBonuses`、`userMysekaiGates`；`userGamedata` 只保留引擎解析的 `userId`、`deck`、`customProfileId`、`rank`、`exp`、`totalExp`、`coin`、`virtualCoin`。`upload_time`、`now`、曲目成绩、任务、MySekai 采集地图等其余字段不再上传，因此只有组卡相关内容变化时 hash 才变化。投影按固定键序写出，值保留原始字节，取自 Snapshot 共享的顶层成员索引（`snapshot.RawTopLevelView`，每个缓存 Snapshot 只扫描一次），trace 记录 `deck.userdata_project`，debug 日志 `deck userdata projected` 带 `snapshot_bytes` / `userdata_bytes`。deck-service 改动 `loadFromJson` 时须同步该列表及其测试夹具。
 
-Deck 的每个远端目标状态持有独立 userdata 缓存，以最终上传字节的 SHA-256 为键，仅保存远端 hash。每个目标最多 256 项、TTL 10 分钟，单个 hash 最多 4 KiB；缓存不保留用户数据或压缩包。同目标同内容上传通过 singleflight 合并，只有发起上传的请求复制和压缩数据。更改满配或筛卡预设导致最终字节变化时会重新上传。
+带筛卡、满配、固定卡、区域道具等级或当前编队选项的组卡请求，需要在用户数据上修改后再上传：`CloneRawUserData` 按类型深拷贝（共享缓存中的 Snapshot 不被修改），最终字节在上述投影上只替换 `userCards`、`userAreas`、`userHonors` 三个顶层字段，其余字段保留原始字节；被替换的数组只按元素解码一层，未变化的卡牌复用原对象，变化的元素以类型字段覆盖原对象，模型未知的元素字段照旧保留。`userProfileHonors` 只在类型模型上修改，供绘图请求使用，不上传。无需修改时直接上传投影。
+
+Deck 的每个远端目标状态持有独立 userdata 缓存，以最终上传字节的 SHA-256 为键，仅保存远端 hash。每个目标最多 256 项，单个 hash 最多 4 KiB；缓存不保留用户数据或压缩包。TTL 30 分钟按空闲计算（与 deck-service 的空闲 TTL 一致，每次命中刷新）；空闲超过 TTL 的条目仍保留 hash 并先用它请求 `/recommend`（其他 Cloud 进程可能让 deck-service 一直持有该 hash），deck-service 答复 hash 丢失时再重新上传。同目标同内容上传通过 singleflight 合并，只有发起上传的请求压缩数据（直接读取调用方的字节，发起请求在上传结束前不返回）。更改满配或筛卡预设导致最终字节变化时会重新上传。trace 计数：`deck.userdata_cache_hit`（未过期命中）、`deck.userdata_miss_new`（无条目，需上传）、`deck.userdata_miss_expired`（条目已空闲过期，先试旧 hash）、`deck.userdata_remote_miss`（deck-service 答复 hash 丢失，随后重新上传）。
 
 远端报告 userdata_hash 丢失时，只失效本次使用的缓存条目，重新上传并重试一次；再次失败保留原有旧协议回退。旧请求的延迟失败不会删除新上传条目。上传使用受超时约束的上下文，并关联发起请求的取消；发起请求取消后等 HTTP 清理完成再释放并发名额，其他仍有效的等待者可在自己的请求下重试上传，普通等待者可独立取消。
 

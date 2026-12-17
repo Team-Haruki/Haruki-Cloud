@@ -379,7 +379,7 @@ func (r *RemoteDeckRecommender) doRecommendBatch(ctx context.Context, exec *remo
 		key = remoteUserdataDigest(ctx, userData)
 	}
 	for attempt := 0; ; attempt++ {
-		entry, err := r.cachedUserdata(ctx, exec, key, userData)
+		entry, err := r.cachedUserdata(ctx, exec, key, userData, attempt > 0)
 		if err != nil {
 			return nil, err
 		}
@@ -387,6 +387,9 @@ func (r *RemoteDeckRecommender) doRecommendBatch(ctx context.Context, exec *remo
 		if !isMissingUserdataHashError(err) {
 			return results, err
 		}
+		// deck-service no longer holds the hash (idle expiry, restart or
+		// eviction): drop it and upload once more.
+		commandtrace.RecordOperation(ctx, "deck.userdata_remote_miss", 0)
 		exec.state.userdata.invalidate(key, entry)
 		if attempt == 1 {
 			return nil, err

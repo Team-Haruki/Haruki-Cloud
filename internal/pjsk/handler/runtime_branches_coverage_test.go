@@ -266,16 +266,24 @@ func TestEventPlannerProviderSelection(t *testing.T) {
 			renderregion.JP: provider,
 		},
 	}
-	testutil.RequireArgs(t, !(eventPlannerProvider(nil, renderregion.JP) != nil), "nil event planner provider unexpectedly resolved")
+	testutil.RequireArgs(t, eventPlannerSources(nil, renderregion.JP).Events == nil, "nil request context unexpectedly resolved events")
+	testutil.RequireArgs(t, eventPlannerSources(&RequestContext{}, renderregion.JP).Events == nil, "nil app unexpectedly resolved events")
 	{
-		got := eventPlannerProvider(app, renderregion.Unknown)
-		{
-			testutil.Require(t, !(got == nil), "fallback planner provider = %#v", got)
-			testutil.Require(t, !(got.Region() != renderregion.JP), "fallback planner provider = %#v", got)
-		}
+		got := eventPlannerSources(&RequestContext{App: app}, renderregion.Unknown).Events
+		testutil.Require(t, got == events, "default-region planner events = %#v", got)
 	}
 	{
-		got := eventPlannerProvider(&renderapp.App{Provider: provider}, renderregion.CN)
-		testutil.Require(t, got != nil && got.Region() == renderregion.JP, "legacy planner provider = %#v", got)
+		got := eventPlannerSources(&RequestContext{App: app}, renderregion.JP).Events
+		testutil.Require(t, got == events, "jp planner events = %#v", got)
+	}
+	{
+		// A region without its own provider must not borrow another region's
+		// event data, from either the per-region map or the legacy provider.
+		got := eventPlannerSources(&RequestContext{App: app}, renderregion.CN).Events
+		testutil.Require(t, got == nil, "cn planner events from map borrowed jp = %#v", got)
+		got = eventPlannerSources(&RequestContext{App: &renderapp.App{Provider: provider}}, renderregion.CN).Events
+		testutil.Require(t, got == nil, "cn planner events from legacy borrowed jp = %#v", got)
+		got = eventPlannerSources(&RequestContext{App: &renderapp.App{Provider: provider}}, renderregion.JP).Events
+		testutil.Require(t, got == events, "legacy jp planner events = %#v", got)
 	}
 }

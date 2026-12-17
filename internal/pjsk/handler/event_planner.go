@@ -14,9 +14,7 @@ import (
 	"haruki-cloud/internal/pjsk/drawing"
 	"haruki-cloud/internal/pjsk/parser"
 	renderregion "haruki-cloud/internal/pjsk/region"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 	renderdeck "haruki-cloud/internal/pjsk/render/deck"
-	renderprovider "haruki-cloud/internal/pjsk/render/provider"
 	"haruki-cloud/utils/usererror"
 )
 
@@ -222,7 +220,7 @@ func eventPlannerSources(rc *RequestContext, region renderregion.Value) renderde
 		return sources
 	}
 	app := rc.App
-	if provider := eventPlannerProvider(app, region); provider != nil {
+	if provider := app.RegionProvider(region); provider != nil {
 		if events := provider.Events(); events != nil {
 			sources.Events = events
 		}
@@ -299,22 +297,6 @@ func buildEventPlannerBaseDeckQuery(region renderregion.Value, params deckAutoQu
 		query.UseExactCardState = true
 	}
 	return query
-}
-
-func eventPlannerProvider(app *renderapp.App, region renderregion.Value) renderprovider.MasterDataProvider {
-	if app == nil {
-		return nil
-	}
-	region = renderregion.WithDefault(region)
-	if app.Providers != nil {
-		if provider := app.Providers[region]; provider != nil {
-			return provider
-		}
-	}
-	if app.Provider != nil && app.Provider.Region() == region {
-		return app.Provider
-	}
-	return app.Provider
 }
 
 func parseEventPlannerRank(args string) int {

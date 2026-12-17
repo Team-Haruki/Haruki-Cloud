@@ -22,9 +22,12 @@ const (
 	DefaultRetentionDays = 180
 	DefaultBatch         = 5000
 	MaxBatch             = 10000
-	DefaultBatchPause    = time.Second
-	DefaultInterval      = 24 * time.Hour
-	DefaultInitialDelay  = 10 * time.Minute
+	// MaxRetentionDays caps days so the cutoff arithmetic cannot overflow
+	// time.Duration (about 292 years) and land in the future.
+	MaxRetentionDays    = 36500
+	DefaultBatchPause   = time.Second
+	DefaultInterval     = 24 * time.Hour
+	DefaultInitialDelay = 10 * time.Minute
 	// batchTimeout bounds one SELECT + DELETE round.
 	batchTimeout = 30 * time.Second
 )
@@ -54,6 +57,7 @@ func (c Config) normalized() Config {
 	if c.Days == 0 {
 		c.Days = DefaultRetentionDays
 	}
+	c.Days = min(c.Days, MaxRetentionDays)
 	if c.Batch <= 0 {
 		c.Batch = DefaultBatch
 	}
@@ -155,14 +159,16 @@ func (r *Retention) run(ctx context.Context, report *Report) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		n, err := r.deleteBatch(ctx, report.Cutoff)
+		selected, n, err := r.deleteBatch(ctx, report.Cutoff)
 		if err != nil {
 			return err
 		}
 		report.Batches++
 		report.Deleted += n
 		metrics.Add("deleted_rows", int64(n))
-		if n < r.cfg.Batch {
+		// Stop on the selected count: another writable node deleting the
+		// same rows shrinks n without the backlog being done.
+		if selected < r.cfg.Batch {
 			return nil
 		}
 		if err := r.sleep(ctx, r.cfg.BatchPause); err != nil {
@@ -175,8 +181,9 @@ func (r *Retention) run(ctx context.Context, report *Report) error {
 // The id lookup walks the created_at index; the delete hits the primary key.
 // Two statements instead of DELETE ... WHERE id IN (SELECT ... LIMIT n)
 // because MySQL rejects LIMIT inside an IN subquery; command_logs is
-// append-only, so nothing can change between the two.
-func (r *Retention) deleteBatch(ctx context.Context, cutoff time.Time) (int, error) {
+// append-only, so only a concurrent retention run can change the rows
+// between the two. It returns the ids selected and the rows deleted.
+func (r *Retention) deleteBatch(ctx context.Context, cutoff time.Time) (selected, deleted int, err error) {
 	ctx, cancel := context.WithTimeout(ctx, batchTimeout)
 	defer cancel()
 	ids, err := r.client.CommandLog.Query().
@@ -185,9 +192,10 @@ func (r *Retention) deleteBatch(ctx context.Context, cutoff time.Time) (int, err
 		Limit(r.cfg.Batch).
 		IDs(ctx)
 	if err != nil || len(ids) == 0 {
-		return 0, err
+		return 0, 0, err
 	}
-	return r.client.CommandLog.Delete().Where(commandlog.IDIn(ids...)).Exec(ctx)
+	deleted, err = r.client.CommandLog.Delete().Where(commandlog.IDIn(ids...)).Exec(ctx)
+	return len(ids), deleted, err
 }
 
 func sleepContext(ctx context.Context, d time.Duration) error {

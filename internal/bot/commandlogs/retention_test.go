@@ -132,3 +132,9 @@ func TestConfigNormalized(t *testing.T) {
 		t.Fatalf("normalized = %+v, want %+v", got, want)
 	}
 }
+
+func TestConfigNormalizedCapsDays(t *testing.T) {
+	if got := (Config{Days: 106752}).normalized().Days; got != MaxRetentionDays {
+		t.Fatalf("days = %d, want %d", got, MaxRetentionDays)
+	}
+}

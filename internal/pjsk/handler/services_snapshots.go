@@ -37,6 +37,11 @@ type snapshotService struct {
 	framePreferences playerframe.Preferences
 }
 
+// isConfigured reports whether s belongs to a configured runtime.
+func (s *snapshotService) isConfigured() bool {
+	return s != nil && s.configured
+}
+
 // resolveBySelector resolves the snapshot selector picks. The provider chain
 // is built around assets rebound to ctx.
 func (s *snapshotService) resolveBySelector(ctx context.Context, assets *renderassets.AssetHelper, selector snapshot.Selector, opts snapshot.ResolveOptions) (snapshot.Snapshot, error) {

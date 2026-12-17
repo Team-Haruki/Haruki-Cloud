@@ -10,7 +10,6 @@ import (
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/displaytime"
 	"haruki-cloud/internal/pjsk/parser"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 	rendersnapshot "haruki-cloud/internal/pjsk/render/snapshot"
 	"haruki-cloud/utils/usererror"
 )
@@ -20,7 +19,6 @@ import (
 type ExecutionRuntime struct {
 	Context  context.Context
 	Resolved *CommandRequest
-	App      *renderapp.App
 	Request  *RequestContext
 
 	families *commandFamilies
@@ -56,7 +54,6 @@ func (rt *Runtime) prepare(ctx context.Context, resolved *CommandRequest) (runti
 	return &ExecutionRuntime{
 		Context:  ctx,
 		Resolved: resolved,
-		App:      rt.app,
 		Request:  rt.NewRequestContext(ctx, resolved),
 		families: rt.families,
 	}, nil, nil

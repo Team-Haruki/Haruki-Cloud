@@ -33,9 +33,11 @@ import (
 	renderprofile "haruki-cloud/internal/pjsk/render/profile"
 	renderprovider "haruki-cloud/internal/pjsk/render/provider"
 	renderscore "haruki-cloud/internal/pjsk/render/score"
+	rendersk "haruki-cloud/internal/pjsk/render/sk"
 	renderstamp "haruki-cloud/internal/pjsk/render/stamp"
 	rendervlive "haruki-cloud/internal/pjsk/render/vlive"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
+	"haruki-cloud/internal/testutil"
 	"haruki-cloud/utils/censor"
 	"haruki-cloud/utils/imagecache"
 )
@@ -279,7 +281,7 @@ func TestNewRuntimeCopiesAppSettings(t *testing.T) {
 		Config: renderapp.Config{DrawingForceCooldown: 3 * time.Second, TempProfile: true},
 	}
 	rt := NewRuntime(app)
-	if rt.app != app || rt.assets != assets || rt.music != music {
+	if rt.assets != assets || rt.music != music {
 		t.Fatal("NewRuntime did not keep the App's assets and music")
 	}
 	if rt.forceCooldown != 3*time.Second || !rt.tempNotice {
@@ -287,8 +289,7 @@ func TestNewRuntimeCopiesAppSettings(t *testing.T) {
 	}
 }
 
-// NewRequestContext rebinds assets and music once per request; the
-// transitional App copy shares those same values.
+// NewRequestContext rebinds assets and music once per request.
 func TestRuntimeNewRequestContextRebindsAssetsAndMusicOnce(t *testing.T) {
 	app := &renderapp.App{Assets: &renderassets.AssetHelper{}, Music: &rendermusic.Controller{}}
 	rt := NewRuntime(app)
@@ -296,16 +297,13 @@ func TestRuntimeNewRequestContextRebindsAssetsAndMusicOnce(t *testing.T) {
 	if rc.Assets() == nil || rc.Assets() == app.Assets || rc.Music() == nil || rc.Music() == app.Music {
 		t.Fatal("request context must hold request-bound assets and music")
 	}
-	if rc.App == app || rc.App.Assets != rc.Assets() || rc.App.Music != rc.Music() {
-		t.Fatal("the request App copy must share the request-bound assets and music")
-	}
 	if rc.svc() != rt.services {
 		t.Fatal("request context must use the runtime services")
 	}
 
 	unconfigured := NewRuntime(nil).NewRequestContext(t.Context(), &CommandRequest{})
-	if unconfigured.App != nil || unconfigured.Assets() != nil || unconfigured.Music() != nil {
-		t.Fatal("an unconfigured runtime must not build an App copy")
+	if unconfigured.Assets() != nil || unconfigured.Music() != nil || unconfigured.svc().snapshots.isConfigured() {
+		t.Fatal("an unconfigured runtime must not bind assets or music")
 	}
 	var nilRC *RequestContext
 	if nilRC.Assets() != nil || nilRC.Music() != nil {
@@ -336,7 +334,7 @@ func TestNilRuntimeBehavesUnconfigured(t *testing.T) {
 	if msg := rt.RejectCNMySekaiReply(ctx, "qq", "1"); len(msg) != 1 {
 		t.Fatalf("nil runtime CN reply = %+v", msg)
 	}
-	if rc := rt.NewRequestContext(ctx, &CommandRequest{}); rc == nil || rc.App != nil {
+	if rc := rt.NewRequestContext(ctx, &CommandRequest{}); rc == nil || rc.Assets() != nil || rc.svc().snapshots.isConfigured() {
 		t.Fatalf("nil runtime request context = %+v", rc)
 	}
 }
@@ -590,6 +588,34 @@ func TestNewRuntimeWiresDeckEventAndPlannerFamilies(t *testing.T) {
 		}
 		if fs.event.configured != (tt.app != nil) || fs.event.events != nil || len(fs.event.masterdata.Ordered()) != 0 {
 			t.Fatalf("%s: event family = %+v", tt.name, fs.event)
+		}
+	}
+}
+
+// A populated App wires its tracker controller into the SK family; without
+// it the family exists and refuses SK commands as unconfigured.
+func TestNewRuntimeWiresSKFamily(t *testing.T) {
+	controller := rendersk.NewController(nil)
+	rt := NewRuntime(&renderapp.App{SK: controller})
+	requireRuntimeWiring(t, "sk app", rt, nil)
+	if rt.families.sk == nil || rt.families.sk.sk != controller {
+		t.Fatalf("sk family = %+v", rt.families.sk)
+	}
+
+	for _, tt := range []struct {
+		name string
+		app  *renderapp.App
+	}{
+		{name: "nil app", app: nil},
+		{name: "empty app", app: &renderapp.App{}},
+	} {
+		family := NewRuntime(tt.app).families.sk
+		if family == nil || family.sk != nil {
+			t.Fatalf("%s: sk family = %+v", tt.name, family)
+		}
+		_, err := family.executeSK(newTestRequestContext(t.Context(), &CommandRequest{Mode: "sk-line"}))
+		if err == nil || !strings.Contains(testutil.ErrorDetail(err), "tracker controller is not configured") {
+			t.Fatalf("%s: unconfigured sk error = %v", tt.name, err)
 		}
 	}
 }

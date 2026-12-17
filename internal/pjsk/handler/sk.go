@@ -8,7 +8,6 @@ import (
 
 	"haruki-cloud/internal/i18n"
 	json "haruki-cloud/internal/jsonutil"
-	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/accountdata"
 	"haruki-cloud/internal/pjsk/drawing"
 	"haruki-cloud/internal/pjsk/parser"
@@ -30,7 +29,7 @@ type skExecutionResult struct {
 }
 
 func (sekaiHandlers) SKLineHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "sk/line",
 		Commands: []string{
 			"/sk-line", "/sk线", "/榜线", "/pjsk sk line", "/pjsk board line", "/skl",
@@ -43,11 +42,11 @@ func (sekaiHandlers) SKLineHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleSK, "sk-line", params), nil
 		},
-	}, executeSK)
+	}, func(fs *commandFamilies) *skFamily { return fs.sk }, (*skFamily).executeSK)
 }
 
 func (sekaiHandlers) SKQueryHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "sk/query",
 		Commands: []string{
 			"/sk-query", "/sk查询", "/sk查分", "/pjsk sk board", "/pjsk board",
@@ -60,11 +59,11 @@ func (sekaiHandlers) SKQueryHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleSK, skQueryCommand, params), nil
 		},
-	}, executeSK)
+	}, func(fs *commandFamilies) *skFamily { return fs.sk }, (*skFamily).executeSK)
 }
 
 func (sekaiHandlers) SKSpeedHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "sk/speed",
 		Commands: []string{
 			"/pjsk sk speed", "/pjsk board speed", "/时速", "/sks", "/skv", "/sk时速",
@@ -78,11 +77,11 @@ func (sekaiHandlers) SKSpeedHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleSK, "sk-speed", params), nil
 		},
-	}, executeSK)
+	}, func(fs *commandFamilies) *skFamily { return fs.sk }, (*skFamily).executeSK)
 }
 
 func (sekaiHandlers) SKCheckRoomHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "sk/check-room",
 		Commands: []string{
 			"/sk-check-room", "/sk查房", "/查房", "/cf", "/pjsk查房",
@@ -95,11 +94,11 @@ func (sekaiHandlers) SKCheckRoomHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleSK, skCheckRoomCommand, params), nil
 		},
-	}, executeSK)
+	}, func(fs *commandFamilies) *skFamily { return fs.sk }, (*skFamily).executeSK)
 }
 
 func (sekaiHandlers) SKCheckRoomLiteHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "sk/check-room",
 		Commands: []string{
 			"/cfl",
@@ -112,11 +111,11 @@ func (sekaiHandlers) SKCheckRoomLiteHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleSK, skCheckRoomCommand, params), nil
 		},
-	}, executeSK)
+	}, func(fs *commandFamilies) *skFamily { return fs.sk }, (*skFamily).executeSK)
 }
 
 func (sekaiHandlers) SKPlayerTraceHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "sk/player-trace",
 		Commands: []string{
 			"/sk-player-trace", "/sk玩家轨迹", "/玩家轨迹", "/玩家追踪", "/ptr", "/pjsk玩家追踪", "/pjsk ptr",
@@ -132,11 +131,11 @@ func (sekaiHandlers) SKPlayerTraceHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleSK, skPlayerTraceCommand, params), nil
 		},
-	}, executeSK)
+	}, func(fs *commandFamilies) *skFamily { return fs.sk }, (*skFamily).executeSK)
 }
 
 func (sekaiHandlers) SKRankTraceHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "sk/rank-trace",
 		Commands: []string{
 			"/sk-rank-trace", "/sk档线轨迹", "/档线轨迹", "/排名追踪", "/rtr", "/skt", "/sklt", "/sktl", "/pjsk追踪", "/pjsk sk追踪",
@@ -149,11 +148,11 @@ func (sekaiHandlers) SKRankTraceHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleSK, "sk-rank-trace", params), nil
 		},
-	}, executeSK)
+	}, func(fs *commandFamilies) *skFamily { return fs.sk }, (*skFamily).executeSK)
 }
 
 func (sekaiHandlers) WinratePredictHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "sk/winrate",
 		Commands: []string{
 			"/pjsk winrate predict", "/胜率预测", "/5v5预测", "/胜率", "/5v5胜率", "/预测胜率", "/预测5v5",
@@ -162,11 +161,11 @@ func (sekaiHandlers) WinratePredictHandle() HarukiSekaiCommandHandler {
 		handleFunc: func(ctx HarrukiSekaiHandlerContext) (*CommandRequest, error) {
 			return makeCommandRequest(ctx, parser.ModuleSK, "sk-winrate"), nil
 		},
-	}, executeSK)
+	}, func(fs *commandFamilies) *skFamily { return fs.sk }, (*skFamily).executeSK)
 }
 
 func (sekaiHandlers) SKDailySpeedHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "sk/daily-speed",
 		Commands: []string{
 			"/pjsk sk daily speed", "/pjsk board daily speed", "/日速", "/每日时速", "/skds", "/skdv", "/sk日速",
@@ -179,11 +178,11 @@ func (sekaiHandlers) SKDailySpeedHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleSK, "sk-daily-speed", params), nil
 		},
-	}, executeSK)
+	}, func(fs *commandFamilies) *skFamily { return fs.sk }, (*skFamily).executeSK)
 }
 
 func (sekaiHandlers) SKPredictHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "sk/predict",
 		Commands: []string{
 			"/pjsk sk predict", "/pjsk board predict", "/sk预测", "/榜线预测", "/skp",
@@ -196,11 +195,11 @@ func (sekaiHandlers) SKPredictHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleSK, "sk-predict", params), nil
 		},
-	}, executeSK)
+	}, func(fs *commandFamilies) *skFamily { return fs.sk }, (*skFamily).executeSK)
 }
 
 func (sekaiHandlers) SKBoardHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "sk/query",
 		Commands: []string{
 			"/pjsk sk board", "/pjsk board", "/sk",
@@ -213,11 +212,11 @@ func (sekaiHandlers) SKBoardHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleSK, skQueryCommand, params), nil
 		},
-	}, executeSK)
+	}, func(fs *commandFamilies) *skFamily { return fs.sk }, (*skFamily).executeSK)
 }
 
 func (sekaiHandlers) CSBHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "sk/csb",
 		Commands: []string{
 			"/csb", "/查水表", "/pjsk查水表", "/停车时间",
@@ -230,30 +229,7 @@ func (sekaiHandlers) CSBHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleSK, "sk-csb", params), nil
 		},
-	}, executeSK)
-}
-
-func executeSK(rc *RequestContext) (message onebot11.Message, err error) {
-	defer func() {
-		err = normalizeSKUserFacingError(err)
-	}()
-
-	if rc == nil || rc.App == nil || rc.App.SK == nil {
-		return nil, usererror.Misconfigured(errors.New("sk service unavailable: tracker controller is not configured"))
-	}
-	skCtrl := rc.App.SK.WithContext(rc.Ctx)
-	result, err := executeSKMode(rc, skCtrl)
-	if err != nil {
-		return nil, err
-	}
-	message, err = rc.RenderedImageMessage(result.image)
-	if err != nil {
-		return nil, err
-	}
-	if strings.TrimSpace(result.warning) != "" {
-		return append(onebot11.Message{onebot11.Text(result.warning)}, message...), nil
-	}
-	return message, nil
+	}, func(fs *commandFamilies) *skFamily { return fs.sk }, (*skFamily).executeSK)
 }
 
 func executeSKMode(rc *RequestContext, skCtrl *sk.Controller) (skExecutionResult, error) {

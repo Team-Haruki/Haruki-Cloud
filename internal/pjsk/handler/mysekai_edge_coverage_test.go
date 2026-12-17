@@ -133,7 +133,7 @@ func TestMysekaiRuntimePureBranches(t *testing.T) {
 		t.Fatalf("concurrent messages = %#v, %v", message, err)
 	}
 
-	rc := withAppServices(&RequestContext{Ctx: context.Background(), App: &renderapp.App{}, Platform: "qq", PlatformUserID: "actor"})
+	rc := withAppServices(&renderapp.App{}, &RequestContext{Ctx: context.Background(), Platform: "qq", PlatformUserID: "actor"})
 	err = mysekaiExpiredError(rc, mySekaiRenderContext{}, rendermysekai.SnapshotStatus{LastUpdatedAt: time.Unix(1_700_000_000, 0)})
 	expired := testutil.RequireUserError(t, err, usererror.CodeSetup, "profile.data_status.mysekai_expired_current")
 	if expired.Message.Data["Uploaded"].(i18n.Message).ID != "profile.data_status.uploaded" {

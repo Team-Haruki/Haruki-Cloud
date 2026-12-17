@@ -52,7 +52,7 @@ func TestCommandImagePipelinePreservesArtifact(t *testing.T) {
 		{"score-control", drawing.ScoreControlRequest{MusicID: 1, TargetPoint: 1000, ValidScores: []drawing.ScoreData{{EventBonus: 100, Boost: 5, ScoreMin: 1, ScoreMax: 2}}}, executeScoreFamily},
 		{"score-custom-room", drawing.CustomRoomScoreRequest{TargetPoint: 1000, CandidatePairs: [][]int{{100, 200}}, MusicListMap: map[int][]map[string]any{1: {{"music_cover": "jacket/a/a.png"}}}}, executeScoreFamily},
 		{"score-music-board", drawing.MusicBoardRequest{Items: []drawing.MusicBoardItem{{MusicID: 1, Difficulty: "master"}}}, executeScoreFamily},
-		{"sk-winrate", drawing.WinRateRequest{TeamInfo: []drawing.TeamInfo{{TeamID: 1, TeamName: "one", WinRate: 0.5}}}, func(_ *commandFamilies, rc *RequestContext) (onebot11.Message, error) { return executeSK(rc) }},
+		{"sk-winrate", drawing.WinRateRequest{TeamInfo: []drawing.TeamInfo{{TeamID: 1, TeamName: "one", WinRate: 0.5}}}, func(fs *commandFamilies, rc *RequestContext) (onebot11.Message, error) { return fs.sk.executeSK(rc) }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.mode, func(t *testing.T) {
@@ -104,7 +104,7 @@ func TestCommandHelpPreservesArtifactWithoutImageStore(t *testing.T) {
 }
 
 func TestMysekaiImageResultPreservesArtifactAndContext(t *testing.T) {
-	rc := withAppServices(&RequestContext{Ctx: t.Context(), App: &renderapp.App{ImageHosts: urlhost.Single("https://ic.example")}})
+	rc := withAppServices(&renderapp.App{ImageHosts: urlhost.Single("https://ic.example")}, &RequestContext{Ctx: t.Context()})
 	image := drawing.ImageArtifact(&drawing.ArtifactRef{CDNPath: "pjsk/mysekai.png"})
 	message, err := mysekaiRenderedImageResult(rc, image, nil)
 	if err != nil || imageSegmentFile(t, message) != "https://ic.example/pjsk/mysekai.png" {
@@ -125,7 +125,7 @@ func TestRenderedImageMessageStoresByteResult(t *testing.T) {
 	root := t.TempDir()
 	app := &renderapp.App{ImageCache: imagecache.New("https://ic.example", root)}
 	t.Cleanup(func() { _ = app.ImageCache.Close() })
-	rc := withAppServices(&RequestContext{Ctx: t.Context(), App: app})
+	rc := withAppServices(app, &RequestContext{Ctx: t.Context()})
 	message, err := rc.RenderedImageMessage(drawing.ImageBytes([]byte("rendered-image")))
 	if err != nil {
 		t.Fatal(err)

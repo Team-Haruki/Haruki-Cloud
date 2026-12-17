@@ -147,7 +147,7 @@ func newStampExecutionFixture(t *testing.T) (context.Context, *renderstamp.Contr
 		AssetHosts: urlhost.Single("https://cdn.example"),
 	}
 	params, _ := json.Marshal(renderstamp.ListQuery{IDs: []int{1}})
-	rc := withAppServices(&RequestContext{Ctx: ctx, Cmd: &CommandRequest{Mode: "stamp-list", Region: "jp", Params: params}, App: app})
+	rc := withAppServices(app, &RequestContext{Ctx: ctx, Cmd: &CommandRequest{Mode: "stamp-list", Region: "jp", Params: params}})
 	return ctx, controller, app, rc
 }
 
@@ -197,10 +197,9 @@ func testResolveDirectStampPaths(t *testing.T) {
 
 func TestSKModeDispatchWithoutExternalServices(t *testing.T) {
 	controller := rendersk.NewController(nil)
-	rc := withAppServices(&RequestContext{
+	rc := withAppServices(&renderapp.App{}, &RequestContext{
 		Ctx:       context.Background(),
 		Cmd:       &CommandRequest{Region: "jp"},
-		App:       &renderapp.App{},
 		RegionStr: "jp",
 	})
 	for _, mode := range []string{
@@ -229,13 +228,13 @@ func TestSKModeDispatchWithoutExternalServices(t *testing.T) {
 		t.Fatalf("skImageResult error = %v", err)
 	}
 
-	if _, err := executeSK(nil); err == nil {
+	if _, err := newSKFamily(skDeps{sk: controller}).executeSK(nil); err == nil {
 		t.Fatal("expected nil SK context error")
 	}
-	rc.App = &renderapp.App{SK: controller}
-	withAppServices(rc)
+	app := &renderapp.App{SK: controller}
+	withAppServices(app, rc)
 	rc.Cmd.Mode = "sk-line"
-	if _, err := executeSK(rc); err == nil {
+	if _, err := appFamilies(app).sk.executeSK(rc); err == nil {
 		t.Fatal("expected SK drawing error")
 	}
 }

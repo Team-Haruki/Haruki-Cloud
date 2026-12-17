@@ -5272,10 +5272,10 @@ func TestRenderMusicChartMessageErrorBranches(t *testing.T) {
 	defer drawingServer.Close()
 	rc := chartCommandFixture(t, drawing.NewHarukiDrawingClient(drawingServer.URL), &renderapp.App{})
 
-	if _, err := renderMusicChartMessage(rc, rc.App.Music, music.ChartQuery{Query: "no such song", Region: "jp"}); err == nil {
+	if _, err := renderMusicChartMessage(rc, rc.Music(), music.ChartQuery{Query: "no such song", Region: "jp"}); err == nil {
 		t.Fatal("unknown chart query rendered")
 	}
-	if _, err := renderMusicChartMessage(rc, rc.App.Music, music.ChartQuery{Query: "Song A", Region: "jp", Difficulty: "expert"}); err == nil {
+	if _, err := renderMusicChartMessage(rc, rc.Music(), music.ChartQuery{Query: "Song A", Region: "jp", Difficulty: "expert"}); err == nil {
 		t.Fatal("drawing failure did not surface")
 	}
 }

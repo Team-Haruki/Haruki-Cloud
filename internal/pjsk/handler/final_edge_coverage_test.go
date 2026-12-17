@@ -131,13 +131,13 @@ func testFinalProfileGuardEdges(t *testing.T) {
 	if resolveCardBoxDetailedProfile(nil) != nil || resolveCardBoxDetailedProfile(&RequestContext{}) != nil {
 		t.Fatal("nil card-box profile should stay nil")
 	}
-	if resolveCardCatalogTitle(nil) != nil || resolveCardCatalogTitle(&RequestContext{App: &renderapp.App{}}) != nil {
+	if resolveCardCatalogTitle(nil) != nil || resolveCardCatalogTitle(withAppServices(&renderapp.App{}, &RequestContext{})) != nil {
 		t.Fatal("unscoped card catalog title should stay nil")
 	}
 	if detail, card := buildPublicMusicProfiles(nil); detail != nil || card != nil {
 		t.Fatal("nil public music profiles should stay nil")
 	}
-	if detail, card := buildPublicMusicProfiles(&RequestContext{App: &renderapp.App{}}); detail != nil || card != nil {
+	if detail, card := buildPublicMusicProfiles(withAppServices(&renderapp.App{}, &RequestContext{})); detail != nil || card != nil {
 		t.Fatal("unconfigured public music profiles should stay nil")
 	}
 	if detail, card := resolveCurrentTargetPublicProfiles(nil); detail != nil || card != nil {

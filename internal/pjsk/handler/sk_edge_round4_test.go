@@ -115,7 +115,7 @@ func skRound4Params(t *testing.T, req rendersk.TrackerRankQuery) []byte {
 
 func skRound4Context(t *testing.T, app *renderapp.App, mode string, req rendersk.TrackerRankQuery) *RequestContext {
 	t.Helper()
-	return withAppServices(&RequestContext{
+	return withAppServices(app, &RequestContext{
 		Ctx: context.Background(),
 		Cmd: &CommandRequest{
 			Mode:              mode,
@@ -124,7 +124,6 @@ func skRound4Context(t *testing.T, app *renderapp.App, mode string, req rendersk
 			RequesterUserID:   "7",
 			Params:            skRound4Params(t, req),
 		},
-		App:            app,
 		Region:         renderregion.JP,
 		RegionStr:      "jp",
 		Platform:       "qq",
@@ -181,10 +180,9 @@ func TestSKRound4PlayerTraceFallbackAndWarning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rc := withAppServices(&RequestContext{
+	rc := withAppServices(app, &RequestContext{
 		Ctx: context.Background(),
 		Cmd: &CommandRequest{Mode: "sk-player-trace", Region: "jp", Params: raw},
-		App: app,
 	})
 	image, err := executeSKPlayerTrace(rc, app.SK)
 	if err != nil {
@@ -204,7 +202,7 @@ func TestSKRound4PlayerTraceFallbackAndWarning(t *testing.T) {
 		TargetPlatform: "qq",
 		TargetUserID:   "7",
 	}
-	message, err := executeSK(skRound4Context(t, app, "sk-query", selfQuery))
+	message, err := appFamilies(app).sk.executeSK(skRound4Context(t, app, "sk-query", selfQuery))
 	if err != nil {
 		t.Fatalf("executeSK warning query: %v", err)
 	}
@@ -266,14 +264,13 @@ func TestSKRound4RenderAndPlayerEdges(t *testing.T) {
 	drawingApp, _ := newExecutionCoverageApp(t)
 	drawingApp.Bindings = service
 	drawingApp.SK.SetTrackerIntegration(&skRound4Tracker{}, nil, nil)
-	rc := withAppServices(&RequestContext{
+	rc := withAppServices(drawingApp, &RequestContext{
 		Ctx: context.Background(),
 		Cmd: &CommandRequest{
 			Mode:              "sk-player-trace",
 			RequesterPlatform: "qq",
 			RequesterUserID:   "7",
 		},
-		App:            drawingApp,
 		Platform:       "qq",
 		PlatformUserID: "7",
 	})
@@ -361,10 +358,9 @@ func TestSKRound4TargetLookupErrorsAndRequesterUID(t *testing.T) {
 	if _, err := service.Bind(ctx, "qq", "requester", "12345678901234"); err != nil {
 		t.Fatalf("bind requester: %v", err)
 	}
-	rc := withAppServices(&RequestContext{
+	rc := withAppServices(app, &RequestContext{
 		Ctx:            ctx,
 		Cmd:            &CommandRequest{Region: "jp"},
-		App:            app,
 		RegionStr:      "jp",
 		Platform:       "qq",
 		PlatformUserID: "requester",
@@ -376,10 +372,9 @@ func TestSKRound4TargetLookupErrorsAndRequesterUID(t *testing.T) {
 	if _, err := service.Bind(ctx, "qq", "invalid", "0"); err != nil {
 		t.Fatalf("bind zero uid: %v", err)
 	}
-	invalidRC := withAppServices(&RequestContext{
+	invalidRC := withAppServices(app, &RequestContext{
 		Ctx:            ctx,
 		Cmd:            &CommandRequest{Region: "jp"},
-		App:            app,
 		RegionStr:      "jp",
 		Platform:       "qq",
 		PlatformUserID: "invalid",

@@ -131,7 +131,7 @@ func TestTempBindingNoticeFollowsAppConfig(t *testing.T) {
 	if nilRC.tempBindingNotice() || (&RequestContext{}).tempBindingNotice() {
 		t.Fatal("a RequestContext without services is not the temp environment")
 	}
-	if !withAppServices(&RequestContext{App: app}).tempBindingNotice() {
+	if !withAppServices(app, &RequestContext{}).tempBindingNotice() {
 		t.Fatal("RequestContext must report its runtime's temp profile")
 	}
 	var nilTargets *targetResolver

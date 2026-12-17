@@ -102,24 +102,25 @@ func assertExecutionCoverageOutcome(t *testing.T, message any, err error) {
 
 func TestExecuteSKDrawingModesCoverage(t *testing.T) {
 	app, _ := newExecutionCoverageApp(t)
+	family := appFamilies(app).sk
 	for _, mode := range []string{
 		"sk-line", "sk-query", "sk-check-room", "sk-csb", "sk-speed", "sk-daily-speed",
 		"sk-player-trace", "sk-rank-trace", "sk-predict", "sk-winrate",
 	} {
 		t.Run(mode, func(t *testing.T) {
-			message, err := executeSK(executionCoverageContext(t, app, mode, nil))
+			message, err := family.executeSK(executionCoverageContext(t, app, mode, nil))
 			assertExecutionCoverageOutcome(t, message, err)
 		})
 	}
 	winRate := drawing.WinRateRequest{TeamInfo: []drawing.TeamInfo{{TeamID: 1, TeamName: "one", WinRate: 0.5}}}
-	message, err := executeSK(executionCoverageContext(t, app, "sk-winrate", winRate))
+	message, err := family.executeSK(executionCoverageContext(t, app, "sk-winrate", winRate))
 	if err != nil || len(message) == 0 {
 		t.Fatalf("executeSK winrate success = %#v, %v", message, err)
 	}
-	if _, err := executeSK(executionCoverageContext(t, app, "sk-unknown", nil)); err == nil {
+	if _, err := family.executeSK(executionCoverageContext(t, app, "sk-unknown", nil)); err == nil {
 		t.Fatal("expected unsupported SK mode error")
 	}
-	if _, err := executeSK(&RequestContext{Cmd: &CommandRequest{Mode: "sk-line"}}); err == nil {
+	if _, err := appFamilies(nil).sk.executeSK(newTestRequestContext(t.Context(), &CommandRequest{Mode: "sk-line"})); err == nil {
 		t.Fatal("expected unavailable SK error")
 	}
 }

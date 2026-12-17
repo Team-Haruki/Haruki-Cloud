@@ -121,6 +121,13 @@ func newWarmProfileServer(t *testing.T, uid string, probe *warmOverlapProbe, fai
 // whose snapshot chain is provider (the real chain when provider is nil).
 func newWarmTestRequestContext(t *testing.T, uid string, suiteVisible bool, provider rendersnapshot.HarukiSnapshotProvider) *RequestContext {
 	t.Helper()
+	return newWarmTestRequestContextOn(newWarmTestApp(t, uid, suiteVisible), uid, provider)
+}
+
+// newWarmTestApp is an App with the requester "warm-<uid>" bound to uid,
+// its suite visible or hidden, and a SekaiAPI client.
+func newWarmTestApp(t *testing.T, uid string, suiteVisible bool) *renderapp.App {
+	t.Helper()
 	ctx := context.Background()
 	service := newHandlerTestBindingServiceWithValidator(t, handlerMultiRegionBindingValidator{
 		profiles: map[string]map[string]string{"jp": {uid: "Warm User"}},
@@ -133,15 +140,21 @@ func newWarmTestRequestContext(t *testing.T, uid string, suiteVisible bool, prov
 			t.Fatalf("hide suite: %v", err)
 		}
 	}
-	rt := NewRuntime(&renderapp.App{
+	return &renderapp.App{
 		Config:   renderapp.Config{UserSnapshot: renderapp.UserSnapshotConfig{Provider: "toolbox"}},
 		Bindings: service,
 		SekaiAPI: sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI),
-	})
+	}
+}
+
+// newWarmTestRequestContextOn is the request of "warm-<uid>" on a runtime
+// built from app, its snapshot chain replaced by provider when set.
+func newWarmTestRequestContextOn(app *renderapp.App, uid string, provider rendersnapshot.HarukiSnapshotProvider) *RequestContext {
+	rt := NewRuntime(app)
 	if provider != nil {
 		rt.services.snapshots.providers = fixedSnapshotProviders(provider)
 	}
-	return rt.NewRequestContext(ctx, &CommandRequest{
+	return rt.NewRequestContext(context.Background(), &CommandRequest{
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "warm-" + uid,
@@ -219,13 +232,14 @@ func TestWarmSuiteAndPublicProfileSkipsWhenNothingWouldBeFetched(t *testing.T) {
 	server := newWarmProfileServer(t, uid, nil, false)
 	provider := &warmSnapshotProviderStub{snapshot: &runtimeSnapshotStub{}}
 
-	hidden := newWarmTestRequestContext(t, uid, false, provider)
+	hiddenApp := newWarmTestApp(t, uid, false)
+	hidden := newWarmTestRequestContextOn(hiddenApp, uid, provider)
 	hidden.warmSuiteAndPublicProfile(false)
 	if binding, snap, err := hidden.requireVisibleSuiteSnapshot(); err != nil || binding == nil || snap != nil {
 		t.Fatalf("hidden suite = %v, %v, %v", binding, snap, err)
 	}
 
-	unboundRuntime := NewRuntime(hidden.App)
+	unboundRuntime := NewRuntime(hiddenApp)
 	unboundRuntime.services.snapshots.providers = fixedSnapshotProviders(provider)
 	unbound := unboundRuntime.NewRequestContext(context.Background(), &CommandRequest{
 		Region: "jp", RequesterPlatform: "qq", RequesterUserID: "warm-unbound",
@@ -314,7 +328,7 @@ func TestResolveMySekaiRenderContextPrefetchesProfile(t *testing.T) {
 	params := userQueryParams{Mode: "self", Platform: "qq", PlatformUserID: "warm-" + uid}
 	opts := mySekaiRenderContextOptions{NeedProfile: true, PreferMySekaiPayload: true, MySekaiPayloadOnly: true}
 	newApp := func(t *testing.T, payloads rendersnapshot.MySekaiPayloadProvider) *renderapp.App {
-		app := newWarmTestRequestContext(t, uid, true, nil).App
+		app := newWarmTestApp(t, uid, true)
 		app.MySekai = rendermysekai.NewController(nil, nil, renderregion.JP, nil, rendermysekai.MasterdataOptions{AllowFallback: true})
 		app.Profiles = renderprofile.NewController(runtimeProfileDataSourceStub{region: renderregion.JP}, nil, nil, nil)
 		app.MySekaiPayloads = payloads

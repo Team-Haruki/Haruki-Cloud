@@ -25,10 +25,13 @@ import (
 
 // NewRuntime builds the command runtime from app. A nil app yields a usable,
 // unconfigured Runtime that reproduces every nil-App behaviour.
+//
+// NewRuntime is the only function that sees the App: it copies the App's
+// dependencies into the request services first, then into the command
+// families in dependency order. The App itself is not kept.
 func NewRuntime(app *renderapp.App) *Runtime {
 	rt := &Runtime{
 		configured:   app != nil,
-		app:          app,
 		forceLimiter: newForceRenderLimiter(),
 	}
 	if app != nil {
@@ -37,13 +40,8 @@ func NewRuntime(app *renderapp.App) *Runtime {
 		rt.forceCooldown = app.Config.DrawingForceCooldown
 		rt.tempNotice = app.Config.TempProfile
 	}
-	rt.services = newRequestServices(app)
-	rt.families = newCommandFamilies(app)
-	return rt
-}
 
-// newRequestServices wires the shared request services.
-func newRequestServices(app *renderapp.App) *requestServices {
+	// Request services.
 	var (
 		imageCache  *imagecache.Client
 		banService  *accountdata.BanService
@@ -79,7 +77,25 @@ func newRequestServices(app *renderapp.App) *requestServices {
 		profiles.client = app.SekaiAPI
 		profiles.cache = app.SekaiProfiles
 		regions := app.ProviderSet()
-		providers = newSnapshotProviderFactory(app)
+		// The request snapshot chain: the live Toolbox provider, then the
+		// local fallback when allowed. The interface fields stay nil (never
+		// a typed-nil pointer) when app has no meta loader or fallback
+		// provider, as snapshot.RequestProviderFactory requires.
+		providers = &snapshot.RequestProviderFactory{
+			Bindings:      app.Bindings,
+			Toolbox:       app.Toolbox,
+			Sekai:         app.Sekai,
+			PrivateData:   app.PrivateDataCache,
+			Built:         app.BuiltSnapshotCache,
+			Provider:      app.Config.UserSnapshot.Provider,
+			AllowFallback: app.Config.UserSnapshot.AllowFallback,
+		}
+		if app.MetaLoader != nil {
+			providers.MusicMeta = app.MetaLoader
+		}
+		if app.Snapshots != nil {
+			providers.Fallback = app.Snapshots
+		}
 		snapshots.configured = true
 		snapshots.masterdata = regions
 		snapshots.frameOverrides = app.FrameOverrides
@@ -97,7 +113,7 @@ func newRequestServices(app *renderapp.App) *requestServices {
 	targets.bindings = bindings
 	snapshots.providers = providers
 	characters.aliases = aliases
-	return &requestServices{
+	rt.services = &requestServices{
 		images:        images,
 		help:          &helpRenderer{drawing: drawingAPI, images: images},
 		mysekaiGate:   mysekaiGate,
@@ -114,33 +130,8 @@ func newRequestServices(app *renderapp.App) *requestServices {
 		},
 		characters: characters,
 	}
-}
 
-// newSnapshotProviderFactory is the request snapshot chain of app: the live
-// Toolbox provider, then the local fallback when allowed. The interface
-// fields stay nil (never a typed-nil pointer) when app has no meta loader or
-// fallback provider, as snapshot.RequestProviderFactory requires.
-func newSnapshotProviderFactory(app *renderapp.App) *snapshot.RequestProviderFactory {
-	factory := &snapshot.RequestProviderFactory{
-		Bindings:      app.Bindings,
-		Toolbox:       app.Toolbox,
-		Sekai:         app.Sekai,
-		PrivateData:   app.PrivateDataCache,
-		Built:         app.BuiltSnapshotCache,
-		Provider:      app.Config.UserSnapshot.Provider,
-		AllowFallback: app.Config.UserSnapshot.AllowFallback,
-	}
-	if app.MetaLoader != nil {
-		factory.MusicMeta = app.MetaLoader
-	}
-	if app.Snapshots != nil {
-		factory.Fallback = app.Snapshots
-	}
-	return factory
-}
-
-// newCommandFamilies wires the command families in dependency order.
-func newCommandFamilies(app *renderapp.App) *commandFamilies {
+	// Command families, in dependency order.
 	var (
 		costumes  costumeDeps
 		cards     cardDeps
@@ -153,14 +144,14 @@ func newCommandFamilies(app *renderapp.App) *commandFamilies {
 		alias     aliasDeps
 		misc      miscDeps
 		moderator moderationDeps
-		bans      *accountdata.BanService
-		profiles  = profileDeps{configured: app != nil}
+		profileFs = profileDeps{configured: app != nil}
 		censorSvc *censor.Service
 		toolbox   *sekaiapi.HarukiToolboxClient
 		mysekai   mysekaiDeps
 		decks     deckDeps
 		planner   = eventPlannerDeps{configured: app != nil}
 		events    = eventDeps{configured: app != nil}
+		sks       skDeps
 	)
 	if app != nil {
 		costumes.costumes = app.Costumes
@@ -178,15 +169,14 @@ func newCommandFamilies(app *renderapp.App) *commandFamilies {
 		misc.misc = app.Misc
 		misc.masterdata = app.ProviderSet()
 		misc.aliases = app.Aliases
-		bans = app.BanChecker
 		moderator.hasModerator = app.BanChecker != nil
-		profiles.bindings = app.Bindings
+		profileFs.bindings = app.Bindings
 		censorSvc = app.Censor
-		profiles.hasCensor = app.Censor != nil
+		profileFs.hasCensor = app.Censor != nil
 		toolbox = app.Toolbox
-		profiles.profiles = app.Profiles
-		profiles.drawing = app.Drawing
-		profiles.hasSekaiAPI = app.SekaiAPI != nil
+		profileFs.profiles = app.Profiles
+		profileFs.drawing = app.Drawing
+		profileFs.hasSekaiAPI = app.SekaiAPI != nil
 		mysekai.mysekai = app.MySekai
 		mysekai.profiles = app.Profiles
 		// MySekaiPayloads is an interface: unset, it stays nil, guarded by
@@ -208,14 +198,15 @@ func newCommandFamilies(app *renderapp.App) *commandFamilies {
 		planner.tracker = app.Tracker
 		events.events = app.Events
 		events.masterdata = app.ProviderSet()
+		sks.sk = app.SK
 	}
-	moderator.moderator = bans
-	profiles.censor = censorSvc
-	profiles.toolbox = toolbox
+	moderator.moderator = banService
+	profileFs.censor = censorSvc
+	profileFs.toolbox = toolbox
 	// The event family dispatches the planner mode into the planner family.
 	eventPlanner := newEventPlannerFamily(planner)
 	events.planner = eventPlanner
-	return &commandFamilies{
+	rt.families = &commandFamilies{
 		costume:    newCostumeFamily(costumes),
 		card:       newCardFamily(cards),
 		gacha:      newGachaFamily(gachas),
@@ -228,11 +219,13 @@ func newCommandFamilies(app *renderapp.App) *commandFamilies {
 		alias:      newAliasFamily(alias),
 		misc:       newMiscFamily(misc),
 		moderation: newModerationFamily(moderator),
-		profile:    newProfileFamily(profiles),
+		profile:    newProfileFamily(profileFs),
 		mysekai:    newMysekaiFamily(mysekai),
 		deck:       newDeckFamily(decks),
 
 		eventPlanner: eventPlanner,
 		event:        newEventFamily(events),
+		sk:           newSKFamily(sks),
 	}
+	return rt
 }

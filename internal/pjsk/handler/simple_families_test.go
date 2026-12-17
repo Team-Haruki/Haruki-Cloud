@@ -42,7 +42,7 @@ var simpleFamilyCases = []struct {
 // Without its controller each simple family refuses the request with the
 // same error as before the family conversion.
 func TestSimpleFamiliesWithoutControllers(t *testing.T) {
-	families := newCommandFamilies(nil)
+	families := NewRuntime(nil).families
 	for _, tt := range simpleFamilyCases {
 		rc := newTestRequestContext(t.Context(), &CommandRequest{Mode: tt.mode, Region: "jp"})
 		message, err := tt.run(families, rc)

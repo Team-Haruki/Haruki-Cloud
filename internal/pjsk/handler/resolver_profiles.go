@@ -13,7 +13,7 @@ import (
 )
 
 func resolveCardBoxDetailedProfile(rc *RequestContext) *drawing.DetailedProfileCardRequest {
-	if rc == nil || rc.App == nil {
+	if rc == nil || !rc.svc().snapshots.isConfigured() {
 		return nil
 	}
 	if snap := rc.ResolveSnapshot(false); snap != nil {
@@ -25,7 +25,7 @@ func resolveCardBoxDetailedProfile(rc *RequestContext) *drawing.DetailedProfileC
 }
 
 func resolveCardCatalogTitle(rc *RequestContext) *string {
-	if rc == nil || rc.App == nil {
+	if rc == nil || !rc.svc().snapshots.isConfigured() {
 		return nil
 	}
 	if rc.Platform == "" || rc.PlatformUserID == "" {

@@ -97,7 +97,7 @@ func TestInventoryParsingAndExecutionGuards(t *testing.T) {
 		testutil.RequireArgs(t, !(err == nil), "nil inventory runtime unexpectedly succeeded")
 	}
 
-	rc := withAppServices(&RequestContext{Ctx: context.Background(), App: &renderapp.App{}, Cmd: &CommandRequest{Mode: "inventory-list"}})
+	rc := withAppServices(&renderapp.App{}, &RequestContext{Ctx: context.Background(), Cmd: &CommandRequest{Mode: "inventory-list"}})
 	{
 		_, err := newInventoryFamily(inventoryDeps{}).executeInventory(rc)
 		testutil.RequireArgs(t, !(err == nil), "missing inventory controller unexpectedly succeeded")
@@ -339,7 +339,7 @@ func TestEducationAndMiscPureHelpersAndGuards(t *testing.T) {
 	}
 	{
 
-		_, err := newEducationFamily(educationDeps{}).executeEducation(&RequestContext{App: nil, Cmd: &CommandRequest{Mode: "education-area"}})
+		_, err := newEducationFamily(educationDeps{}).executeEducation(&RequestContext{Cmd: &CommandRequest{Mode: "education-area"}})
 		testutil.RequireArgs(t, !(err == nil), "missing education controller unexpectedly succeeded")
 	}
 

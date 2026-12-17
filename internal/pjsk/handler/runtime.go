@@ -9,7 +9,6 @@ import (
 	"haruki-cloud/internal/pjsk/accountdata"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 	renderassets "haruki-cloud/internal/pjsk/render/assets"
 	rendermusic "haruki-cloud/internal/pjsk/render/music"
 	"haruki-cloud/internal/pjsk/render/snapshot"
@@ -23,7 +22,6 @@ import (
 type RequestContext struct {
 	Ctx            context.Context
 	Cmd            *CommandRequest
-	App            *renderapp.App
 	Region         renderregion.Value
 	RegionStr      string
 	Platform       string
@@ -82,15 +80,9 @@ func (rt *Runtime) NewRequestContext(ctx context.Context, r *CommandRequest) *Re
 		return rc
 	}
 	rc.services = rt.services
-	if app := rt.app; app != nil {
+	if rt.configured {
 		rc.assets = rt.assets.WithContext(ctx)
 		rc.music = rt.music.WithContext(ctx)
-		// Transitional per-request App copy: it shares the request-bound
-		// assets and music above, so they are rebound exactly once.
-		requestScoped := *app
-		requestScoped.Assets = rc.assets
-		requestScoped.Music = rc.music
-		rc.App = &requestScoped
 	}
 	return rc
 }
@@ -114,8 +106,7 @@ func (rc *RequestContext) Music() *rendermusic.Controller {
 
 // svc returns the shared request services. Request code must always reach
 // them through svc(), never rc.services: a RequestContext built as a literal
-// (tests) has no services and then gets the unconfigured ones, which keep
-// the nil-App behaviour.
+// (tests) has no services and then gets the unconfigured ones.
 func (rc *RequestContext) svc() *requestServices {
 	if rc == nil || rc.services == nil {
 		return unconfiguredRequestServices()

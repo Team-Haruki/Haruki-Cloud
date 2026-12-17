@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"haruki-cloud/internal/onebot11"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 	renderassets "haruki-cloud/internal/pjsk/render/assets"
 	rendermusic "haruki-cloud/internal/pjsk/render/music"
 )
@@ -18,8 +17,6 @@ import (
 type Runtime struct {
 	// configured is false when NewRuntime got a nil App.
 	configured bool
-	// app is transitional: removed in P11.
-	app *renderapp.App
 	// assets and music are rebound per request by NewRequestContext.
 	assets *renderassets.AssetHelper
 	music  *rendermusic.Controller
@@ -79,6 +76,7 @@ type commandFamilies struct {
 	// eventPlanner is built before event, which holds it.
 	eventPlanner *eventPlannerFamily
 	event        *eventFamily
+	sk           *skFamily
 }
 
 // svc returns the runtime's shared request services, or the unconfigured

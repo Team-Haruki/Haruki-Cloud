@@ -58,7 +58,7 @@ func TestSKHandlerFactoriesAndTrackerExecutionBranches(t *testing.T) {
 	testutil.RequireArgs(t, !(err != nil), err)
 
 	for _, mode := range []string{"sk-line", "sk-query", "sk-check-room", "sk-csb", "sk-speed", "sk-daily-speed", "sk-player-trace", "sk-rank-trace", "sk-predict"} {
-		rc := withAppServices(&RequestContext{
+		rc := withAppServices(app, &RequestContext{
 			Ctx: context.Background(),
 			Cmd: &CommandRequest{
 				Mode:              mode,
@@ -67,7 +67,6 @@ func TestSKHandlerFactoriesAndTrackerExecutionBranches(t *testing.T) {
 				RequesterUserID:   "100",
 				Params:            params,
 			},
-			App:            app,
 			Region:         renderregion.JP,
 			RegionStr:      "jp",
 			Platform:       "qq",
@@ -200,29 +199,29 @@ func TestEventPlannerExecutionAndRequestBranches(t *testing.T) {
 
 	rc := &RequestContext{Ctx: context.Background(), Cmd: &CommandRequest{Mode: "event-planner", Region: "jp"}}
 	{
-		_, err := appFamilies(rc.App).eventPlanner.executeEventPlanner(rc)
+		_, err := appFamilies(nil).eventPlanner.executeEventPlanner(rc)
 		testutil.RequireArgs(t, !(err == nil), "nil planner app unexpectedly succeeded")
 	}
 
-	rc.App = &renderapp.App{Decks: &renderdeck.Controller{}}
-	withAppServices(rc)
+	app := &renderapp.App{Decks: &renderdeck.Controller{}}
+	withAppServices(app, rc)
 	{
-		_, err := appFamilies(rc.App).eventPlanner.executeEventPlanner(rc)
+		_, err := appFamilies(app).eventPlanner.executeEventPlanner(rc)
 		testutil.RequireArgs(t, !(err == nil), "nil planner music unexpectedly succeeded")
 	}
 
 	baseApp, _ := newExecutionCoverageApp(t)
-	rc.App = &renderapp.App{Decks: baseApp.Decks, Music: baseApp.Music}
-	withAppServices(rc)
+	app = &renderapp.App{Decks: baseApp.Decks, Music: baseApp.Music}
+	withAppServices(app, rc)
 	{
-		_, err := appFamilies(rc.App).eventPlanner.executeEventPlanner(rc)
+		_, err := appFamilies(app).eventPlanner.executeEventPlanner(rc)
 		testutil.RequireArgs(t, !(err == nil), "nil planner drawing unexpectedly succeeded")
 	}
 
-	rc.App = baseApp
-	withAppServices(rc)
+	app = baseApp
+	withAppServices(app, rc)
 	{
-		_, err := appFamilies(rc.App).eventPlanner.executeEventPlanner(rc)
+		_, err := appFamilies(app).eventPlanner.executeEventPlanner(rc)
 		testutil.RequireArgs(t, !(err == nil), "missing planner snapshot unexpectedly succeeded")
 	}
 
@@ -230,14 +229,13 @@ func TestEventPlannerExecutionAndRequestBranches(t *testing.T) {
 	rc.bindingErr = accountdata.ErrNoBinding
 	rc.bindingOnce.Do(func() {})
 	{
-		_, err := appFamilies(rc.App).eventPlanner.executeEventPlanner(rc)
+		_, err := appFamilies(app).eventPlanner.executeEventPlanner(rc)
 		testutil.RequireArgs(t, !(err == nil), "missing planner binding unexpectedly succeeded")
 	}
 
-	rc = withAppServices(&RequestContext{
+	rc = withAppServices(baseApp, &RequestContext{
 		Ctx:            context.Background(),
 		Cmd:            &CommandRequest{Mode: "event-planner", Region: "jp"},
-		App:            baseApp,
 		Region:         renderregion.JP,
 		RegionStr:      "jp",
 		Platform:       "qq",
@@ -246,7 +244,7 @@ func TestEventPlannerExecutionAndRequestBranches(t *testing.T) {
 	})
 	rc.bindingOnce.Do(func() {})
 	{
-		_, err := appFamilies(rc.App).eventPlanner.executeEventPlanner(rc)
+		_, err := appFamilies(baseApp).eventPlanner.executeEventPlanner(rc)
 		testutil.RequireArgs(t, !(err == nil), "hidden planner suite unexpectedly succeeded")
 	}
 

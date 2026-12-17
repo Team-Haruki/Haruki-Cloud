@@ -81,7 +81,7 @@ func TestBotManifestEndpointETagAndNotModified(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := fiber.New()
-	dispatcher := RegisterPJSKBotRoutesWithOptions(context.Background(), app, testRenderApp(t, nil), nil, botClient, BotRouteOptions{ManifestSigner: signer})
+	dispatcher := RegisterPJSKBotRoutesWithOptions(context.Background(), app, newTestBotRouteDeps(t, testRenderApp(t, nil)), nil, botClient, BotRouteOptions{ManifestSigner: signer})
 	if dispatcher != nil {
 		t.Cleanup(dispatcher.Close)
 	}

@@ -92,7 +92,7 @@ func TestBotNoiseNoStoreRenderDeliversImageURL(t *testing.T) {
 	runtime.ImageCache = imagecache.New("https://image-cache.test", cacheDir)
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerSource{}, nil, assets.NewAssetHelper("", nil))
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, ring)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, ring)
 
 	plaintext, err := noiseMP.Marshal(BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/sk",

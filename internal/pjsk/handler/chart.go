@@ -12,7 +12,7 @@ import (
 )
 
 func (sekaiHandlers) ChartHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "music/chart",
 		Commands: []string{
 			"/pjsk chart",
@@ -30,7 +30,7 @@ func (sekaiHandlers) ChartHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequest(ctx, parser.ModuleMusic, "music-chart"), nil
 		},
-	}, executeMusic)
+	}, func(fs *commandFamilies) *musicFamily { return fs.music }, (*musicFamily).executeMusic)
 }
 
 // renderMusicChartMessage renders a chart through the normal render path: the

@@ -170,7 +170,8 @@ func initChunithmIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logger,
 	)
 
 	publicChunithm.RegisterChunithmRoutes(app, chunithmMainClient, chunithmMusicClient, redisClient, publicChunithm.CacheConfig{
-		TTL: harukiConfig.Cfg.Backend.APICacheTTL,
+		TTL:         harukiConfig.Cfg.Backend.APICacheTTL,
+		FallbackTTL: harukiConfig.Cfg.Backend.APICacheTTL,
 	})
 	return chunithmMainClient, chunithmMusicClient
 }
@@ -211,6 +212,7 @@ func initPJSKIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logger, app
 	publicPJSK.RegisterPJSKRoutes(app, pjskClient, redisClient, publicPJSK.AliasCacheConfig{
 		TTL:         harukiConfig.Cfg.Backend.AliasAPICacheTTL,
 		NotFoundTTL: harukiConfig.Cfg.Backend.AliasAPINotFoundCacheTTL,
+		FallbackTTL: harukiConfig.Cfg.Backend.APICacheTTL,
 	})
 	return pjskClient
 }

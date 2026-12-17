@@ -63,10 +63,6 @@ type privateDataPayload struct {
 	versionOnly bool
 }
 
-func newPrivateDataPayload(data []byte) privateDataPayload {
-	return newPrivateDataPayloadContext(context.TODO(), data)
-}
-
 // newPrivateDataPayloadContext takes ownership of data: the caller must not
 // modify or reuse it afterwards. Fetch results are freshly allocated per
 // response (decompressed or read from the body), so nothing else holds them.
@@ -128,11 +124,12 @@ func NewPrivateDataCache() *PrivateDataCache {
 // A nil receiver bypasses caching entirely and always calls fetch(0), so the
 // cache is an optional dependency.
 func (c *PrivateDataCache) Fetch(
+	ctx context.Context,
 	key PrivateDataKey,
 	fetch func(knownUploadTime int64) (data []byte, notModified bool, err error),
 ) ([]byte, bool, error) {
 	var fetched []byte
-	payload, hit, err := c.fetchPayload(key, func(known int64) ([]byte, bool, error) {
+	payload, hit, err := c.fetchPayloadContext(ctx, key, func(known int64) ([]byte, bool, error) {
 		data, notModified, err := fetch(known)
 		fetched = data
 		return data, notModified, err
@@ -147,15 +144,9 @@ func (c *PrivateDataCache) Fetch(
 	return payload.cloneBytes(), hit, err
 }
 
-// fetchPayload keeps the validated payload and its parsed version together,
-// avoiding full-body copies and timestamp scans on the internal warm path.
-func (c *PrivateDataCache) fetchPayload(
-	key PrivateDataKey,
-	fetch func(knownUploadTime int64) (data []byte, notModified bool, err error),
-) (privateDataPayload, bool, error) {
-	return c.fetchPayloadContext(context.TODO(), key, fetch)
-}
-
+// fetchPayloadContext keeps the validated payload and its parsed version
+// together, avoiding full-body copies and timestamp scans on the internal
+// warm path.
 func (c *PrivateDataCache) fetchPayloadContext(
 	ctx context.Context,
 	key PrivateDataKey,

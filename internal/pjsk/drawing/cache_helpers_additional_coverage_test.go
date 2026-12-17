@@ -318,7 +318,7 @@ func testLocalRenderCacheBranches(t *testing.T) {
 	cache.mu.Unlock()
 
 	calls := 0
-	data, err := cache.Render("/api/pjsk/event/detail", nil, func() ([]byte, error) {
+	data, err := cache.RenderContext(t.Context(), "/api/pjsk/event/detail", nil, func() ([]byte, error) {
 		calls++
 		return []byte("rendered"), nil
 	})
@@ -349,7 +349,7 @@ func testRemoteRenderCacheConstruction(t *testing.T) {
 		}
 	}
 	var nilClient *RenderCacheClient
-	data, err := nilClient.Render("ignored", nil, func() ([]byte, error) { return []byte("ok"), nil })
+	data, err := nilClient.RenderContext(t.Context(), "ignored", nil, func() ([]byte, error) { return []byte("ok"), nil })
 	if err != nil || string(data) != "ok" {
 		t.Fatalf("nil client Render = %q,%v", data, err)
 	}

@@ -512,12 +512,12 @@ func TestHousingCompetitionBannerCacheIOAndURLBranches(t *testing.T) {
 func testHousingBannerCacheBasicIO(t *testing.T) {
 	t.Helper()
 	var nilCache *housingCompetitionBannerCache
-	if _, err := nilCache.Bytes("path"); err == nil || nilCache.Base64("path") != nil || nilCache.isSynced("path") {
+	if _, err := nilCache.BytesContext(t.Context(), "path"); err == nil || nilCache.Base64Context(t.Context(), "path") != nil || nilCache.isSynced("path") {
 		t.Fatal("nil banner cache behavior mismatch")
 	}
 	nilCache.markSynced("path")
 	cache := newHousingCompetitionBannerCache(newHousingTestLocalStore(t), nil, urlhost.Single("https://assets.example/base"))
-	if _, err := cache.Bytes(" "); err == nil {
+	if _, err := cache.BytesContext(t.Context(), " "); err == nil {
 		t.Fatal("empty banner path should fail")
 	}
 	if cache.isSynced(" ") {
@@ -530,17 +530,17 @@ func testHousingBannerCacheBasicIO(t *testing.T) {
 		}
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("banner")), Header: make(http.Header)}, nil
 	})}
-	if err := cache.Sync("asset/jp-assets/banner.png"); err != nil {
+	if err := cache.SyncContext(t.Context(), "asset/jp-assets/banner.png"); err != nil {
 		t.Fatalf("Sync() = %v", err)
 	}
-	if err := cache.Sync("asset/jp-assets/banner.png"); err != nil {
+	if err := cache.SyncContext(t.Context(), "asset/jp-assets/banner.png"); err != nil {
 		t.Fatalf("cached Sync() = %v", err)
 	}
-	raw, err := cache.Bytes("asset/jp-assets/banner.png")
+	raw, err := cache.BytesContext(t.Context(), "asset/jp-assets/banner.png")
 	if err != nil || string(raw) != "banner" {
 		t.Fatalf("Bytes() = %q, %v", raw, err)
 	}
-	encoded := cache.Base64("asset/jp-assets/banner.png")
+	encoded := cache.Base64Context(t.Context(), "asset/jp-assets/banner.png")
 	if encoded == nil || *encoded != base64.StdEncoding.EncodeToString([]byte("banner")) {
 		t.Fatalf("Base64() = %v", encoded)
 	}
@@ -559,18 +559,18 @@ func testHousingBannerCacheRemoteErrors(t *testing.T) {
 	transportError.httpClient = &http.Client{Transport: housingRoundTripFunc(func(*http.Request) (*http.Response, error) {
 		return nil, errors.New("transport")
 	})}
-	if _, err := transportError.Bytes("banner.png"); err == nil {
+	if _, err := transportError.BytesContext(t.Context(), "banner.png"); err == nil {
 		t.Fatal("transport error should fail banner download")
 	}
 	tooLarge := newHousingCompetitionBannerCache(nil, nil, urlhost.Single("https://assets.example"))
 	tooLarge.httpClient = &http.Client{Transport: housingRoundTripFunc(func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(make([]byte, housingCompetitionBannerMaxBytes+1))), Header: make(http.Header)}, nil
 	})}
-	if _, err := tooLarge.Bytes("banner.png"); err == nil {
+	if _, err := tooLarge.BytesContext(t.Context(), "banner.png"); err == nil {
 		t.Fatal("oversized banner should fail")
 	}
 	withoutSource := newHousingCompetitionBannerCache(nil, nil, nil)
-	if _, err := withoutSource.Bytes("banner.png"); err == nil {
+	if _, err := withoutSource.BytesContext(t.Context(), "banner.png"); err == nil {
 		t.Fatal("cache without a source should fail")
 	}
 }
@@ -598,10 +598,10 @@ func testHousingBannerLocalSourceAndPaths(t *testing.T) {
 		t.Fatalf("local asset banner = %q, %v", raw, err)
 	}
 
-	if _, err := cache.Bytes("../escape.png"); err == nil {
+	if _, err := cache.BytesContext(t.Context(), "../escape.png"); err == nil {
 		t.Fatal("traversal source path should fail")
 	}
-	if _, err := withoutSource.Bytes("banner.png"); err == nil {
+	if _, err := withoutSource.BytesContext(t.Context(), "banner.png"); err == nil {
 		t.Fatal("empty host set should fail")
 	}
 	if cache.cacheKey("") != "" || (*housingCompetitionBannerCache)(nil).cacheKey("x") != "" || withoutSource.cacheKey("x") != "" {
@@ -626,7 +626,7 @@ func testHousingBannerCacheWrites(t *testing.T) {
 	cache.httpClient = &http.Client{Transport: housingRoundTripFunc(func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("fetched")), Header: make(http.Header)}, nil
 	})}
-	if raw, err := cache.Bytes("asset/jp-assets/banner.png"); err != nil || string(raw) != "fetched" {
+	if raw, err := cache.BytesContext(t.Context(), "asset/jp-assets/banner.png"); err != nil || string(raw) != "fetched" {
 		t.Fatalf("Bytes() = %q, %v", raw, err)
 	}
 	onDisk := filepath.Join(root, housingCompetitionBannerCacheDirName, "asset", "jp-assets", "banner.png")
@@ -638,7 +638,7 @@ func testHousingBannerCacheWrites(t *testing.T) {
 		return nil, errors.New("source must not be read on a cache hit")
 	})}
 	cache.synced = map[string]struct{}{}
-	if raw, err := cache.Bytes("asset/jp-assets/banner.png"); err != nil || string(raw) != "fetched" {
+	if raw, err := cache.BytesContext(t.Context(), "asset/jp-assets/banner.png"); err != nil || string(raw) != "fetched" {
 		t.Fatalf("cached Bytes() = %q, %v", raw, err)
 	}
 }

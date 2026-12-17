@@ -133,7 +133,7 @@ func TestMysekaiRuntimePureBranches(t *testing.T) {
 		t.Fatalf("concurrent messages = %#v, %v", message, err)
 	}
 
-	rc := &RequestContext{Ctx: context.Background(), App: &renderapp.App{}, Platform: "qq", PlatformUserID: "actor"}
+	rc := withAppServices(&renderapp.App{}, &RequestContext{Ctx: context.Background(), Platform: "qq", PlatformUserID: "actor"})
 	err = mysekaiExpiredError(rc, mySekaiRenderContext{}, rendermysekai.SnapshotStatus{LastUpdatedAt: time.Unix(1_700_000_000, 0)})
 	expired := testutil.RequireUserError(t, err, usererror.CodeSetup, "profile.data_status.mysekai_expired_current")
 	if expired.Message.Data["Uploaded"].(i18n.Message).ID != "profile.data_status.uploaded" {
@@ -152,17 +152,17 @@ func TestMysekaiExecutionHelperErrorBranches(t *testing.T) {
 		mySekaiPhotoCommand,
 		mySekaiTalkListCommand,
 	} {
-		rc := NewRequestContext(context.Background(), &CommandRequest{Module: parser.ModuleMysekai, Mode: mode, Region: "jp"}, app)
-		if _, err := executeResolvedMysekaiMode(rc, renderCtx); err == nil {
+		rc := NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{Module: parser.ModuleMysekai, Mode: mode, Region: "jp"})
+		if _, err := appFamilies(app).mysekai.executeResolvedMysekaiMode(rc, renderCtx); err == nil {
 			t.Errorf("executeResolvedMysekaiMode(%q) unexpectedly succeeded", mode)
 		}
 	}
 
-	rc := NewRequestContext(context.Background(), &CommandRequest{Module: parser.ModuleMysekai, Mode: "other", Region: "jp"}, app)
-	if _, err := executeResolvedMysekaiMode(rc, renderCtx); err == nil {
+	rc := NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{Module: parser.ModuleMysekai, Mode: "other", Region: "jp"})
+	if _, err := appFamilies(app).mysekai.executeResolvedMysekaiMode(rc, renderCtx); err == nil {
 		t.Fatal("unsupported MySekai mode unexpectedly succeeded")
 	}
-	if _, handled, err := executeStaticMysekaiMode(rc, "jp"); handled || err != nil {
+	if _, handled, err := appFamilies(app).mysekai.executeStaticMysekaiMode(rc, "jp"); handled || err != nil {
 		t.Fatalf("static unsupported mode = handled %t, error %v", handled, err)
 	}
 	if got := defaultMysekaiQueryRegion("en", "jp"); got != "en" {

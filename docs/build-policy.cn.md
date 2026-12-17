@@ -298,7 +298,7 @@ Redis 出错时放行（记 WARN `auth ip ban store unavailable`）。
 
 ### 管理接口
 
-`VerifyAPIAuthorization` 鉴权（同 `/internal/bot/*`），只在功能启用时注册：
+`api.InternalAuth` 鉴权（同 `/internal/bot/*`），只在功能启用时注册：
 
 | 方法 | 路径 | 说明 |
 |------|------|------|

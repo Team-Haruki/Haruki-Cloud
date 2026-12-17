@@ -108,12 +108,12 @@ func applyDefaultChallengeDeckAutoQueryMusic(q *deck.AutoQuery) {
 	}
 }
 
-func resolveDeckRenderProfileAndSnapshot(rc *RequestContext, selector string) (*drawing.DetailedProfileCardRequest, rendersnapshot.Snapshot, string, error) {
-	detail, snapshot, region, _, err := resolveDeckRenderProfileSnapshotAndPublic(rc, selector)
+func (f *deckFamily) resolveRenderProfileAndSnapshot(rc *RequestContext, selector string) (*drawing.DetailedProfileCardRequest, rendersnapshot.Snapshot, string, error) {
+	detail, snapshot, region, _, err := f.resolveRenderProfileSnapshotAndPublic(rc, selector)
 	return detail, snapshot, region, err
 }
 
-func resolveDeckRenderProfileSnapshotAndPublic(rc *RequestContext, selector string) (*drawing.DetailedProfileCardRequest, rendersnapshot.Snapshot, string, *sekaiapi.GetAnotherProfileResponse, error) {
+func (f *deckFamily) resolveRenderProfileSnapshotAndPublic(rc *RequestContext, selector string) (*drawing.DetailedProfileCardRequest, rendersnapshot.Snapshot, string, *sekaiapi.GetAnotherProfileResponse, error) {
 	if rc == nil {
 		return nil, nil, "", nil, nil
 	}
@@ -158,12 +158,12 @@ func resolveDeckRenderProfileSnapshotAndPublic(rc *RequestContext, selector stri
 		return detail, snapshot, region, rc.GetPublicProfileResponse(), nil
 	}
 
-	target, err := resolveGameTarget(rc.Ctx, userQueryParams{
+	target, err := rc.resolveGameTarget(userQueryParams{
 		Mode:           "self",
 		Platform:       rc.Platform,
 		PlatformUserID: rc.PlatformUserID,
 		Selector:       selector,
-	}, rc.RegionStr, rc.Cmd.RegionExplicit, rc.App, accountdata.ExposureProfile)
+	}, rc.RegionStr, rc.Cmd.RegionExplicit, accountdata.ExposureProfile)
 	if err != nil {
 		return nil, nil, "", nil, err
 	}
@@ -178,7 +178,7 @@ func resolveDeckRenderProfileSnapshotAndPublic(rc *RequestContext, selector stri
 	)
 	var group errgroup.Group
 	group.Go(func() error {
-		snapshot, snapshotErr = resolveTargetSnapshotWithError(rc.Ctx, rc.App, region, rc.Platform, rc.PlatformUserID, target.PJSKUserID, false)
+		snapshot, snapshotErr = rc.svc().snapshots.resolveTargetWithError(rc.Ctx, rc.Assets(), region, rc.Platform, rc.PlatformUserID, target.PJSKUserID, false)
 		return nil
 	})
 	group.Go(func() error {
@@ -193,7 +193,7 @@ func resolveDeckRenderProfileSnapshotAndPublic(rc *RequestContext, selector stri
 	if target.Binding != nil && snapshot == nil {
 		return nil, nil, region, nil, suiteDataNotFoundError(target.Binding)
 	}
-	detail := buildDeckDetailedProfileForTargetWithResponse(rc, target, region, snapshot, resp)
+	detail := f.buildDetailedProfileForTarget(rc, target, region, snapshot, resp)
 	if detail == nil && snapshot != nil {
 		detail = snapshot.DetailedProfile(renderregion.Normalize(region))
 	}
@@ -216,19 +216,19 @@ func isTheoreticalDeckRequest(rc *RequestContext) bool {
 }
 
 func resolveDeckPublicProfileForTarget(rc *RequestContext, target ResolvedGameTarget, region string) *sekaiapi.GetAnotherProfileResponse {
-	if rc == nil || rc.App == nil || rc.App.SekaiAPI == nil {
+	if rc == nil {
 		return nil
 	}
 	region = resolvedTargetRegion(region, target)
-	resp, err := fetchCachedSekaiUserProfile(rc.Ctx, rc.App, region, target.PJSKUserID)
+	resp, err := rc.fetchSekaiProfile(region, target.PJSKUserID)
 	if err != nil {
 		return nil
 	}
 	return resp
 }
 
-func buildDeckDetailedProfileForTargetWithResponse(rc *RequestContext, target ResolvedGameTarget, region string, snapshot rendersnapshot.Snapshot, resp *sekaiapi.GetAnotherProfileResponse) *drawing.DetailedProfileCardRequest {
-	if rc == nil || rc.App == nil || rc.App.Profiles == nil {
+func (f *deckFamily) buildDetailedProfileForTarget(rc *RequestContext, target ResolvedGameTarget, region string, snapshot rendersnapshot.Snapshot, resp *sekaiapi.GetAnotherProfileResponse) *drawing.DetailedProfileCardRequest {
+	if rc == nil || f.profiles == nil {
 		return nil
 	}
 	region = resolvedTargetRegion(region, target)
@@ -242,7 +242,7 @@ func buildDeckDetailedProfileForTargetWithResponse(rc *RequestContext, target Re
 		BgSettings: target.BgSettings,
 	}
 	finishBuild := measurePayloadBuild(rc.Ctx)
-	detail, err := rc.App.Profiles.WithContext(rc.Ctx).BuildDetailedProfileCardFromAPIWithSnapshot(q, resp, snapshot)
+	detail, err := f.profiles.WithContext(rc.Ctx).BuildDetailedProfileCardFromAPIWithSnapshot(q, resp, snapshot)
 	finishBuild()
 	if err != nil {
 		return nil

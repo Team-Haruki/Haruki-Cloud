@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"haruki-cloud/api"
-	"haruki-cloud/config"
 	ent "haruki-cloud/database/bot"
 	"haruki-cloud/database/bot/requestsranking"
 	"haruki-cloud/internal/core/crypto"
@@ -100,10 +99,6 @@ func TestRegisterBotRoutes_ReopensPublicAndInternalRoutes(t *testing.T) {
 		t.Fatalf("create schema: %v", err)
 	}
 
-	prev := config.Cfg
-	config.Cfg.Backend.AcceptAuthorization = "Bearer route-test"
-	t.Cleanup(func() { config.Cfg = prev })
-
 	pair, err := crypto.GenerateKeyPair()
 	if err != nil {
 		t.Fatalf("generate key pair: %v", err)
@@ -113,7 +108,10 @@ func TestRegisterBotRoutes_ReopensPublicAndInternalRoutes(t *testing.T) {
 		t.Fatalf("build key ring: %v", err)
 	}
 	app := fiber.New()
-	RegisterBotRoutesWithBanChecker(app, client, nil, ring, nil)
+	RegisterBotRoutesWithOptions(app, client, nil, BotAuthOptions{
+		NoiseKeys:    ring,
+		InternalAuth: api.NewInternalAuth(api.InternalAuthConfig{AcceptAuthorization: "Bearer route-test"}),
+	})
 
 	// The login route sits behind the Noise middleware: garbage is refused there.
 	authHTTPResp := sendRawRequest(t, app, http.MethodPost, AuthV3RouteBase+"/12345678/auth", []byte("garbage"))
@@ -140,7 +138,7 @@ func TestBotAuthFlow_WithSeededUser(t *testing.T) {
 	ctx := context.Background()
 	env := newAuthV3TestEnv(t)
 	statsHandler := NewStatisticsHandler(NewStatisticsService(env.client))
-	env.app.Post("/internal/bot/statistics/record/:botID", api.VerifyAPIAuthorization(), statsHandler.RecordStatistics)
+	env.app.Post("/internal/bot/statistics/record/:botID", testInternalAuth().Middleware(), statsHandler.RecordStatistics)
 
 	status, body := env.send(t, env.current, "", env.basePayload(t))
 	if status != fiber.StatusOK {
@@ -222,7 +220,7 @@ func signTestCredential(t *testing.T, botID, credential string) string {
 		"credential": credential,
 	}
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, payload).
-		SignedString([]byte(config.Cfg.HarukiBotDB.CredentialSignToken))
+		SignedString([]byte(testCredentialSignToken))
 	if err != nil {
 		t.Fatalf("sign test credential: %v", err)
 	}

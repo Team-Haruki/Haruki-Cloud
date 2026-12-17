@@ -16,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"haruki-cloud/api"
 	harukiConfig "haruki-cloud/config"
 	pjskenttest "haruki-cloud/database/pjsk/enttest"
 	"haruki-cloud/internal/realtime"
@@ -53,17 +52,17 @@ func TestResolveRole(t *testing.T) {
 func TestEventStreamCloserSelection(t *testing.T) {
 	preserveServerConfig(t)
 	harukiConfig.Cfg = harukiConfig.Config{}
-	if closer := eventStreamCloser(nil); closer != nil {
+	if closer := eventStreamCloser(nil, newInternalAuth()); closer != nil {
 		t.Fatalf("no events role configured = %#v", closer)
 	}
 	harukiConfig.Cfg.Events.InternalBaseURL = "http://events.internal:7911/"
 	harukiConfig.Cfg.HarukiBotDB.InternalAPIToken = "shared"
-	closer, ok := eventStreamCloser(nil).(*realtime.HTTPCloser)
+	closer, ok := eventStreamCloser(nil, newInternalAuth()).(*realtime.HTTPCloser)
 	if !ok || closer.BaseURL != "http://events.internal:7911" || closer.Authorization != "Bearer shared" || closer.UserAgent != "Haruki-Cloud" {
 		t.Fatalf("http closer = %#v", closer)
 	}
 	embedded := realtime.NewService(nil, harukiConfig.EventsConfig{}, realtime.Options{Logger: startupTestLogger(io.Discard)})
-	if got := eventStreamCloser(embedded); got != embedded {
+	if got := eventStreamCloser(embedded, newInternalAuth()); got != embedded {
 		t.Fatal("embedded service should close in process")
 	}
 
@@ -121,12 +120,13 @@ func TestEmbeddedEventsRoutesPrecedeInternalGroup(t *testing.T) {
 	var logs bytes.Buffer
 	logger := startupTestLogger(&logs)
 	app := fiber.New()
+	internalAuth := newInternalAuth()
 
-	if initEmbeddedEvents(context.Background(), logger, app, nil) != nil {
+	if initEmbeddedEvents(context.Background(), logger, app, nil, internalAuth) != nil {
 		t.Fatal("embedded events started while disabled")
 	}
 	harukiConfig.Cfg.Events.Embedded = true
-	if initEmbeddedEvents(context.Background(), logger, app, nil) != nil || !strings.Contains(logs.String(), "realtime_embedded_disabled") {
+	if initEmbeddedEvents(context.Background(), logger, app, nil, internalAuth) != nil || !strings.Contains(logs.String(), "realtime_embedded_disabled") {
 		t.Fatal("embedded events without a database")
 	}
 
@@ -134,11 +134,11 @@ func TestEmbeddedEventsRoutesPrecedeInternalGroup(t *testing.T) {
 	t.Cleanup(func() { _ = client.Close() })
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	service := initEmbeddedEvents(ctx, logger, app, client)
+	service := initEmbeddedEvents(ctx, logger, app, client, internalAuth)
 	if service == nil {
 		t.Fatal("embedded events not started")
 	}
-	app.Group("/internal", api.VerifyAPIAuthorization()).Get("/other", func(c fiber.Ctx) error { return c.SendStatus(http.StatusNoContent) })
+	app.Group("/internal", internalAuth.Middleware()).Get("/other", func(c fiber.Ctx) error { return c.SendStatus(http.StatusNoContent) })
 
 	request := func(method, path, auth, body string) int {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))

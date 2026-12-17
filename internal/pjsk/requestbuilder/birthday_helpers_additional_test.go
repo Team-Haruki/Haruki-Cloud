@@ -9,8 +9,8 @@ import (
 	"haruki-cloud/internal/i18n"
 	json "haruki-cloud/internal/jsonutil"
 	renderregion "haruki-cloud/internal/pjsk/region"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/render/assets"
+	renderprovider "haruki-cloud/internal/pjsk/render/provider"
 	"haruki-cloud/internal/testutil"
 )
 
@@ -43,9 +43,8 @@ func TestBirthdayDateRegionAndPathHelpers(t *testing.T) {
 	testutil.Require(t, !(event.EndAt != now.Add(119*time.Minute).UnixMilli()), "normal event end = %d", event.EndAt)
 	root := t.TempDir()
 	helper := assets.NewAssetHelper(root, nil)
-	app := &renderapp.App{Assets: helper}
 	{
-		got := app.Assets.RelativePath(root + "/static_images/test.png")
+		got := helper.RelativePath(root + "/static_images/test.png")
 		testutil.Require(t, !(got != "static_images/test.png"), "relative asset path = %q", got)
 	}
 	{
@@ -55,7 +54,7 @@ func TestBirthdayDateRegionAndPathHelpers(t *testing.T) {
 	}
 	{
 
-		got := birthdayCardImagePath(app, renderregion.JP, " ")
+		got := birthdayCardImagePath(helper, renderregion.JP, " ")
 		testutil.Require(t, !(got != ""), "empty card image path = %q", got)
 	}
 
@@ -115,12 +114,12 @@ func TestBirthdaySelectionValidationBranches(t *testing.T) {
 	}
 	{
 
-		_, err := resolveBirthdayCharacterID(context.Background(), nil, renderregion.JP, " ")
+		_, err := resolveBirthdayCharacterID(context.Background(), MiscBirthdayDeps{}, renderregion.JP, " ")
 		testutil.RequireArgs(t, !(err == nil), "empty character query resolved")
 	}
 	{
 
-		_, err := resolveBirthdayCharacterID(context.Background(), nil, renderregion.JP, "unknown-character")
+		_, err := resolveBirthdayCharacterID(context.Background(), MiscBirthdayDeps{}, renderregion.JP, "unknown-character")
 		{
 			testutil.Require(t, !(err == nil), "unconfigured character lookup error = %v", err)
 			testutil.Require(t, strings.Contains(testutil.ErrorDetail(err), "service unavailable"), "unconfigured character lookup error = %v", err)
@@ -128,7 +127,7 @@ func TestBirthdaySelectionValidationBranches(t *testing.T) {
 	}
 	{
 
-		_, err := lookupBirthdayCharacterIDs(context.Background(), nil, renderregion.JP, "miku")
+		_, err := lookupBirthdayCharacterIDs(context.Background(), renderprovider.RegionSet{}, renderregion.JP, "miku")
 		testutil.RequireArgs(t, !(err == nil), "unconfigured birthday lookup succeeded")
 	}
 

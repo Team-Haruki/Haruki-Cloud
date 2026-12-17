@@ -2,12 +2,19 @@ package pjsk
 
 import (
 	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
-	harukiConfig "haruki-cloud/config"
+	"haruki-cloud/api"
+	botelection "haruki-cloud/internal/bot/election"
+	renderapp "haruki-cloud/internal/pjsk/render/app"
 
 	"github.com/alicebob/miniredis/v2"
+	"github.com/gofiber/fiber/v3"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -19,13 +26,8 @@ func routeOptionsTestRedis(t *testing.T) *redis.Client {
 	return client
 }
 
-// The replay settings come from BotRouteOptions; the process-wide config is
-// not consulted.
+// The replay settings come from BotRouteOptions.
 func TestBotReplayGuardUsesRouteOptions(t *testing.T) {
-	original := harukiConfig.Cfg.HarukiBotDB
-	harukiConfig.Cfg.HarukiBotDB.AllowRequestsWithoutNonce = true
-	harukiConfig.Cfg.HarukiBotDB.RequestNonceWindow = time.Hour
-	t.Cleanup(func() { harukiConfig.Cfg.HarukiBotDB = original })
 	client := routeOptionsTestRedis(t)
 
 	guard := newBotReplayGuard(client, BotRouteOptions{})
@@ -42,34 +44,93 @@ func TestBotReplayGuardUsesRouteOptions(t *testing.T) {
 }
 
 func TestBotCommandElectionUsesRouteOptions(t *testing.T) {
-	original := harukiConfig.Cfg.HarukiBotDB
-	harukiConfig.Cfg.HarukiBotDB.ResponseElectionWindow = -1
-	t.Cleanup(func() { harukiConfig.Cfg.HarukiBotDB = original })
 	client := routeOptionsTestRedis(t)
-	guard := NewRequestGuard(client)
+	guard := botelection.NewGuard(client)
 	t.Cleanup(guard.Close)
 
-	election, command := newBotCommandElection(context.Background(), client, guard, 250*time.Millisecond, true, true)
-	if election == nil || command == nil {
-		t.Fatal("a positive window must enable the election despite the global config")
+	coordinator, command := newBotCommandElection(context.Background(), client, guard, 250*time.Millisecond, true, true)
+	if coordinator == nil || command == nil {
+		t.Fatal("a positive window must enable the election")
 	}
-	t.Cleanup(election.Close)
-	if election.window != 250*time.Millisecond || election.roster == nil {
-		t.Fatalf("election window=%s roster=%v, want 250ms with a roster", election.window, election.roster != nil)
+	t.Cleanup(coordinator.Close)
+	if coordinator.Window() != 250*time.Millisecond || !coordinator.RosterEnabled() {
+		t.Fatalf("election window=%s roster=%v, want 250ms with a roster", coordinator.Window(), coordinator.RosterEnabled())
 	}
-	if !election.logPanicStack {
-		t.Fatal("the election must carry the route's panic stack setting")
+	if opts := coordinator.Options(); !opts.LogPanicStack || opts.PanicResult == nil {
+		t.Fatal("the election must carry the route's panic stack setting and the panic envelope")
 	}
 
-	election, command = newBotCommandElection(context.Background(), client, guard, -1, false, true)
-	if election != nil {
+	coordinator, command = newBotCommandElection(context.Background(), client, guard, -1, false, true)
+	if coordinator != nil {
 		t.Fatal("a negative window must disable the election")
 	}
-	fallback, ok := command.(*requestGuardResponseElection)
+	fallback, ok := command.(*botelection.GuardElection)
 	if !ok {
 		t.Fatalf("disabled election fallback = %T, want the request guard", command)
 	}
-	if !fallback.logPanicStack {
-		t.Fatal("the request guard fallback must carry the route's panic stack setting")
+	if opts := fallback.Options(); !opts.LogPanicStack || opts.PanicResult == nil {
+		t.Fatal("the request guard fallback must carry the route's panic stack setting and the panic envelope")
+	}
+
+	coordinator, command = newBotCommandElection(context.Background(), nil, nil, 0, true, true)
+	if coordinator != nil || command != nil {
+		t.Fatalf("no Redis must build no election, got %v / %T", coordinator, command)
+	}
+}
+
+// The session JWT key and the internal API authorization come from
+// BotRouteOptions: the manifest route checks session tokens with
+// SessionSignToken and the internal birthday routes sit behind InternalAuth.
+func TestBotRoutesUseInjectedSessionKeyAndInternalAuth(t *testing.T) {
+	client := routeOptionsTestRedis(t)
+	token := signPayloadSessionToken(t, "42")
+	if err := client.Set(t.Context(), fmt.Sprintf(api.RedisKeyBotSession, "42"), token, time.Hour).Err(); err != nil {
+		t.Fatalf("seed session: %v", err)
+	}
+	app := fiber.New()
+	dispatchers := RegisterPJSKBotRoutesWithOptions(t.Context(), app, newTestBotRouteDeps(t, &renderapp.App{}), client, nil, BotRouteOptions{
+		SessionSignToken: payloadSessionSignToken,
+		InternalAuth:     api.NewInternalAuth(api.InternalAuthConfig{InternalAPIToken: "route-internal"}),
+	})
+	if dispatchers == nil {
+		t.Fatal("routes not registered")
+	}
+	t.Cleanup(dispatchers.Close)
+
+	get := func(path string, headers map[string]string) int {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		for name, value := range headers {
+			req.Header.Set(name, value)
+		}
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatalf("GET %s: %v", path, err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	// Without a bot database the manifest handler answers 501 once the
+	// session check has passed.
+	manifest := botRouteBase + "/42/command/manifests"
+	if status := get(manifest, map[string]string{api.HeaderBotID: "42", api.HeaderBotSessionToken: token}); status != fiber.StatusNotImplemented {
+		t.Fatalf("manifest with a session signed by the injected key = %d, want the 501 placeholder", status)
+	}
+	forged, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"bot_id": "42", "exp": time.Now().Add(time.Hour).Unix(),
+	}).SignedString([]byte("another-key"))
+	if err != nil {
+		t.Fatalf("sign forged token: %v", err)
+	}
+	if status := get(manifest, map[string]string{api.HeaderBotID: "42", api.HeaderBotSessionToken: forged}); status != fiber.StatusUnauthorized {
+		t.Fatalf("manifest with a token signed by another key = %d, want 401", status)
+	}
+
+	active := "/internal/subscriptions/mysekai-birthday/active"
+	if status := get(active, nil); status != fiber.StatusUnauthorized {
+		t.Fatalf("internal route without authorization = %d, want 401", status)
+	}
+	if status := get(active, map[string]string{"Authorization": "Bearer route-internal"}); status == fiber.StatusUnauthorized || status == fiber.StatusServiceUnavailable {
+		t.Fatalf("internal route with the injected authorization = %d, want it admitted", status)
 	}
 }

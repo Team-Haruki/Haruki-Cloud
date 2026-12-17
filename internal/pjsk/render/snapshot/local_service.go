@@ -18,10 +18,6 @@ import (
 	"haruki-cloud/internal/pjsk/render/provider"
 )
 
-func NewLocalFileService(sekaiClient *sekaiDB.Client, assetHelper *assets.AssetHelper, cfg LocalFileConfig) *Service {
-	return NewLocalFileServiceWithContext(context.Background(), sekaiClient, assetHelper, cfg)
-}
-
 func NewLocalFileServiceWithContext(ctx context.Context, sekaiClient *sekaiDB.Client, assetHelper *assets.AssetHelper, cfg LocalFileConfig) *Service {
 	service := &Service{
 		configured: strings.TrimSpace(cfg.UserJSON) != "",

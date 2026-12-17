@@ -89,7 +89,7 @@ func (c *HarukiSekaiAPIClient) requestContext() context.Context {
 	if c != nil && c.requestCtx != nil {
 		return c.requestCtx
 	}
-	return context.TODO()
+	return context.Background()
 }
 
 // authReq returns a pre-configured request with the token header set.

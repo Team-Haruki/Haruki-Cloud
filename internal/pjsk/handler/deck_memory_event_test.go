@@ -40,7 +40,7 @@ func TestMemoryEventCommand(t *testing.T) {
 				t.Fatal("summary does not identify simulation")
 			}
 			// An empty app must not cause a live-event lookup for this simulation.
-			if err := resolveDeckEventAndWorldBloomSelection(context.Background(), &query, &renderapp.App{}, renderregion.JP); err != nil {
+			if err := resolveDeckEventAndWorldBloomSelection(context.Background(), &query, appCharacters(&renderapp.App{}), renderregion.JP); err != nil {
 				t.Fatal(err)
 			}
 			if query.EventID != nil {

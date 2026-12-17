@@ -46,7 +46,7 @@ func buildFrameSnapshot(t *testing.T, region renderregion.Value, uid string, equ
 }
 
 // Every info panel built from the suite snapshot (card box/detail, deck, education,
-// event, inventory, mysekai, /信息面板 ...) resolves frames in resolveSnapshotBySelectorWithError.
+// event, inventory, mysekai, /信息面板 ...) resolves frames in snapshotService.resolveBySelector.
 // It must agree with the profile controller: the equipped game frame on every server, and the
 // file-configured override for the configured account.
 func TestSnapshotInfoPanelFramesMatchProfileResolver(t *testing.T) {
@@ -82,11 +82,10 @@ func TestSnapshotInfoPanelFramesMatchProfileResolver(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			stub := &runtimeSnapshotProviderStub{snapshot: buildFrameSnapshot(t, tc.region, tc.uid, tc.equipped)}
-			original := snapshotProviderFactory
-			snapshotProviderFactory = func(*renderapp.App) rendersnapshot.HarukiSnapshotProvider { return stub }
-			t.Cleanup(func() { snapshotProviderFactory = original })
+			snapshots := appServices(app).snapshots
+			snapshots.providers = fixedSnapshotProviders(stub)
 
-			snap, err := resolveSnapshotBySelectorWithError(context.Background(), app, rendersnapshot.Selector{Region: tc.region}, rendersnapshot.ResolveOptions{})
+			snap, err := snapshots.resolveBySelector(context.Background(), nil, rendersnapshot.Selector{Region: tc.region}, rendersnapshot.ResolveOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}

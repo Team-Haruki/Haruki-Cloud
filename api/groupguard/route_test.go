@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"haruki-cloud/api"
 	"haruki-cloud/config"
 	json "haruki-cloud/internal/jsonutil"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
@@ -178,13 +179,8 @@ func TestCheckBindingBatchRejectsRequestsOverConfiguredLimit(t *testing.T) {
 }
 
 func TestCheckBindingReturnsServiceUnavailableWhenToolboxMissing(t *testing.T) {
-	prev := config.Cfg
-	config.Cfg = config.Config{}
-	config.Cfg.Backend.AllowInsecureInternalAPI = true
-	t.Cleanup(func() { config.Cfg = prev })
-
 	app := fiber.New()
-	RegisterGroupGuardRoutes(app, nil)
+	RegisterGroupGuardRoutes(app, nil, insecureInternalAuth())
 
 	resp := sendGroupGuardRequest(t, app, "/api/internal/group-guard/binding/check", `{"platform":"qq","platform_user_id":"123"}`)
 	if resp.Status != fiber.StatusServiceUnavailable {
@@ -192,6 +188,16 @@ func TestCheckBindingReturnsServiceUnavailableWhenToolboxMissing(t *testing.T) {
 	}
 	if resp.Message != i18n.T("account.api.binding_lookup_unavailable") {
 		t.Fatalf("unexpected message: %s", resp.Message)
+	}
+}
+
+func TestGroupGuardRoutesUseInjectedInternalAuth(t *testing.T) {
+	app := fiber.New()
+	RegisterGroupGuardRoutes(app, nil, api.InternalAuth{})
+
+	resp := sendGroupGuardRequest(t, app, "/api/internal/group-guard/binding/check", `{"platform":"qq","platform_user_id":"123"}`)
+	if resp.Status != fiber.StatusServiceUnavailable || resp.Message != "Internal API authorization is not configured" {
+		t.Fatalf("unconfigured internal auth must reject: %+v", resp)
 	}
 }
 
@@ -219,16 +225,17 @@ func newTestApp(t *testing.T, handler http.Handler) *fiber.App {
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 
-	prev := config.Cfg
-	config.Cfg = config.Config{}
-	config.Cfg.Backend.AllowInsecureInternalAPI = true
-	t.Cleanup(func() { config.Cfg = prev })
-
 	app := fiber.New()
 	RegisterGroupGuardRoutes(app, sekaiapi.NewToolboxClient(&config.ToolboxConfig{
 		BaseURL: server.URL,
-	}))
+	}), insecureInternalAuth())
 	return app
+}
+
+// insecureInternalAuth admits every internal request
+// (backend.allow_insecure_internal_api), so the tests exercise the handlers.
+func insecureInternalAuth() api.InternalAuth {
+	return api.NewInternalAuth(api.InternalAuthConfig{AllowInsecure: true})
 }
 
 func sendGroupGuardRequest(t *testing.T, app *fiber.App, path string, body string) testEnvelope {

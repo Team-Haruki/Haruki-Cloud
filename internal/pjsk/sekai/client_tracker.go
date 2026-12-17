@@ -64,7 +64,7 @@ func (c *TrackerClient) requestContext() context.Context {
 	if c != nil && c.requestCtx != nil {
 		return c.requestCtx
 	}
-	return context.TODO()
+	return context.Background()
 }
 
 func (c *TrackerClient) userAgent() string {
@@ -248,6 +248,7 @@ func (c *TrackerClient) getRaw(path string) ([]byte, error) {
 		if c.config != nil && c.config.Timeout > 0 {
 			timeout = c.config.Timeout
 		}
+		// Shared work: one singleflight fetch serves every waiting requester.
 		detached := context.Background()
 		detached = logger.WithContextAttrs(detached, slog.Bool("shared_work", true))
 		sharedBase, cancel := context.WithTimeout(detached, timeout)

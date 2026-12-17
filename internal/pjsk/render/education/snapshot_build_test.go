@@ -2008,9 +2008,9 @@ func mustSnapshot(t *testing.T, payload map[string]any) *snapshot.Service {
 	if err != nil {
 		t.Fatalf("json.Marshal() error = %v", err)
 	}
-	snap, err := snapshot.NewFromBytes(nil, nil, renderregion.JP, data, nil, nil)
+	snap, err := snapshot.NewFromBytesWithContext(t.Context(), nil, nil, renderregion.JP, data, nil, nil)
 	if err != nil {
-		t.Fatalf("NewFromBytes() error = %v", err)
+		t.Fatalf("NewFromBytesWithContext() error = %v", err)
 	}
 	return snap
 }

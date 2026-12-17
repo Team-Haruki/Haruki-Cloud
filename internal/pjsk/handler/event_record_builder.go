@@ -16,22 +16,22 @@ import (
 // Toolbox suite data, cross-referencing with master data for event metadata.
 // The history rows are built by render/event; this wrapper resolves the
 // snapshot, the region's master data provider and the profile header.
-func buildEventRecordFromSnapshot(rc *RequestContext, region renderregion.Value) (*drawing.EventRecordRequest, error) {
-	if rc == nil || rc.App == nil {
+func (f *eventFamily) buildEventRecordFromSnapshot(rc *RequestContext, region renderregion.Value) (*drawing.EventRecordRequest, error) {
+	if rc == nil || !f.configured {
 		return nil, fmt.Errorf("event record runtime is unavailable")
 	}
 	snapshot, err := loadEventRecordSnapshot(rc)
 	if err != nil {
 		return nil, err
 	}
-	source := rc.App.ProviderForRegion(region)
+	source := f.masterdata.ForRegion(region)
 	if source == nil {
 		return nil, usererror.Misconfigured(errors.New("event record unavailable: master data provider not configured"))
 	}
 	histories, err := renderevent.BuildRecordHistories(rc.Ctx, renderevent.RecordSource{
 		Events:    source.Events(),
 		Education: source.Education(),
-	}, region, snapshot.RawData(), rc.App.Assets.WithContext(rc.Ctx))
+	}, region, snapshot.RawData(), rc.Assets())
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +46,7 @@ func buildEventRecordFromSnapshot(rc *RequestContext, region renderregion.Value)
 
 func loadEventRecordSnapshot(rc *RequestContext) (rendersnapshot.Snapshot, error) {
 	var snapshot rendersnapshot.Snapshot
-	if rc.App.Bindings != nil && strings.TrimSpace(rc.Platform) != "" && strings.TrimSpace(rc.PlatformUserID) != "" {
+	if rc.svc().targets.configured() && strings.TrimSpace(rc.Platform) != "" && strings.TrimSpace(rc.PlatformUserID) != "" {
 		rc.warmSuiteAndPublicProfile(false)
 		binding, resolved, err := rc.requireVisibleSuiteSnapshot()
 		if err != nil {

@@ -8,12 +8,10 @@ import (
 
 	"haruki-cloud/internal/i18n"
 	json "haruki-cloud/internal/jsonutil"
-	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/accountdata"
 	"haruki-cloud/internal/pjsk/drawing"
 	"haruki-cloud/internal/pjsk/parser"
 	renderregion "haruki-cloud/internal/pjsk/region"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 	renderevent "haruki-cloud/internal/pjsk/render/event"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	"haruki-cloud/internal/pjsk/render/sk"
@@ -31,7 +29,7 @@ type skExecutionResult struct {
 }
 
 func (sekaiHandlers) SKLineHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "sk/line",
 		Commands: []string{
 			"/sk-line", "/sk线", "/榜线", "/pjsk sk line", "/pjsk board line", "/skl",
@@ -44,11 +42,11 @@ func (sekaiHandlers) SKLineHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleSK, "sk-line", params), nil
 		},
-	}, executeSK)
+	}, func(fs *commandFamilies) *skFamily { return fs.sk }, (*skFamily).executeSK)
 }
 
 func (sekaiHandlers) SKQueryHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "sk/query",
 		Commands: []string{
 			"/sk-query", "/sk查询", "/sk查分", "/pjsk sk board", "/pjsk board",
@@ -61,11 +59,11 @@ func (sekaiHandlers) SKQueryHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleSK, skQueryCommand, params), nil
 		},
-	}, executeSK)
+	}, func(fs *commandFamilies) *skFamily { return fs.sk }, (*skFamily).executeSK)
 }
 
 func (sekaiHandlers) SKSpeedHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "sk/speed",
 		Commands: []string{
 			"/pjsk sk speed", "/pjsk board speed", "/时速", "/sks", "/skv", "/sk时速",
@@ -79,11 +77,11 @@ func (sekaiHandlers) SKSpeedHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleSK, "sk-speed", params), nil
 		},
-	}, executeSK)
+	}, func(fs *commandFamilies) *skFamily { return fs.sk }, (*skFamily).executeSK)
 }
 
 func (sekaiHandlers) SKCheckRoomHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "sk/check-room",
 		Commands: []string{
 			"/sk-check-room", "/sk查房", "/查房", "/cf", "/pjsk查房",
@@ -96,11 +94,11 @@ func (sekaiHandlers) SKCheckRoomHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleSK, skCheckRoomCommand, params), nil
 		},
-	}, executeSK)
+	}, func(fs *commandFamilies) *skFamily { return fs.sk }, (*skFamily).executeSK)
 }
 
 func (sekaiHandlers) SKCheckRoomLiteHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "sk/check-room",
 		Commands: []string{
 			"/cfl",
@@ -113,11 +111,11 @@ func (sekaiHandlers) SKCheckRoomLiteHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleSK, skCheckRoomCommand, params), nil
 		},
-	}, executeSK)
+	}, func(fs *commandFamilies) *skFamily { return fs.sk }, (*skFamily).executeSK)
 }
 
 func (sekaiHandlers) SKPlayerTraceHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "sk/player-trace",
 		Commands: []string{
 			"/sk-player-trace", "/sk玩家轨迹", "/玩家轨迹", "/玩家追踪", "/ptr", "/pjsk玩家追踪", "/pjsk ptr",
@@ -133,11 +131,11 @@ func (sekaiHandlers) SKPlayerTraceHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleSK, skPlayerTraceCommand, params), nil
 		},
-	}, executeSK)
+	}, func(fs *commandFamilies) *skFamily { return fs.sk }, (*skFamily).executeSK)
 }
 
 func (sekaiHandlers) SKRankTraceHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "sk/rank-trace",
 		Commands: []string{
 			"/sk-rank-trace", "/sk档线轨迹", "/档线轨迹", "/排名追踪", "/rtr", "/skt", "/sklt", "/sktl", "/pjsk追踪", "/pjsk sk追踪",
@@ -150,11 +148,11 @@ func (sekaiHandlers) SKRankTraceHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleSK, "sk-rank-trace", params), nil
 		},
-	}, executeSK)
+	}, func(fs *commandFamilies) *skFamily { return fs.sk }, (*skFamily).executeSK)
 }
 
 func (sekaiHandlers) WinratePredictHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "sk/winrate",
 		Commands: []string{
 			"/pjsk winrate predict", "/胜率预测", "/5v5预测", "/胜率", "/5v5胜率", "/预测胜率", "/预测5v5",
@@ -163,11 +161,11 @@ func (sekaiHandlers) WinratePredictHandle() HarukiSekaiCommandHandler {
 		handleFunc: func(ctx HarrukiSekaiHandlerContext) (*CommandRequest, error) {
 			return makeCommandRequest(ctx, parser.ModuleSK, "sk-winrate"), nil
 		},
-	}, executeSK)
+	}, func(fs *commandFamilies) *skFamily { return fs.sk }, (*skFamily).executeSK)
 }
 
 func (sekaiHandlers) SKDailySpeedHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "sk/daily-speed",
 		Commands: []string{
 			"/pjsk sk daily speed", "/pjsk board daily speed", "/日速", "/每日时速", "/skds", "/skdv", "/sk日速",
@@ -180,11 +178,11 @@ func (sekaiHandlers) SKDailySpeedHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleSK, "sk-daily-speed", params), nil
 		},
-	}, executeSK)
+	}, func(fs *commandFamilies) *skFamily { return fs.sk }, (*skFamily).executeSK)
 }
 
 func (sekaiHandlers) SKPredictHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "sk/predict",
 		Commands: []string{
 			"/pjsk sk predict", "/pjsk board predict", "/sk预测", "/榜线预测", "/skp",
@@ -197,11 +195,11 @@ func (sekaiHandlers) SKPredictHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleSK, "sk-predict", params), nil
 		},
-	}, executeSK)
+	}, func(fs *commandFamilies) *skFamily { return fs.sk }, (*skFamily).executeSK)
 }
 
 func (sekaiHandlers) SKBoardHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "sk/query",
 		Commands: []string{
 			"/pjsk sk board", "/pjsk board", "/sk",
@@ -214,11 +212,11 @@ func (sekaiHandlers) SKBoardHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleSK, skQueryCommand, params), nil
 		},
-	}, executeSK)
+	}, func(fs *commandFamilies) *skFamily { return fs.sk }, (*skFamily).executeSK)
 }
 
 func (sekaiHandlers) CSBHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "sk/csb",
 		Commands: []string{
 			"/csb", "/查水表", "/pjsk查水表", "/停车时间",
@@ -231,30 +229,7 @@ func (sekaiHandlers) CSBHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleSK, "sk-csb", params), nil
 		},
-	}, executeSK)
-}
-
-func executeSK(rc *RequestContext) (message onebot11.Message, err error) {
-	defer func() {
-		err = normalizeSKUserFacingError(err)
-	}()
-
-	if rc == nil || rc.App == nil || rc.App.SK == nil {
-		return nil, usererror.Misconfigured(errors.New("sk service unavailable: tracker controller is not configured"))
-	}
-	skCtrl := rc.App.SK.WithContext(rc.Ctx)
-	result, err := executeSKMode(rc, skCtrl)
-	if err != nil {
-		return nil, err
-	}
-	message, err = rc.RenderedImageMessage(result.image)
-	if err != nil {
-		return nil, err
-	}
-	if strings.TrimSpace(result.warning) != "" {
-		return append(onebot11.Message{onebot11.Text(result.warning)}, message...), nil
-	}
-	return message, nil
+	}, func(fs *commandFamilies) *skFamily { return fs.sk }, (*skFamily).executeSK)
 }
 
 func executeSKMode(rc *RequestContext, skCtrl *sk.Controller) (skExecutionResult, error) {
@@ -292,7 +267,7 @@ func skImageResult(data drawing.ImageResult, err error) (skExecutionResult, erro
 func executeSKLine(rc *RequestContext, skCtrl *sk.Controller) (drawing.ImageResult, error) {
 	if trackerReq, ok := trackerRankQueryFromParams(rc.Cmd); ok {
 		selfQuery := isSKSelfTrackerQuery(rc, trackerReq)
-		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
+		if err := prepareTrackerRankQuery(rc.Ctx, rc.svc().characters, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
 			return drawing.ImageResult{}, err
 		}
 		payload, err := skCtrl.BuildLineRequestFromTracker(trackerReq)
@@ -309,7 +284,7 @@ func executeSKLine(rc *RequestContext, skCtrl *sk.Controller) (drawing.ImageResu
 func executeSKQuery(rc *RequestContext, skCtrl *sk.Controller) (skExecutionResult, error) {
 	if trackerReq, ok := trackerRankQueryFromParams(rc.Cmd); ok {
 		selfQuery := isSKSelfTrackerQuery(rc, trackerReq)
-		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
+		if err := prepareTrackerRankQuery(rc.Ctx, rc.svc().characters, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
 			return skExecutionResult{}, err
 		}
 		applyRequesterSKLayout(rc, &trackerReq)
@@ -339,7 +314,7 @@ func applyRequesterSKLayout(rc *RequestContext, req *sk.TrackerRankQuery) {
 	if rc == nil || req == nil || strings.TrimSpace(req.Layout) != "" {
 		return
 	}
-	req.Layout = resolveRequesterHarukiUserSKLayout(rc.Ctx, rc.App, rc.Platform, rc.PlatformUserID)
+	req.Layout = rc.svc().prefs.requesterSKLayout(rc.Ctx, rc.Platform, rc.PlatformUserID)
 	if req.Layout == "" {
 		req.Layout = sklayout.Default
 	}
@@ -348,7 +323,7 @@ func applyRequesterSKLayout(rc *RequestContext, req *sk.TrackerRankQuery) {
 func executeSKCheckRoom(rc *RequestContext, skCtrl *sk.Controller) (skExecutionResult, error) {
 	if trackerReq, ok := trackerRankQueryFromParams(rc.Cmd); ok {
 		selfQuery := isSKSelfTrackerQuery(rc, trackerReq)
-		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
+		if err := prepareTrackerRankQuery(rc.Ctx, rc.svc().characters, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
 			return skExecutionResult{}, err
 		}
 		applyRequesterSKLayout(rc, &trackerReq)
@@ -374,7 +349,7 @@ func executeSKCheckRoom(rc *RequestContext, skCtrl *sk.Controller) (skExecutionR
 func executeSKCSB(rc *RequestContext, skCtrl *sk.Controller) (skExecutionResult, error) {
 	if trackerReq, ok := trackerRankQueryFromParams(rc.Cmd); ok {
 		selfQuery := isSKSelfTrackerQuery(rc, trackerReq)
-		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
+		if err := prepareTrackerRankQuery(rc.Ctx, rc.svc().characters, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
 			return skExecutionResult{}, err
 		}
 		applyRequesterSKLayout(rc, &trackerReq)
@@ -399,7 +374,7 @@ func executeSKCSB(rc *RequestContext, skCtrl *sk.Controller) (skExecutionResult,
 
 func executeSKSpeed(rc *RequestContext, skCtrl *sk.Controller) (drawing.ImageResult, error) {
 	if trackerReq, ok := trackerRankQueryFromParams(rc.Cmd); ok {
-		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
+		if err := prepareTrackerRankQuery(rc.Ctx, rc.svc().characters, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
 			return drawing.ImageResult{}, err
 		}
 		payload, err := skCtrl.BuildSpeedRequestFromTracker(trackerReq)
@@ -422,12 +397,12 @@ func executeSKPlayerTrace(rc *RequestContext, skCtrl *sk.Controller) (drawing.Im
 		}
 	}
 	selfQuery := isSKSelfTrackerQuery(rc, trackerReq)
-	if err := resolveTrackerCharacterSelection(rc.Ctx, rc.App, &trackerReq); err != nil {
+	if err := resolveTrackerCharacterSelection(rc.Ctx, rc.svc().characters, &trackerReq); err != nil {
 		return drawing.ImageResult{}, err
 	}
 	hasExplicitTarget := strings.TrimSpace(trackerReq.TargetUserID) != ""
 	if trackerReq.UserID == nil {
-		targetErr := resolveTrackerTargetUser(rc.Ctx, rc.App, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID)
+		targetErr := resolveTrackerTargetUser(rc.Ctx, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID)
 		if targetErr != nil && hasExplicitTarget {
 			return drawing.ImageResult{}, targetErr
 		}
@@ -460,7 +435,7 @@ func executeSKPlayerTrace(rc *RequestContext, skCtrl *sk.Controller) (drawing.Im
 
 func executeSKRankTrace(rc *RequestContext, skCtrl *sk.Controller) (drawing.ImageResult, error) {
 	if trackerReq, ok := trackerRankQueryFromParams(rc.Cmd); ok {
-		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
+		if err := prepareTrackerRankQuery(rc.Ctx, rc.svc().characters, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
 			return drawing.ImageResult{}, err
 		}
 		payload, err := skCtrl.BuildRankTraceRequestFromTracker(trackerReq)
@@ -500,7 +475,7 @@ func normalizeSKSelfRankingNotFoundError(selfQuery bool, region string, err erro
 
 func executeSKPredict(rc *RequestContext, skCtrl *sk.Controller) (drawing.ImageResult, error) {
 	if trackerReq, ok := trackerRankQueryFromParams(rc.Cmd); ok {
-		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
+		if err := prepareTrackerRankQuery(rc.Ctx, rc.svc().characters, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
 			return drawing.ImageResult{}, err
 		}
 		return skCtrl.RenderPredictLineFromTrackerImage(trackerReq)
@@ -547,14 +522,14 @@ func trackerRankQueryFromParams(r *CommandRequest) (sk.TrackerRankQuery, bool) {
 	return req, true
 }
 
-func prepareTrackerRankQuery(ctx context.Context, app *renderapp.App, req *sk.TrackerRankQuery, requesterPlatform, requesterUserID string) error {
-	if err := resolveTrackerCharacterSelection(ctx, app, req); err != nil {
+func prepareTrackerRankQuery(ctx context.Context, chars *characterResolver, targets *targetResolver, req *sk.TrackerRankQuery, requesterPlatform, requesterUserID string) error {
+	if err := resolveTrackerCharacterSelection(ctx, chars, req); err != nil {
 		return err
 	}
-	return resolveTrackerTargetUser(ctx, app, req, requesterPlatform, requesterUserID)
+	return resolveTrackerTargetUser(ctx, targets, req, requesterPlatform, requesterUserID)
 }
 
-func resolveTrackerCharacterSelection(ctx context.Context, app *renderapp.App, req *sk.TrackerRankQuery) error {
+func resolveTrackerCharacterSelection(ctx context.Context, chars *characterResolver, req *sk.TrackerRankQuery) error {
 	if req == nil {
 		return nil
 	}
@@ -568,7 +543,7 @@ func resolveTrackerCharacterSelection(ctx context.Context, app *renderapp.App, r
 	}
 
 	region := renderregion.WithDefault(renderregion.Normalize(req.Region))
-	eventInfo, chapters, err := resolveTrackerWorldBloomEvent(ctx, app, region, req.EventID)
+	eventInfo, chapters, err := chars.resolveTrackerWorldBloomEvent(ctx, region, req.EventID)
 	if err != nil {
 		return err
 	}
@@ -577,7 +552,7 @@ func resolveTrackerCharacterSelection(ctx context.Context, app *renderapp.App, r
 	if req.WlCharacterID != nil {
 		chapter := renderevent.FindChapterByCharacter(chapters, *req.WlCharacterID)
 		if chapter == nil {
-			return usererror.Invalid(i18n.M("sk.wl.no_character_chapter", i18n.Data{"Event": eventLabel(region.String(), req.EventID), "Character": characterLabel(ctx, app, *req.WlCharacterID)}))
+			return usererror.Invalid(i18n.M("sk.wl.no_character_chapter", i18n.Data{"Event": eventLabel(region.String(), req.EventID), "Character": chars.characterLabel(ctx, *req.WlCharacterID)}))
 		}
 		applyTrackerWorldBloomChapterTiming(req, chapter)
 		skTrackerDebugLogger.DebugContext(ctx, "world link tracker selection resolved",
@@ -590,7 +565,7 @@ func resolveTrackerCharacterSelection(ctx context.Context, app *renderapp.App, r
 		return nil
 	}
 
-	chapter, err := resolveTrackerWorldBloomChapterSelection(ctx, app, region, eventInfo, chapters, query)
+	chapter, err := chars.resolveTrackerWorldBloomChapterSelection(ctx, region, eventInfo, chapters, query)
 	if err != nil {
 		return err
 	}
@@ -625,8 +600,8 @@ func applyTrackerWorldBloomChapterTiming(req *sk.TrackerRankQuery, chapter *mast
 }
 
 func resolveRequesterGameUID(rc *RequestContext) int64 {
-	_, binding, _ := resolveBindingWithFallback(
-		rc.Ctx, rc.App.Bindings, rc.Platform, rc.PlatformUserID, rc.RegionStr, rc.Cmd.RegionExplicit,
+	_, binding, _ := rc.svc().targets.bindingWithFallback(
+		rc.Ctx, rc.Platform, rc.PlatformUserID, rc.RegionStr, rc.Cmd.RegionExplicit,
 		bindingResolutionOptions{},
 	)
 	if binding == nil {
@@ -639,7 +614,7 @@ func resolveRequesterGameUID(rc *RequestContext) int64 {
 	return uid
 }
 
-func resolveTrackerTargetUser(ctx context.Context, app *renderapp.App, req *sk.TrackerRankQuery, requesterPlatform, requesterUserID string) error {
+func resolveTrackerTargetUser(ctx context.Context, targets *targetResolver, req *sk.TrackerRankQuery, requesterPlatform, requesterUserID string) error {
 	if req == nil || req.UserID != nil {
 		return nil
 	}
@@ -651,12 +626,12 @@ func resolveTrackerTargetUser(ctx context.Context, app *renderapp.App, req *sk.T
 		return nil
 	}
 
-	if app == nil || app.Bindings == nil || !app.Bindings.IsReady() {
+	if !targets.ready() {
 		return accountdata.ErrBindingServiceUnavailable
 	}
 
 	isSelfTarget := trackerTargetIsRequester(targetPlatform, targetUserID, requesterPlatform, requesterUserID)
-	binding, err := resolveTrackerTargetBinding(ctx, app.Bindings, req, targetPlatform, targetUserID, targetSelector, isSelfTarget, tempBindingNotice(app))
+	binding, err := resolveTrackerTargetBinding(ctx, targets.bindings, req, targetPlatform, targetUserID, targetSelector, isSelfTarget, targets.tempBindingNotice())
 	if err != nil {
 		return err
 	}
@@ -680,7 +655,7 @@ func resolveTrackerTargetUser(ctx context.Context, app *renderapp.App, req *sk.T
 
 func resolveTrackerTargetBinding(
 	ctx context.Context,
-	bindings *accountdata.BindingService,
+	bindings bindingLookup,
 	req *sk.TrackerRankQuery,
 	targetPlatform, targetUserID, targetSelector string,
 	self bool,

@@ -30,6 +30,7 @@ type dbBulkIndexFlightResult struct {
 }
 
 func runDBBulkIndexFlight(leader *dbBulkIndexFlightToken, work func(context.Context) error) dbBulkIndexFlightResult {
+	// Shared work: the singleflight bulk load serves every waiting requester.
 	detached := context.Background()
 	detached = logger.WithContextAttrs(detached, slog.Bool("shared_work", true))
 	loadBase, cancel := context.WithTimeout(detached, dbBulkIndexLoadTimeout)

@@ -57,19 +57,19 @@ func TestDecodeBoundedImage(t *testing.T) {
 	small := pngBytes(t, 5, 5)   // 25 px
 	large := pngBytes(t, 50, 50) // 2500 px
 
-	if _, err := decodeBoundedImage(small, 100); err != nil {
+	if _, err := decodeBoundedImageContext(t.Context(), small, 100); err != nil {
 		t.Errorf("small image within budget should decode, got %v", err)
 	}
-	if _, err := decodeBoundedImage(large, 100); err == nil {
+	if _, err := decodeBoundedImageContext(t.Context(), large, 100); err == nil {
 		t.Error("image exceeding the pixel budget must be rejected")
 	}
-	if _, err := decodeBoundedImage(large, 0); err != nil {
+	if _, err := decodeBoundedImageContext(t.Context(), large, 0); err != nil {
 		t.Errorf("maxPixels<=0 disables the check, got %v", err)
 	}
-	if _, err := decodeBoundedImage(nil, 100); err == nil {
+	if _, err := decodeBoundedImageContext(t.Context(), nil, 100); err == nil {
 		t.Error("empty data must error")
 	}
-	if _, err := decodeBoundedImage([]byte("not an image"), 100); err == nil {
+	if _, err := decodeBoundedImageContext(t.Context(), []byte("not an image"), 100); err == nil {
 		t.Error("garbage data must error")
 	}
 }

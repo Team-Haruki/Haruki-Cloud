@@ -70,23 +70,27 @@ func testFinalCustomProfileResolution(t *testing.T) {
 }
 
 func testFinalCustomProfileExecutionGuards(t *testing.T) {
-	if _, err := executeProfileCustomProfileCard(nil); err == nil {
+	family := newProfileFamily(profileDeps{configured: true})
+	if _, err := family.executeProfileCustomProfileCard(nil); err == nil {
 		t.Fatal("nil custom profile request accepted")
 	}
-	rc := &RequestContext{Ctx: context.Background(), Cmd: &CommandRequest{}, App: &renderapp.App{}}
-	if _, err := executeProfileCustomProfileCard(rc); err == nil || !strings.Contains(testutil.ErrorDetail(err), "sekai api") {
+	if _, err := newProfileFamily(profileDeps{}).executeProfileCustomProfileCard(newTestRequestContext(context.Background(), &CommandRequest{})); err == nil || !strings.Contains(testutil.ErrorDetail(err), "profile service unavailable") {
+		t.Fatalf("unconfigured custom profile error = %v", err)
+	}
+	rc := newTestRequestContext(context.Background(), &CommandRequest{})
+	if _, err := family.executeProfileCustomProfileCard(rc); err == nil || !strings.Contains(testutil.ErrorDetail(err), "sekai api") {
 		t.Fatalf("missing Sekai API error = %v", err)
 	}
-	rc.App.SekaiAPI = sekaiapi.NewSekaiAPIClient(nil)
-	if _, err := executeProfileCustomProfileCard(rc); err == nil || !strings.Contains(testutil.ErrorDetail(err), "drawing") {
+	family.hasSekaiAPI = true
+	if _, err := family.executeProfileCustomProfileCard(rc); err == nil || !strings.Contains(testutil.ErrorDetail(err), "drawing") {
 		t.Fatalf("missing drawing error = %v", err)
 	}
-	rc.App.Drawing = drawing.NewHarukiDrawingClient("")
-	if _, err := executeProfileCustomProfileCard(rc); err == nil || !strings.Contains(testutil.ErrorDetail(err), "profile controller") {
+	family.drawing = drawing.NewHarukiDrawingClient("")
+	if _, err := family.executeProfileCustomProfileCard(rc); err == nil || !strings.Contains(testutil.ErrorDetail(err), "profile controller") {
 		t.Fatalf("missing profile controller error = %v", err)
 	}
-	rc.App.Profiles = renderprofile.NewController(nil, rc.App.Drawing, nil, nil)
-	if _, err := executeProfileCustomProfileCard(rc); !errors.Is(err, accountdata.ErrBindingServiceUnavailable) {
+	family.profiles = renderprofile.NewController(nil, family.drawing, nil, nil)
+	if _, err := family.executeProfileCustomProfileCard(rc); !errors.Is(err, accountdata.ErrBindingServiceUnavailable) {
 		t.Fatalf("missing binding error = %v", err)
 	}
 }
@@ -127,13 +131,13 @@ func testFinalProfileGuardEdges(t *testing.T) {
 	if resolveCardBoxDetailedProfile(nil) != nil || resolveCardBoxDetailedProfile(&RequestContext{}) != nil {
 		t.Fatal("nil card-box profile should stay nil")
 	}
-	if resolveCardCatalogTitle(nil) != nil || resolveCardCatalogTitle(&RequestContext{App: &renderapp.App{}}) != nil {
+	if resolveCardCatalogTitle(nil) != nil || resolveCardCatalogTitle(withAppServices(&renderapp.App{}, &RequestContext{})) != nil {
 		t.Fatal("unscoped card catalog title should stay nil")
 	}
 	if detail, card := buildPublicMusicProfiles(nil); detail != nil || card != nil {
 		t.Fatal("nil public music profiles should stay nil")
 	}
-	if detail, card := buildPublicMusicProfiles(&RequestContext{App: &renderapp.App{}}); detail != nil || card != nil {
+	if detail, card := buildPublicMusicProfiles(withAppServices(&renderapp.App{}, &RequestContext{})); detail != nil || card != nil {
 		t.Fatal("unconfigured public music profiles should stay nil")
 	}
 	if detail, card := resolveCurrentTargetPublicProfiles(nil); detail != nil || card != nil {
@@ -167,10 +171,13 @@ func testFinalProfileCloneEdges(t *testing.T) {
 }
 
 func testFinalPublicProfileBuilderEdges(t *testing.T) {
-	if detail, compact := buildPublicMusicProfilesFromResolvedTarget(context.Background(), ResolvedGameTarget{}, "jp", "", "", nil, nil); detail != nil || compact != nil {
+	if detail, compact := appServices(nil).publicProfiles.fromResolvedTarget(context.Background(), nil, ResolvedGameTarget{}, "jp", "", "", nil); detail != nil || compact != nil {
 		t.Fatal("nil public profile dependencies should stay nil")
 	}
-	if card, err := buildPublicProfileCardForTarget(context.Background(), ResolvedGameTarget{}, "jp", nil, nil); err != nil || card != nil {
+	if detail, compact := (*publicProfiles)(nil).fromResolvedTarget(context.Background(), nil, ResolvedGameTarget{}, "jp", "", "", &sekaiapi.GetAnotherProfileResponse{}); detail != nil || compact != nil {
+		t.Fatal("nil public profiles should stay nil")
+	}
+	if card, err := appServices(nil).publicProfiles.profileCardForTarget(context.Background(), ResolvedGameTarget{}, "jp", nil); err != nil || card != nil {
 		t.Fatalf("nil profile controller = %+v, %v", card, err)
 	}
 }
@@ -182,36 +189,39 @@ func TestFinalTargetSnapshotAndPlannerEdges(t *testing.T) {
 
 func testFinalTargetAndRegionResolution(t *testing.T) {
 	ctx := context.Background()
-	if _, err := resolveGameTarget(ctx, userQueryParams{Mode: "uid", PJSKUserID: "1"}, "jp", true, nil, accountdata.ExposureProfile); !errors.Is(err, accountdata.ErrBindingServiceUnavailable) {
+	if _, err := appServices(nil).targets.gameTarget(ctx, userQueryParams{Mode: "uid", PJSKUserID: "1"}, "jp", true, accountdata.ExposureProfile); !errors.Is(err, accountdata.ErrBindingServiceUnavailable) {
 		t.Fatalf("nil binding service error = %v", err)
 	}
 	service := newHandlerTestBindingService(t)
-	app := &renderapp.App{Bindings: service}
-	uidTarget, err := resolveGameTarget(ctx, userQueryParams{Mode: "uid", PJSKUserID: "123"}, "jp", true, app, accountdata.ExposureProfile)
+	targets := appServices(&renderapp.App{Bindings: service}).targets
+	uidTarget, err := targets.gameTarget(ctx, userQueryParams{Mode: "uid", PJSKUserID: "123"}, "jp", true, accountdata.ExposureProfile)
 	if err != nil || uidTarget.PJSKUserID != "123" || !uidTarget.UIDVisible {
 		t.Fatalf("UID target = %+v, %v", uidTarget, err)
 	}
-	if _, err := resolveGameTarget(ctx, userQueryParams{Mode: "unknown"}, "jp", true, app, accountdata.ExposureProfile); err == nil {
+	if _, err := targets.gameTarget(ctx, userQueryParams{Mode: "unknown"}, "jp", true, accountdata.ExposureProfile); err == nil {
 		t.Fatal("unknown target mode accepted")
 	}
-	if _, err := resolveGameTarget(ctx, userQueryParams{Mode: "at_user", Platform: "qq", AtUserID: "missing"}, "jp", true, app, accountdata.ExposureProfile); err == nil {
+	if _, err := targets.gameTarget(ctx, userQueryParams{Mode: "at_user", Platform: "qq", AtUserID: "missing"}, "jp", true, accountdata.ExposureProfile); err == nil {
 		t.Fatal("missing at-user binding resolved")
 	}
-	if got := resolveRegionFromDefaultBinding(ctx, &CommandRequest{Region: "tw", RegionExplicit: true}, nil); got != "tw" {
+	if got := appServices(nil).targets.regionFromDefaultBinding(ctx, &CommandRequest{Region: "tw", RegionExplicit: true}); got != "tw" {
 		t.Fatalf("explicit target region = %q", got)
 	}
-	if got := resolveRegionFromDefaultBinding(ctx, &CommandRequest{Region: "en"}, app); got != "en" {
+	if got := targets.regionFromDefaultBinding(ctx, &CommandRequest{Region: "en"}); got != "en" {
 		t.Fatalf("unscoped target region = %q", got)
 	}
 
 }
 
 func testFinalSnapshotProviderResolution(t *testing.T) {
-	if defaultSnapshotProviderFactory(nil) != nil || defaultSnapshotProviderFactory(&renderapp.App{}) != nil {
+	providersFor := func(app *renderapp.App) rendersnapshot.HarukiSnapshotProvider {
+		return appServices(app).snapshots.providers.For(nil)
+	}
+	if providersFor(nil) != nil || providersFor(&renderapp.App{}) != nil {
 		t.Fatal("empty snapshot app unexpectedly produced provider")
 	}
 	static := rendersnapshot.NewStaticSnapshotProvider(&runtimeSnapshotStub{})
-	if defaultSnapshotProviderFactory(&renderapp.App{Config: renderapp.Config{UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true}}, Snapshots: static}) == nil {
+	if providersFor(&renderapp.App{Config: renderapp.Config{UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true}}, Snapshots: static}) != static {
 		t.Fatal("static fallback snapshot provider missing")
 	}
 	liveApp := &renderapp.App{
@@ -223,7 +233,7 @@ func testFinalSnapshotProviderResolution(t *testing.T) {
 			AllowFallback: true,
 		}},
 	}
-	if liveSnapshotProvider(liveApp) == nil || defaultSnapshotProviderFactory(liveApp) == nil {
+	if _, ok := providersFor(liveApp).(*rendersnapshot.FallbackSnapshotProvider); !ok {
 		t.Fatal("live/fallback snapshot providers missing")
 	}
 	if platform, userID := platformCredentials(userQueryParams{Mode: "at_user", Platform: "qq", AtUserID: "42"}); platform != "qq" || userID != "42" {

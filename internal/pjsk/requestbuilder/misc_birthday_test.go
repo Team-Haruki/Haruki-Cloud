@@ -14,7 +14,6 @@ import (
 	"haruki-cloud/internal/pjsk/alias"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/render/assets"
 	"haruki-cloud/internal/testutil"
 
@@ -65,9 +64,8 @@ func TestBuildMiscBirthdayRequestFromCharacterID(t *testing.T) {
 	req, err := BuildMiscBirthdayRequest(context.Background(), &CommandInput{
 		Region: "jp",
 		Params: params,
-	}, &renderapp.App{
-		Sekai:     sekaiClient,
-		Providers: sekaiTestProviders(sekaiClient),
+	}, MiscBirthdayDeps{
+		Providers: sekaiTestRegionSet(sekaiClient),
 		Assets:    assets.NewAssetHelper(t.TempDir(), nil),
 	})
 	testutil.Require(t, !(err != nil), "BuildMiscBirthdayRequest() error = %v", err)
@@ -128,7 +126,7 @@ func TestBuildMiscBirthdayRequestFromCharacterID(t *testing.T) {
 func TestBuildMiscBirthdayRequestEventTimesAcrossRegions(t *testing.T) {
 	client := sekaienttest.Open(t, "sqlite3", fmt.Sprintf("file:birthday_regions_%d?mode=memory&cache=shared&_fk=1", time.Now().UnixNano()))
 	t.Cleanup(func() { _ = client.Close() })
-	app := &renderapp.App{Sekai: client, Providers: sekaiTestProviders(client), Assets: assets.NewAssetHelper(t.TempDir(), nil)}
+	deps := MiscBirthdayDeps{Providers: sekaiTestRegionSet(client), Assets: assets.NewAssetHelper(t.TempDir(), nil)}
 	for _, tc := range []struct {
 		region string
 		offset int
@@ -154,7 +152,7 @@ func TestBuildMiscBirthdayRequestEventTimesAcrossRegions(t *testing.T) {
 			req, err := BuildMiscBirthdayRequest(context.Background(), &CommandInput{
 				Region: tc.region,
 				Params: json.RawMessage(`{"cid":21}`),
-			}, app)
+			}, deps)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -251,9 +249,8 @@ func TestBuildMiscBirthdayRequestFromRawQuery(t *testing.T) {
 	req, err := BuildMiscBirthdayRequest(context.Background(), &CommandInput{
 		Region: "jp",
 		Query:  "miku",
-	}, &renderapp.App{
-		Sekai:     sekaiClient,
-		Providers: sekaiTestProviders(sekaiClient),
+	}, MiscBirthdayDeps{
+		Providers: sekaiTestRegionSet(sekaiClient),
 		Assets:    assets.NewAssetHelper(t.TempDir(), nil),
 	})
 	testutil.Require(t, !(err != nil), "BuildMiscBirthdayRequest() error = %v", err)
@@ -314,9 +311,8 @@ func TestBuildMiscBirthdayRequestUsesApprovedCharacterAlias(t *testing.T) {
 	req, err := BuildMiscBirthdayRequest(context.Background(), &CommandInput{
 		Region: "jp",
 		Query:  "akt",
-	}, &renderapp.App{
-		Sekai:     sekaiClient,
-		Providers: sekaiTestProviders(sekaiClient),
+	}, MiscBirthdayDeps{
+		Providers: sekaiTestRegionSet(sekaiClient),
 		Assets:    assets.NewAssetHelper(t.TempDir(), nil),
 		Aliases:   alias.NewService(sekaiClient, pjskClient, nil),
 	})
@@ -357,9 +353,8 @@ func TestBuildMiscBirthdayRequestUsesDefaultNicknameBeforeAliasLookup(t *testing
 	req, err := BuildMiscBirthdayRequest(context.Background(), &CommandInput{
 		Region: "jp",
 		Query:  "mzk",
-	}, &renderapp.App{
-		Sekai:     sekaiClient,
-		Providers: sekaiTestProviders(sekaiClient),
+	}, MiscBirthdayDeps{
+		Providers: sekaiTestRegionSet(sekaiClient),
 		Assets:    assets.NewAssetHelper(t.TempDir(), nil),
 		Aliases:   alias.NewService(sekaiClient, pjskClient, nil),
 	})
@@ -394,9 +389,9 @@ func TestLookupBirthdayCharactersRegionFallbackAndAmbiguity(t *testing.T) {
 		}
 
 	}
-	app := &renderapp.App{Sekai: client, Providers: sekaiTestProviders(client)}
+	deps := MiscBirthdayDeps{Providers: sekaiTestRegionSet(client)}
 	{
-		ids, err := lookupBirthdayCharacterIDs(context.Background(), app, renderregion.JP, "LocalHero")
+		ids, err := lookupBirthdayCharacterIDs(context.Background(), deps.Providers, renderregion.JP, "LocalHero")
 		{
 			testutil.Require(t, !(err != nil), "regional lookup = %v, %v", ids, err)
 			testutil.Require(t, !(len(ids) != 1), "regional lookup = %v, %v", ids, err)
@@ -405,7 +400,7 @@ func TestLookupBirthdayCharactersRegionFallbackAndAmbiguity(t *testing.T) {
 	}
 	{
 
-		ids, err := lookupBirthdayCharacterIDs(ctx, app, renderregion.JP, "RemoteHero")
+		ids, err := lookupBirthdayCharacterIDs(ctx, deps.Providers, renderregion.JP, "RemoteHero")
 		{
 			testutil.Require(t, !(err != nil), "fallback lookup = %v, %v", ids, err)
 			testutil.Require(t, !(len(ids) != 1), "fallback lookup = %v, %v", ids, err)
@@ -414,7 +409,7 @@ func TestLookupBirthdayCharactersRegionFallbackAndAmbiguity(t *testing.T) {
 	}
 	{
 
-		_, err := resolveBirthdayCharacterID(ctx, app, renderregion.JP, "SharedName")
+		_, err := resolveBirthdayCharacterID(ctx, deps, renderregion.JP, "SharedName")
 		{
 			testutil.Require(t, !(err == nil), "ambiguous lookup error = %v", err)
 			testutil.Require(t, testutil.MessageID(err) == "character.ambiguous", "ambiguous lookup error = %v", err)
@@ -422,7 +417,7 @@ func TestLookupBirthdayCharactersRegionFallbackAndAmbiguity(t *testing.T) {
 	}
 	{
 
-		_, err := resolveBirthdayCharacterID(ctx, app, renderregion.JP, "NobodyHere")
+		_, err := resolveBirthdayCharacterID(ctx, deps, renderregion.JP, "NobodyHere")
 		{
 			testutil.Require(t, !(err == nil), "missing lookup error = %v", err)
 			testutil.Require(t, strings.Contains(err.Error(), "未找到"), "missing lookup error = %v", err)

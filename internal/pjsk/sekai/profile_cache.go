@@ -76,7 +76,7 @@ func (c *ProfileCache) GetUserProfile(ctx context.Context, client *HarukiSekaiAP
 		return nil, ErrClientNotConfigured
 	}
 	if ctx == nil {
-		ctx = context.TODO()
+		ctx = context.Background()
 	}
 	region = strings.ToLower(strings.TrimSpace(region))
 	userID = strings.TrimSpace(userID)

@@ -6,16 +6,12 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/redis/go-redis/v9"
-	"haruki-cloud/config"
 	"haruki-cloud/internal/observability/commandtrace"
 	"testing"
 	"time"
 )
 
 func TestSessionTimersIncludeInvalidAndCanceledRequests(t *testing.T) {
-	prev := config.Cfg
-	config.Cfg.HarukiBotDB.SessionSignToken = "session-secret"
-	t.Cleanup(func() { config.Cfg = prev })
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
 	t.Cleanup(func() { _ = client.Close() })
@@ -35,7 +31,7 @@ func TestSessionTimersIncludeInvalidAndCanceledRequests(t *testing.T) {
 			if mode == "invalid" {
 				candidate = "invalid"
 			}
-			failure := VerifyBotSessionToken(ctx, client, "7", candidate)
+			failure := BotSessionVerifier{Redis: client, SigningKey: []byte("session-secret")}.VerifyToken(ctx, "7", candidate)
 			if (failure == nil) != (mode == "valid") {
 				t.Fatalf("failure=%+v", failure)
 			}

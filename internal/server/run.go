@@ -33,6 +33,7 @@ func Run(ctx context.Context) {
 	defer closeAccessLogFile(mainLogger)
 	logStartupInfo(mainLogger)
 	timer := newStartupTimer(mainLogger)
+	internalAuth := newInternalAuth()
 	if !autoMigrateEnabled() {
 		mainLogger.Info("database auto-migrate disabled; apply schema changes with the migrate role")
 	}
@@ -50,7 +51,7 @@ func Run(ctx context.Context) {
 	timer.phase("chunithm_db")
 	pjskClient := initPJSKIfEnabled(ctx, mainLogger, app, redisClient)
 	timer.phase("pjsk_db")
-	embeddedEvents := initEmbeddedEvents(ctx, mainLogger, app, pjskClient)
+	embeddedEvents := initEmbeddedEvents(ctx, mainLogger, app, pjskClient, internalAuth)
 	remoteSync := initSekaiDBRemoteSync(ctx, mainLogger)
 	sekaiClient := initSekaiIfEnabled(ctx, mainLogger)
 	timer.phase("sekai_db")
@@ -62,7 +63,7 @@ func Run(ctx context.Context) {
 		censor:                  censorService,
 		imageModerationRequired: imageModerationConfigured(),
 		redis:                   redisClient,
-		eventStreams:            eventStreamCloser(embeddedEvents),
+		eventStreams:            eventStreamCloser(embeddedEvents, internalAuth),
 	})
 	timer.phase("render_runtime")
 	startRenderHostProbers(ctx, renderRuntime)
@@ -74,7 +75,7 @@ func Run(ctx context.Context) {
 	}
 	startImageCacheGC(ctx, harukiConfig.Cfg.PJSKRender.ImageCache, renderRuntime, mainLogger)
 	if renderRuntime != nil {
-		groupGuardAPI.RegisterGroupGuardRoutes(app, renderRuntime.Toolbox)
+		groupGuardAPI.RegisterGroupGuardRoutes(app, renderRuntime.Toolbox, internalAuth)
 	}
 	validateBotAuthSecrets(mainLogger)
 	noiseKeys := initNoiseKeyRing(mainLogger)
@@ -92,9 +93,14 @@ func Run(ctx context.Context) {
 		ReadOnly:    nodeReadOnly(),
 		// Production logs a recovered panic without its stack.
 		LogPanicStack: !harukiConfig.Cfg.Profile.IsProduction(),
+
+		InternalAuth:        internalAuth,
+		SessionSignToken:    harukiConfig.Cfg.HarukiBotDB.SessionSignToken,
+		CredentialSignToken: harukiConfig.Cfg.HarukiBotDB.CredentialSignToken,
+		AuthV3SessionTTL:    harukiConfig.Cfg.HarukiBotDB.AuthV3SessionTTL,
 	})
 	timer.phase("bot_db")
-	botRouteDispatchers := botPJSK.RegisterPJSKBotRoutesWithOptions(ctx, app, renderRuntime, redisClient, botDBClient, botPJSK.BotRouteOptions{
+	botRouteDispatchers := botPJSK.RegisterPJSKBotRoutesWithOptions(ctx, app, newBotRouteDeps(renderRuntime), redisClient, botDBClient, botPJSK.BotRouteOptions{
 		NoiseKeys:      noiseKeys,
 		ManifestSigner: manifestSigner,
 		SessionPolicy:  sessionPolicyFor(buildPolicy),
@@ -106,6 +112,9 @@ func Run(ctx context.Context) {
 		ResponseElectionRoster:    harukiConfig.Cfg.HarukiBotDB.ResponseElectionRoster,
 		LatestHarukiClientVersion: harukiConfig.Cfg.Backend.LatestHarukiClientVersion,
 		Profile:                   harukiConfig.Cfg.Profile,
+
+		SessionSignToken: harukiConfig.Cfg.HarukiBotDB.SessionSignToken,
+		InternalAuth:     internalAuth,
 	})
 	trustAPI.RegisterTrustRoutes(app, harukiConfig.Cfg.HarukiBotDB.TrustKeysetPath)
 

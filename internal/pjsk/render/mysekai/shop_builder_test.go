@@ -264,7 +264,7 @@ func TestShopSuiteSnapshotPreservesUserFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snap, err := snapshot.NewFromBytes(nil, nil, renderregion.JP, raw, nil, nil)
+	snap, err := snapshot.NewFromBytesWithContext(t.Context(), nil, nil, renderregion.JP, raw, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -322,7 +322,7 @@ func TestShopUsesMysekaiUpdatedResourcesWithSuitePass(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snap, err := snapshot.NewFromBytes(nil, nil, renderregion.JP, suite, mysekai, nil)
+	snap, err := snapshot.NewFromBytesWithContext(t.Context(), nil, nil, renderregion.JP, suite, mysekai, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

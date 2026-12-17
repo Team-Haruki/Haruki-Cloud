@@ -224,7 +224,7 @@ func (c *housingCompetitionStatsCache) Refresh(ctx context.Context, api HousingC
 		return nil, time.Time{}, 0, fmt.Errorf("invalid housing competition cache key")
 	}
 	if ctx == nil {
-		ctx = context.TODO()
+		ctx = context.Background()
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, time.Time{}, 0, err
@@ -325,7 +325,7 @@ func fetchHousingCompetitionSamples(ctx context.Context, api HousingCompetitionL
 		return nil, time.Time{}, 0, usererror.Misconfigured(errors.New("sekai api client is not configured"))
 	}
 	if ctx == nil {
-		ctx = context.TODO()
+		ctx = context.Background()
 	}
 	region = strings.ToLower(strings.TrimSpace(region))
 	if region == "" {
@@ -753,6 +753,7 @@ func (c *housingCompetitionStatsCache) loadPersisted() {
 	if c == nil || c.store == nil {
 		return
 	}
+	// Lifecycle: the persisted cache is loaded once at construction.
 	ctx, cancel := context.WithTimeout(storage.WithBackgroundIO(context.Background()), 10*time.Second)
 	defer cancel()
 	_ = c.loadPersistedContext(ctx, c.storeKey, false)

@@ -32,12 +32,12 @@ type unbanResponse struct {
 //	GET    /internal/bot/auth-bans          active bans
 //	GET    /internal/bot/auth-bans?ip=<ip>  everything stored for one address
 //	DELETE /internal/bot/auth-bans?ip=<ip>  lift the ban and clear its counters
-func registerIPBanAdminRoutes(app *fiber.App, guard *authban.Guard) {
+func registerIPBanAdminRoutes(app *fiber.App, guard *authban.Guard, auth api.InternalAuth) {
 	if guard == nil {
 		return
 	}
 	h := ipBanAdminHandler{guard: guard}
-	group := app.Group(IPBanAdminPath, api.VerifyAPIAuthorization())
+	group := app.Group(IPBanAdminPath, auth.Middleware())
 	group.Get("", h.get)
 	group.Delete("", h.unban)
 }

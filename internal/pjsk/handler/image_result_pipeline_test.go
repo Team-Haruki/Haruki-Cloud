@@ -38,22 +38,27 @@ func configureHandlerArtifactHit(t *testing.T, app *renderapp.App) string {
 	return "https://ic.example/" + path
 }
 
+// executeScoreFamily runs the score family of families.
+func executeScoreFamily(families *commandFamilies, rc *RequestContext) (onebot11.Message, error) {
+	return families.score.executeScore(rc)
+}
+
 func TestCommandImagePipelinePreservesArtifact(t *testing.T) {
 	cases := []struct {
 		mode    string
 		params  any
-		execute func(*RequestContext) (onebot11.Message, error)
+		execute func(*commandFamilies, *RequestContext) (onebot11.Message, error)
 	}{
-		{"score-control", drawing.ScoreControlRequest{MusicID: 1, TargetPoint: 1000, ValidScores: []drawing.ScoreData{{EventBonus: 100, Boost: 5, ScoreMin: 1, ScoreMax: 2}}}, executeScore},
-		{"score-custom-room", drawing.CustomRoomScoreRequest{TargetPoint: 1000, CandidatePairs: [][]int{{100, 200}}, MusicListMap: map[int][]map[string]any{1: {{"music_cover": "jacket/a/a.png"}}}}, executeScore},
-		{"score-music-board", drawing.MusicBoardRequest{Items: []drawing.MusicBoardItem{{MusicID: 1, Difficulty: "master"}}}, executeScore},
-		{"sk-winrate", drawing.WinRateRequest{TeamInfo: []drawing.TeamInfo{{TeamID: 1, TeamName: "one", WinRate: 0.5}}}, executeSK},
+		{"score-control", drawing.ScoreControlRequest{MusicID: 1, TargetPoint: 1000, ValidScores: []drawing.ScoreData{{EventBonus: 100, Boost: 5, ScoreMin: 1, ScoreMax: 2}}}, executeScoreFamily},
+		{"score-custom-room", drawing.CustomRoomScoreRequest{TargetPoint: 1000, CandidatePairs: [][]int{{100, 200}}, MusicListMap: map[int][]map[string]any{1: {{"music_cover": "jacket/a/a.png"}}}}, executeScoreFamily},
+		{"score-music-board", drawing.MusicBoardRequest{Items: []drawing.MusicBoardItem{{MusicID: 1, Difficulty: "master"}}}, executeScoreFamily},
+		{"sk-winrate", drawing.WinRateRequest{TeamInfo: []drawing.TeamInfo{{TeamID: 1, TeamName: "one", WinRate: 0.5}}}, func(fs *commandFamilies, rc *RequestContext) (onebot11.Message, error) { return fs.sk.executeSK(rc) }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.mode, func(t *testing.T) {
 			app, _ := newExecutionCoverageApp(t)
 			want := configureHandlerArtifactHit(t, app)
-			message, err := tc.execute(executionCoverageContext(t, app, tc.mode, tc.params))
+			message, err := tc.execute(appFamilies(app), executionCoverageContext(t, app, tc.mode, tc.params))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -72,7 +77,7 @@ func TestStampPagesPreserveArtifacts(t *testing.T) {
 		stamps[i] = masterdata.Stamp{ID: i + 1, AssetBundleName: "stamp_a"}
 	}
 	app.Stamps = renderstamp.NewController(&handlerStampSource{region: renderregion.JP, stamps: stamps}, app.Drawing, app.Assets)
-	message, err := executeStamp(executionCoverageContext(t, app, "stamp-list", renderstamp.ListQuery{All: true}))
+	message, err := appFamilies(app).stamp.executeStamp(executionCoverageContext(t, app, "stamp-list", renderstamp.ListQuery{All: true}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +94,7 @@ func TestStampPagesPreserveArtifacts(t *testing.T) {
 func TestCommandHelpPreservesArtifactWithoutImageStore(t *testing.T) {
 	app, _ := newExecutionCoverageApp(t)
 	want := configureHandlerArtifactHit(t, app)
-	message, err := commandHelpMessage(t.Context(), &CommandRequest{CommandPath: "music/list"}, app)
+	message, err := NewRuntime(app).services.help.commandHelpMessage(t.Context(), &CommandRequest{CommandPath: "music/list"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +104,7 @@ func TestCommandHelpPreservesArtifactWithoutImageStore(t *testing.T) {
 }
 
 func TestMysekaiImageResultPreservesArtifactAndContext(t *testing.T) {
-	rc := &RequestContext{Ctx: t.Context(), App: &renderapp.App{ImageHosts: urlhost.Single("https://ic.example")}}
+	rc := withAppServices(&renderapp.App{ImageHosts: urlhost.Single("https://ic.example")}, &RequestContext{Ctx: t.Context()})
 	image := drawing.ImageArtifact(&drawing.ArtifactRef{CDNPath: "pjsk/mysekai.png"})
 	message, err := mysekaiRenderedImageResult(rc, image, nil)
 	if err != nil || imageSegmentFile(t, message) != "https://ic.example/pjsk/mysekai.png" {
@@ -120,7 +125,7 @@ func TestRenderedImageMessageStoresByteResult(t *testing.T) {
 	root := t.TempDir()
 	app := &renderapp.App{ImageCache: imagecache.New("https://ic.example", root)}
 	t.Cleanup(func() { _ = app.ImageCache.Close() })
-	rc := &RequestContext{Ctx: t.Context(), App: app}
+	rc := withAppServices(app, &RequestContext{Ctx: t.Context()})
 	message, err := rc.RenderedImageMessage(drawing.ImageBytes([]byte("rendered-image")))
 	if err != nil {
 		t.Fatal(err)

@@ -93,33 +93,33 @@ func TestInventoryParsingAndExecutionGuards(t *testing.T) {
 	}
 	{
 
-		_, err := executeInventory(nil)
+		_, err := newInventoryFamily(inventoryDeps{inventory: &renderinventory.Controller{}}).executeInventory(nil)
 		testutil.RequireArgs(t, !(err == nil), "nil inventory runtime unexpectedly succeeded")
 	}
 
-	rc := &RequestContext{Ctx: context.Background(), App: &renderapp.App{}, Cmd: &CommandRequest{Mode: "inventory-list"}}
+	rc := withAppServices(&renderapp.App{}, &RequestContext{Ctx: context.Background(), Cmd: &CommandRequest{Mode: "inventory-list"}})
 	{
-		_, err := executeInventory(rc)
+		_, err := newInventoryFamily(inventoryDeps{}).executeInventory(rc)
 		testutil.RequireArgs(t, !(err == nil), "missing inventory controller unexpectedly succeeded")
 	}
 
-	rc.App.Inventory = &renderinventory.Controller{}
+	inventory := newInventoryFamily(inventoryDeps{inventory: &renderinventory.Controller{}})
 	rc.Cmd.Mode = "wrong"
 	{
-		_, err := executeInventory(rc)
+		_, err := inventory.executeInventory(rc)
 		testutil.RequireArgs(t, !(err == nil), "invalid inventory mode unexpectedly succeeded")
 	}
 
 	rc.Cmd = nil
 	{
-		_, err := executeInventory(rc)
+		_, err := inventory.executeInventory(rc)
 		testutil.RequireArgs(t, !(err == nil), "missing inventory command unexpectedly succeeded")
 	}
 
 	rc.Cmd = &CommandRequest{Mode: "inventory-list", Params: json.RawMessage(`{"filter":"mysekai"}`)}
 	rc.Region = renderregion.CN
 	{
-		message, err := executeInventory(rc)
+		message, err := inventory.executeInventory(rc)
 		testutil.Require(t, err == nil, "CN MySekai runtime warning failed: %v", err)
 		testutil.Check(t, rejectionText(t, message) == cnMySekaiNotice(), "missing CN MySekai warning")
 	}
@@ -128,23 +128,23 @@ func TestInventoryParsingAndExecutionGuards(t *testing.T) {
 	rc.Region = renderregion.JP
 	rc.RegionStr = "jp"
 	{
-		_, err := executeInventory(rc)
+		_, err := inventory.executeInventory(rc)
 		testutil.RequireArgs(t, !(err == nil), "inventory request without snapshot unexpectedly succeeded")
 	}
 
 }
 
 func TestCostumeRequestHelpersAndExecutionGuards(t *testing.T) {
-	rc := &RequestContext{Ctx: context.Background(), App: &renderapp.App{}, Cmd: &CommandRequest{Mode: "costume-list"}}
+	rc := newTestRequestContext(context.Background(), &CommandRequest{Mode: "costume-list"})
 	{
-		_, err := executeCostume(rc)
+		_, err := newCostumeFamily(costumeDeps{}).executeCostume(rc)
 		testutil.RequireArgs(t, !(err == nil), "missing costume controller unexpectedly succeeded")
 	}
 
-	rc.App.Costumes = rendercostume.NewController(nil, nil, nil)
+	family := newCostumeFamily(costumeDeps{costumes: rendercostume.NewController(nil, nil, nil)})
 	rc.Cmd.Mode = "wrong"
 	{
-		_, err := executeCostume(rc)
+		_, err := family.executeCostume(rc)
 		testutil.RequireArgs(t, !(err == nil), "invalid costume mode unexpectedly succeeded")
 	}
 
@@ -186,33 +186,34 @@ func TestModerationParsingHandlersAndExecutionGuards(t *testing.T) {
 	}
 	{
 
-		_, err := executeGlobalModeration(nil)
+		_, err := newModerationFamily(moderationDeps{}).executeGlobalModeration(nil)
 		testutil.RequireArgs(t, !(err == nil), "nil moderation runtime unexpectedly succeeded")
 	}
 
 	service := &accountdata.BanService{}
 	service.SetAdminQQIDs([]string{"bad", "10001", "0"})
-	rc := &RequestContext{Ctx: context.Background(), App: &renderapp.App{BanChecker: service}, Cmd: &CommandRequest{Mode: modeGlobalBack, Params: json.RawMessage(`{`)}}
+	moderation := newModerationFamily(moderationDeps{moderator: service, hasModerator: true})
+	rc := &RequestContext{Ctx: context.Background(), Cmd: &CommandRequest{Mode: modeGlobalBack, Params: json.RawMessage(`{`)}}
 	{
-		_, err := executeGlobalModeration(rc)
+		_, err := moderation.executeGlobalModeration(rc)
 		testutil.RequireArgs(t, !(err == nil), "malformed back params unexpectedly succeeded")
 	}
 
 	rc.Cmd.Params = json.RawMessage(`{"platform":"qq","platform_user_id":"not-admin","qq_id":"12"}`)
 	{
-		_, err := executeGlobalModeration(rc)
+		_, err := moderation.executeGlobalModeration(rc)
 		testutil.RequireArgs(t, !(err == nil), "non-admin back unexpectedly succeeded")
 	}
 
 	rc.Cmd.Params = json.RawMessage(`{"platform":"qq","platform_user_id":"10001","qq_id":"12"}`)
 	{
-		_, err := executeGlobalModeration(rc)
+		_, err := moderation.executeGlobalModeration(rc)
 		testutil.RequireArgs(t, !(err == nil), "unconfigured admin back unexpectedly succeeded")
 	}
 
 	rc.Cmd = &CommandRequest{Mode: "wrong"}
 	{
-		_, err := executeGlobalModeration(rc)
+		_, err := moderation.executeGlobalModeration(rc)
 		testutil.RequireArgs(t, !(err == nil), "invalid moderation mode unexpectedly succeeded")
 	}
 
@@ -338,7 +339,7 @@ func TestEducationAndMiscPureHelpersAndGuards(t *testing.T) {
 	}
 	{
 
-		_, err := executeEducation(&RequestContext{App: nil, Cmd: &CommandRequest{Mode: "education-area"}})
+		_, err := newEducationFamily(educationDeps{}).executeEducation(&RequestContext{Cmd: &CommandRequest{Mode: "education-area"}})
 		testutil.RequireArgs(t, !(err == nil), "missing education controller unexpectedly succeeded")
 	}
 
@@ -366,19 +367,19 @@ func TestEducationAndMiscPureHelpersAndGuards(t *testing.T) {
 		testutil.Require(t, !(request.Mode != "misc-birthday"), "birthday request = %+v, %v", request, err)
 	}
 
-	miscRC := &RequestContext{Ctx: context.Background(), App: &renderapp.App{Misc: rendermisc.NewController(nil)}, Cmd: &CommandRequest{Mode: "wrong"}}
+	miscRC := newTestRequestContext(context.Background(), &CommandRequest{Mode: "wrong"})
 	{
-		_, err := executeMisc(miscRC)
+		_, err := newMiscFamily(miscDeps{misc: rendermisc.NewController(nil)}).executeMisc(miscRC)
 		testutil.RequireArgs(t, !(err == nil), "invalid misc mode unexpectedly succeeded")
 	}
 	{
 
-		_, err := executeMysekaiHousingSK(nil, "jp")
+		_, err := appFamilies(nil).mysekai.executeMysekaiHousingSK(nil, "jp")
 		testutil.RequireArgs(t, !(err == nil), "nil MySekai housing runtime unexpectedly succeeded")
 	}
 	{
 
-		_, err := executeMysekaiHousingSK(&RequestContext{App: &renderapp.App{}}, "jp")
+		_, err := appFamilies(&renderapp.App{}).mysekai.executeMysekaiHousingSK(newTestRequestContext(context.Background(), nil), "jp")
 		testutil.RequireArgs(t, !(err == nil), "missing MySekai controller unexpectedly succeeded")
 	}
 

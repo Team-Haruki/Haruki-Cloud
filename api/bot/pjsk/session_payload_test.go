@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"haruki-cloud/api"
-	"haruki-cloud/config"
 	"haruki-cloud/internal/core/crypto"
 	"haruki-cloud/internal/middleware/secure"
 
@@ -21,11 +20,16 @@ import (
 	"github.com/shamaton/msgpack/v3"
 )
 
+// payloadSessionSignToken is the session JWT key of these tests
+// (harukibot_db.session_sign_token).
+const payloadSessionSignToken = "payload-session-sign"
+
+func payloadSessionVerifier(client *redis.Client) api.BotSessionVerifier {
+	return api.BotSessionVerifier{Redis: client, SigningKey: []byte(payloadSessionSignToken)}
+}
+
 func payloadSessionTestSetup(t *testing.T) (*redis.Client, string) {
 	t.Helper()
-	prev := config.Cfg
-	config.Cfg.HarukiBotDB.SessionSignToken = "payload-session-sign"
-	t.Cleanup(func() { config.Cfg = prev })
 
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
@@ -43,7 +47,7 @@ func signPayloadSessionToken(t *testing.T, botID string) string {
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
 		"bot_id": botID,
 		"exp":    time.Now().Add(time.Hour).Unix(),
-	}).SignedString([]byte(config.Cfg.HarukiBotDB.SessionSignToken))
+	}).SignedString([]byte(payloadSessionSignToken))
 	if err != nil {
 		t.Fatalf("sign token: %v", err)
 	}
@@ -66,7 +70,7 @@ func postJSON(t *testing.T, app *fiber.App, path, body string) (int, string) {
 func TestVerifyBotSessionFromPayloadJSON(t *testing.T) {
 	client, token := payloadSessionTestSetup(t)
 	app := fiber.New()
-	app.Post("/api/v2/bot/:botId/pjsk/x", verifyBotSessionFromPayload(client, nil, nil), func(c fiber.Ctx) error {
+	app.Post("/api/v2/bot/:botId/pjsk/x", verifyBotSessionFromPayload(payloadSessionVerifier(client)), func(c fiber.Ctx) error {
 		return c.SendStatus(fiber.StatusNoContent)
 	})
 
@@ -104,7 +108,7 @@ func TestVerifyBotSessionFromPayloadUnderNoiseIsEncrypted(t *testing.T) {
 	app := fiber.New()
 	app.Post("/api/v2/bot/:botId/pjsk/x",
 		secure.New(secure.Config{ServerPrivateKey: pair}),
-		verifyBotSessionFromPayload(client, nil, nil),
+		verifyBotSessionFromPayload(payloadSessionVerifier(client)),
 		func(c fiber.Ctx) error { return botResponse(c, fiber.StatusOK, "ok") },
 	)
 
@@ -148,7 +152,7 @@ func TestVerifyBotSessionFromPayloadUnderNoiseIsEncrypted(t *testing.T) {
 
 func TestVerifyBotSessionFromPayloadBypassesWithoutRedis(t *testing.T) {
 	app := fiber.New()
-	app.Post("/api/v2/bot/:botId/pjsk/x", verifyBotSessionFromPayload(nil, nil, nil), func(c fiber.Ctx) error {
+	app.Post("/api/v2/bot/:botId/pjsk/x", verifyBotSessionFromPayload(api.BotSessionVerifier{}), func(c fiber.Ctx) error {
 		return c.SendStatus(fiber.StatusNoContent)
 	})
 	if status, _ := postJSON(t, app, "/api/v2/bot/42/pjsk/x", `{}`); status != fiber.StatusNoContent {

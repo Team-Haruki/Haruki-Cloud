@@ -40,6 +40,7 @@ func (t *Tasks) Start() (context.Context, func(), error) {
 		return nil, nil, errors.New("cache lifecycle is closed")
 	}
 	if t.ctx == nil {
+		// Lifecycle root: Configure was not called; Close cancels it.
 		t.ctx, t.cancel = context.WithCancel(context.Background())
 	}
 	if err := t.ctx.Err(); err != nil {

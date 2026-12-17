@@ -90,6 +90,7 @@ func cleanMasterdataDir(dir string) string {
 }
 
 func (r *masterdataResolver) Resolve(region renderregion.Value) masterdataSource {
+	// Lifecycle: used by NewController to bind the default region at construction.
 	return r.ResolveContext(context.Background(), region)
 }
 

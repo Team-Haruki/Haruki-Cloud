@@ -2070,7 +2070,7 @@ func TestBuildAutoRecommendRequestEventCurrentAreaItemLevelFallsBackForMissingSn
 		],
 		"userAreas": [{"areaItems": [{"areaItemId": 1, "level": 3}, {"areaItemId": 2, "level": 7}]}]
 	}`)
-	customSnapshot, err := snapshot.NewFromBytes(nil, controller.assets, renderregion.JP, snapshotJSON, nil, nil)
+	customSnapshot, err := snapshot.NewFromBytesWithContext(t.Context(), nil, controller.assets, renderregion.JP, snapshotJSON, nil, nil)
 	if err != nil {
 		t.Fatalf("build custom snapshot: %v", err)
 	}
@@ -2142,7 +2142,7 @@ func TestBuildAutoRecommendRequestEventCurrentDeckPrefersPublicProfileDeck(t *te
 		],
 		"userAreas": [{"areaItems": [{"areaItemId": 1, "level": 3}, {"areaItemId": 2, "level": 7}]}]
 	}`)
-	customSnapshot, err := snapshot.NewFromBytes(nil, controller.assets, renderregion.JP, snapshotJSON, nil, nil)
+	customSnapshot, err := snapshot.NewFromBytesWithContext(t.Context(), nil, controller.assets, renderregion.JP, snapshotJSON, nil, nil)
 	if err != nil {
 		t.Fatalf("build custom snapshot: %v", err)
 	}
@@ -3437,7 +3437,7 @@ func newTestDeckControllerWithMeta(t *testing.T, cfg RecommendConfig, metaLoader
 	}
 
 	assetHelper := assets.NewAssetHelper(tempDir, nil)
-	snap := snapshot.NewLocalFileService(nil, assetHelper, snapshot.LocalFileConfig{
+	snap := snapshot.NewLocalFileServiceWithContext(t.Context(), nil, assetHelper, snapshot.LocalFileConfig{
 		DefaultRegion: renderregion.JP,
 		UserJSON:      userJSONPath,
 	})

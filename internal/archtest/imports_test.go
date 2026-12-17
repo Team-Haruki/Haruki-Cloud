@@ -52,9 +52,19 @@ var layerRules = []layerRule{
 		To:   []string{"internal/pjsk/handler", "api", "internal/server"},
 	},
 	{
-		Name: "handler and requestbuilder reach data through App services and render/provider, never the generated database clients",
+		Name: "handler and requestbuilder reach data through the services and controllers wired into them and render/provider, never the generated database clients",
 		From: []string{"internal/pjsk/handler", "internal/pjsk/requestbuilder"},
 		To:   []string{"database"},
+	},
+	{
+		Name: "requestbuilder takes explicit dependencies, never the render composition root",
+		From: []string{"internal/pjsk/requestbuilder"},
+		To:   []string{"internal/pjsk/render/app"},
+	},
+	{
+		Name: "api must not reach into the render composition root",
+		From: []string{"api"},
+		To:   []string{"internal/pjsk/render/app"},
 	},
 	{
 		Name: "generated database clients must not import the PJSK domain",
@@ -106,19 +116,25 @@ var allowedEdges = []allowedEdge{
 		From:   "internal/pjsk/handler",
 		To:     "database/pjsk/enttest",
 		Scope:  scopeTest,
-		Reason: "tests open an in-memory pjsk DB (enttest) for App.PJSK and the accountdata binding service and seed user settings in it; non-test code reaches that DB only through App fields and accountdata/alias helpers",
+		Reason: "tests open an in-memory pjsk DB (enttest) behind the accountdata binding service and user settings store that NewRuntime wires, and seed user settings in it; non-test code reaches that DB only through those services and the accountdata/alias helpers",
 	},
 	{
 		From:   "internal/pjsk/handler",
 		To:     "database/users/enttest",
 		Scope:  scopeTest,
-		Reason: "tests open an in-memory users DB (enttest) behind the identity resolver and the ban service they put on the App; non-test code only sees those services",
+		Reason: "tests open an in-memory users DB (enttest) behind the identity resolver and the ban service that NewRuntime wires into the request services; non-test code only sees those services",
 	},
 	{
 		From:   "internal/pjsk/requestbuilder",
 		To:     "database/pjsk/enttest",
 		Scope:  scopeTest,
-		Reason: "birthday tests open an in-memory pjsk DB (enttest) behind the alias service they put on the App; non-test code only sees that service",
+		Reason: "birthday tests open an in-memory pjsk DB (enttest) behind the alias service they pass in MiscBirthdayDeps; non-test code only sees that service",
+	},
+	{
+		From:   "api/bot/pjsk",
+		To:     "internal/pjsk/render/app",
+		Scope:  scopeTest,
+		Reason: "route tests build a render App literal and turn it into BotRouteDeps the way internal/server does (newTestBotRouteDeps); non-test code receives only the handler Runtime and the route deps",
 	},
 }
 

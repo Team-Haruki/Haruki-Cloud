@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"haruki-cloud/config"
 	"haruki-cloud/internal/core/buildpolicy"
 	"haruki-cloud/internal/core/secevent"
 	"haruki-cloud/internal/i18n"
@@ -24,17 +23,37 @@ const (
 	HeaderBotSessionToken = "X-Haruki-Bot-Session-Token"
 )
 
-// VerifyBotSession returns a Fiber middleware that authenticates Bot requests by:
+// BotSessionVerifier authenticates bot sessions. Redis holds the issued
+// sessions (revocation), Policy and Reporter re-check the build identity
+// pinned in the token (both may be nil), and SigningKey is
+// harukibot_db.session_sign_token, the HS256 key of the session JWT.
+type BotSessionVerifier struct {
+	Redis      *redis.Client
+	Policy     SessionPolicy
+	Reporter   secevent.Reporter
+	SigningKey []byte
+}
+
+// Middleware returns a Fiber middleware that authenticates Bot requests by:
 //  1. Requiring X-Haruki-Bot-Id and X-Haruki-Bot-Session-Token headers
 //  2. Checking X-Haruki-Bot-Id matches the :botId URL parameter
 //  3. Validating the JWT session token signature and expiry
 //  4. Confirming the JWT bot_id claim matches X-Haruki-Bot-Id
 //  5. Looking up the session token in Redis to ensure it has not been revoked
 //
-// If redisClient is nil the middleware returns 503 Service Unavailable.
+// If Redis is nil the middleware returns 503 Service Unavailable.
 // Use VerifyBotSessionTestBypass for testing without Redis.
-func VerifyBotSession(redisClient *redis.Client) fiber.Handler {
-	return VerifyBotSessionWithPolicy(redisClient, nil, nil)
+func (v BotSessionVerifier) Middleware() fiber.Handler {
+	return func(c fiber.Ctx) error {
+		finish := commandtrace.MeasurePhase(c.Context(), "session_auth")
+		defer finish()
+		if failure := v.validateHeaders(c); failure != nil {
+			finish()
+			return JSONResponse(c, failure.Status, failure.Message)
+		}
+		finish()
+		return c.Next()
+	}
 }
 
 // SessionPolicy re-checks an issued session against build-policy revocations
@@ -46,21 +65,6 @@ type SessionPolicy interface {
 // ErrSessionRevokedByPolicy is returned when the build policy has revoked the
 // bot, client version or build a live session was issued to.
 var ErrSessionRevokedByPolicy = i18n.T("account.api.session_revoked")
-
-// VerifyBotSessionWithPolicy is VerifyBotSession plus the policy revocation
-// check; policy and reporter may be nil.
-func VerifyBotSessionWithPolicy(redisClient *redis.Client, policy SessionPolicy, reporter secevent.Reporter) fiber.Handler {
-	return func(c fiber.Ctx) error {
-		finish := commandtrace.MeasurePhase(c.Context(), "session_auth")
-		defer finish()
-		if failure := validateBotSession(c, redisClient, policy, reporter); failure != nil {
-			finish()
-			return JSONResponse(c, failure.Status, failure.Message)
-		}
-		finish()
-		return c.Next()
-	}
-}
 
 // ErrBotSessionMissing is the message returned when a request carries no
 // session token at all (header or payload, depending on the route).
@@ -74,26 +78,21 @@ type BotSessionFailure struct {
 
 type botSessionFailure = BotSessionFailure
 
-// VerifyBotSessionToken validates a session token against a bot id: JWT
-// signature and expiry, bot_id claim equality, and the Redis-stored session
-// (revocation). It is transport agnostic so both the header-based manifest
-// route and the Noise-payload-based command routes share one rule set.
-func VerifyBotSessionToken(ctx context.Context, redisClient *redis.Client, botID, sessionToken string) *BotSessionFailure {
-	return VerifyBotSessionTokenWithPolicy(ctx, redisClient, nil, nil, botID, sessionToken)
-}
-
-// VerifyBotSessionTokenWithPolicy is VerifyBotSessionToken followed by the
-// policy revocation check on the build identity pinned in the token (`bid`,
-// `cv` claims). A revoked session is refused with 403 and reported.
-func VerifyBotSessionTokenWithPolicy(ctx context.Context, redisClient *redis.Client, policy SessionPolicy, reporter secevent.Reporter, botID, sessionToken string) *BotSessionFailure {
-	if redisClient == nil {
+// VerifyToken validates a session token against a bot id: JWT signature
+// and expiry, bot_id claim equality, the Redis-stored session (revocation),
+// then the policy revocation check on the build identity pinned in the token
+// (`bid`, `cv` claims); a revoked session is refused with 403 and reported.
+// It is transport agnostic so both the header-based manifest route and the
+// Noise-payload-based command routes share one rule set.
+func (v BotSessionVerifier) VerifyToken(ctx context.Context, botID, sessionToken string) *BotSessionFailure {
+	if v.Redis == nil {
 		return &BotSessionFailure{Status: fiber.StatusServiceUnavailable, Message: i18n.T("account.api.session_store_unavailable")}
 	}
 	if botID == "" || sessionToken == "" {
 		return &BotSessionFailure{Status: fiber.StatusUnauthorized, Message: ErrBotSessionMissing}
 	}
 	finishClaims := commandtrace.MeasureOperation(ctx, "session.jwt_verify")
-	claims, failure := parseBotSessionClaims(sessionToken)
+	claims, failure := parseBotSessionClaims(sessionToken, v.SigningKey)
 	finishClaims()
 	if failure != nil {
 		return failure
@@ -101,10 +100,10 @@ func VerifyBotSessionTokenWithPolicy(ctx context.Context, redisClient *redis.Cli
 	if claims.botID != botID {
 		return &BotSessionFailure{Status: fiber.StatusForbidden, Message: i18n.T("account.api.token_bot_mismatch")}
 	}
-	if failure := validateStoredBotSession(ctx, redisClient, botID, sessionToken); failure != nil {
+	if failure := validateStoredBotSession(ctx, v.Redis, botID, sessionToken); failure != nil {
 		return failure
 	}
-	return checkSessionPolicy(ctx, policy, reporter, claims)
+	return checkSessionPolicy(ctx, v.Policy, v.Reporter, claims)
 }
 
 // CheckBotSessionPolicy re-checks the build identity pinned in an already
@@ -136,15 +135,15 @@ func checkSessionPolicy(ctx context.Context, policy SessionPolicy, reporter sece
 	return &BotSessionFailure{Status: fiber.StatusForbidden, Message: ErrSessionRevokedByPolicy}
 }
 
-func validateBotSession(c fiber.Ctx, redisClient *redis.Client, policy SessionPolicy, reporter secevent.Reporter) *botSessionFailure {
-	if redisClient == nil {
+func (v BotSessionVerifier) validateHeaders(c fiber.Ctx) *botSessionFailure {
+	if v.Redis == nil {
 		return &botSessionFailure{Status: fiber.StatusServiceUnavailable, Message: i18n.T("account.api.session_store_unavailable")}
 	}
 	headerBotID, sessionToken, failure := botSessionHeaders(c)
 	if failure != nil {
 		return failure
 	}
-	return VerifyBotSessionTokenWithPolicy(c.Context(), redisClient, policy, reporter, headerBotID, sessionToken)
+	return v.VerifyToken(c.Context(), headerBotID, sessionToken)
 }
 
 func botSessionHeaders(c fiber.Ctx) (string, string, *botSessionFailure) {
@@ -166,8 +165,8 @@ type botSessionClaims struct {
 	clientVersion string
 }
 
-func parseBotSessionClaims(sessionToken string) (botSessionClaims, *botSessionFailure) {
-	decoded, err := jwt.Parse(sessionToken, botSessionSigningKey, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}))
+func parseBotSessionClaims(sessionToken string, signingKey []byte) (botSessionClaims, *botSessionFailure) {
+	decoded, err := jwt.Parse(sessionToken, botSessionSigningKey(signingKey), jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}))
 	if err != nil || !decoded.Valid {
 		return botSessionClaims{}, &botSessionFailure{Status: fiber.StatusUnauthorized, Message: i18n.T("account.api.token_invalid")}
 	}
@@ -181,11 +180,13 @@ func parseBotSessionClaims(sessionToken string) (botSessionClaims, *botSessionFa
 	return botSessionClaims{botID: botID, buildID: buildID, clientVersion: clientVersion}, nil
 }
 
-func botSessionSigningKey(token *jwt.Token) (any, error) {
-	if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-		return nil, errors.New("unexpected signing method")
+func botSessionSigningKey(signingKey []byte) jwt.Keyfunc {
+	return func(token *jwt.Token) (any, error) {
+		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, errors.New("unexpected signing method")
+		}
+		return signingKey, nil
 	}
-	return []byte(config.Cfg.HarukiBotDB.SessionSignToken), nil
 }
 
 func validateStoredBotSession(ctx context.Context, redisClient *redis.Client, botID, sessionToken string) *botSessionFailure {

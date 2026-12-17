@@ -6,12 +6,11 @@ import (
 	"strings"
 
 	"haruki-cloud/api"
+	botelection "haruki-cloud/internal/bot/election"
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/onebot11"
 	pjskhandler "haruki-cloud/internal/pjsk/handler"
 	"haruki-cloud/internal/pjsk/parser"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
-	rendermysekai "haruki-cloud/internal/pjsk/render/mysekai"
 	"haruki-cloud/internal/pjsk/subscription"
 	"haruki-cloud/utils/logger"
 
@@ -97,42 +96,23 @@ var birthdayMonitorManifestCommandPrefixes = buildBirthdayMonitorManifestCommand
 // sit outside the command registry, so each handler applies the guards that
 // makeBotHandler and command execution apply to registry commands: the Noise
 // replay guard, the requester ban check and the CN MySekai region policy.
-func registerBirthdayMonitorRoutes(pjsk fiber.Router, app *fiber.App, renderApp *renderapp.App, guard commandRequestGuard, replay *replayGuard) {
-	if renderApp == nil {
+func registerBirthdayMonitorRoutes(pjsk fiber.Router, app *fiber.App, deps BotRouteDeps, guard botelection.RequestGuard, replay *replayGuard, internalAuth api.InternalAuth) {
+	if deps.Commands == nil {
 		return
 	}
-	pjsk.Post("/"+birthdayMonitorCommandPath, makeBirthdayMonitorHandler(renderApp, guard, replay))
-	pjsk.Post("/"+birthdayMonitorCommandPath+"/render", makeBirthdayMonitorRenderHandler(renderApp, replay))
-	pjsk.Post("/"+birthdayMonitorCommandPath+"/ack", makeBirthdayMonitorAckHandler(renderApp, replay))
+	pjsk.Post("/"+birthdayMonitorCommandPath, makeBirthdayMonitorHandler(deps, guard, replay))
+	pjsk.Post("/"+birthdayMonitorCommandPath+"/render", makeBirthdayMonitorRenderHandler(deps, replay))
+	pjsk.Post("/"+birthdayMonitorCommandPath+"/ack", makeBirthdayMonitorAckHandler(deps, replay))
 
-	internal := app.Group("/internal", api.VerifyAPIAuthorization())
-	internal.Get("/subscriptions/mysekai-birthday/active", makeBirthdayMonitorActiveHandler(renderApp))
-	internal.Get("/subscriptions/mysekai-birthday/validate", makeBirthdayMonitorTokenValidateHandler(renderApp))
-	internal.Post("/subscription-events/mysekai-birthday", makeBirthdayMonitorEventWriteHandler(renderApp))
+	internal := app.Group("/internal", internalAuth.Middleware())
+	internal.Get("/subscriptions/mysekai-birthday/active", makeBirthdayMonitorActiveHandler(deps))
+	internal.Get("/subscriptions/mysekai-birthday/validate", makeBirthdayMonitorTokenValidateHandler(deps))
+	internal.Post("/subscription-events/mysekai-birthday", makeBirthdayMonitorEventWriteHandler(deps))
 }
 
-func newBirthdayMonitorService(renderApp *renderapp.App) *subscription.Service {
-	if renderApp == nil {
-		return nil
-	}
-	service := subscription.NewServiceWithToolbox(renderApp.PJSK, renderApp.Bindings, renderApp.Toolbox)
-	service.SetReadOnly(renderApp.Config.ReadOnly)
-	service.SetEventStreams(renderApp.EventStreams)
-	service.SetHMESClient(renderApp.HMES)
-	service.SetRegionPolicy(pjskhandler.MySekaiRegionPolicy(renderApp))
-	return service
-}
-
-func newBirthdayMonitorDBService(renderApp *renderapp.App) *subscription.Service {
-	if renderApp == nil {
-		return nil
-	}
-	service := subscription.NewService(renderApp.PJSK, renderApp.Bindings)
-	service.SetReadOnly(renderApp.Config.ReadOnly)
-	return service
-}
-
-func makeBirthdayMonitorHandler(renderApp *renderapp.App, guard commandRequestGuard, replay *replayGuard) fiber.Handler {
+func makeBirthdayMonitorHandler(deps BotRouteDeps, guard botelection.RequestGuard, replay *replayGuard) fiber.Handler {
+	rt := deps.Commands
+	service := deps.Birthday.Subscriptions
 	return func(c fiber.Ctx) error {
 		setCommandTraceMetadata(c, "", birthdayMonitorCommandPath)
 		req, err := parseBotRequest(c)
@@ -154,26 +134,26 @@ func makeBirthdayMonitorHandler(renderApp *renderapp.App, guard commandRequestGu
 		}
 
 		finishGuard := commandtrace.MeasurePhase(requestCtx, "request_guard")
-		guardLease := acquireRequestGuard(requestCtx, guard, req)
+		guardRequest := electionRequest(req)
+		guardLease := botelection.AcquireGuard(requestCtx, guard, guardRequest)
 		finishGuard()
-		if !guardLease.proceed {
+		if !guardLease.Proceed {
 			setCommandTraceOutcome(c, "deduplicated", nil)
 			return botResponse(c, fiber.StatusOK, api.ResponseOK, make(onebot11.Message, 0))
 		}
 		defer func() {
 			finishGuardComplete := commandtrace.MeasurePhase(requestCtx, "guard_complete")
-			markRequestGuardComplete(requestCtx, guard, req, guardLease)
+			botelection.MarkGuardComplete(requestCtx, guard, guardRequest, guardLease)
 			finishGuardComplete()
 		}()
 
 		botID := strings.TrimSpace(c.Params("botId"))
-		service := newBirthdayMonitorService(renderApp)
 		finishExecute := commandtrace.MeasurePhase(requestCtx, "command_execute")
 		defer finishPhaseOnPanic(finishExecute)
 		helpCommand := birthdayMonitorHelpCommand(text)
 
 		if isBirthdayMonitorHelpText(text) {
-			message, err := pjskhandler.RouteHelpMessage(requestCtx, birthdayMonitorCommandPath, renderApp)
+			message, err := rt.RouteHelpMessage(requestCtx, birthdayMonitorCommandPath)
 			finishExecute()
 			if err != nil {
 				setCommandTraceOutcome(c, "error", err)
@@ -184,8 +164,8 @@ func makeBirthdayMonitorHandler(renderApp *renderapp.App, guard commandRequestGu
 		}
 
 		// Help stays open to banned requesters, as for registry commands.
-		requestCtx = pjskhandler.WithRequesterTimeZone(requestCtx, renderApp, req.Platform, req.PlatformUserID)
-		if reply, banned := pjskhandler.RequesterBanReply(requestCtx, renderApp, req.Platform, req.PlatformUserID, parser.ModuleMysekai); banned {
+		requestCtx = rt.WithRequesterTimeZone(requestCtx, req.Platform, req.PlatformUserID)
+		if reply, banned := rt.RequesterBanReply(requestCtx, req.Platform, req.PlatformUserID, parser.ModuleMysekai); banned {
 			finishExecute()
 			setCommandTraceOutcome(c, "rejected", nil)
 			return botResponse(c, fiber.StatusOK, api.ResponseOK, reply)
@@ -211,7 +191,7 @@ func makeBirthdayMonitorHandler(renderApp *renderapp.App, guard commandRequestGu
 		finishExecute()
 		if errors.Is(err, subscription.ErrRegionNotAllowed) {
 			setCommandTraceOutcome(c, "rejected", nil)
-			return botResponse(c, fiber.StatusOK, api.ResponseOK, pjskhandler.RejectCNMySekaiReply(requestCtx, renderApp, req.Platform, req.PlatformUserID))
+			return botResponse(c, fiber.StatusOK, api.ResponseOK, rt.RejectCNMySekaiReply(requestCtx, req.Platform, req.PlatformUserID))
 		}
 		if err != nil {
 			setCommandTraceOutcome(c, "error", err)
@@ -224,7 +204,7 @@ func makeBirthdayMonitorHandler(renderApp *renderapp.App, guard commandRequestGu
 		}
 
 		visible := onebot11.Message{onebot11.Text(i18n.T("subscription.birthday.updated", i18n.Data{"Minutes": int(result.Duration.Minutes())}))}
-		actions := birthdayMonitorActions(hmesPublicBaseURL(renderApp), result)
+		actions := birthdayMonitorActions(deps.Birthday.PublicBaseURL, result)
 		setCommandTraceOutcome(c, "ok", nil)
 		return botResponseWithActions(c, fiber.StatusOK, api.ResponseOK, visible, actions)
 	}
@@ -234,7 +214,9 @@ func makeBirthdayMonitorHandler(renderApp *renderapp.App, guard commandRequestGu
 // monitor cannot render: no MySekai renderer or no image host.
 var errBirthdayRenderNotConfigured = errors.New("birthday monitor: mysekai renderer or image hosting is not configured")
 
-func makeBirthdayMonitorRenderHandler(renderApp *renderapp.App, replay *replayGuard) fiber.Handler {
+func makeBirthdayMonitorRenderHandler(deps BotRouteDeps, replay *replayGuard) fiber.Handler {
+	rt := deps.Commands
+	service := deps.Birthday.Subscriptions
 	return func(c fiber.Ctx) error {
 		const commandPath = birthdayMonitorCommandPath + "/render"
 		setCommandTraceMetadata(c, "birthday-monitor/render", commandPath)
@@ -252,11 +234,10 @@ func makeBirthdayMonitorRenderHandler(renderApp *renderapp.App, replay *replayGu
 		}
 		// A banned requester gets no pushes. The empty reply leaves the
 		// event unacknowledged, so it expires after its redeliveries.
-		if _, banned := pjskhandler.RequesterBanReply(c.Context(), renderApp, req.Platform, req.PlatformUserID, parser.ModuleMysekai); banned {
+		if _, banned := rt.RequesterBanReply(c.Context(), req.Platform, req.PlatformUserID, parser.ModuleMysekai); banned {
 			setCommandTraceOutcome(c, "rejected", nil)
 			return botResponse(c, fiber.StatusOK, api.ResponseOK, make(onebot11.Message, 0))
 		}
-		service := newBirthdayMonitorService(renderApp)
 		finishExecute := commandtrace.MeasurePhase(c.Context(), "command_execute")
 		defer finishPhaseOnPanic(finishExecute)
 		event, err := service.EventForClient(c.Context(), req.EventID, req.SubscriptionID, req.SubscriptionVersion, req.Token, botID, req.PlatformGroupID, req.PlatformUserID, req.SelfID)
@@ -266,7 +247,7 @@ func makeBirthdayMonitorRenderHandler(renderApp *renderapp.App, replay *replayGu
 			return botResponse(c, fiber.StatusOK, api.ResponseOK, onebot11.Message{onebot11.Text(commandErrorText(c.Context(), err, birthdayMonitorCommandPath, ""))})
 		}
 		setResolvedCommandTraceMetadata(c, "pjsk", "birthday_monitor_render", event.Region)
-		if !pjskhandler.MySekaiRegionAllowedFor(renderApp, req.Platform, strings.TrimSpace(req.PlatformGroupID), botID, event.Region) {
+		if !rt.MySekaiRegionAllowed(req.Platform, strings.TrimSpace(req.PlatformGroupID), botID, event.Region) {
 			// Subscriptions made before the CN policy covered this route
 			// stay silent rather than warning on every push.
 			finishExecute()
@@ -286,25 +267,14 @@ func makeBirthdayMonitorRenderHandler(renderApp *renderapp.App, replay *replayGu
 			setCommandTraceOutcome(c, "rejected", nil)
 			return botResponse(c, fiber.StatusOK, api.ResponseOK, onebot11.Message{onebot11.Text(commandErrorText(c.Context(), usererror.New(usererror.CodeNotFound, i18n.M("subscription.birthday.event_no_data")), birthdayMonitorCommandPath, ""))})
 		}
-		if renderApp.MySekai == nil || (renderApp.ImageCache == nil && renderApp.ImageHosts.Len() == 0) {
-			finishExecute()
+		// Battery and amethyst are not rare; outline their harvest points so
+		// every subscribed material stands out.
+		images, err := rt.RenderMySekaiMap(c.Context(), event.Region, event.FilteredPayload, subscription.AllMaterialIDs())
+		finishExecute()
+		if errors.Is(err, pjskhandler.ErrMySekaiMapRenderUnavailable) {
 			setCommandTraceOutcome(c, "error", nil)
 			return botResponse(c, fiber.StatusOK, api.ResponseOK, onebot11.Message{onebot11.Text(commandErrorText(c.Context(), usererror.Misconfigured(errBirthdayRenderNotConfigured), birthdayMonitorCommandPath, ""))})
 		}
-		data, err := renderApp.MySekai.WithContext(c.Context()).WithMySekaiData(event.FilteredPayload).RenderMapImage(rendermysekai.MapQuery{
-			Region: event.Region,
-			// Battery and amethyst are not rare; outline their harvest
-			// points so every subscribed material stands out.
-			HighlightMaterialIDs: subscription.AllMaterialIDs(),
-		})
-		if err != nil {
-			finishExecute()
-			setCommandTraceOutcome(c, "error", err)
-			return botResponse(c, fiber.StatusOK, api.ResponseOK, onebot11.Message{onebot11.Text(commandErrorText(c.Context(), err, birthdayMonitorCommandPath, ""))})
-		}
-		renderContext := &pjskhandler.RequestContext{Ctx: c.Context(), App: renderApp}
-		images, err := renderContext.RenderedImageMessage(data)
-		finishExecute()
 		if err != nil {
 			setCommandTraceOutcome(c, "error", err)
 			return botResponse(c, fiber.StatusOK, api.ResponseOK, onebot11.Message{onebot11.Text(commandErrorText(c.Context(), err, birthdayMonitorCommandPath, ""))})
@@ -314,7 +284,8 @@ func makeBirthdayMonitorRenderHandler(renderApp *renderapp.App, replay *replayGu
 	}
 }
 
-func makeBirthdayMonitorAckHandler(renderApp *renderapp.App, replay *replayGuard) fiber.Handler {
+func makeBirthdayMonitorAckHandler(deps BotRouteDeps, replay *replayGuard) fiber.Handler {
+	service := deps.Birthday.Subscriptions
 	return func(c fiber.Ctx) error {
 		const commandPath = birthdayMonitorCommandPath + "/ack"
 		setCommandTraceMetadata(c, "birthday-monitor/ack", commandPath)
@@ -331,7 +302,6 @@ func makeBirthdayMonitorAckHandler(renderApp *renderapp.App, replay *replayGuard
 		if !replay.allowIfPresent(c.Context(), botID, req.Timestamp, req.Nonce) {
 			return writeReplayedBotDrop(c)
 		}
-		service := newBirthdayMonitorService(renderApp)
 		finishExecute := commandtrace.MeasurePhase(c.Context(), "command_execute")
 		defer finishPhaseOnPanic(finishExecute)
 		if err := service.AckEvent(c.Context(), req.EventID, req.SubscriptionID, req.SubscriptionVersion, req.Token, botID, req.PlatformGroupID, req.PlatformUserID, req.SelfID); err != nil {
@@ -352,9 +322,9 @@ func finishPhaseOnPanic(finish func()) {
 	}
 }
 
-func makeBirthdayMonitorActiveHandler(renderApp *renderapp.App) fiber.Handler {
+func makeBirthdayMonitorActiveHandler(deps BotRouteDeps) fiber.Handler {
+	service := deps.Birthday.Subscriptions
 	return func(c fiber.Ctx) error {
-		service := newBirthdayMonitorService(renderApp)
 		result, err := service.ActiveForUpload(c.Context(), c.Query("region"), c.Query("uid"))
 		if err != nil {
 			return api.JSONResponse(c, fiber.StatusInternalServerError, "failed to query birthday monitor status")
@@ -369,9 +339,9 @@ func makeBirthdayMonitorActiveHandler(renderApp *renderapp.App) fiber.Handler {
 	}
 }
 
-func makeBirthdayMonitorTokenValidateHandler(renderApp *renderapp.App) fiber.Handler {
+func makeBirthdayMonitorTokenValidateHandler(deps BotRouteDeps) fiber.Handler {
+	service := deps.Birthday.Subscriptions
 	return func(c fiber.Ctx) error {
-		service := newBirthdayMonitorService(renderApp)
 		result, err := service.ValidateToken(c.Context(), c.Query("subscription_id"), c.Query("subscription_version"), c.Query("token"))
 		if err != nil {
 			return api.JSONResponse(c, fiber.StatusInternalServerError, "failed to validate birthday monitor token")
@@ -387,7 +357,8 @@ func makeBirthdayMonitorTokenValidateHandler(renderApp *renderapp.App) fiber.Han
 	}
 }
 
-func makeBirthdayMonitorEventWriteHandler(renderApp *renderapp.App) fiber.Handler {
+func makeBirthdayMonitorEventWriteHandler(deps BotRouteDeps) fiber.Handler {
+	service := deps.Birthday.Events
 	return func(c fiber.Ctx) error {
 		var req birthdayEventWriteRequest
 		if err := parseRequestBody(c, &req); err != nil {
@@ -397,7 +368,6 @@ func makeBirthdayMonitorEventWriteHandler(renderApp *renderapp.App) fiber.Handle
 		if err != nil {
 			return api.JSONResponse(c, fiber.StatusBadRequest, "invalid filtered_payload")
 		}
-		service := newBirthdayMonitorDBService(renderApp)
 		stored, err := service.StoreEvent(c.Context(), subscription.BirthdayEventPayload{
 			SubscriptionID:     req.SubscriptionID,
 			Region:             req.Region,
@@ -416,13 +386,6 @@ func makeBirthdayMonitorEventWriteHandler(renderApp *renderapp.App) fiber.Handle
 			EmptyResult:    stored.EmptyResult,
 		})
 	}
-}
-
-func hmesPublicBaseURL(renderApp *renderapp.App) string {
-	if renderApp == nil {
-		return ""
-	}
-	return renderApp.Config.HMES.PublicBaseURL
 }
 
 // birthdayMonitorActions is the HMES SSE action handed to the client;

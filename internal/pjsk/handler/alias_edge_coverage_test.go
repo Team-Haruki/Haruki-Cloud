@@ -91,12 +91,13 @@ func TestAliasHandlersRejectInvalidArguments(t *testing.T) {
 }
 
 func TestAliasExecutionAndImageGuardBranches(t *testing.T) {
-	_, err := executeAlias(&RequestContext{})
+	unconfigured := NewRuntime(&renderapp.App{}).families.alias
+	_, err := unconfigured.executeAlias(&RequestContext{})
 	testutil.RequireUserError(t, err, usererror.CodeUnavailable, "common.unavailable")
-	if message, ok, err := tryRenderAliasQueryAsImage(nil); message != nil || ok || err != nil {
+	if message, ok, err := unconfigured.tryRenderAliasQueryAsImage(nil); message != nil || ok || err != nil {
 		t.Fatalf("nil image attempt = %#v, %v, %v", message, ok, err)
 	}
-	if _, ok, err := tryRenderAliasQueryAsImage(&RequestContext{App: &renderapp.App{}}); ok || err != nil {
+	if _, ok, err := unconfigured.tryRenderAliasQueryAsImage(newTestRequestContext(t.Context(), nil)); ok || err != nil {
 		t.Fatalf("unconfigured image attempt = %v, %v", ok, err)
 	}
 	if buildCharacterAliasTrimPath(0) != nil {

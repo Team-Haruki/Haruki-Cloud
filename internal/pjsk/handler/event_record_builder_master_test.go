@@ -39,18 +39,18 @@ func eventRecordMasterTestApp() *renderapp.App {
 }
 
 func eventRecordMasterTestRequest(ctx context.Context, app *renderapp.App) *RequestContext {
-	return NewRequestContext(ctx, &CommandRequest{
+	return NewRuntime(app).NewRequestContext(ctx, &CommandRequest{
 		Module: parser.ModuleEvent,
 		Mode:   "event-record",
 		Region: "jp",
-	}, app)
+	})
 }
 
 func TestBuildEventRecordWithoutProviderReturnsMisconfigured(t *testing.T) {
 	app := eventRecordMasterTestApp()
 	rc := eventRecordMasterTestRequest(context.Background(), app)
 
-	_, err := buildEventRecordFromSnapshot(rc, renderregion.JP)
+	_, err := appFamilies(app).event.buildEventRecordFromSnapshot(rc, renderregion.JP)
 	if err == nil {
 		t.Fatal("expected an error without a master data provider")
 	}
@@ -72,7 +72,7 @@ func TestBuildEventRecordSurfacesMasterDataQueryFailure(t *testing.T) {
 	_ = sekaiClient.Close()
 	rc := eventRecordMasterTestRequest(context.Background(), app)
 
-	_, err := buildEventRecordFromSnapshot(rc, renderregion.JP)
+	_, err := appFamilies(app).event.buildEventRecordFromSnapshot(rc, renderregion.JP)
 	if err == nil {
 		t.Fatal("expected the query failure to surface")
 	}

@@ -47,7 +47,7 @@ func newPhotoTestController(t *testing.T, mysekaiJSON string) *Controller {
 		t.Fatalf("write mysekai snapshot: %v", err)
 	}
 
-	service := snapshot.NewLocalFileService(nil, nil, snapshot.LocalFileConfig{
+	service := snapshot.NewLocalFileServiceWithContext(t.Context(), nil, nil, snapshot.LocalFileConfig{
 		DefaultRegion: renderregion.JP,
 		UserJSON:      userPath,
 		MySekaiJSON:   mysekaiPath,
@@ -162,7 +162,7 @@ func TestBuildFixtureListRequestSupportsOnlyCraftable(t *testing.T) {
 	})
 	writeTestJSON(t, filepath.Join(masterdataDir, "gameCharacters.json"), []map[string]any{})
 
-	service := snapshot.NewLocalFileService(nil, nil, snapshot.LocalFileConfig{
+	service := snapshot.NewLocalFileServiceWithContext(t.Context(), nil, nil, snapshot.LocalFileConfig{
 		DefaultRegion: renderregion.JP,
 		UserJSON:      userPath,
 		MySekaiJSON:   mysekaiPath,
@@ -247,7 +247,7 @@ func TestBuildFixtureListRequestSortsFixturesByIDWithinGroup(t *testing.T) {
 	})
 	writeTestJSON(t, filepath.Join(masterdataDir, "gameCharacters.json"), []map[string]any{})
 
-	service := snapshot.NewLocalFileService(nil, nil, snapshot.LocalFileConfig{
+	service := snapshot.NewLocalFileServiceWithContext(t.Context(), nil, nil, snapshot.LocalFileConfig{
 		DefaultRegion: renderregion.JP,
 		UserJSON:      userPath,
 		MySekaiJSON:   mysekaiPath,

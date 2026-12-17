@@ -74,10 +74,6 @@ func (c *Controller) housingCompetitionBannerBase64(info HousingCompetitionInfo)
 	return c.housingCompetitionBanners.Base64Context(c.requestCtx, info.BannerImgPath)
 }
 
-func (c *housingCompetitionBannerCache) Base64(imagePath string) *string {
-	return c.Base64Context(context.Background(), imagePath)
-}
-
 func (c *housingCompetitionBannerCache) Base64Context(ctx context.Context, imagePath string) *string {
 	raw, err := c.BytesContext(ctx, imagePath)
 	if err != nil || len(raw) == 0 {
@@ -89,20 +85,12 @@ func (c *housingCompetitionBannerCache) Base64Context(ctx context.Context, image
 	return &encoded
 }
 
-func (c *housingCompetitionBannerCache) Sync(imagePath string) error {
-	return c.SyncContext(context.Background(), imagePath)
-}
-
 func (c *housingCompetitionBannerCache) SyncContext(ctx context.Context, imagePath string) error {
 	if c.isSynced(imagePath) {
 		return nil
 	}
 	_, err := c.BytesContext(ctx, imagePath)
 	return err
-}
-
-func (c *housingCompetitionBannerCache) Bytes(imagePath string) ([]byte, error) {
-	return c.BytesContext(context.Background(), imagePath)
 }
 
 func (c *housingCompetitionBannerCache) BytesContext(ctx context.Context, imagePath string) ([]byte, error) {

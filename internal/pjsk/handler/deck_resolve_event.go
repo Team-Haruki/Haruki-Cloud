@@ -8,7 +8,6 @@ import (
 	"time"
 
 	renderregion "haruki-cloud/internal/pjsk/region"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/render/deck"
 	renderevent "haruki-cloud/internal/pjsk/render/event"
 	"haruki-cloud/internal/pjsk/render/masterdata"
@@ -18,26 +17,26 @@ import (
 	"haruki-cloud/utils/usererror"
 )
 
-func resolveDeckCharacterSelections(ctx context.Context, q *deck.AutoQuery, app *renderapp.App) error {
+func resolveDeckCharacterSelections(ctx context.Context, q *deck.AutoQuery, chars *characterResolver) error {
 	if q == nil {
 		return nil
 	}
 
 	region := renderregion.WithDefault(renderregion.Normalize(q.Region))
 
-	if err := resolveDeckEventAndWorldBloomSelection(ctx, q, app, region); err != nil {
+	if err := resolveDeckEventAndWorldBloomSelection(ctx, q, chars, region); err != nil {
 		return err
 	}
-	if err := resolveDeckForcedLeaderSelection(ctx, q, app, region); err != nil {
+	if err := resolveDeckForcedLeaderSelection(ctx, q, chars, region); err != nil {
 		return err
 	}
-	if err := resolveDeckWorldBloomCharacterQuery(ctx, q, app, region); err != nil {
+	if err := resolveDeckWorldBloomCharacterQuery(ctx, q, chars, region); err != nil {
 		return err
 	}
-	if err := resolveDeckChallengeCharacterQuery(ctx, q, app, region); err != nil {
+	if err := resolveDeckChallengeCharacterQuery(ctx, q, chars, region); err != nil {
 		return err
 	}
-	if err := resolveDeckFixedCharacterQueries(ctx, q, app, region); err != nil {
+	if err := resolveDeckFixedCharacterQueries(ctx, q, chars, region); err != nil {
 		return err
 	}
 	if err := validateDeckCharacterIDs(q.FixedCharacters); err != nil {
@@ -46,7 +45,7 @@ func resolveDeckCharacterSelections(ctx context.Context, q *deck.AutoQuery, app 
 	return nil
 }
 
-func resolveDeckForcedLeaderSelection(ctx context.Context, q *deck.AutoQuery, app *renderapp.App, region renderregion.Value) error {
+func resolveDeckForcedLeaderSelection(ctx context.Context, q *deck.AutoQuery, chars *characterResolver, region renderregion.Value) error {
 	if !isResolvedDeckWorldBloomFinale(q) {
 		q.ForcedLeaderCharacterID = nil
 		q.ForcedLeaderCharacterQuery = ""
@@ -55,7 +54,7 @@ func resolveDeckForcedLeaderSelection(ctx context.Context, q *deck.AutoQuery, ap
 	if q.ForcedLeaderCharacterID != nil || strings.TrimSpace(q.ForcedLeaderCharacterQuery) == "" {
 		return nil
 	}
-	charID, err := resolveGameCharacterIDByQuery(ctx, app, region, q.ForcedLeaderCharacterQuery, "deck")
+	charID, err := chars.resolveGameCharacterIDByQuery(ctx, region, q.ForcedLeaderCharacterQuery, "deck")
 	if err != nil {
 		return err
 	}
@@ -64,11 +63,11 @@ func resolveDeckForcedLeaderSelection(ctx context.Context, q *deck.AutoQuery, ap
 	return nil
 }
 
-func resolveDeckWorldBloomCharacterQuery(ctx context.Context, q *deck.AutoQuery, app *renderapp.App, region renderregion.Value) error {
+func resolveDeckWorldBloomCharacterQuery(ctx context.Context, q *deck.AutoQuery, chars *characterResolver, region renderregion.Value) error {
 	if q.WorldBloomCharacterID != nil || strings.TrimSpace(q.WorldBloomCharacterQuery) == "" {
 		return nil
 	}
-	charID, err := resolveGameCharacterIDByQuery(ctx, app, region, q.WorldBloomCharacterQuery, "deck")
+	charID, err := chars.resolveGameCharacterIDByQuery(ctx, region, q.WorldBloomCharacterQuery, "deck")
 	if err != nil {
 		return err
 	}
@@ -80,11 +79,11 @@ func resolveDeckWorldBloomCharacterQuery(ctx context.Context, q *deck.AutoQuery,
 	return nil
 }
 
-func resolveDeckChallengeCharacterQuery(ctx context.Context, q *deck.AutoQuery, app *renderapp.App, region renderregion.Value) error {
+func resolveDeckChallengeCharacterQuery(ctx context.Context, q *deck.AutoQuery, chars *characterResolver, region renderregion.Value) error {
 	if q.ChallengeLiveCharacterID != nil || strings.TrimSpace(q.ChallengeLiveCharacterQuery) == "" {
 		return nil
 	}
-	charID, err := resolveGameCharacterIDByQuery(ctx, app, region, q.ChallengeLiveCharacterQuery, "deck")
+	charID, err := chars.resolveGameCharacterIDByQuery(ctx, region, q.ChallengeLiveCharacterQuery, "deck")
 	if err == nil {
 		q.ChallengeLiveCharacterID = drawing.IntPtr(charID)
 		q.ChallengeLiveCharacterQuery = ""
@@ -98,9 +97,9 @@ func resolveDeckChallengeCharacterQuery(ctx context.Context, q *deck.AutoQuery, 
 	return err
 }
 
-func resolveDeckFixedCharacterQueries(ctx context.Context, q *deck.AutoQuery, app *renderapp.App, region renderregion.Value) error {
+func resolveDeckFixedCharacterQueries(ctx context.Context, q *deck.AutoQuery, chars *characterResolver, region renderregion.Value) error {
 	for _, raw := range q.FixedCharacterQueries {
-		charID, err := resolveGameCharacterIDByQuery(ctx, app, region, raw, "deck")
+		charID, err := chars.resolveGameCharacterIDByQuery(ctx, region, raw, "deck")
 		if err != nil {
 			return err
 		}
@@ -129,30 +128,15 @@ func prepareDeckWorldBloomFinaleSimulation(q *deck.AutoQuery, turn int) error {
 	return nil
 }
 
-func resolveDeckEventAndWorldBloomSelection(ctx context.Context, q *deck.AutoQuery, app *renderapp.App, region renderregion.Value) error {
-	resolver := deckEventSelectionResolver{ctx: ctx, query: q, app: app, region: region, events: deckEventSelector(app, region)}
+func resolveDeckEventAndWorldBloomSelection(ctx context.Context, q *deck.AutoQuery, chars *characterResolver, region renderregion.Value) error {
+	resolver := deckEventSelectionResolver{ctx: ctx, query: q, chars: chars, region: region, events: chars.eventSelector(region)}
 	return resolver.resolve()
-}
-
-// deckEventSelector reads the region's event master data through its
-// provider; without one, every data lookup fails.
-func deckEventSelector(app *renderapp.App, region renderregion.Value) deck.EventSelector {
-	selector := deck.EventSelector{Region: region}
-	if app == nil {
-		return selector
-	}
-	if source := app.ProviderForRegion(region); source != nil {
-		if events := source.Events(); events != nil {
-			selector.Source = events
-		}
-	}
-	return selector
 }
 
 type deckEventSelectionResolver struct {
 	ctx       context.Context
 	query     *deck.AutoQuery
-	app       *renderapp.App
+	chars     *characterResolver
 	region    renderregion.Value
 	events    deck.EventSelector
 	eventID   int
@@ -167,7 +151,7 @@ func (r *deckEventSelectionResolver) resolve() error {
 	if stop, err := r.resolveFinaleSelection(); stop || err != nil {
 		return err
 	}
-	if r.app == nil {
+	if !r.chars.isConfigured() {
 		return nil
 	}
 	if stop, err := r.resolveTurnSelection(); stop || err != nil {
@@ -217,7 +201,7 @@ func (r *deckEventSelectionResolver) resolveTurnSelection() (bool, error) {
 		return false, nil
 	}
 	turn := *q.WorldBloomEventTurn
-	if err := resolveDeckWorldBloomTurnCharacterSelection(r.ctx, q, r.app, r.region); err != nil {
+	if err := resolveDeckWorldBloomTurnCharacterSelection(r.ctx, q, r.chars, r.region); err != nil {
 		return true, err
 	}
 	eventInfo, err := r.events.EventByTurnSelection(r.ctx, q)
@@ -310,17 +294,17 @@ func (r *deckEventSelectionResolver) resolveWorldBloom() error {
 func (r *deckEventSelectionResolver) tryMusicCharacterSelections() error {
 	q := r.query
 	if hasNoDeckWorldBloomCharacter(q) {
-		if err := tryResolveDeckMusicQueryAsWorldBloomCharacter(r.ctx, q, r.app, r.region, r.chapters); err != nil {
+		if err := tryResolveDeckMusicQueryAsWorldBloomCharacter(r.ctx, q, r.chars, r.region, r.chapters); err != nil {
 			return err
 		}
 	}
 	if hasNoDeckWorldBloomCharacter(q) {
-		if err := tryResolveDeckMusicCompareQueryAsWorldBloomCharacter(r.ctx, q, r.app, r.region, r.chapters); err != nil {
+		if err := tryResolveDeckMusicCompareQueryAsWorldBloomCharacter(r.ctx, q, r.chars, r.region, r.chapters); err != nil {
 			return err
 		}
 	}
 	if hasNoDeckWorldBloomCharacter(q) {
-		return tryResolveDeckMusicQueryPrefixAsWorldBloomCharacter(r.ctx, q, r.app, r.region, r.chapters)
+		return tryResolveDeckMusicQueryPrefixAsWorldBloomCharacter(r.ctx, q, r.chars, r.region, r.chapters)
 	}
 	return nil
 }
@@ -332,7 +316,7 @@ func hasNoDeckWorldBloomCharacter(q *deck.AutoQuery) bool {
 func (r *deckEventSelectionResolver) resolveCharacterID() error {
 	charID := *r.query.WorldBloomCharacterID
 	if !renderevent.HasChapterCharacter(r.chapters, charID) {
-		return usererror.Invalid(i18n.M("sk.wl.no_character_chapter", i18n.Data{"Event": eventLabel(r.region.String(), r.eventID), "Character": characterLabel(r.ctx, r.app, charID)}))
+		return usererror.Invalid(i18n.M("sk.wl.no_character_chapter", i18n.Data{"Event": eventLabel(r.region.String(), r.eventID), "Character": r.chars.characterLabel(r.ctx, charID)}))
 	}
 	ensureDeckWorldBloomEventTurnMetadata(r.ctx, r.events, r.eventInfo, r.chapters, r.query)
 	return nil
@@ -344,7 +328,7 @@ func (r *deckEventSelectionResolver) resolveCharacterQuery() (bool, error) {
 	if query == "" {
 		return false, nil
 	}
-	chapter, err := resolveTrackerWorldBloomChapterSelection(r.ctx, r.app, r.region, r.eventInfo, r.chapters, query)
+	chapter, err := r.chars.resolveTrackerWorldBloomChapterSelection(r.ctx, r.region, r.eventInfo, r.chapters, query)
 	if err != nil {
 		if !isCharacterNotFoundError(err) {
 			return true, err
@@ -415,8 +399,8 @@ func ensureDeckWorldBloomEventTurnMetadata(ctx context.Context, events deck.Even
 	}
 }
 
-func resolveDeckWorldBloomTurnCharacterSelection(ctx context.Context, q *deck.AutoQuery, app *renderapp.App, region renderregion.Value) error {
-	if q == nil || app == nil {
+func resolveDeckWorldBloomTurnCharacterSelection(ctx context.Context, q *deck.AutoQuery, chars *characterResolver, region renderregion.Value) error {
+	if q == nil || !chars.isConfigured() {
 		return nil
 	}
 	if q.WorldBloomCharacterID != nil && *q.WorldBloomCharacterID > 0 {
@@ -428,7 +412,7 @@ func resolveDeckWorldBloomTurnCharacterSelection(ctx context.Context, q *deck.Au
 		return nil
 	}
 
-	charID, err := resolveGameCharacterIDByQuery(ctx, app, region, query, "deck")
+	charID, err := chars.resolveGameCharacterIDByQuery(ctx, region, query, "deck")
 	if err != nil {
 		return err
 	}
@@ -453,11 +437,11 @@ func hasPendingDeckWorldBloomSelection(q *deck.AutoQuery) bool {
 func tryResolveDeckMusicQueryAsWorldBloomCharacter(
 	ctx context.Context,
 	q *deck.AutoQuery,
-	app *renderapp.App,
+	chars *characterResolver,
 	region renderregion.Value,
 	chapters []*masterdata.WorldBloom,
 ) error {
-	if q == nil || app == nil {
+	if q == nil || !chars.isConfigured() {
 		return nil
 	}
 
@@ -466,7 +450,7 @@ func tryResolveDeckMusicQueryAsWorldBloomCharacter(
 		return nil
 	}
 
-	charID, err := resolveGameCharacterIDByQuery(ctx, app, region, query, "deck")
+	charID, err := chars.resolveGameCharacterIDByQuery(ctx, region, query, "deck")
 	if err != nil {
 		if isCharacterNotFoundError(err) {
 			return nil
@@ -488,11 +472,11 @@ func tryResolveDeckMusicQueryAsWorldBloomCharacter(
 func tryResolveDeckMusicQueryPrefixAsWorldBloomCharacter(
 	ctx context.Context,
 	q *deck.AutoQuery,
-	app *renderapp.App,
+	chars *characterResolver,
 	region renderregion.Value,
 	chapters []*masterdata.WorldBloom,
 ) error {
-	if q == nil || app == nil {
+	if q == nil || !chars.isConfigured() {
 		return nil
 	}
 
@@ -503,7 +487,7 @@ func tryResolveDeckMusicQueryPrefixAsWorldBloomCharacter(
 	}
 
 	for split := len(fields) - 1; split >= 1; split-- {
-		charID, musicQuery, matched, err := resolveDeckMusicPrefixCandidate(ctx, app, region, chapters, fields, split)
+		charID, musicQuery, matched, err := resolveDeckMusicPrefixCandidate(ctx, chars, region, chapters, fields, split)
 		if err != nil {
 			return err
 		}
@@ -521,13 +505,13 @@ func tryResolveDeckMusicQueryPrefixAsWorldBloomCharacter(
 	return nil
 }
 
-func resolveDeckMusicPrefixCandidate(ctx context.Context, app *renderapp.App, region renderregion.Value, chapters []*masterdata.WorldBloom, fields []string, split int) (int, string, bool, error) {
+func resolveDeckMusicPrefixCandidate(ctx context.Context, chars *characterResolver, region renderregion.Value, chapters []*masterdata.WorldBloom, fields []string, split int) (int, string, bool, error) {
 	charQuery := strings.TrimSpace(strings.Join(fields[:split], " "))
 	musicQuery := strings.TrimSpace(strings.Join(fields[split:], " "))
 	if charQuery == "" || musicQuery == "" {
 		return 0, "", false, nil
 	}
-	charID, err := resolveGameCharacterIDByQuery(ctx, app, region, charQuery, "deck")
+	charID, err := chars.resolveGameCharacterIDByQuery(ctx, region, charQuery, "deck")
 	if err != nil {
 		if isCharacterNotFoundError(err) {
 			return 0, "", false, nil
@@ -543,7 +527,7 @@ func resolveDeckMusicPrefixCandidate(ctx context.Context, app *renderapp.App, re
 func tryResolveDeckMusicCompareQueryAsWorldBloomCharacter(
 	ctx context.Context,
 	q *deck.AutoQuery,
-	app *renderapp.App,
+	chars *characterResolver,
 	region renderregion.Value,
 	chapters []*masterdata.WorldBloom,
 ) error {
@@ -563,7 +547,7 @@ func tryResolveDeckMusicCompareQueryAsWorldBloomCharacter(
 
 	for split := len(queries); split >= 1; split-- {
 		charQuery := strings.TrimSpace(strings.Join(queries[:split], " "))
-		charID, err := resolveDeckWorldBloomCharacterCandidateID(ctx, app, region, charQuery)
+		charID, err := resolveDeckWorldBloomCharacterCandidateID(ctx, chars, region, charQuery)
 		if err != nil {
 			return err
 		}
@@ -582,15 +566,15 @@ func tryResolveDeckMusicCompareQueryAsWorldBloomCharacter(
 	return nil
 }
 
-func resolveDeckWorldBloomCharacterCandidateID(ctx context.Context, app *renderapp.App, region renderregion.Value, raw string) (int, error) {
+func resolveDeckWorldBloomCharacterCandidateID(ctx context.Context, chars *characterResolver, region renderregion.Value, raw string) (int, error) {
 	if charID, _ := resolveDeckCharacterToken(raw); charID > 0 {
 		return charID, nil
 	}
-	if app == nil || len(app.OrderedProviders()) == 0 {
+	if !chars.isConfigured() || len(chars.regions().Ordered()) == 0 {
 		return 0, nil
 	}
 
-	charID, err := resolveGameCharacterIDByQuery(ctx, app, region, raw, "deck")
+	charID, err := chars.resolveGameCharacterIDByQuery(ctx, region, raw, "deck")
 	if err != nil {
 		if isCharacterNotFoundError(err) {
 			return 0, nil

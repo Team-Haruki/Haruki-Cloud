@@ -7,7 +7,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
-	"time"
+
+	botelection "haruki-cloud/internal/bot/election"
 )
 
 // redisContractFingerprint is the pinned fingerprint of every Redis-facing
@@ -24,37 +25,17 @@ import (
 const redisContractFingerprint = "3d323cdd4032e3b2ad29c573c1a1627a2f92c3a48cc2f84cc6a8fe64d0b969bc"
 
 func TestRedisDedupContractIsFrozenForDualRun(t *testing.T) {
-	parts := map[string]string{
-		"script.request_guard.acquire":    acquireRequestGuardScript.Hash(),
-		"script.request_guard.complete":   completeRequestGuardScript.Hash(),
-		"script.election.join":            joinResponseElectionScript.Hash(),
-		"script.election.publish":         publishResponseElectionScript.Hash(),
-		"script.election.abort":           abortResponseElectionScript.Hash(),
-		"script.election.decide":          decideResponseElectionScript.Hash(),
-		"script.election.leave":           leaveResponseElectionScript.Hash(),
-		"key.dedup":                       dedupKey(BotCommandRequest{}),
-		"key.ratelimit.prefix":            strings.SplitAfter(rateLimitKey(BotCommandRequest{}), ":ratelimit:")[0],
-		"key.election.prefix":             responseElectionRedisKeyPrefix,
-		"key.election.state":              responseElectionStateKey("ID"),
-		"key.election.candidates":         responseElectionCandidatesKey("ID"),
-		"key.election.roster":             rosterKey("qq", "group"),
-		"key.replay.prefix":               "haruki:bot:nonce:",
-		"identity.empty_request":          responseElectionIdentity(BotCommandRequest{}),
-		"ttl.dedup_in_flight":             dedupInFlightTTL.String(),
-		"ttl.rate_limit":                  rateLimitTTL.String(),
-		"ttl.election.result":             responseElectionResultTTL.String(),
-		"ttl.election.completed":          responseElectionCompletedTTL.String(),
-		"ttl.election.state":              responseElectionStateTTL.String(),
-		"ttl.election.event_time_skew":    responseElectionEventTimeSkewMax.String(),
-		"ttl.election.default_window":     defaultResponseElectionWindow.String(),
-		"ttl.replay.default_window":       defaultReplayWindow.String(),
-		"ttl.roster":                      rosterTTL.String(),
-		"roster.miss_threshold":           fmt.Sprint(rosterMissThreshold),
-		"roster.miss_field_prefix":        rosterMissFieldPrefix,
-		"election.winner_claim":           responseElectionWinnerClaim.String(),
-		"election.publish_budget":         responseElectionPublishBudget.String(),
-		"election.post_close_grace_hint":  (3 * time.Second).String(), // ARGV[7] of join = rateLimitTTL
-		"election.completed_keep_is_long": fmt.Sprint(responseElectionCompletedTTL > rateLimitTTL),
+	// The election and request guard own most of the contract; the replay
+	// guard (nonce keys and window) lives in this package.
+	parts := botelection.ContractParts()
+	for name, value := range map[string]string{
+		"key.replay.prefix":         "haruki:bot:nonce:",
+		"ttl.replay.default_window": defaultReplayWindow.String(),
+	} {
+		if _, clash := parts[name]; clash {
+			t.Fatalf("contract part %q is defined twice", name)
+		}
+		parts[name] = value
 	}
 
 	names := make([]string, 0, len(parts))

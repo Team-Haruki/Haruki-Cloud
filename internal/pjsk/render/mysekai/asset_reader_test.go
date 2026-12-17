@@ -93,7 +93,7 @@ func TestHousingBannerSourceFromStore(t *testing.T) {
 	failing := storagetest.NewMemory()
 	failing.FailGet = func(storage.Key) error { return errors.New("backend down") }
 	broken := newHousingCompetitionBannerCache(nil, assets.NewAssetReader(nil, failing), urlhost.Single("https://assets.example"))
-	if _, err := broken.Bytes("asset/jp-assets/ondemand/mysekai/banner.png"); err == nil || !strings.Contains(testutil.ErrorDetail(err), "backend down") {
+	if _, err := broken.BytesContext(t.Context(), "asset/jp-assets/ondemand/mysekai/banner.png"); err == nil || !strings.Contains(testutil.ErrorDetail(err), "backend down") {
 		t.Fatalf("store failure = %v", err)
 	}
 }
@@ -114,7 +114,7 @@ func TestHousingBannerHTTPFallbackRotatesHosts(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("remote")), Header: make(http.Header)}, nil
 		}
 	})}
-	raw, err := cache.Bytes("asset/jp-assets/ondemand/mysekai/banner.png")
+	raw, err := cache.BytesContext(t.Context(), "asset/jp-assets/ondemand/mysekai/banner.png")
 	if err != nil || string(raw) != "remote" {
 		t.Fatalf("fallback banner = %q, %v (requests %v)", raw, err, requested)
 	}
@@ -135,7 +135,7 @@ func TestHousingBannerHTTPFallbackRotatesHosts(t *testing.T) {
 	allDown.httpClient = &http.Client{Transport: housingRoundTripFunc(func(*http.Request) (*http.Response, error) {
 		return nil, errors.New("transport")
 	})}
-	if _, err := allDown.Bytes("asset/jp-assets/ondemand/mysekai/other.png"); err == nil || !strings.Contains(testutil.ErrorDetail(err), "transport") {
+	if _, err := allDown.BytesContext(t.Context(), "asset/jp-assets/ondemand/mysekai/other.png"); err == nil || !strings.Contains(testutil.ErrorDetail(err), "transport") {
 		t.Fatalf("all hosts down = %v", err)
 	}
 

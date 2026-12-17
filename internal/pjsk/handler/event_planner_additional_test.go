@@ -184,10 +184,14 @@ func TestEventPlannerInputCarriesParsedCommand(t *testing.T) {
 }
 
 func TestEventPlannerSourcesBindRegionProviderAndTracker(t *testing.T) {
-	if sources := eventPlannerSources(nil, renderregion.JP); sources.Events != nil || sources.Tracker != nil || sources.ResolveMusic != nil {
+	if sources := NewRuntime(&renderapp.App{}).families.eventPlanner.sources(nil, renderregion.JP); sources.Events != nil || sources.Tracker != nil || sources.ResolveMusic != nil {
 		t.Fatalf("nil request sources = %+v", sources)
 	}
-	bare := eventPlannerSources(&RequestContext{Ctx: context.Background(), App: &renderapp.App{}}, renderregion.JP)
+	if sources := NewRuntime(nil).families.eventPlanner.sources(newTestRequestContext(context.Background(), nil), renderregion.JP); sources.Events != nil || sources.Tracker != nil || sources.ResolveMusic != nil {
+		t.Fatalf("unconfigured sources = %+v", sources)
+	}
+	bareRuntime := NewRuntime(&renderapp.App{})
+	bare := bareRuntime.families.eventPlanner.sources(bareRuntime.NewRequestContext(context.Background(), &CommandRequest{}), renderregion.JP)
 	if bare.Events != nil || bare.Tracker != nil || bare.ResolveMusic == nil {
 		t.Fatalf("sources without provider or tracker = %+v", bare)
 	}
@@ -201,7 +205,8 @@ func TestEventPlannerSourcesBindRegionProviderAndTracker(t *testing.T) {
 		Providers: map[renderregion.Value]renderprovider.MasterDataProvider{renderregion.JP: provider},
 		Tracker:   sekaiapi.NewTrackerClient(&config.TrackerConfig{BaseURL: "http://tracker.invalid"}),
 	}
-	sources := eventPlannerSources(&RequestContext{Ctx: context.Background(), App: app}, renderregion.JP)
+	rt := NewRuntime(app)
+	sources := rt.families.eventPlanner.sources(rt.NewRequestContext(context.Background(), &CommandRequest{}), renderregion.JP)
 	if sources.Events == nil || sources.Tracker == nil {
 		t.Fatalf("configured sources = %+v", sources)
 	}
@@ -217,8 +222,8 @@ func TestEventPlannerExecuteDependencyGuards(t *testing.T) {
 		{Decks: &renderdeck.Controller{}},
 		{Decks: &renderdeck.Controller{}, Music: &rendermusic.Controller{}},
 	} {
-		rc := &RequestContext{Ctx: context.Background(), Cmd: cmd, App: app}
-		if _, err := executeEventPlanner(rc); err == nil {
+		rt := NewRuntime(app)
+		if _, err := rt.families.eventPlanner.executeEventPlanner(rt.NewRequestContext(context.Background(), cmd)); err == nil {
 			t.Fatal("expected dependency guard error")
 		}
 	}
@@ -244,7 +249,7 @@ func TestEventPlannerHandleBindingSelectors(t *testing.T) {
 			if params.Selector != tc.selector || params.TargetPoint != 10_000_000 {
 				t.Fatalf("unexpected params: %+v", params)
 			}
-			rc := NewRequestContext(context.Background(), cmd, nil)
+			rc := NewRuntime(nil).NewRequestContext(context.Background(), cmd)
 			if got := rc.requestScopedSelfQuery().Selector; got != tc.selector {
 				t.Fatalf("runtime selector = %q, want %q", got, tc.selector)
 			}

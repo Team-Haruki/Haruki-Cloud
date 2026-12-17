@@ -29,7 +29,9 @@ func registerUserRoutes(app *fiber.App, dbClient *ent.Client, redisClient *redis
 		WithGlobalBanChecker(opts.BanChecker).
 		WithBuildPolicy(opts.BuildPolicy).
 		WithSecurityReporter(opts.Security).
-		WithReadOnly(opts.ReadOnly)
+		WithReadOnly(opts.ReadOnly).
+		WithSigningKeys(opts.SessionSignToken, opts.CredentialSignToken).
+		WithAuthV3SessionTTL(opts.AuthV3SessionTTL)
 	registerAuthV3Routes(app, NewUserHandler(svc), secure.Config{KeyRing: opts.NoiseKeys, LogPanicStack: opts.LogPanicStack}, opts.IPBan)
 }
 

@@ -9,15 +9,11 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gofiber/fiber/v3"
 	"github.com/redis/go-redis/v9"
-	"haruki-cloud/config"
 	json "haruki-cloud/internal/jsonutil"
 )
 
 func cacheOptionsApp(t *testing.T, opts CacheOptions, fetch func(string) (any, error)) (*fiber.App, *miniredis.Miniredis) {
 	t.Helper()
-	original := config.Cfg
-	config.Cfg.Backend.APICacheTTL = time.Minute
-	t.Cleanup(func() { config.Cfg = original })
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
 	t.Cleanup(func() { _ = client.Close() })
@@ -106,6 +102,36 @@ func TestWithCacheOptionsNotFoundUncachedWithoutTTL(t *testing.T) {
 	}
 	if ttl := server.TTL("opts:/item:query=none"); ttl != 0 {
 		t.Fatalf("unexpected TTL %v", ttl)
+	}
+}
+
+func TestWithCacheOptionsFallsBackToFallbackTTL(t *testing.T) {
+	app, server := cacheOptionsApp(t, CacheOptions{FallbackTTL: time.Minute}, func(string) (any, error) {
+		return map[string]int{"id": 1}, nil
+	})
+	if status, _ := getItem(t, app); status != fiber.StatusOK {
+		t.Fatalf("status = %d", status)
+	}
+	if ttl := server.TTL("opts:/item:query=none"); ttl != time.Minute {
+		t.Fatalf("TTL = %v, want the fallback TTL", ttl)
+	}
+}
+
+// Without any positive TTL a 200 is sent uncached rather than written with
+// no expiry.
+func TestWithCacheOptionsSuccessUncachedWithoutAnyTTL(t *testing.T) {
+	fetches := 0
+	app, server := cacheOptionsApp(t, CacheOptions{}, func(string) (any, error) {
+		fetches++
+		return map[string]int{"id": 1}, nil
+	})
+	for range 2 {
+		if status, body := getItem(t, app); status != fiber.StatusOK || body != `{"data":{"id":1},"message":"ok","status":200}` {
+			t.Fatalf("response = %d %s", status, body)
+		}
+	}
+	if fetches != 2 || len(server.Keys()) != 0 {
+		t.Fatalf("fetches = %d keys = %v; a 200 without a TTL must not be cached", fetches, server.Keys())
 	}
 }
 

@@ -69,7 +69,7 @@ func RunEvents(ctx context.Context) {
 	cancel()
 
 	app := createEventsApp(mainLogger)
-	service.Register(app, api.VerifyAPIAuthorization())
+	service.Register(app, newInternalAuth().Middleware())
 	go service.Run(ctx)
 	startEventsServer(ctx, mainLogger, app, service, eventsListenAddr(harukiConfig.Cfg.Events.WithDefaults()))
 }
@@ -141,7 +141,7 @@ func startEventsServer(ctx context.Context, mainLogger *harukiLogger.Logger, app
 // events.embedded is set. It must run before any /internal group is
 // registered: the group's shared-token middleware would otherwise reject
 // the ingest token.
-func initEmbeddedEvents(ctx context.Context, mainLogger *harukiLogger.Logger, app *fiber.App, pjskClient *pjskDB.Client) *realtime.Service {
+func initEmbeddedEvents(ctx context.Context, mainLogger *harukiLogger.Logger, app *fiber.App, pjskClient *pjskDB.Client, internalAuth api.InternalAuth) *realtime.Service {
 	if !harukiConfig.Cfg.Events.Embedded {
 		return nil
 	}
@@ -150,7 +150,7 @@ func initEmbeddedEvents(ctx context.Context, mainLogger *harukiLogger.Logger, ap
 		return nil
 	}
 	service := newEventsService(pjskClient, mainLogger)
-	service.Register(app, api.VerifyAPIAuthorization())
+	service.Register(app, internalAuth.Middleware())
 	go service.Run(ensureContext(ctx))
 	mainLogger.Info("realtime routes mounted on the main app", "event", "realtime_embedded")
 	return service
@@ -159,11 +159,11 @@ func initEmbeddedEvents(ctx context.Context, mainLogger *harukiLogger.Logger, ap
 // eventStreamCloser is how the API role closes the streams of a replaced
 // or cancelled subscription: in process when embedded, else over HTTP to
 // the events role, else not at all.
-func eventStreamCloser(embedded *realtime.Service) realtime.Closer {
+func eventStreamCloser(embedded *realtime.Service, internalAuth api.InternalAuth) realtime.Closer {
 	if embedded != nil {
 		return embedded
 	}
-	closer := realtime.NewHTTPCloser(harukiConfig.Cfg.Events.InternalBaseURL, api.InternalAPIAuthorization(), internalCallerUserAgent())
+	closer := realtime.NewHTTPCloser(harukiConfig.Cfg.Events.InternalBaseURL, internalAuth.Authorization(), internalCallerUserAgent())
 	if closer == nil {
 		// Return a nil interface, not a typed-nil *HTTPCloser: callers test
 		// EventStreams != nil.

@@ -49,6 +49,7 @@ func New(name string, persist func(context.Context) (uint64, error), opts Option
 	if opts.CoalesceWindow <= 0 {
 		opts.CoalesceWindow = 50 * time.Millisecond
 	}
+	// Lifecycle root: the writer goroutine lives until Close cancels it.
 	ctx, cancel := context.WithCancel(storage.WithBackgroundIO(context.Background()))
 	w := &Writer{ctx: ctx, cancel: cancel, persist: persist, options: opts, name: name, changed: make(chan struct{}), wake: make(chan struct{}, 1), done: make(chan struct{})}
 	go w.run()

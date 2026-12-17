@@ -43,7 +43,8 @@ func TestExecuteCheckDataSuccessfulSuiteAndMySekai(t *testing.T) {
 			Module: parser.ModuleCheckData, Mode: mode, Region: "jp", Params: params,
 			RequesterPlatform: "qq", RequesterUserID: "check-data-user",
 		}
-		message, err := executeCheckData(NewRequestContext(ctx, cmd, app))
+		rt := NewRuntime(app)
+		message, err := rt.families.profile.executeCheckData(rt.NewRequestContext(ctx, cmd))
 		if err != nil {
 			t.Fatalf("executeCheckData(%s): %v", mode, err)
 		}
@@ -56,17 +57,19 @@ func TestExecuteCheckDataSuccessfulSuiteAndMySekai(t *testing.T) {
 		}
 	}
 
+	rt := NewRuntime(app)
+	profile := rt.families.profile
 	body = "not-a-timestamp"
 	cmd := &CommandRequest{Mode: "suite", Region: "jp", Params: executionCoverageParams(t, userQueryParams{
 		Mode: "self", Platform: "qq", PlatformUserID: "check-data-user",
 	})}
-	if _, err := executeCheckData(NewRequestContext(ctx, cmd, app)); testutil.MessageID(err) != "profile.data_status.invalid_time" {
+	if _, err := profile.executeCheckData(rt.NewRequestContext(ctx, cmd)); testutil.MessageID(err) != "profile.data_status.invalid_time" {
 		t.Fatalf("invalid upload timestamp error = %v", err)
 	}
 
 	status = http.StatusInternalServerError
 	body = "failure"
-	if _, err := executeCheckData(NewRequestContext(ctx, cmd, app)); err == nil {
+	if _, err := profile.executeCheckData(rt.NewRequestContext(ctx, cmd)); err == nil {
 		t.Fatal("toolbox failure unexpectedly succeeded")
 	}
 }

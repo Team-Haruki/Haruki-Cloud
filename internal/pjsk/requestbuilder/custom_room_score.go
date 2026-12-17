@@ -12,7 +12,7 @@ import (
 	"haruki-cloud/internal/i18n"
 	json "haruki-cloud/internal/jsonutil"
 	"haruki-cloud/internal/pjsk/drawing"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
+	rendermusic "haruki-cloud/internal/pjsk/render/music"
 	"haruki-cloud/utils/usererror"
 )
 
@@ -25,8 +25,10 @@ type customRoomScoreSelection struct {
 	TargetPoint int `json:"target_point"`
 }
 
-func BuildCustomRoomScoreRequest(r *CommandInput, app *renderapp.App) (*drawing.CustomRoomScoreRequest, error) {
-	if app == nil || app.Music == nil {
+// BuildCustomRoomScoreRequest builds the custom room score request from the
+// music controller.
+func BuildCustomRoomScoreRequest(r *CommandInput, music *rendermusic.Controller) (*drawing.CustomRoomScoreRequest, error) {
+	if music == nil {
 		return nil, usererror.Misconfigured(errors.New("score music service unavailable: music controller is not configured"))
 	}
 
@@ -46,7 +48,7 @@ func BuildCustomRoomScoreRequest(r *CommandInput, app *renderapp.App) (*drawing.
 		return nil, err
 	}
 	sortCustomRoomCandidatePairs(candidatePairs)
-	musicListMap, err := app.Music.ResolveCustomRoomMusicList(r.Region, customRoomEventRates(candidatePairs), customRoomMusicNumPerRate)
+	musicListMap, err := music.ResolveCustomRoomMusicList(r.Region, customRoomEventRates(candidatePairs), customRoomMusicNumPerRate)
 	if err != nil {
 		return nil, err
 	}

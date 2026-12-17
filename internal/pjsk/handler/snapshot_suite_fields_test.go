@@ -108,7 +108,7 @@ func TestMysekaiSuiteScopesReachSnapshotProvider(t *testing.T) {
 			app.Config.UserSnapshot.AllowFallback = true
 			provider := &suiteScopeProvider{runtimeSnapshotProviderStub: &runtimeSnapshotProviderStub{snapshot: &runtimeSnapshotStub{}}}
 			app.Snapshots = provider
-			_, err := resolveMySekaiRenderContextWithOptions(ctx, app, userQueryParams{Mode: "self", Platform: "qq", PlatformUserID: "42"}, "jp", false, mysekaiRenderContextOptionsForMode(tc.mode))
+			_, err := appMysekaiResolver(app).resolveRenderContextWithOptions(ctx, userQueryParams{Mode: "self", Platform: "qq", PlatformUserID: "42"}, "jp", false, mysekaiRenderContextOptionsForMode(tc.mode))
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -76,9 +76,9 @@ Haruki-Cloud/
 │   └── extractor/main.go         #   Schema 提取工具
 │
 ├── api/                          # ── API 层（路由 + Handler） ──
-│   ├── helper.go                 #   通用响应构建、VerifyAPIAuthorization 中间件
+│   ├── helper.go                 #   通用响应构建、InternalAuth（内部 API 鉴权）、WithCacheOptions
 │   ├── struct.go                 #   通用结构体、错误常量
-│   ├── bot_session_middleware.go  #   VerifyBotSession 中间件（JWT+Redis）
+│   ├── bot_session_middleware.go  #   BotSessionVerifier（JWT+Redis 会话校验）
 │   ├── groupguard/               #   群组管理端点
 │   ├── public/                   #   公开端点（无鉴权）
 │   │   ├── pjsk/                 #     PJSK 别名查询 → /api/v2/public/pjsk/alias/*
@@ -88,7 +88,8 @@ Haruki-Cloud/
 │       └── pjsk/                 #     Bot 指令端点（由 handler registry 动态注册）→ /api/v2/bot/:botId/pjsk/*
 │
 ├── internal/                     # ── 内部业务逻辑（不对外暴露） ──
-│   ├── archtest/                 #   分层守护测试（go list 导入图，见 §2.1）
+│   ├── archtest/                 #   分层守护测试（go list 导入图、import 别名、handler 装配、选举位置、config.Cfg 读取位置、context 根，见 §2.1）
+│   ├── bot/election/             #   Bot 多实例响应选举与请求守卫（Redis 脚本、key、roster、共享结果编码；双跑期间冻结的契约见 ContractParts）
 │   ├── cluster/                  #   只读写保护（EnsureWritable）；node.read_only 只在 internal/server 读取后注入
 │   ├── commandregistry/          #   统一命令注册表（Registry 值：trie + bot route；PJSK 命令表见 pjsk/handler.Commands()）
 │   ├── core/crypto/              #   Noise NK 协议加密工具（含多 key 密钥环）
@@ -167,7 +168,9 @@ Haruki-Cloud/
 |------|-----------|
 | `internal/**` 不依赖传输层 | `api/**` |
 | `internal/pjsk/render/**` 不依赖上层 | `internal/pjsk/handler/**`、`api/**`、`internal/server/**` |
-| `internal/pjsk/handler/**`、`internal/pjsk/requestbuilder/**` 经 App 上的服务与 `render/provider` 读数据，不直接用生成的数据库客户端 | `database/**` |
+| `internal/pjsk/handler/**`、`internal/pjsk/requestbuilder/**` 经注入的服务与 `render/provider` 读数据，不直接用生成的数据库客户端 | `database/**` |
+| `internal/pjsk/requestbuilder/**` 只接收显式依赖（`provider.RegionSet`、具体的控制器与服务），不依赖 render 组合根 | `internal/pjsk/render/app` |
+| `api/**` 只接收注入的依赖（`BotRouteDeps` 等），不依赖 render 组合根 | `internal/pjsk/render/app` |
 | 生成的 `database/**` 不依赖 PJSK 领域 | `internal/pjsk/**` |
 | `internal/core/**` 是通用基础层 | `internal/pjsk/**`、`api/**` |
 
@@ -175,14 +178,23 @@ Haruki-Cloud/
 
 - `internal/server` → `api/**`（prod 与 test）：进程启动包负责挂载 api 路由组并注入依赖，是唯一位于 api 之上的 internal 包。
 - `internal/pjsk/handler`、`internal/pjsk/requestbuilder` → `database/sekai/**`（仅 test）：测试用 `enttest` 建内存主数据库，作为 DB provider 的数据源。
-- `internal/pjsk/handler`、`internal/pjsk/requestbuilder` → `database/pjsk/enttest`（仅 test）：测试建内存 pjsk 库，供 `App.PJSK`、绑定服务与别名服务使用。
+- `internal/pjsk/handler`、`internal/pjsk/requestbuilder` → `database/pjsk/enttest`（仅 test）：测试建内存 pjsk 库，供绑定服务、用户设置与别名服务使用。
 - `internal/pjsk/handler` → `database/users/enttest`（仅 test）：测试建内存 users 库，供身份解析与封禁服务使用。
+- `api/bot/pjsk` → `internal/pjsk/render/app`（仅 test）：路由测试构造 `App` 字面量，并按 `internal/server` 的方式转成 `BotRouteDeps`。
 
-这两个包的非测试代码不 import 任何 `database/*` 包。
+`internal/pjsk/handler` 与 `internal/pjsk/requestbuilder` 的非测试代码不 import 任何 `database/*` 包。
 
 不再被任何导入使用的例外也会让测试失败，需要同步删除。`ent/` schema 与 `database/` 不得 import 应用包的更严格约束由 `ent/persistence_layering_test.go` 检查。
 
 同包的 `TestPinnedImportAliases` 用 `go/parser` 解析模块内全部手写 `.go` 文件（跳过生成文件）的 import，`internal/pjsk/sekai` 只要不是以 `sekaiapi` 别名导入（含不写别名）即失败。
+
+同包的 `config_test.go` 把进程级配置限制在启动边缘：文件对 `haruki-cloud/config` 的导入名上的 `<name>.Cfg` 选择器只能出现在 `internal/server/**`、`config/**`、`cmd/**` 下（生产与测试文件一致，无例外名单）。其余代码通过构造参数、选项结构体或路由配置接收配置值：内部 API 鉴权是 `internal/server` 构建一次的 `api.InternalAuth`；Bot 会话 / 凭据签名密钥与 AuthV3 会话 TTL 经 `BotAuthOptions` / `BotRouteOptions` 传入（会话校验走 `api.BotSessionVerifier`）；`backend.api_cache_ttl` 作为公开路由缓存配置的 `FallbackTTL` 传入。
+
+同包的 `election_test.go` 把 Bot 响应选举留在 `internal/bot/election`：`api/**` 下（生产与测试文件）不得引用 go-redis 的 `NewScript`，也不得在包级变量里持有 `*redis.Script`；`api/bot/pjsk` 不得声明名字含 `election` 或 `requestguard`（不区分大小写）的结构体类型（接口可以）。
+
+同包的 `context_roots_test.go` 守护 context 根：范围是 `api/**` 与 `internal/**` 下的非测试手写文件（不含负责进程启动与关闭的 `internal/server/**` 和 `internal/archtest/**`）。`context.TODO` 一律失败；`context.Background`（调用或作为函数值）只在以下情况放行：结构性的 nil 归一化（在条件含 `<expr> == nil` 比较的 `if` 体内写 `x = context.Background()` 或 `return context.Background()`，或者唯一返回值为 `context.Context` 的函数最后一条顶层语句 `return context.Background()`）；位于允许名单里的测试辅助包（`internal/storage/storagetest`、`internal/testutil`）；或者 (文件, 函数) 在 `contextRootAllowlist` 中，带原因与精确次数。名单条目分为：生命周期根（进程级组件或其 `Close`）、共享工作（服务多个请求的 singleflight / 批量工作：素材探测、3D 预览抓取与注册表、组卡引擎就绪、SK 预测刷新、DB 批量索引）、选举与请求守卫清理、无 ctx 参数的接口适配（`PjskDeckRecommender.Recommend`、`provider.MySekai.LoadList` / `LoadMapByID`、`accountdata.FastVerificationProvider`）以及 realtime 旧版转发。次数不符、条目失效或扫描为空都会失败，匹配规则由内联源码样例固定。请求路径一律传递调用方的 ctx；属于单个请求但需脱离取消的工作用 `context.WithoutCancel(ctx)` 加自身超时。
+
+同包的 `wiring_test.go` 守护 handler 装配：`internal/pjsk/handler` 与 `internal/pjsk/requestbuilder` 的非测试手写文件中，只有允许名单里的 `handler/wire.go` 可以 import `internal/pjsk/render/app`（名单条目不再 import 或一个文件都没扫到也会失败）；在 `wire.go` 内，`renderapp` 限定的标识符只能出现在 `NewRuntime` 的参数列表与函数体的局部表达式里，不能出现在结构体字段、函数返回值、函数字面量签名、包级声明或其他函数中。
 
 ---
 
@@ -309,7 +321,7 @@ diagnostics:               # 可选的运维诊断监听（独立于公网 Fiber
 
 项目中存在 **三套鉴权机制**，适用于不同场景：
 
-### 4.1 VerifyAPIAuthorization — 内部服务间调用
+### 4.1 InternalAuth — 内部服务间调用
 
 ```
 适用路径：/internal/bot/*（以及未来其他内部服务路由）
@@ -320,12 +332,13 @@ diagnostics:               # 可选的运维诊断监听（独立于公网 Fiber
 默认行为：
   - 当 Authorization 与 User-Agent 两种约束都未配置时，默认拒绝访问
   - 只有显式设置 `backend.allow_insecure_internal_api=true` 时，才允许“无内部鉴权”放行
-实现：api/helper.go
+实现：api/helper.go（`api.NewInternalAuth` 在启动时由 internal/server 按配置构建一次，
+      `Middleware()` 挂到各内部路由组，`Authorization()` 供 Cloud 角色间调用）
 ```
 
 ### 4.2 Bot 会话鉴权 — Bot 客户端直调
 
-会话校验规则只有一套（`api.VerifyBotSessionToken`）：JWT 签名有效且未过期、
+会话校验规则只有一套（`api.BotSessionVerifier.VerifyToken`，签名密钥由 `BotRouteOptions.SessionSignToken` 注入）：JWT 签名有效且未过期、
 JWT `bot_id` claim == URL `:botId`、Redis (`hdb:bot:session:<botId>`) 中 token 一致。
 token 的携带方式按路由分两种：
 
@@ -339,7 +352,7 @@ GET  /api/v2/bot/:botId/command/manifests （无请求体，不在 Noise 之内�
   请求头：
     - X-Haruki-Bot-Id            → Bot 数字 ID，必须 == URL :botId
     - X-Haruki-Bot-Session-Token → JWT 会话令牌
-  实现：api/bot_session_middleware.go（VerifyBotSession）
+  实现：api/bot_session_middleware.go（BotSessionVerifier.Middleware）
 ```
 
 Noise 通道内的回复由 `internal/middleware/secure` 加密；加密失败时（例如回复超过单条
@@ -362,7 +375,9 @@ query 参数、路径大小写、末尾斜杠和数字前导零都不会产生�
 `api.BuildCacheKey` 按同一路由模板重建键（PJSK 别名见
 `api/public/pjsk/alias_cache.go`）。否定结果（`CacheableStatusError` 404、
 `EmptyResult` 空列表）只按 `NotFoundTTL` 缓存，且不超过
-`config.MaxAPINegativeCacheTTL`（10m）；未设置则不缓存。CHUNITHM
+`config.MaxAPINegativeCacheTTL`（10m）；未设置则不缓存。200 响应按路由的 `TTL`
+缓存，未设置时用注入的 `FallbackTTL`（`backend.api_cache_ttl`）；两者都不为正时
+不写缓存（绝不写入无过期的键）。CHUNITHM
 `difficulty-info` 请求的版本不存在时返回最新版本，该结果按曲目 ID 缓存，
 不按请求的版本字符串缓存。
 
@@ -470,13 +485,13 @@ domain ∈ { "haruki-cloud/keyset/v1", "haruki-cloud/manifest/v1", "haruki-cloud
    - 重放保护：订阅/取消与普通指令一致（`replayGuard.allow`，受
      `allow_requests_without_nonce` 控制）；render / ack 由 Client 推送时发出，目前不带
      `timestamp`/`nonce`，只在带了时校验（`allowIfPresent`）。被拒的请求与去重一样返回空 OK
-   - 用户封禁：订阅/取消按 MySekai 功能检查（`handler.RequesterBanReply`，与
+   - 用户封禁：订阅/取消按 MySekai 功能检查（`Runtime.RequesterBanReply`，与
      `execute_prelude.go` 共用），帮助不受限；render 对被封禁用户返回空消息（不推送、不确认，
      事件重投后作废）；ack 不检查
    - 国服烤森策略：订阅时按解析出的账号区服套用 `pjsk.allow_cn_mysekai`
      （由 internal/server 读取后注入 `renderapp.Config.AllowCNMySekai`，
-     `handler.MySekaiRegionAllowedFor` / `MySekaiRegionPolicy` 只读 App 配置），未放行的国服账号不建订阅，回复与其他烤森指令共用
-     三次提醒（`handler.RejectCNMySekaiReply`）；render 遇到未放行的国服事件返回空消息；
+     `Runtime.MySekaiRegionAllowed` / `MySekaiRegionPolicy` 只读 App 配置），未放行的国服账号不建订阅，回复与其他烤森指令共用
+     三次提醒（`Runtime.RejectCNMySekaiReply`）；render 遇到未放行的国服事件返回空消息；
      取消与 ack 不受限，旧的国服订阅仍可取消
 
 代表性端点包括：
@@ -525,7 +540,7 @@ domain ∈ { "haruki-cloud/keyset/v1", "haruki-cloud/manifest/v1", "haruki-cloud
 | GET | `/api/v2/public/chunithm/music/:music_id/chart-data` | 谱面数据 |
 | POST | `/api/v2/public/chunithm/music/query-batch` | 批量查询 |
 
-### 5.6 内部端点（VerifyAPIAuthorization 鉴权）
+### 5.6 内部端点（InternalAuth 鉴权）
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
@@ -576,9 +591,14 @@ Bot 客户端
          Noise NK + MsgPack(BotCommandRequest)
          （session_token / timestamp / nonce 均在密文内）
        │
-       ▼ VerifyBotSession middleware
+       ▼ verifyBotSessionFromPayload（api.BotSessionVerifier）
        │
        ▼ parseBotRequest()  ←── MsgPack / JSON 解码 → 校验 server（非空时须为五区服之一，否则 400）→ 恢复消息段
+       │
+       ▼ replay 校验（replay.go：timestamp/nonce 窗口）
+       │
+       ▼ election.Coordinate(...)  [internal/bot/election；BotCommandRequest 映射为 election.Request]
+       │  多 bot 同群时只有当选的执行者执行，其余请求按选举结果复用共享结果或返回空回复；以下步骤在执行者内运行
        │
        ▼ BuildContext()   ←── 从消息段提取纯文本参数 + at 列表
        │
@@ -588,12 +608,19 @@ Bot 客户端
        │
        ▼ handler.Handle(...)
        │  → CommandRequest{Module:Card, Mode:"card-detail", Query:"1001"}
+       │  → CommandRequest.ApplyExplicitRegion(region)  （显式区服改写，含 ProfileMode 参数）
        │
-       ▼ handler.ExecuteCommandRequest(ctx, resolved, renderApp)  [command_executor.go]
+       ▼ rt.Execute(ctx, resolved)  [command_executor.go；rt = BotRouteDeps.Commands，由 internal/server 以 handler.NewRuntime(renderApp) 构建一次]
+       │  → rt.prepare：请求者时区 → 封禁检查 → 默认区服 → 快照请求缓存 → 强制渲染 → RequestContext
+       │  → 注册表条目经 bindFamily 选出命令族，调用 (*xFamily).executeY(rc)
        │  → 返回 onebot11.Message
+       │
+       ▼ CommandRequest.ResponseDependsOnExecutor() 决定结果能否在 bot 之间共享，再编码为 election.Result
        │
        └─ 200 OK, JSON 包装的 OneBot11 message segments
 ```
+
+`api/bot/pjsk` 只做会话校验、解码、命令匹配与 replay 校验，然后转发：响应选举、请求守卫与共享结果编码在 `internal/bot/election`，命令级规则（显式区服改写 `ApplyExplicitRegion`、回复是否依赖执行者 `ResponseDependsOnExecutor`）是 handler 中 `CommandRequest` 的方法。生日订阅路由使用 `BotRouteDeps.Birthday` 中由 `internal/server` 每进程构建一次的订阅服务（Toolbox 版与纯 DB 版）与 HMES 公开地址。
 
 ### 6.2 当前 PJSK 执行流程说明
 
@@ -601,7 +628,7 @@ Bot 客户端
 
 现状是：
 
-1. Bot 端点直接进入 `handler -> Execute -> render/snapshot`
+1. Bot 端点直接进入 `handler.Runtime.Execute -> 命令族执行器 -> render/snapshot`
 2. 渲染控制器仍然存在，但仅作为代码内部执行层
 3. 图片命令最终通过 Drawing API + ImageCache 返回 OneBot11 `image` segment
 
@@ -804,21 +831,26 @@ internal/onebot11/                # OneBot11 协议工具（已从 pjsk 上移�
 internal/pjsk/handler/            # PJSK 功能命令（已扁平化，无子包）
 ├── handler.go                    # CommandHandler 接口（在 commandregistry 的基础上加 Handle）
 ├── sekai_registry.go             # NewCommandRegistry / Commands()、区服前缀与开关参数解析
-├── command_executor.go           # 执行器绑定
+├── command_executor.go           # 执行器绑定（bindRequestExecutor）与 Runtime.Execute（帮助 → prepare → 执行器）
 ├── command_request.go            # 类型化命令输入
-├── execute_prelude.go            # 统一执行前置（封禁检查、区服默认值、时区、上下文构建）
-├── execution_helpers.go          # 执行辅助函数（缓存落盘、segment 封装）
+├── command_request_region.go     # CommandRequest.ApplyExplicitRegion（显式区服改写）与 ResponseDependsOnExecutor（回复是否依赖执行者）
+├── execute_prelude.go            # Runtime.prepare：统一执行前置（时区、封禁检查、区服默认值、快照请求缓存、强制渲染、构建 RequestContext）
+├── execution_helpers.go          # 执行辅助函数（mergeParams）
+├── wire.go                       # NewRuntime：由 *renderapp.App 装配 Runtime 的共享请求服务与命令族；handler 与 requestbuilder 中唯一 import render/app 的非测试文件
+├── command_runtime.go            # Runtime / requestServices / commandFamilies 与 bindFamily
+├── services_*.go                 # 共享请求服务（images 出图、help 帮助、mysekai_gate 国服烤森策略、targets 绑定/目标/默认区服、preferences 时区/谱面样式/SK 样式/难度、sekai_profiles SekaiAPI 个人信息抓取、snapshots 请求快照链与头像框、public_profiles 公开个人信息名片、characters 角色/World Link/角色名解析）
+├── *_family.go                   # 命令族（alias、card、costume、education、gacha、inventory、misc、moderation、music（含 chart.go 谱面预览）、mysekai（mysekai_family.go 与 mysekai.go、mysekai_convert.go、mysekai_housing.go、profile_info_panel.go 的执行器：烤森各指令、合成表、家园评比、个人信息面板与 Suite 信息面板，两者互相分发；mysekai_data.go 为该族私有的 mysekaiData，解析烤森渲染上下文；`Runtime.RenderMySekaiMap` 供生日监听渲染地图）、profile（profile_family.go 与 profile_settings.go、profile_bg.go、profile_custom_profile_card.go、arrest.go 的执行器：资料卡、绑定、设置、背景、自定义资料卡、逮捕、抓包状态）、score、sk（sk_family.go 与 sk.go 的冲榜执行器）、stamp、vlive；deck、event 与 event_planner 见下）：xFamily + xDeps + newXFamily，执行器为方法
 ├── context.go                    # Event, Context 接口, HandlerContext
-├── runtime.go                    # 运行时装配
+├── runtime.go                    # RequestContext：NewRequestContext（探测预算、按请求绑定素材与曲目控制器）、rc.svc() / rc.Assets() / rc.Music() 与请求侧辅助方法
 ├── messages.go                   # 消息构建辅助
 ├── helpers.go                    # 工具函数
-├── alias.go ... vlive.go         # 各功能命令（解析 + 执行一体化）
+├── deck.go / event.go / event_planner.go # 组卡、活动与活动规划的命令与执行器（deck_family.go、event_family.go、event_planner_family.go；event 族持有 event_planner 族并向其分发）
 ├── deck_*.go                     # 组卡相关（builder, config, extractor, helpers, types 等）
 ├── sk_*.go                       # 冲榜相关（params, parse）
 ├── score_*.go                    # 分数相关（board_params 等）
-├── profile_*.go                  # Profile 相关（settings, bg）
-├── mysekai_*.go                  # MySekai 相关（parse, gate）
-├── resolver_*.go                 # 各类解析器（snapshot, profiles, targets, character 等）
+├── profile_*.go                  # Profile 相关（settings, bg, custom_profile_card；info_panel 属 MySekai 命令族）
+├── mysekai_*.go                  # MySekai 相关（parse、shop、messages、data 等）
+├── resolver_*.go                 # 各类解析器（profiles 的请求侧入口、worldbloom 等）
 └── *_test.go                     # 测试文件
 ```
 
@@ -826,15 +858,22 @@ internal/pjsk/handler/            # PJSK 功能命令（已扁平化，无子包
 
 **区服前缀：** `/<区服>` 前缀（如 `/jpsk`、`/CN查卡`）只由 `region.CutCommandPrefix` 解析，不区分大小写，按 rune 用 `unicode.ToLower` 比较（与命令 trie 一致）。Bot API 的显式区服（`explicitRegionFromCommandText`）、命令 handler 的前缀剥离（`resolveSekaiTrigger`，只认该 handler 支持的区服）和生日监听的解析（`ParseBirthdayMonitorCommand`）都调用它，所以 API 认作显式区服的前缀，handler 一定会剥掉。
 
-**设计说明：** 原有的 `bridge_*.go` 分发层和 `sekai/` 子包已在 2026-04-18 的 handler 重构中合并。每个命令文件（如 `card.go`、`music.go`）现在同时包含解析逻辑和执行逻辑，不再需要中间桥梁层。`execute_prelude.go` 提供统一的执行前置处理（封禁检查、区服默认值、时区设置），各命令执行器直接返回 `onebot11.Message`。
+**装配与命令族：**
 
-**活动主数据路径：** handler 中与活动相关的代码（组卡活动选择 `deck_resolve_event.go`、冲榜 World Link 选择 `resolver_worldbloom.go`/`sk.go`、活动记录 `event_record_builder.go`）不再直接查询 ent，也不 import `database/sekai`；全部经 `App.ProviderForRegion(region)` 的 `MasterDataProvider`（`Events()`、`Education()`）读取，类型统一为 `render/masterdata`。区服没有 provider 时，组卡活动选择的数据查询全部失败，冲榜 World Link 选择与活动记录返回 Misconfigured。逻辑分工：
+- `wire.go` 的 `NewRuntime(app)` 是 handler 中唯一接触 `renderapp.App` 的代码（`internal/archtest` 的 `wiring_test.go` 守护）：它把 App 的依赖一次性复制进不可变的 `*handler.Runtime`，先装共享请求服务，再按依赖顺序装命令族，App 本身不保留。`internal/server` 每进程构建一次 Runtime，经 `BotRouteDeps.Commands` 交给 Bot 路由。nil App 得到可用的未配置 Runtime：帮助照常以文本回复，其余命令返回未配置错误。
+- 每个命令族在 `<family>_family.go` 中声明 `xFamily`、`xDeps` 与 `newXFamily(xDeps) *xFamily`，执行器是方法 `(f *xFamily) executeY(rc *RequestContext) (onebot11.Message, error)`，解析逻辑与执行逻辑放在同一族内。依赖中，被 handler 调用方法的 I/O 服务（封禁、审核、用户设置、图片存储、Toolbox、审核管理、MySekai 载荷、角色别名）用只列出所调用方法的未导出接口；render 控制器、`*assets.AssetHelper` / `*assets.AssetReader`、`*urlhost.Set`、`provider.RegionSet`、配置值、经 `WithContext` 使用的客户端（Drawing、sekaiapi 客户端、`ProfileCache`）以及要交给只接受具体指针的领域入口的服务（profile 族的 `*accountdata.BindingService`、alias 族的 `*pjskalias.Service`）保持具体类型。一个族向另一个族分发时持有其指针（event 族持有 event_planner 族；MySekai 与个人信息面板互相分发，因此是同一族）。
+- 命令表保持静态、不依赖 Runtime（manifest 同步、路由列表、帮助与错误匹配都在没有 Runtime 时调用 `Commands()`）：条目用 `bindFamily(h, func(fs *commandFamilies) *xFamily { return fs.x }, (*xFamily).executeY)` 绑定，执行时再从 Runtime 的 `commandFamilies` 选出命令族；不需要依赖的执行器（如 rating）仍用 `bindRequestExecutor`。
+- 共享请求服务（`services_*.go`）经 `rc.svc()` 访问；`RequestContext` 以字面量构造（测试）时得到未配置的服务。`Runtime.NewRequestContext` 只施加一次素材探测预算，并把素材助手与曲目控制器绑定到请求 ctx，经 `rc.Assets()` / `rc.Music()` 访问。
+- nil 约定：`wire.go` 把 App 指针原样赋给接口字段，nil 指针成为带类型的 nil 接口，沿用具体类型的 nil 接收者行为，从不折叠成无类型 nil；需要判断“是否配置”的分支读 `hasX bool` 依赖（`app != nil && app.X != nil`）。`wire_test.go` 用反射遍历 Runtime，检查接口字段不是无类型 nil（少量有守卫或直接透传的字段除外，名单失效也失败），以及 `has*` 标志对 `NewRuntime(nil)` / `NewRuntime(&renderapp.App{})` 为 false、依赖存在时为 true。
+- 测试：命令族与服务的单元测试用假实现加 `newTestRequestContext(ctx, cmd, opts...)`（`runtime_testhelpers_test.go`）；分发测试用 `NewRuntime(&renderapp.App{...}).Execute`，或 `rt.families.x.executeY(rt.NewRequestContext(...))`。
+
+**活动主数据路径：** handler 中与活动相关的代码（组卡活动选择 `deck_resolve_event.go`、冲榜 World Link 选择 `resolver_worldbloom.go`/`sk.go`、活动记录 `event_record_builder.go`）不再直接查询 ent，也不 import `database/sekai`；全部经区服 provider（`provider.RegionSet.ForRegion(region)`，组卡与冲榜经 `characterResolver.eventSelector`）的 `MasterDataProvider`（`Events()`、`Education()`）读取，类型统一为 `render/masterdata`。区服没有 provider 时，组卡活动选择的数据查询全部失败，冲榜 World Link 选择与活动记录返回 Misconfigured。逻辑分工：
 - `render/deck/event_selection.go`：`EventSelector` 负责组卡活动选择的数据部分，即自动选当前/下一期活动、未发布活动的锁定判断（JP 看活动卡是否已发布，其他区服看 `GetPublishedEventIDs`）、World Link 第 N 期（按角色、按团体、终章）与期数计算，以及 `EventLockedError`、`FutureWorldBloomTurnError`、`FutureWorldBloomFinaleTurnError`。handler 只保留角色/曲名查询解析和 `AutoQuery` 的规范化。
 - `render/event/worldbloom.go`：World Link 章节通用规则（默认章节、最近已开始章节、按章节号/角色查找、终章判断、`wl<N>` 解析）和活动标签 `Label`，组卡和冲榜共用。
 - `render/event/record.go`：`BuildRecordHistories` 根据快照和 `GetRankingRecords`/资源宝箱构建活动记录的普通活动行与 World Link 章节行（排名边界过滤、称号回填档位、排序、区服排名说明）；handler 只负责解析快照、选 provider 和生成名片头部。
 - `render/deck/event_planner.go`：活动规划（`/活动规划`）的计算全部在 `deck.Controller.BuildEventPlannerRequest`：按组卡查询定活动（指定活动、属性/团体/World Link 期数的模拟活动、或当前排名开放的活动）、目标 PT（直接给出，或经 tracker 读 T 名榜线；World Link 活动默认读章节榜，`总榜` 读全活动榜）、当前 PT（直接给出，或经 tracker 按绑定 UID 查询，查不到按 0 计并给出提示）、每日所需 PT、曲目列表（显式曲目、组卡查询的曲目，或默认的虾/龙/野车）、逐曲组卡推荐和火数行，最后组装 `drawing.EventPlannerRequest`，出图经 `RenderEventPlannerImage`。它只经 `EventPlannerSources` 读数据：区服 provider 的 `Events()`、绑定了请求 ctx 的 tracker、以及曲名解析回调（复用组卡的 `resolveDeckMusicSelection`）；时间可由 `Now` 注入。handler 的 `event_planner.go` 只保留触发词、参数解析（目标/当前 PT、火数、曲目、组卡选项）、按参数构造基础 `AutoQuery`、角色查询解析（与组卡共用 `resolveDeckCharacterSelections`）和 provider 选择；`handler/testdata/event_planner_payload.golden.json` 固定了端到端的 Drawing 请求与错误文案。
 
-**角色与生日主数据路径：** handler 与 requestbuilder 的非测试代码不 import 任何 `database/*` 包。按名字查角色（养成区域/羁绊、组卡 World Link 角色、生日）走 `provider.LookupCharacterIDs`：先在 `App.RegionProvider(region)`（只取该区服的 provider，不替换成其他区服）的 `Characters().List` 中匹配，没有命中再在 `App.OrderedProviders()`（JP、CN、TW、EN、KR 顺序）的全部区服中匹配；名字比较忽略大小写和空白，覆盖本名、英文名及其拼接形式（`provider.CharacterNames`）。逮捕的挑战角色名按同一区服顺序取第一个认识该角色的 provider 的全名。生日的生日卡（`Cards().Filter` 按角色和 `rarity_birthday`，按发布时间排序）与角色颜色（`Characters().GetColorCode`，缺省 `#FFFFFF`）读请求区服的 provider；区服没有 provider 时生日卡返回 Misconfigured，完全没有 provider 时角色查询与生日返回 Misconfigured。
+**角色与生日主数据路径：** handler 与 requestbuilder 的非测试代码不 import 任何 `database/*` 包。按名字查角色（养成区域/羁绊、组卡 World Link 角色、生日）走 `provider.LookupCharacterIDs`：由 `services_characters.go` 的 `characterResolver` 完成：先在 `RegionSet.Region(region)`（只取该区服的 provider，不替换成其他区服）的 `Characters().List` 中匹配，没有命中再在 `RegionSet.Ordered()`（JP、CN、TW、EN、KR 顺序）的全部区服中匹配；名字比较忽略大小写和空白，覆盖本名、英文名及其拼接形式（`provider.CharacterNames`）。逮捕的挑战角色名按同一区服顺序取第一个认识该角色的 provider 的全名。生日的生日卡（`Cards().Filter` 按角色和 `rarity_birthday`，按发布时间排序）与角色颜色（`Characters().GetColorCode`，缺省 `#FFFFFF`）读请求区服的 provider；区服没有 provider 时生日卡返回 Misconfigured，完全没有 provider 时角色查询与生日返回 Misconfigured。
 
 **自定义个人信息：** 资源解析在 `render/profile/custom_profile_resources.go`（`Controller.BuildCustomProfileResources`），渲染经 `Controller.RenderCustomProfileCardImage`，handler 只负责目标解析、抓取 profile、审核和错误映射。所有 master 行（`customProfile*`、`omikujis`、剧情收藏、称号背景/文字层）只从该区服注册在 profile controller 上的数据源读取（`ProviderAdapter.CustomProfileMasterRows` → provider 行存储：DB 优先，其次 provider 自己配置的本地 masterdata），没有独立的文件加载器、目录探测或包级缓存，行缓存与失效归 provider（masterdata 重置时一并清理）；返回给 Drawing 的行是克隆。区服没有数据源时报错，不会用其他区服的行。称号请求用同一数据源的 `renderhonor.Builder` 构建。
 
@@ -899,7 +938,7 @@ internal/pjsk/chartstyle/
 |------|------|
 | 本地用户快照 | `render/snapshot/local.go` 读取本地 JSON 文件（user.json, music_metas.json, mysekai.json），应迁移至 DB 驱动 |
 | Deck 引擎 | 简化版实现，原生 CGo 引擎未迁入 |
-| Profile 扩展命令未完成 | `internal/pjsk/handler/profile.go` 等 | 绑定/解绑/默认绑定、`swap bind`（`profile/bind/swap`）、隐藏/展示抓包、按暴露方式拆分的隐藏/展示（游戏 UID、活动排名、个人信息、逮捕，`/隐藏全部`、`/隐私设置`；`profile_settings.go`）、注册时间（`arrest.go`）已接入；服务状态、抓包模式尚无对应命令 |
+| Profile 扩展命令未完成 | `internal/pjsk/handler/profile_family.go` 等 | 绑定/解绑/默认绑定、`swap bind`（`profile/bind/swap`）、隐藏/展示抓包、按暴露方式拆分的隐藏/展示（游戏 UID、活动排名、个人信息、逮捕，`/隐藏全部`、`/隐私设置`；`profile_settings.go`）、注册时间（`arrest.go`）已接入；服务状态、抓包模式尚无对应命令 |
 
 ---
 
@@ -930,9 +969,9 @@ go test ./internal/pjsk/render/...          # 渲染子系统
 
 | 文件 | 职责 |
 |------|------|
-| `helper.go` | 通用响应构建、`VerifyAPIAuthorization` 中间件 |
+| `helper.go` | 通用响应构建、`InternalAuth`（内部 API 鉴权）、`WithCacheOptions` |
 | `struct.go` | 通用结构体、错误常量 |
-| `bot_session_middleware.go` | `VerifyBotSession` 中间件（JWT+Redis），适用于 `/api/v2/bot/:botId/*` |
+| `bot_session_middleware.go` | `BotSessionVerifier`（JWT+Redis 会话校验），适用于 `/api/v2/bot/:botId/*` |
 
 ### api/public/pjsk/（package pjsk）
 
@@ -980,16 +1019,18 @@ go test ./internal/pjsk/render/...          # 渲染子系统
 
 | 文件 | 职责 | 关联路由 |
 |------|------|----------|
-| `handler.go` | `makeBotHandler`、MsgPack/JSON 请求解码、handler registry 派生路由注册、manifest 端点 | `/api/v2/bot/:botId/pjsk/*`, `/api/v2/bot/:botId/command/manifests` |
-| `dedup.go` / `dedup_cleanup.go` | 事件级去重（event_time/event_id） | — |
+| `handler.go` | `makeBotHandler`、MsgPack/JSON 请求解码、handler registry 派生路由注册、manifest 端点；把 `BotCommandRequest` 映射为 `election.Request`（`electionRequest`），按请求选择回显变体（`responseFor`），500 panic 信封经 `election.Options.PanicResult` 注入 | `/api/v2/bot/:botId/pjsk/*`, `/api/v2/bot/:botId/command/manifests` |
+| `session_payload.go` | `verifyBotSessionFromPayload`：从解密后请求体的 `session_token` 校验 Bot 会话（`api.BotSessionVerifier`） | — |
 | `replay.go` | Noise 通道重放保护（timestamp/nonce 窗口 + SET NX） | — |
-| `response_election*.go` | 多 bot 响应选举（窗口、key、roster、生成） | — |
 | `bot_response_envelope.go` | 响应封装 | — |
 | `command_trace.go` | 命令执行追踪接入 | — |
 | `error_reply.go` / `param_guidance.go` | 错误回复（带类型错误、上游分类、按路由的参数引导、按 `enableParamEcho` 决定是否回显用户输入、最终脱敏） | — |
-| `birthday_monitor.go` | MySekai 生日订阅推送 | — |
+| `route_deps.go` | `BotRouteDeps`：路由注入的依赖（handler `Runtime`、只读与 3D 预览开关、bot 主人封禁检查、共享的生日订阅服务与 HMES 公开地址），由 `internal/server/bot_route_deps.go` 每进程构建一次 | — |
+| `birthday_monitor.go` | MySekai 生日订阅推送（使用 `BotRouteDeps.Birthday` 中共享的订阅服务，地图渲染走 `Runtime.RenderMySekaiMap`） | — |
 | `seed.go` | 从 handler registry 同步 command manifest 到 bot DB | — |
 | `struct.go` | `BotCommandRequest`、`ManifestEntry`、`ManifestResponse` | — |
+
+多 bot 响应选举与请求守卫在 `internal/bot/election`（package election）：`election.go`（Redis 选举协调、执行/发布/判定、`GuardElection` 回退）、`roster.go`（群成员 roster）、`key.go`（与传输无关的命令身份与 Redis key）、`guard.go` / `guard_cleanup.go`（事件级去重锁与按用户限速，生日订阅路由也用它）、`types.go`（`Request`、共享结果 `Result` 及其 msgpack 编码）、`contract.go`（`ContractParts`，双跑期间冻结的脚本/key/TTL）。`api/bot/pjsk` 只把 `BotCommandRequest` 映射成 `election.Request`、编码响应信封，并经 `election.Options.PanicResult` 注入 500 panic 信封；`redis_contract_test.go` 合并 replay 部分后校验契约指纹。
 
 ---
 

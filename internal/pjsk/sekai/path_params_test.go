@@ -195,12 +195,12 @@ func TestToolboxRefusesInvalidPathParamsBeforeSending(t *testing.T) {
 	client.http.SetRetryCount(0)
 	ctx := context.Background()
 	for _, bad := range injectionServers {
-		_, err := client.GetSuiteData(bad, 1001, "qq", "1")
+		_, err := client.GetSuiteDataContext(t.Context(), bad, 1001, "qq", "1")
 		assertInvalidPathParam(t, "suite "+bad, err, upstreamerr.ServiceToolbox)
 		_, err = client.GetPrivateDataValueContext(ctx, bad, ToolboxDataTypeMySekai, 1001, "qq", "1", "upload_time")
 		assertInvalidPathParam(t, "value "+bad, err, upstreamerr.ServiceToolbox)
 	}
-	_, err := client.GetSuiteData("jp", 0, "qq", "1")
+	_, err := client.GetSuiteDataContext(t.Context(), "jp", 0, "qq", "1")
 	assertInvalidPathParam(t, "suite user 0", err, upstreamerr.ServiceToolbox)
 
 	for _, bad := range []string{"", "1/../x", "1?x=1", "1#", "e1/ack", "..", "a b", "é"} {

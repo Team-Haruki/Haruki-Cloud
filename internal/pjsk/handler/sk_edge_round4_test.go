@@ -115,7 +115,7 @@ func skRound4Params(t *testing.T, req rendersk.TrackerRankQuery) []byte {
 
 func skRound4Context(t *testing.T, app *renderapp.App, mode string, req rendersk.TrackerRankQuery) *RequestContext {
 	t.Helper()
-	return &RequestContext{
+	return withAppServices(app, &RequestContext{
 		Ctx: context.Background(),
 		Cmd: &CommandRequest{
 			Mode:              mode,
@@ -124,12 +124,11 @@ func skRound4Context(t *testing.T, app *renderapp.App, mode string, req rendersk
 			RequesterUserID:   "7",
 			Params:            skRound4Params(t, req),
 		},
-		App:            app,
 		Region:         renderregion.JP,
 		RegionStr:      "jp",
 		Platform:       "qq",
 		PlatformUserID: "7",
-	}
+	})
 }
 
 func TestSKRound4TrackerSuccessBranches(t *testing.T) {
@@ -181,11 +180,10 @@ func TestSKRound4PlayerTraceFallbackAndWarning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rc := &RequestContext{
+	rc := withAppServices(app, &RequestContext{
 		Ctx: context.Background(),
 		Cmd: &CommandRequest{Mode: "sk-player-trace", Region: "jp", Params: raw},
-		App: app,
-	}
+	})
 	image, err := executeSKPlayerTrace(rc, app.SK)
 	if err != nil {
 		t.Fatal(err)
@@ -204,7 +202,7 @@ func TestSKRound4PlayerTraceFallbackAndWarning(t *testing.T) {
 		TargetPlatform: "qq",
 		TargetUserID:   "7",
 	}
-	message, err := executeSK(skRound4Context(t, app, "sk-query", selfQuery))
+	message, err := appFamilies(app).sk.executeSK(skRound4Context(t, app, "sk-query", selfQuery))
 	if err != nil {
 		t.Fatalf("executeSK warning query: %v", err)
 	}
@@ -266,17 +264,16 @@ func TestSKRound4RenderAndPlayerEdges(t *testing.T) {
 	drawingApp, _ := newExecutionCoverageApp(t)
 	drawingApp.Bindings = service
 	drawingApp.SK.SetTrackerIntegration(&skRound4Tracker{}, nil, nil)
-	rc := &RequestContext{
+	rc := withAppServices(drawingApp, &RequestContext{
 		Ctx: context.Background(),
 		Cmd: &CommandRequest{
 			Mode:              "sk-player-trace",
 			RequesterPlatform: "qq",
 			RequesterUserID:   "7",
 		},
-		App:            drawingApp,
 		Platform:       "qq",
 		PlatformUserID: "7",
-	}
+	})
 	if _, err := executeSKPlayerTrace(rc, drawingApp.SK); err == nil {
 		t.Fatal("requester fallback without an inferable event unexpectedly succeeded")
 	}
@@ -320,7 +317,7 @@ func TestSKRound4WorldBloomSelectionBranches(t *testing.T) {
 	app := &renderapp.App{Sekai: client, Providers: sekaiTestProviders(client)}
 
 	explicit := rendersk.TrackerRankQuery{Region: "jp", EventID: 404, WlCharacterID: drawing.IntPtr(21), WlCharacterQuery: "ignored"}
-	if err := resolveTrackerCharacterSelection(ctx, app, &explicit); err != nil {
+	if err := resolveTrackerCharacterSelection(ctx, appCharacters(app), &explicit); err != nil {
 		t.Fatalf("explicit character selection: %v", err)
 	}
 	if explicit.WlCharacterQuery != "" || explicit.EventStartAt == nil || explicit.EventAggregateAt == nil {
@@ -328,17 +325,17 @@ func TestSKRound4WorldBloomSelectionBranches(t *testing.T) {
 	}
 
 	missing := rendersk.TrackerRankQuery{Region: "jp", EventID: 404, WlCharacterID: drawing.IntPtr(99)}
-	if err := resolveTrackerCharacterSelection(ctx, app, &missing); err == nil {
+	if err := resolveTrackerCharacterSelection(ctx, appCharacters(app), &missing); err == nil {
 		t.Fatal("missing explicit character unexpectedly resolved")
 	}
 
 	badChapter := rendersk.TrackerRankQuery{Region: "jp", EventID: 404, WlCharacterQuery: "wl99"}
-	if err := resolveTrackerCharacterSelection(ctx, app, &badChapter); err == nil {
+	if err := resolveTrackerCharacterSelection(ctx, appCharacters(app), &badChapter); err == nil {
 		t.Fatal("missing chapter unexpectedly resolved")
 	}
 
 	noCharacter := rendersk.TrackerRankQuery{Region: "jp", EventID: 404, WlCharacterQuery: "wl2"}
-	if err := resolveTrackerCharacterSelection(ctx, app, &noCharacter); err == nil {
+	if err := resolveTrackerCharacterSelection(ctx, appCharacters(app), &noCharacter); err == nil {
 		t.Fatal("chapter without character unexpectedly resolved")
 	}
 }
@@ -353,7 +350,7 @@ func TestSKRound4TargetLookupErrorsAndRequesterUID(t *testing.T) {
 		{Region: "tw", TargetPlatform: "qq", TargetUserID: "missing"},
 	}
 	for _, req := range cases {
-		if err := resolveTrackerTargetUser(ctx, app, &req, "qq", "requester"); err == nil {
+		if err := resolveTrackerTargetUser(ctx, appServices(app).targets, &req, "qq", "requester"); err == nil {
 			t.Fatalf("missing target unexpectedly resolved: %+v", req)
 		}
 	}
@@ -361,14 +358,13 @@ func TestSKRound4TargetLookupErrorsAndRequesterUID(t *testing.T) {
 	if _, err := service.Bind(ctx, "qq", "requester", "12345678901234"); err != nil {
 		t.Fatalf("bind requester: %v", err)
 	}
-	rc := &RequestContext{
+	rc := withAppServices(app, &RequestContext{
 		Ctx:            ctx,
 		Cmd:            &CommandRequest{Region: "jp"},
-		App:            app,
 		RegionStr:      "jp",
 		Platform:       "qq",
 		PlatformUserID: "requester",
-	}
+	})
 	if uid := resolveRequesterGameUID(rc); uid != 12345678901234 {
 		t.Fatalf("resolveRequesterGameUID = %d", uid)
 	}
@@ -376,14 +372,13 @@ func TestSKRound4TargetLookupErrorsAndRequesterUID(t *testing.T) {
 	if _, err := service.Bind(ctx, "qq", "invalid", "0"); err != nil {
 		t.Fatalf("bind zero uid: %v", err)
 	}
-	invalidRC := &RequestContext{
+	invalidRC := withAppServices(app, &RequestContext{
 		Ctx:            ctx,
 		Cmd:            &CommandRequest{Region: "jp"},
-		App:            app,
 		RegionStr:      "jp",
 		Platform:       "qq",
 		PlatformUserID: "invalid",
-	}
+	})
 	if uid := resolveRequesterGameUID(invalidRC); uid != 0 {
 		t.Fatalf("invalid requester UID = %d", uid)
 	}
@@ -393,7 +388,7 @@ func TestSKRound4TargetLookupErrorsAndRequesterUID(t *testing.T) {
 		TargetPlatform: "qq",
 		TargetUserID:   "invalid",
 	}
-	if err := resolveTrackerTargetUser(ctx, app, &invalidTarget, "qq", "invalid"); err == nil {
+	if err := resolveTrackerTargetUser(ctx, appServices(app).targets, &invalidTarget, "qq", "invalid"); err == nil {
 		t.Fatal("zero target UID unexpectedly resolved")
 	}
 }

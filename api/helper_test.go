@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"haruki-cloud/config"
 	json "haruki-cloud/internal/jsonutil"
 
 	"github.com/gofiber/fiber/v3"
@@ -18,13 +17,9 @@ type helperTestEnvelope struct {
 	Data    json.RawMessage `json:"data"`
 }
 
-func TestVerifyAPIAuthorizationRejectsWhenUnconfigured(t *testing.T) {
-	prev := config.Cfg
-	config.Cfg = config.Config{}
-	t.Cleanup(func() { config.Cfg = prev })
-
+func TestInternalAuthRejectsWhenUnconfigured(t *testing.T) {
 	app := fiber.New()
-	app.Post("/internal/test", VerifyAPIAuthorization(), func(c fiber.Ctx) error {
+	app.Post("/internal/test", NewInternalAuth(InternalAuthConfig{}).Middleware(), func(c fiber.Ctx) error {
 		return JSONResponse(c, fiber.StatusOK, "ok")
 	})
 
@@ -37,14 +32,9 @@ func TestVerifyAPIAuthorizationRejectsWhenUnconfigured(t *testing.T) {
 	}
 }
 
-func TestVerifyAPIAuthorizationAllowsExplicitInsecureMode(t *testing.T) {
-	prev := config.Cfg
-	config.Cfg = config.Config{}
-	config.Cfg.Backend.AllowInsecureInternalAPI = true
-	t.Cleanup(func() { config.Cfg = prev })
-
+func TestInternalAuthAllowsExplicitInsecureMode(t *testing.T) {
 	app := fiber.New()
-	app.Post("/internal/test", VerifyAPIAuthorization(), func(c fiber.Ctx) error {
+	app.Post("/internal/test", NewInternalAuth(InternalAuthConfig{AllowInsecure: true}).Middleware(), func(c fiber.Ctx) error {
 		return JSONResponse(c, fiber.StatusOK, "ok")
 	})
 
@@ -54,14 +44,16 @@ func TestVerifyAPIAuthorizationAllowsExplicitInsecureMode(t *testing.T) {
 	}
 }
 
-func TestVerifyAPIAuthorizationUsesInternalAPITokenFallback(t *testing.T) {
-	prev := config.Cfg
-	config.Cfg = config.Config{}
-	config.Cfg.HarukiBotDB.InternalAPIToken = "fallback-token"
-	t.Cleanup(func() { config.Cfg = prev })
-
+func TestInternalAuthUsesInternalAPITokenFallback(t *testing.T) {
+	auth := NewInternalAuth(InternalAuthConfig{InternalAPIToken: "fallback-token"})
+	if got := auth.Authorization(); got != "Bearer fallback-token" {
+		t.Fatalf("Authorization() = %q, want the Bearer-prefixed token", got)
+	}
+	if got := NewInternalAuth(InternalAuthConfig{InternalAPIToken: " bearer already-prefixed "}).Authorization(); got != "bearer already-prefixed" {
+		t.Fatalf("Authorization() = %q, want an already prefixed token kept as is", got)
+	}
 	app := fiber.New()
-	app.Post("/internal/test", VerifyAPIAuthorization(), func(c fiber.Ctx) error {
+	app.Post("/internal/test", auth.Middleware(), func(c fiber.Ctx) error {
 		return JSONResponse(c, fiber.StatusOK, "ok")
 	})
 
@@ -80,15 +72,17 @@ func TestVerifyAPIAuthorizationUsesInternalAPITokenFallback(t *testing.T) {
 	}
 }
 
-func TestVerifyAPIAuthorizationStillChecksUserAgent(t *testing.T) {
-	prev := config.Cfg
-	config.Cfg = config.Config{}
-	config.Cfg.Backend.AcceptAuthorization = "Bearer helper-test"
-	config.Cfg.Backend.AcceptUserAgent = "Haruki-Internal"
-	t.Cleanup(func() { config.Cfg = prev })
-
+func TestInternalAuthStillChecksUserAgent(t *testing.T) {
+	auth := NewInternalAuth(InternalAuthConfig{
+		AcceptAuthorization: "Bearer helper-test",
+		InternalAPIToken:    "ignored-token",
+		AcceptUserAgent:     " Haruki-Internal ",
+	})
+	if got := auth.Authorization(); got != "Bearer helper-test" {
+		t.Fatalf("Authorization() = %q, want accept_authorization to win over the token", got)
+	}
 	app := fiber.New()
-	app.Post("/internal/test", VerifyAPIAuthorization(), func(c fiber.Ctx) error {
+	app.Post("/internal/test", auth.Middleware(), func(c fiber.Ctx) error {
 		return JSONResponse(c, fiber.StatusOK, "ok")
 	})
 

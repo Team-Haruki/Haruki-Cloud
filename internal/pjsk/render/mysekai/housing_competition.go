@@ -96,7 +96,7 @@ func (c *Controller) BuildHousingCompetitionLine(ctx context.Context, api Housin
 		return nil, usererror.Misconfigured(errors.New("sekai api client is not configured"))
 	}
 	if ctx == nil {
-		ctx = context.TODO()
+		ctx = context.Background()
 	}
 	finishBuild := commandtrace.MeasureOperation(ctx, "payload.build")
 	defer finishBuild()
@@ -178,7 +178,7 @@ func (c *Controller) RefreshHousingCompetitionStats(ctx context.Context, api Hou
 		return nil
 	}
 	if ctx == nil {
-		ctx = context.TODO()
+		ctx = context.Background()
 	}
 	region := renderregion.WithDefault(renderregion.Normalize(query.Region))
 	controller := c.withRegion(region.String())
@@ -199,7 +199,7 @@ func (c *Controller) StartHousingCompetitionStatsRefresh(ctx context.Context, ap
 		return
 	}
 	if ctx == nil {
-		ctx = context.TODO()
+		ctx = context.Background()
 	}
 	interval := c.housingCompetitionStats.RefreshInterval()
 	if interval <= 0 {

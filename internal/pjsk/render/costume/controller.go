@@ -33,7 +33,6 @@ func NewController(defaultSource DataSource, drawingClient *drawing.HarukiDrawin
 		sources: regionsource.NewRegistry[DataSource](renderregion.JP),
 		drawing: drawingClient,
 		assets:  assetHelper,
-		ctx:     context.Background(),
 	}
 	controller.RegisterSource(defaultSource)
 	return controller
@@ -72,6 +71,16 @@ func (c *Controller) WithContext(ctx context.Context) *Controller {
 	clone.ctx = ctx
 	clone.sources = regionsource.BindContext(c.sources, ctx)
 	return &clone
+}
+
+// contextOrBackground returns the request context WithContext bound. A
+// controller that was never bound is serving work outside a request
+// (startup, warmups, tests), which runs detached.
+func (c *Controller) contextOrBackground() context.Context {
+	if c != nil && c.ctx != nil {
+		return c.ctx
+	}
+	return context.Background()
 }
 
 func (c *Controller) resolveSource(regionText string) (renderregion.Value, DataSource, error) {

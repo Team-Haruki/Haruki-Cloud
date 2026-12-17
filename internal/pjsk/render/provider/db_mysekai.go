@@ -187,6 +187,7 @@ func newDBMySekaiProvider(client *sekaiDB.Client, region renderregion.Value, cfg
 const mysekaiStartupPingTimeout = 5 * time.Second
 
 func pingMySekaiDatabase(db *sql.DB) error {
+	// Lifecycle: startup reachability check during provider construction.
 	ctx, cancel := context.WithTimeout(context.Background(), mysekaiStartupPingTimeout)
 	defer cancel()
 	return db.PingContext(ctx)
@@ -204,6 +205,7 @@ func (p *dbMySekaiProvider) DatabaseConfigured() bool {
 }
 
 func (p *dbMySekaiProvider) LoadList(filename string) []map[string]any {
+	// Interface adapter: provider.MySekai.LoadList has no context.
 	return p.LoadListContext(context.Background(), filename)
 }
 
@@ -231,6 +233,7 @@ func (p *dbMySekaiProvider) LoadListContext(ctx context.Context, filename string
 }
 
 func (p *dbMySekaiProvider) LoadMapByID(filename string) map[int]map[string]any {
+	// Interface adapter: provider.MySekai.LoadMapByID has no context.
 	return p.LoadMapByIDContext(context.Background(), filename)
 }
 

@@ -20,7 +20,7 @@ func BenchmarkSnapshotWarmPayload(b *testing.B) {
 		data := []byte(`{"upload_time":100,"padding":"` + strings.Repeat("x", mib<<20) + `"}`)
 		cache := NewPrivateDataCache()
 		key := suiteKey()
-		if _, _, err := cache.Fetch(key, func(int64) ([]byte, bool, error) { return data, false, nil }); err != nil {
+		if _, _, err := cache.Fetch(b.Context(), key, func(int64) ([]byte, bool, error) { return data, false, nil }); err != nil {
 			b.Fatal(err)
 		}
 		authorizedRead := func(int64) ([]byte, bool, error) { return nil, true, nil }
@@ -29,7 +29,7 @@ func BenchmarkSnapshotWarmPayload(b *testing.B) {
 			for b.Loop() {
 				ctx := withLegacyBenchmarkRequestCache(context.Background())
 				payload, err, _ := legacyBenchmarkCachedPrivateData(ctx, legacyBenchmarkPrivateDataCacheKey{Server: key.Server, DataType: key.DataType, UserID: key.UID}, func() ([]byte, error) {
-					data, _, err := cache.Fetch(key, authorizedRead)
+					data, _, err := cache.Fetch(ctx, key, authorizedRead)
 					return data, err
 				})
 				if err != nil {
@@ -47,7 +47,7 @@ func BenchmarkSnapshotWarmPayload(b *testing.B) {
 			for b.Loop() {
 				ctx := WithRequestCache(context.Background())
 				payload, err, _ := cachedPrivateData(ctx, privateDataCacheKey{Server: key.Server, DataType: key.DataType, UserID: key.UID}, func() (privateDataPayload, error) {
-					data, _, err := cache.fetchPayload(key, authorizedRead)
+					data, _, err := cache.fetchPayloadContext(ctx, key, authorizedRead)
 					return data, err
 				})
 				if err != nil || payload.uploadTime != 100 {

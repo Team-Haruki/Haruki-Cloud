@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"haruki-cloud/api"
+	botelection "haruki-cloud/internal/bot/election"
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/onebot11"
 
@@ -19,7 +20,7 @@ import (
 	"github.com/shamaton/msgpack/v3"
 )
 
-func encodeBotResponseEnvelope(envelope botResponseEnvelope) (encodedBotResponse, error) {
+func encodeBotResponseEnvelope(envelope botResponseEnvelope) (botelection.EncodedResponse, error) {
 	return encodeBotResponseEnvelopeContext(context.Background(), envelope)
 }
 
@@ -113,7 +114,7 @@ func TestEncodeBotResponseEnvelopePreservesNullAndEmptyData(t *testing.T) {
 	})
 }
 
-func assertEncodedDataShape(t *testing.T, encoded encodedBotResponse, wantJSON string, wantNil bool) {
+func assertEncodedDataShape(t *testing.T, encoded botelection.EncodedResponse, wantJSON string, wantNil bool) {
 	t.Helper()
 	var jsonWire botResponseEnvelopeWire[json.RawMessage]
 	if err := json.Unmarshal(encoded.JSONBody, &jsonWire); err != nil {

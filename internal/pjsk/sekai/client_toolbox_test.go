@@ -81,9 +81,9 @@ func TestToolboxPrivateDataValuesAcceptsAndDecodesZstd(t *testing.T) {
 		APIToken: "toolbox-secret",
 	})
 
-	data, err := client.GetPrivateDataValues("jp", ToolboxDataTypeSuite, 123456789, "qq", "10001", "upload_time", "version")
+	data, err := client.GetPrivateDataValuesContext(t.Context(), "jp", ToolboxDataTypeSuite, 123456789, "qq", "10001", "upload_time", "version")
 	if err != nil {
-		t.Fatalf("GetPrivateDataValues() error = %v", err)
+		t.Fatalf("GetPrivateDataValuesContext() error = %v", err)
 	}
 	if got := string(data); got != `{"upload_time":1774339266,"version":"1"}` {
 		t.Fatalf("unexpected decoded body: %s", got)
@@ -103,7 +103,7 @@ func TestToolboxPrivateDataPreservesServiceUnavailableMessage(t *testing.T) {
 		APIToken: "toolbox-secret",
 	})
 
-	_, err := client.GetPrivateData("jp", ToolboxDataTypeSuite, 123456789, "qq", "10001")
+	_, err := client.GetPrivateDataContext(t.Context(), "jp", ToolboxDataTypeSuite, 123456789, "qq", "10001")
 	var toolboxErr *ToolboxAPIError
 	if !errors.As(err, &toolboxErr) {
 		t.Fatalf("expected ToolboxAPIError, got %T (%v)", err, err)

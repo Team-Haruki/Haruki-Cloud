@@ -10,7 +10,6 @@ import (
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/render/assets"
 	renderprovider "haruki-cloud/internal/pjsk/render/provider"
 	"haruki-cloud/utils/usererror"
@@ -18,7 +17,7 @@ import (
 
 // loadBirthdayCards lists the character's birthday cards in release order
 // from the region's card provider.
-func loadBirthdayCards(ctx context.Context, app *renderapp.App, src renderprovider.MasterDataProvider, region renderregion.Value, cid int) ([]drawing.CharaBirthdayCard, string, error) {
+func loadBirthdayCards(ctx context.Context, helper *assets.AssetHelper, src renderprovider.MasterDataProvider, region renderregion.Value, cid int) ([]drawing.CharaBirthdayCard, string, error) {
 	if src == nil || src.Cards() == nil {
 		return nil, "", usererror.Misconfigured(fmt.Errorf("misc birthday service unavailable: card masterdata not configured for region %s", region))
 	}
@@ -34,7 +33,7 @@ func loadBirthdayCards(ctx context.Context, app *renderapp.App, src renderprovid
 	cardImagePath := ""
 	for _, entity := range entities {
 		thumbPath := assets.ResolveRegionAssetPath(
-			app.Assets,
+			helper,
 			region.String(),
 			filepath.Join("thumbnail", "chara", entity.AssetBundleName+"_normal.png"),
 		)
@@ -44,7 +43,7 @@ func loadBirthdayCards(ctx context.Context, app *renderapp.App, src renderprovid
 			ThumbnailPath: thumbPath,
 		})
 
-		cardImagePath = birthdayCardImagePath(app, region, entity.AssetBundleName)
+		cardImagePath = birthdayCardImagePath(helper, region, entity.AssetBundleName)
 		if cardImagePath == "" {
 			cardImagePath = thumbPath
 		}
@@ -53,12 +52,12 @@ func loadBirthdayCards(ctx context.Context, app *renderapp.App, src renderprovid
 	return cards, cardImagePath, nil
 }
 
-func birthdayCardImagePath(app *renderapp.App, region renderregion.Value, assetBundleName string) string {
+func birthdayCardImagePath(helper *assets.AssetHelper, region renderregion.Value, assetBundleName string) string {
 	if strings.TrimSpace(assetBundleName) == "" {
 		return ""
 	}
 	return assets.ResolveRegionAssetPath(
-		app.Assets,
+		helper,
 		region.String(),
 		filepath.Join("character", "member", assetBundleName, "card_normal.png"),
 	)
@@ -73,14 +72,14 @@ func resolveBirthdayColorCode(ctx context.Context, src renderprovider.MasterData
 	return "#FFFFFF"
 }
 
-func buildBirthdayCalendar(app *renderapp.App, infos []birthdayCharacterInfo) []drawing.CharaBirthdayData {
+func buildBirthdayCalendar(helper *assets.AssetHelper, infos []birthdayCharacterInfo) []drawing.CharaBirthdayData {
 	items := make([]drawing.CharaBirthdayData, 0, len(infos))
 	for _, info := range infos {
 		items = append(items, drawing.CharaBirthdayData{
 			Cid:      info.Cid,
 			Month:    info.Month,
 			Day:      info.Day,
-			IconPath: app.Assets.RelativePath(charaIconPath(app.Assets, info.Cid)),
+			IconPath: helper.RelativePath(charaIconPath(helper, info.Cid)),
 		})
 	}
 	return items

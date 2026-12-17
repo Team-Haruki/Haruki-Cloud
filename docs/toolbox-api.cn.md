@@ -164,7 +164,8 @@ MySekai 始终完整读取，合并时仍保留 `updatedResources` 中尚未建�
 
 ```go
 // 获取完整快照（自动 zstd 解压）
-func (c *HarukiToolboxClient) GetPrivateData(
+func (c *HarukiToolboxClient) GetPrivateDataContext(
+    ctx context.Context,
     server string,
     dataType ToolboxDataType,
     userID int64,
@@ -172,7 +173,8 @@ func (c *HarukiToolboxClient) GetPrivateData(
 ) ([]byte, error)
 
 // 获取单个顶级 key 的值
-func (c *HarukiToolboxClient) GetPrivateDataValue(
+func (c *HarukiToolboxClient) GetPrivateDataValueContext(
+    ctx context.Context,
     server string,
     dataType ToolboxDataType,
     userID int64,
@@ -181,7 +183,8 @@ func (c *HarukiToolboxClient) GetPrivateDataValue(
 ) ([]byte, error)
 
 // 获取多个顶级 key（逗号拼接发送，返回 JSON 对象）
-func (c *HarukiToolboxClient) GetPrivateDataValues(
+func (c *HarukiToolboxClient) GetPrivateDataValuesContext(
+    ctx context.Context,
     server string,
     dataType ToolboxDataType,
     userID int64,
@@ -190,7 +193,8 @@ func (c *HarukiToolboxClient) GetPrivateDataValues(
 ) ([]byte, error)
 
 // 语法糖：获取 upload_time 字段（返回整数字节，如 "1774339266"）
-func (c *HarukiToolboxClient) GetUploadTime(
+func (c *HarukiToolboxClient) GetUploadTimeContext(
+    ctx context.Context,
     server string,
     dataType ToolboxDataType,
     userID int64,
@@ -198,14 +202,16 @@ func (c *HarukiToolboxClient) GetUploadTime(
 ) ([]byte, error)
 
 // 语法糖：获取 suite 完整快照
-func (c *HarukiToolboxClient) GetSuiteData(
+func (c *HarukiToolboxClient) GetSuiteDataContext(
+    ctx context.Context,
     server string,
     userID int64,
     platform, platformUserID string,
 ) ([]byte, error)
 
 // 语法糖：获取 mysekai 完整快照
-func (c *HarukiToolboxClient) GetMySekaiData(
+func (c *HarukiToolboxClient) GetMySekaiDataContext(
+    ctx context.Context,
     server string,
     userID int64,
     platform, platformUserID string,
@@ -374,7 +380,7 @@ func (e *ToolboxAPIError) Error() string {
 ### 获取用户套件快照（profile 渲染）
 
 ```go
-data, err := toolbox.GetSuiteData("jp", 1234567890, "qq", "123456789")
+data, err := toolbox.GetSuiteDataContext(ctx, "jp", 1234567890, "qq", "123456789")
 if err != nil {
     switch {
     case errors.Is(err, sekai.ErrGameDataNotFound):
@@ -393,7 +399,7 @@ if err != nil {
 ### 获取套件上传时间（抓包状态查询 /sud）
 
 ```go
-raw, err := toolbox.GetUploadTime("jp", sekai.ToolboxDataTypeSuite, 1234567890, "qq", "123456789")
+raw, err := toolbox.GetUploadTimeContext(ctx, "jp", sekai.ToolboxDataTypeSuite, 1234567890, "qq", "123456789")
 // raw = []byte("1774339266")
 uploadTime, _ := strconv.ParseInt(string(raw), 10, 64)
 ```
@@ -401,7 +407,7 @@ uploadTime, _ := strconv.ParseInt(string(raw), 10, 64)
 ### 获取平台用户关联的所有游戏账号（快速验证）
 
 ```go
-bindings, err := toolbox.GetToolboxUserFastVerificationGameAccountBindings("qq", "123456789")
+bindings, err := toolbox.GetToolboxUserFastVerificationGameAccountBindingsContext(ctx, "qq", "123456789")
 switch {
 case err == nil:
     // bindings 可能为空切片（无关联绑定），也可能有内容
@@ -434,7 +440,7 @@ Toolbox 服务端根据这个信息做授权校验（该调用方是否有权查
 
 ## 9. 底层行为备注
 
-- **zstd 解压**：`GetPrivateData`、`GetPrivateDataValue` 和 `GetPrivateDataValues` 都发送
+- **zstd 解压**：`GetPrivateDataContext`、`GetPrivateDataValueContext` 和 `GetPrivateDataValuesContext` 都发送
   `Accept-Encoding: zstd`，并在响应头含 `Content-Encoding: zstd` 时自动解压。调用方收到的始终是解压后的原始 bytes。每个 Toolbox 客户端最多保留两个空闲解码器，每次请求独占借用；解压输出仍有大小限制并响应取消。异步读取结束后解除响应与请求上下文引用，客户端随 App 关闭时释放空闲资源。超过保留窗口上限的帧使用一次性解码器，继续兼容原窗口限制。
 - **`key` 参数**：单 key 通常很小，服务端可能不会压缩；多 key 返回 JSON 对象时也走同一套自动解压逻辑。
 - **重试策略**：网络错误和 HTTP 5xx 均会触发重试，4xx 不重试。

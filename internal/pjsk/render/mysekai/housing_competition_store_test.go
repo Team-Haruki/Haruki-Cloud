@@ -120,7 +120,7 @@ func TestHousingBannerCacheThroughMemoryStore(t *testing.T) {
 	memory := storagetest.NewMemory()
 	memory.Seed(map[string][]byte{housingCompetitionBannerCacheDirName + "/asset/jp-assets/banner.png": []byte("cached")})
 	cache := newHousingCompetitionBannerCache(memory, nil, nil)
-	if raw, err := cache.Bytes("asset/jp-assets/banner.png"); err != nil || string(raw) != "cached" {
+	if raw, err := cache.BytesContext(t.Context(), "asset/jp-assets/banner.png"); err != nil || string(raw) != "cached" {
 		t.Fatalf("Bytes() = %q, %v", raw, err)
 	}
 	calls := memory.Calls()

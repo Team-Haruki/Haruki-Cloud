@@ -55,7 +55,7 @@ Haruki-Cloud/
 │   └── image-cache-reconcile/ # render-cache index vs. object store check (--repair)
 │
 ├── api/
-│   ├── helper.go           # shared response helpers, VerifyAPIAuthorization
+│   ├── helper.go           # shared response helpers, InternalAuth, WithCacheOptions
 │   ├── struct.go           # shared response/error types
 │   ├── bot_session_middleware.go
 │   ├── public/             # unauthenticated endpoints (/api/v2/public/...)
@@ -68,7 +68,8 @@ Haruki-Cloud/
 │   └── trust/              # GET /api/v3/trust/keyset (serves the offline-signed keyset)
 │
 ├── internal/
-│   ├── archtest/           # layering guard test over the `go list` import graph + pinned import aliases (§3 Layering rules)
+│   ├── archtest/           # layering guard test over the `go list` import graph + pinned import aliases + handler wiring + election placement + config.Cfg readers + context roots (§3 Layering rules)
+│   ├── bot/election/       # bot response election + request guard (Redis scripts, keys, roster); frozen dual-run contract, see ContractParts
 │   ├── cachepersist/       # bounded background writer for rebuildable cache snapshots
 │   ├── cluster/            # read-only write guard (EnsureWritable/ErrReadOnly); node.read_only is read once in internal/server and injected
 │   ├── commandregistry/    # command trie + bot routes as a Registry value (no package-level state)
@@ -175,15 +176,70 @@ Redis client, and runtime config.
   through `renderapp.Config`; `New` wires them into every consumer (music
   alias resolver, Toolbox snapshot providers, card nicknames). Do not assign
   `App` fields or call setters on its controllers after `New` returns, and do
-  not rebind dependencies per request (`NewRequestContext` only rebinds the
-  request context).
-- Handlers receive an `*App` (typically as `rc.App`) and must access shared
-  dependencies via fields on it. **Do not introduce package-level singletons.**
-- Only the bootstrap (`internal/server`) and the `api/` auth/secret helpers
-  (session and credential signing tokens, AuthV3 session TTL, internal API
-  authorization in `api/helper.go`, plus that file's default public cache
-  TTL fallback) read `config.Cfg`. Everything else under `internal/`,
-  `utils/` and `api/` receives its settings: render and handler settings
+  not rebind dependencies per request (`Runtime.NewRequestContext` only
+  rebinds the asset helper and music controller to the request context).
+- Handlers never see the `App`: `handler.NewRuntime(app)`
+  (`internal/pjsk/handler/wire.go`) is the only handler code that touches
+  `renderapp.App`. It copies the App's dependencies once into an immutable
+  `*handler.Runtime` (built once per process by `internal/server`), first
+  into the shared request services, then into the command families in
+  dependency order. **Do not introduce package-level singletons.**
+- Command families are values. Each lives in `<family>_family.go` as
+  `xFamily` + `xDeps` + `newXFamily(xDeps) *xFamily`, and its executors are
+  methods `(f *xFamily) executeY(rc *RequestContext)`. Deps hold unexported
+  consumer-side interfaces (only the methods called) for I/O services
+  (bans, censor, user settings, image store, Toolbox, moderation, MySekai
+  payloads, character aliases) and concrete types for render controllers,
+  `*assets.AssetHelper` / `*assets.AssetReader`, `*urlhost.Set`,
+  `provider.RegionSet`, config values, clients used through
+  `WithContext` (Drawing, sekaiapi clients, `ProfileCache`) and services
+  handed to a domain entry point that takes a concrete pointer. A family
+  that dispatches into another holds a pointer to it (event ->
+  eventPlanner; MySekai and the info panel are one family). The command
+  registry (`Commands()`) stays static and dependency-free: entries bind
+  with `bindFamily(h, func(fs *commandFamilies) *xFamily { return fs.x },
+  (*xFamily).executeY)` and the selector resolves against the Runtime at
+  execution time; dependency-free executors keep `bindRequestExecutor`.
+- Shared request services (images, help, MySekai gate, bans, targets,
+  preferences, Sekai profiles, snapshots, public profiles, characters) are
+  reached through `rc.svc()`. `Runtime.NewRequestContext` applies the probe
+  budget once and rebinds the asset helper and music controller to the
+  request context, exposed as `rc.Assets()` / `rc.Music()`.
+- Nil convention: `wire.go` assigns App pointers to interface fields as
+  they are, so a nil pointer becomes a typed-nil interface that keeps the
+  concrete nil-receiver behaviour; it never collapses one to a nil
+  interface. An explicit "is X configured" branch reads a `hasX bool` dep
+  set as `app != nil && app.X != nil` (an App field that is itself an
+  interface, such as `MySekaiPayloads`, stays untyped nil when unset and is
+  always guarded by its flag). `wire_test.go` walks the Runtime by
+  reflection and fails on an untyped-nil interface field outside its small
+  guarded / pass-through lists (stale entries fail too) or a `has*` flag
+  that is not false for `NewRuntime(nil)` / `NewRuntime(&renderapp.App{})`
+  and true when the dependency is set.
+- The bot routes never see the `App` either: `internal/server`
+  (`bot_route_deps.go`) builds one `botPJSK.BotRouteDeps` per process (the
+  handler `Runtime`, the read-only and 3D preview flags, the owner ban
+  checker only when one is configured, and the shared birthday monitor
+  services) and passes it to `RegisterPJSKBotRoutesWithOptions`.
+  `api/bot/pjsk` only decodes and forwards; command-level rules such as the
+  explicit region rewrite (`CommandRequest.ApplyExplicitRegion`) and
+  whether the reply depends on the executing bot
+  (`CommandRequest.ResponseDependsOnExecutor`) live in the handler, and the
+  response election, request guard and shared result encoding live in
+  `internal/bot/election` (the transport maps `BotCommandRequest` onto
+  `election.Request`).
+- Only `internal/server`, `config` and `cmd/` read `config.Cfg` (production
+  and test files; `internal/archtest` enforces it); tests elsewhere build
+  local config structs. Everything else under
+  `internal/`, `utils/` and `api/` receives its settings: the internal API
+  authorization as one `api.InternalAuth` built by `internal/server`
+  (`newInternalAuth`) and handed to every internal route group and to the
+  events closer; the bot session and credential signing tokens and the
+  AuthV3 session TTL through `BotAuthOptions` / `BotRouteOptions` (session
+  checks go through `api.BotSessionVerifier`); `backend.api_cache_ttl` as
+  the `FallbackTTL` of the public route cache configs
+  (`api.CacheOptions.FallbackTTL`; with no positive TTL a response is not
+  cached); render and handler settings
   through `renderapp.Config` (read back as `App.Config`, e.g.
   `DrawingForceCooldown`, `AllowCNMySekai`, `HMES`,
   `MySekaiFixtureFriendcodes`, `SKForecast`, `TempProfile` for the
@@ -199,11 +255,20 @@ Redis client, and runtime config.
   source and the SK forecast source URLs.
 - `internal/pjsk/handler/` and `internal/pjsk/requestbuilder/` non-test code
   imports no `database/*` package: masterdata reads go through
-  `App.ProviderForRegion` / `App.RegionProvider` (strict, never another
-  region) / `App.OrderedProviders` and the `render/provider` interfaces, and
-  rendering goes through a controller (`rc.App.<Controller>.WithContext(ctx)`).
-- Tests can construct `&renderapp.App{...}` literals and only set the fields
-  they need; the unset clients are nil-safe.
+  `provider.RegionSet` (`ForRegion`, strict `Region` that never substitutes
+  another region, `Ordered`; built by `App.ProviderSet` in `wire.go`) and
+  the `render/provider` interfaces, and rendering goes through the family's
+  controller (`.WithContext(ctx)`). `requestbuilder` takes its
+  dependencies as arguments or deps structs with concrete types
+  (`*music.Controller`, `*pjskalias.Service`, `provider.RegionSet`, e.g.
+  `MiscBirthdayDeps`), never the App.
+- Handler tests: family and service unit tests use fakes plus
+  `newTestRequestContext(ctx, cmd, opts...)`
+  (`runtime_testhelpers_test.go`); dispatch tests build
+  `NewRuntime(&renderapp.App{...})` (only the fields under test set; unset
+  clients are nil-safe) and call `Execute`, or
+  `rt.families.x.executeY(rt.NewRequestContext(...))`. Build the Runtime
+  after the last change to the App literal.
 
 ### Layering rules
 
@@ -216,6 +281,8 @@ and fails on any of these edges (each path covers its whole subtree):
 | `internal/**`                                        | `api/**`                                                 |
 | `internal/pjsk/render/**`                            | `internal/pjsk/handler/**`, `api/**`, `internal/server/**` |
 | `internal/pjsk/handler/**`, `internal/pjsk/requestbuilder/**` | `database/**`                                    |
+| `internal/pjsk/requestbuilder/**`                    | `internal/pjsk/render/app`                               |
+| `api/**`                                             | `internal/pjsk/render/app`                               |
 | `database/**` (generated)                            | `internal/pjsk/**`                                       |
 | `internal/core/**`                                   | `internal/pjsk/**`, `api/**`                             |
 
@@ -225,16 +292,63 @@ Current exceptions: `internal/server` -> `api/**` (prod and test; the
 bootstrap mounts the api route groups), and these test-only `enttest`
 fixture edges: `internal/pjsk/handler`, `internal/pjsk/requestbuilder` ->
 `database/sekai/**` (in-memory masterdata behind the DB provider) and
-`database/pjsk/enttest` (in-memory pjsk DB behind `App.PJSK`, the binding
-service and the alias service), plus `internal/pjsk/handler` ->
+`database/pjsk/enttest` (in-memory pjsk DB behind the binding service, the
+user settings store and the alias service), plus `internal/pjsk/handler` ->
 `database/users/enttest` (in-memory users DB behind the identity resolver and
-the ban service). Non-test code in those two packages imports no
+the ban service). `api/bot/pjsk` -> `internal/pjsk/render/app` is also
+test-only: route tests build an `App` literal and turn it into
+`BotRouteDeps` the way `internal/server` does. Non-test code in
+`internal/pjsk/handler` and `internal/pjsk/requestbuilder` imports no
 `database/*` package. Fix a new violation by moving the code to the right
 layer, not by widening the allowlist.
 
 The same package also runs `TestPinnedImportAliases`: it parses the imports
 of every hand-written `.go` file (generated files are skipped) and fails when
 `internal/pjsk/sekai` is imported under any name other than `sekaiapi`.
+
+`wiring_test.go` guards the handler wiring: among the non-test,
+hand-written files of `internal/pjsk/handler` and
+`internal/pjsk/requestbuilder`, only the allowlisted `handler/wire.go` may
+import `internal/pjsk/render/app` (a stale entry or an empty scan fails),
+and inside `wire.go` a `renderapp`-qualified identifier may appear only in
+`NewRuntime`'s parameter list and its local expressions, never in a struct
+field, a result type, a func literal signature, a package-level declaration
+or another function.
+
+`election_test.go` keeps the bot response election in `internal/bot/election`:
+no file under `api/**` (production or test) may reference go-redis
+`NewScript` or keep a package-level `*redis.Script`, and `api/bot/pjsk` may
+declare no struct type whose name contains `election` or `requestguard`
+(case-insensitive; interfaces are allowed). The transport maps
+`BotCommandRequest` onto `election.Request` and injects its 500 panic
+envelope through `election.Options.PanicResult`.
+
+`config_test.go` keeps the process-wide config at the edge: a `<name>.Cfg`
+selector on the file's import of `haruki-cloud/config` may appear only under
+`internal/server/**`, `config/**` and `cmd/**`, in production and test files
+alike. There is no allowlist; pass the value in through a constructor,
+options struct or route config instead.
+
+`context_roots_test.go` guards context roots in the non-test, hand-written
+files under `api/**` and `internal/**` (except `internal/server/**`, which
+owns process startup and shutdown, and `internal/archtest/**`).
+`context.TODO` always fails. `context.Background`, called or used as a
+function value, passes only as a structural nil normalization (`x =
+context.Background()` or `return context.Background()` inside an `if` whose
+condition contains an `<expr> == nil` comparison, or the final top-level
+`return context.Background()` of a function whose only result is a
+`context.Context`), in an allowlisted test-helper package
+(`internal/storage/storagetest`, `internal/testutil`), or in a
+(file, function) entry of `contextRootAllowlist` with a reason and an exact
+count. The entries are lifecycle roots (owned by a process-lived component
+or its `Close`), shared work (singleflight or batched work serving several
+requests: asset probes, 3D preview capture and registry, deck readiness,
+SK forecast refresh, DB bulk index), election and request guard cleanup,
+ctx-less interface adapters (`PjskDeckRecommender.Recommend`,
+`provider.MySekai.LoadList` / `LoadMapByID`,
+`accountdata.FastVerificationProvider`) and the realtime legacy forward.
+A count mismatch, a stale entry and a vacuous scan fail; the matcher is
+pinned by inline source fixtures.
 
 ### Sekai / Toolbox / Tracker clients
 
@@ -266,10 +380,12 @@ of every hand-written `.go` file (generated files are skipped) and fails when
   a failover that finds none repeats on the same target with full retries.
 - All methods are **nil-receiver safe**; nil clients return
   `ErrClientNotConfigured` (defined in `internal/pjsk/sekai/errors.go`).
-- When writing tests that exercise a real Sekai HTTP server
-  (`httptest.NewServer` + `config.Cfg.SekaiAPI.BaseURL`), remember to populate
-  `SekaiAPI: sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI)` in the App
-  literal — see `TestExecuteMysekaiPhoto` and
+- When writing tests that exercise a real Sekai HTTP server, build a local
+  `sekaiCfg := &config.SekaiAPIConfig{BaseURL: srv.URL, ...}` and populate
+  `SekaiAPI: sekaiapi.NewSekaiAPIClient(sekaiCfg)` in the App literal handed
+  to `handler.NewRuntime` (the
+  client keeps the pointer, so later tweaks go through `sekaiCfg`, never
+  `config.Cfg`) — see `TestExecuteMysekaiPhoto` and
   `TestBuildPublicMusicProfilesUsesSelectorFromRequestParams` for reference.
 
 ### Snapshot pipeline (PJSK)
@@ -279,12 +395,17 @@ of every hand-written `.go` file (generated files are skipped) and fails when
 - Cloud no longer mirrors snapshots — there is no `pjsk_user_snapshots` table
   and no `snapshot/upload` route. **Toolbox is the source of truth.**
 - Handlers must consume snapshots via `ResolveSnapshot` → controller; do not
-  call `GetPrivateDataValue(...)` for single-key lookups in handlers.
+  call `GetPrivateDataValueContext(...)` for single-key lookups in handlers.
 
 ### Context plumbing
 
-- The main render chain has been freed of `context.Background()`. Always pass
-  `ctx` (typically `rc.Ctx`) through. New code must follow the same rule.
+- Request paths pass the caller's `ctx` (typically `rc.Ctx`) through; there
+  is no `context.TODO`. Work detached from cancellation that still belongs
+  to one request uses `context.WithoutCancel(ctx)` plus its own timeout.
+  Shared, lifecycle, cleanup and ctx-less adapter roots keep
+  `context.Background()` with a one-line comment and a
+  `contextRootAllowlist` entry (see Layering rules); nil normalizations use
+  `context.Background()`.
 - DB providers in `render/provider/db_*.go` already support per-request source
   cloning. Keep the pattern when adding new providers.
 
@@ -324,10 +445,10 @@ event name).
   (`mysekai/birthday-monitor`, `/render`, `/ack`) sit outside the command
   registry, so their handlers apply the registry guards themselves: the
   replay guard (render/ack only check `timestamp`/`nonce` when present,
-  because the Client does not stamp pushes), `handler.RequesterBanReply`
+  because the Client does not stamp pushes), `Runtime.RequesterBanReply`
   (subscribe/cancel/render) and the CN MySekai policy
-  `handler.MySekaiRegionAllowedFor` (subscribe via
-  `subscription.Service.SetRegionPolicy(handler.MySekaiRegionPolicy(app))`,
+  `Runtime.MySekaiRegionAllowed` (subscribe via
+  `subscription.Service.SetRegionPolicy(rt.MySekaiRegionPolicy())`,
   and render). Keep them in step when the command guard chain changes. The
   policy reads `App.Config.AllowCNMySekai`, not `config.Cfg`; the bot route
   replay, response election and manifest version/profile settings arrive
@@ -441,8 +562,13 @@ staticcheck ./...
   they only run when `HARUKI_RUN_INTEGRATION=1` is set. They have no built-in
   DSNs: the database-backed checks need `HARUKI_TEST_USERS_DSN` /
   `HARUKI_TEST_PJSK_DSN` and skip without them.
-- Render-layer tests prefer constructing minimal `&renderapp.App{...}` literals
-  with only the dependencies under test populated (the rest are nil-safe).
+- Render-layer tests construct the controller under test directly
+  (`render/app` tests use minimal `&App{...}` literals); handler
+  tests follow §3 (fakes plus `newTestRequestContext` for family and service
+  unit tests, `NewRuntime(&renderapp.App{...})` for dispatch tests). Tests
+  outside `internal/server`, `config` and `cmd` never set `config.Cfg`; they
+  build local config structs (e.g. a local `config.SekaiAPIConfig` for
+  Sekai clients).
 - When adding or extending an interface, all test mock implementations of that
   interface must be updated to implement the new methods.
 - The layering guard `internal/archtest` (see §3 Layering rules) runs as an
@@ -507,19 +633,20 @@ the code wins; please update the doc in the same change.
 
 ## 9. Pitfalls worth re-checking after a merge
 
-- `resolver_snapshot.go`, `runtime_test.go`, `command_execution_test.go` —
+- `services_snapshots.go` (formerly `resolver_snapshot.go`), `runtime_test.go`, `command_execution_test.go` —
   former hot spots of the singleton-removal refactor; merges from older
   branches sometimes resurrect `sekaiapi.GetToolboxClient()`-style APIs.
 - `parser/parser.go` no longer exists; do not re-import the deleted
   `CardParser` type.
 - Older branches may bring back removed shapes: `internal/handler/` (now
-  `internal/commandregistry/`), `config.Cfg` reads under `internal/pjsk/`
+  `internal/commandregistry/`), `config.Cfg` reads under `internal/` or `api/`
   (see §3), a package-level SekaiAPI profile cache or HMES `http.Client`,
   the `sekai.mysekai_pool` setting (the provider pool serves MySekai), the
   URL-keyed `image_mod_cache` ent schema (now `image_mod_verdict`), and
   `utils/redis` `ClearCache` (public cache keys come from `api.BuildCacheKey`).
-  `internal/archtest` and `ent/persistence_layering_test.go` catch only the
-  import-graph cases.
+  `internal/archtest` and `ent/persistence_layering_test.go` catch the
+  import-graph cases and any `config.Cfg` read outside `internal/server`,
+  `config` and `cmd`.
 - Server entry: only `main.go` at the repo root, build with `go build .`.
   Init logic (`init_*.go`, `fiber.go`, `run.go`) lives in `internal/server/`.
   Do not bring back `cmd/server/main.go`.

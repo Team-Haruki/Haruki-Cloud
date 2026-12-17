@@ -40,7 +40,7 @@ func TestDefaultEventCommandSelectsOfficialMemoryEvent(t *testing.T) {
 			if err := json.Unmarshal(result.Params, &query); err != nil {
 				t.Fatal(err)
 			}
-			if err := resolveDeckEventAndWorldBloomSelection(context.Background(), &query, app, renderregion.JP); err != nil {
+			if err := resolveDeckEventAndWorldBloomSelection(context.Background(), &query, appCharacters(app), renderregion.JP); err != nil {
 				t.Fatal(err)
 			}
 			if args != "" {

@@ -29,6 +29,7 @@ func aliasCacheOptions(cache AliasCacheConfig, keyParams url.Values) api.CacheOp
 	return api.CacheOptions{
 		TTL:         cache.TTL,
 		NotFoundTTL: cache.NotFoundTTL,
+		FallbackTTL: cache.FallbackTTL,
 		KeyParams:   keyParams,
 	}
 }

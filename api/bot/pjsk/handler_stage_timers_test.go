@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
+	botelection "haruki-cloud/internal/bot/election"
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/onebot11"
 )
@@ -100,7 +101,7 @@ func TestSharedResponseStageTimersUseExecutionContext(t *testing.T) {
 	for _, mode := range []string{"success", "encoding-error", "panic"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, trace := commandtrace.WithTrace(t.Context())
-			result := executeSharedCommandWithTrace(ctx, func(executionCtx context.Context) sharedCommandResult {
+			decision := botelection.Coordinate(ctx, nil, botelection.Request{}, func(executionCtx context.Context) botelection.Result {
 				if mode == "panic" {
 					panic("test panic")
 				}
@@ -108,15 +109,16 @@ func TestSharedResponseStageTimersUseExecutionContext(t *testing.T) {
 				if mode == "encoding-error" {
 					envelope.Data = func() {}
 				}
-				return encodeSharedCommandResult(executionCtx, envelope, sharedCommandMetadata{}, false)
-			}, nil, false)
+				return encodeSharedCommandResult(executionCtx, envelope, botelection.Metadata{}, false)
+			}, botelection.Options{PanicResult: sharedCommandPanicResult})
+			result := decision.Result()
 			if len(result.Response.JSONBody) == 0 || len(result.Response.MsgPackBody) == 0 {
 				t.Fatal("shared response must retain both wire formats")
 			}
 			if len(trace.Snapshot().Operations) != 0 {
 				t.Fatal("shared execution must use its independent trace")
 			}
-			mergeSharedCommandOperations(ctx, result.Operations)
+			botelection.MergeOperations(ctx, result.Operations)
 			wantJSON := 1
 			if mode == "encoding-error" {
 				wantJSON = 2

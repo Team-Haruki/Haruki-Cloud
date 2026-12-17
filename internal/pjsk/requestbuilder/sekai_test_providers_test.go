@@ -7,7 +7,7 @@ import (
 )
 
 // sekaiTestProviders registers a database provider over client for every
-// region, as renderapp.New does when a Sekai client is configured; character
+// region, as the render App does when a Sekai client is configured; character
 // and card reads go through these providers, not the raw client.
 func sekaiTestProviders(client *sekaidb.Client) map[renderregion.Value]renderprovider.MasterDataProvider {
 	regions := []renderregion.Value{renderregion.JP, renderregion.CN, renderregion.TW, renderregion.KR, renderregion.EN}
@@ -16,4 +16,10 @@ func sekaiTestProviders(client *sekaidb.Client) map[renderregion.Value]renderpro
 		providers[region] = renderprovider.NewDatabaseProvider(client, region)
 	}
 	return providers
+}
+
+// sekaiTestRegionSet is the region set over sekaiTestProviders(client) with
+// no legacy provider and the default region unset.
+func sekaiTestRegionSet(client *sekaidb.Client) renderprovider.RegionSet {
+	return renderprovider.NewRegionSet(sekaiTestProviders(client), nil, renderregion.Unknown)
 }

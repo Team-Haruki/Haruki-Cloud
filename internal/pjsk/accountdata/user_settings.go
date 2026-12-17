@@ -12,6 +12,26 @@ import (
 // ErrUserSettingsNotFound is returned when no UserSettings row exists for the user.
 var ErrUserSettingsNotFound = errors.New("pjsk: user settings not found")
 
+// UserSettingsStore reads per-user settings from the pjsk database. It lets
+// callers depend on a settings reader instead of the raw ent client.
+type UserSettingsStore struct {
+	db *pjskdb.Client
+}
+
+// NewUserSettingsStore returns a store over db. A nil db yields a store whose
+// reads fail with the "client is not configured" error.
+func NewUserSettingsStore(db *pjskdb.Client) *UserSettingsStore {
+	return &UserSettingsStore{db: db}
+}
+
+// Get has the semantics of GetUserSettings. A nil store behaves like a nil db.
+func (s *UserSettingsStore) Get(ctx context.Context, harukiUserID int) (*pjskschema.UserSettings, error) {
+	if s == nil {
+		return GetUserSettings(ctx, nil, harukiUserID)
+	}
+	return GetUserSettings(ctx, s.db, harukiUserID)
+}
+
 // GetUserSettings returns the UserSettings JSONB for the given haruki user.
 // Returns ErrUserSettingsNotFound when no row exists yet.
 func GetUserSettings(ctx context.Context, db *pjskdb.Client, harukiUserID int) (*pjskschema.UserSettings, error) {

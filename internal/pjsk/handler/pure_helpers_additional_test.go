@@ -374,18 +374,18 @@ func testMessageErrorHelpers(t *testing.T) {
 		t.Fatalf("unsupported error = %q", got)
 	}
 	notBound := i18n.M("binding.target_not_bound")
-	if normalizeBindingLookupError(nil, notBound) != nil {
+	if normalizeBindingLookupError(nil, notBound, false) != nil {
 		t.Fatal("nil binding error changed")
 	}
-	testutil.RequireUserError(t, normalizeBindingLookupError(accountdata.ErrNoBinding, i18n.Message{}), usererror.CodeSetup, "binding.required")
-	testutil.RequireUserError(t, normalizeBindingLookupError(accountdata.ErrNoBinding, notBound), usererror.CodeNotFound, "binding.target_not_bound")
+	testutil.RequireUserError(t, normalizeBindingLookupError(accountdata.ErrNoBinding, i18n.Message{}, false), usererror.CodeSetup, "binding.required")
+	testutil.RequireUserError(t, normalizeBindingLookupError(accountdata.ErrNoBinding, notBound, false), usererror.CodeNotFound, "binding.target_not_bound")
 	original := errors.New("original")
-	wrapped := testutil.RequireUserError(t, normalizeBindingLookupError(original, notBound), usererror.CodeUnavailable, "common.unavailable")
+	wrapped := testutil.RequireUserError(t, normalizeBindingLookupError(original, notBound, false), usererror.CodeUnavailable, "common.unavailable")
 	if !errors.Is(wrapped, original) {
 		t.Fatalf("binding storage failure must keep its cause: %v", wrapped)
 	}
 	typed := usererror.ReadOnly()
-	if normalizeBindingLookupError(typed, notBound) != typed {
+	if normalizeBindingLookupError(typed, notBound, false) != typed {
 		t.Fatal("a typed error must pass through")
 	}
 }

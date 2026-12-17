@@ -470,7 +470,7 @@ func normalizeExecuteMusicError(rc *RequestContext, err *error) {
 			query = rc.Cmd.Query
 		}
 	}
-	*err = normalizeMusicUserFacingErrorForLookup(*err, region, query)
+	*err = normalizeMusicUserFacingErrorForLookup(*err, region, query, rc.tempBindingNotice())
 }
 
 func executeMusicDetail(rc *RequestContext, musicCtrl *rendermusic.Controller) (onebot11.Message, error) {

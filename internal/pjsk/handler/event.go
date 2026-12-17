@@ -172,7 +172,7 @@ func executeEvent(rc *RequestContext) (message onebot11.Message, err error) {
 		if rc != nil && rc.Cmd != nil {
 			region = rc.Cmd.Region
 		}
-		err = normalizeEventUserFacingErrorForRegion(err, region)
+		err = normalizeEventUserFacingErrorForRegion(err, region, rc.tempBindingNotice())
 	}()
 
 	region := renderregion.Value(rc.Cmd.Region)

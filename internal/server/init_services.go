@@ -280,6 +280,7 @@ func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logge
 		MySekaiHousingCompetitionRefreshInterval: harukiConfig.Cfg.PJSKRender.MySekaiHousingCompetition.RefreshInterval,
 		AllowCNMySekai:                           harukiConfig.Cfg.PJSK.AllowCNMySekai,
 		ReadOnly:                                 nodeReadOnly(),
+		TempProfile:                              harukiConfig.Cfg.Profile.IsTemp(),
 		Preview3D: rendercostume.Preview3DConfig{
 			Enabled:               harukiConfig.Cfg.PJSKRender.Preview3D.Enabled,
 			EngineBaseURL:         harukiConfig.Cfg.PJSKRender.Preview3D.EngineBaseURL,

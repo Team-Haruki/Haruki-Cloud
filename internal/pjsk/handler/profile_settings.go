@@ -511,7 +511,7 @@ func executeCheckData(rc *RequestContext) (onebot11.Message, error) {
 			},
 		)
 		if err != nil {
-			return nil, 0, normalizeBindingLookupError(err, i18n.Message{})
+			return nil, 0, normalizeBindingLookupError(err, i18n.Message{}, rc.tempBindingNotice())
 		}
 		return binding, hid, nil
 	}
@@ -577,7 +577,7 @@ func executeCheckData(rc *RequestContext) (onebot11.Message, error) {
 
 	raw, err := rc.App.Toolbox.GetUploadTimeContext(rc.Ctx, bindingServer, dataType, uid, platform, platformUserID)
 	if err != nil {
-		return nil, normalizeToolboxDataFetchError(err, label, currentBinding)
+		return nil, normalizeToolboxDataFetchError(err, label, currentBinding, rc.tempBindingNotice())
 	}
 
 	ts, err := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64)

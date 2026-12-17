@@ -135,7 +135,7 @@ func parseMultiGachaQuery(args string) (map[string]any, string) {
 
 func executeGacha(rc *RequestContext) (message onebot11.Message, err error) {
 	defer func() {
-		err = normalizeGachaUserFacingError(err)
+		err = normalizeGachaUserFacingError(err, rc.tempBindingNotice())
 	}()
 
 	if rc.App.Gachas == nil {

@@ -187,7 +187,7 @@ func resolveDeckRenderProfileSnapshotAndPublic(rc *RequestContext, selector stri
 	})
 	_ = group.Wait()
 	if snapshotErr != nil {
-		return nil, nil, region, nil, normalizeToolboxDataFetchError(snapshotErr, "suite", target.Binding)
+		return nil, nil, region, nil, normalizeToolboxDataFetchError(snapshotErr, "suite", target.Binding, rc.tempBindingNotice())
 	}
 
 	if target.Binding != nil && snapshot == nil {
@@ -251,10 +251,10 @@ func buildDeckDetailedProfileForTargetWithResponse(rc *RequestContext, target Re
 }
 
 func normalizeDeckUserFacingError(err error) error {
-	return normalizeDeckUserFacingErrorForCommand(err, DefaultRegionStr, "")
+	return normalizeDeckUserFacingErrorForCommand(err, DefaultRegionStr, "", false)
 }
 
-func normalizeDeckUserFacingErrorForCommand(err error, region string, mode string) error {
+func normalizeDeckUserFacingErrorForCommand(err error, region string, mode string, tempNotice bool) error {
 	if err == nil {
 		return nil
 	}
@@ -267,7 +267,7 @@ func normalizeDeckUserFacingErrorForCommand(err error, region string, mode strin
 	if mode == deckEventCommand && upstreamerr.Is(err, upstreamerr.KindDataNotSynced) {
 		return usererror.Wrap(usererror.CodeUnavailable, i18n.M("deck.event.data_not_synced"), err)
 	}
-	if wrapped := WrapDomainError(err); wrapped != err {
+	if wrapped := WrapDomainError(err, tempNotice); wrapped != err {
 		return wrapped
 	}
 	return normalizeDeckServiceUserFacingError(err)

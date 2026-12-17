@@ -759,7 +759,7 @@ func executeMysekai(rc *RequestContext) (message onebot11.Message, err error) {
 		if rc != nil && rc.Cmd != nil {
 			mode = rc.Cmd.Mode
 		}
-		err = normalizeMySekaiUserFacingError(err, mode)
+		err = normalizeMySekaiUserFacingError(err, mode, rc.tempBindingNotice())
 	}()
 
 	if rc.App == nil || rc.App.MySekai == nil {

@@ -568,7 +568,7 @@ func TestExecuteEventRecordReturnsBindingErrorBeforeSuiteMessage(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	testutil.RequireUserError(t, WrapDomainError(err), usererror.CodeSetup, "binding.required")
+	testutil.RequireUserError(t, WrapDomainError(err, false), usererror.CodeSetup, "binding.required")
 }
 
 func TestExecuteEventRecordReturnsContextualSuiteMessageWhenSnapshotMissing(t *testing.T) {

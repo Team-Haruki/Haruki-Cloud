@@ -225,7 +225,7 @@ func executeCard(rc *RequestContext) (message onebot11.Message, err error) {
 				query = rc.Cmd.Query
 			}
 		}
-		err = normalizeCardUserFacingErrorForLookup(err, region, query)
+		err = normalizeCardUserFacingErrorForLookup(err, region, query, rc.tempBindingNotice())
 	}()
 
 	if rc.App.Cards == nil {
@@ -360,7 +360,7 @@ func requireCardCatalogDetailedProfile(rc *RequestContext) (*drawing.DetailedPro
 	snap := rc.ResolveSnapshot(false)
 	if snap == nil {
 		if snapshotErr := rc.SnapshotError(false); snapshotErr != nil {
-			return nil, normalizeToolboxDataFetchError(snapshotErr, "suite", binding)
+			return nil, normalizeToolboxDataFetchError(snapshotErr, "suite", binding, rc.tempBindingNotice())
 		}
 		return nil, suiteDataNotFoundError(binding)
 	}

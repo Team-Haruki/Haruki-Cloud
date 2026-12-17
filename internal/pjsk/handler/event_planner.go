@@ -164,7 +164,7 @@ func executeEventPlanner(rc *RequestContext) (onebot11.Message, error) {
 	binding, snap, err := rc.requireVisibleSuiteSnapshot()
 	if err != nil {
 		if errors.Is(err, accountdata.ErrNoBinding) {
-			return nil, bindingRequiredError(err)
+			return nil, bindingRequiredError(err, rc.tempBindingNotice())
 		}
 		return nil, err
 	}

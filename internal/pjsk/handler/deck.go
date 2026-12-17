@@ -189,7 +189,7 @@ func executeDeck(rc *RequestContext) (message onebot11.Message, err error) {
 				mode = rc.Cmd.Mode
 			}
 		}
-		err = normalizeDeckUserFacingErrorForCommand(err, region, mode)
+		err = normalizeDeckUserFacingErrorForCommand(err, region, mode, rc.tempBindingNotice())
 	}()
 
 	if msg, disabled := deckRecommendDisabledMessage(rc); disabled {
@@ -315,7 +315,7 @@ func executeTargetMySekaiDeck(rc *RequestContext, query deck.AutoQuery, params u
 	platform, platformUserID := platformCredentials(params)
 	targetSnapshot, err := resolveTargetSnapshotWithError(rc.Ctx, rc.App, regionStr, platform, platformUserID, target.PJSKUserID, false)
 	if err != nil {
-		return nil, normalizeToolboxDataFetchError(err, "suite", target.Binding)
+		return nil, normalizeToolboxDataFetchError(err, "suite", target.Binding, rc.tempBindingNotice())
 	}
 	if target.Binding != nil && targetSnapshot == nil {
 		return nil, suiteDataNotFoundError(target.Binding)

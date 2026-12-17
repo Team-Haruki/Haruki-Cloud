@@ -656,7 +656,7 @@ func resolveTrackerTargetUser(ctx context.Context, app *renderapp.App, req *sk.T
 	}
 
 	isSelfTarget := trackerTargetIsRequester(targetPlatform, targetUserID, requesterPlatform, requesterUserID)
-	binding, err := resolveTrackerTargetBinding(ctx, app.Bindings, req, targetPlatform, targetUserID, targetSelector, isSelfTarget)
+	binding, err := resolveTrackerTargetBinding(ctx, app.Bindings, req, targetPlatform, targetUserID, targetSelector, isSelfTarget, tempBindingNotice(app))
 	if err != nil {
 		return err
 	}
@@ -684,6 +684,7 @@ func resolveTrackerTargetBinding(
 	req *sk.TrackerRankQuery,
 	targetPlatform, targetUserID, targetSelector string,
 	self bool,
+	tempNotice bool,
 ) (*accountdata.ResolvedBinding, error) {
 	// The requester's own lookup gets the usual "please bind first" reply;
 	// another user's names that user.
@@ -696,7 +697,7 @@ func resolveTrackerTargetBinding(
 	if targetSelector != "" {
 		_, binding, err := bindings.ResolveUserBindingBySelector(ctx, targetPlatform, targetUserID, selectorBindingServer(normalizeTrackerRegion(req.Region), req.RegionExplicit), targetSelector)
 		if err != nil {
-			return nil, normalizeBindingLookupError(err, notBound(i18n.M("binding.target_not_bound")))
+			return nil, normalizeBindingLookupError(err, notBound(i18n.M("binding.target_not_bound")), tempNotice)
 		}
 		return binding, nil
 	}
@@ -704,7 +705,7 @@ func resolveTrackerTargetBinding(
 		region := normalizeTrackerRegion(req.Region)
 		_, binding, err := bindings.ResolveUserBinding(ctx, targetPlatform, targetUserID, region)
 		if err != nil {
-			return nil, normalizeBindingLookupError(err, notBound(i18n.M("binding.target_not_bound_region", i18n.Data{"Region": i18n.RegionLabel(region)})))
+			return nil, normalizeBindingLookupError(err, notBound(i18n.M("binding.target_not_bound_region", i18n.Data{"Region": i18n.RegionLabel(region)})), tempNotice)
 		}
 		return binding, nil
 	}
@@ -714,7 +715,7 @@ func resolveTrackerTargetBinding(
 	}
 	_, binding, err = bindings.ResolveUserBinding(ctx, targetPlatform, targetUserID, DefaultRegionStr)
 	if err != nil {
-		return nil, normalizeBindingLookupError(err, notBound(i18n.M("binding.target_not_bound")))
+		return nil, normalizeBindingLookupError(err, notBound(i18n.M("binding.target_not_bound")), tempNotice)
 	}
 	return binding, nil
 }

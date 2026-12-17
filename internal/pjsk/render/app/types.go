@@ -118,8 +118,11 @@ type Config struct {
 	// CN birthday monitor. Empty allows none.
 	AllowCNMySekai []config.MySekaiCNWhitelistEntry
 	ReadOnly       bool
-	DeckRecommend  DeckRecommendConfig
-	Preview3D      costume.Preview3DConfig
+	// TempProfile is profile == "temp": binding failures then get the
+	// temporary-environment notice instead of the usual binding replies.
+	TempProfile   bool
+	DeckRecommend DeckRecommendConfig
+	Preview3D     costume.Preview3DConfig
 	// Stores holds one storage.Store per slot, built by storage.BuildSet at
 	// the composition root. Zero fields are normalised to storage.Disabled().
 	Stores storage.Set

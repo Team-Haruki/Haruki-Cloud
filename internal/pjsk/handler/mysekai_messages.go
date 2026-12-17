@@ -5,6 +5,6 @@ package handler
 // on; a missing snapshot becomes the "upload your data" reply, a renderer
 // without the view (HTTP 404) the misconfiguration reply, and upstream
 // failures are classified.
-func normalizeMySekaiUserFacingError(err error, mode string) error {
-	return WrapDomainError(err)
+func normalizeMySekaiUserFacingError(err error, mode string, tempNotice bool) error {
+	return WrapDomainError(err, tempNotice)
 }

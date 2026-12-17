@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	harukiConfig "haruki-cloud/config"
 	"haruki-cloud/internal/core/upstreamerr"
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/pjsk/accountdata"
@@ -51,7 +50,7 @@ func TestNormalizeToolboxDataFetchError(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := normalizeToolboxDataFetchError(tc.input, tc.kind, binding)
+			err := normalizeToolboxDataFetchError(tc.input, tc.kind, binding, false)
 			typed := testutil.RequireUserError(t, err, tc.code, tc.id)
 			if typed.Cause == nil && tc.id != "binding.data.not_found_account" {
 				t.Fatalf("the upstream error must stay the logged cause: %+v", typed)
@@ -82,19 +81,58 @@ func TestPrivateDataNotFoundErrorsExplainHiddenBindings(t *testing.T) {
 }
 
 func TestTempProfileUsesTemporaryBindingNotice(t *testing.T) {
-	prev := harukiConfig.Cfg
-	harukiConfig.Cfg = harukiConfig.Config{Profile: harukiConfig.ProfileTemp}
-	t.Cleanup(func() { harukiConfig.Cfg = prev })
-
-	for name, err := range map[string]error{
-		"local binding missing":           WrapDomainError(accountdata.ErrNoBinding),
-		"binding service unavailable":     WrapDomainError(accountdata.ErrBindingServiceUnavailable),
-		"toolbox account binding missing": normalizeToolboxDataFetchError(sekaiapi.ErrAccountBindingNotFound, "suite", nil),
-		"toolbox invalid platform detail": normalizeToolboxDataFetchError(&sekaiapi.ToolboxAPIError{StatusCode: 403, Message: "forbidden: invalid platform or platform_user_id for this user"}, "mysekai", nil),
+	forbidden := &sekaiapi.ToolboxAPIError{StatusCode: 403, Message: "forbidden: invalid platform or platform_user_id for this user"}
+	for name, build := range map[string]func(tempNotice bool) error{
+		"local binding missing":       func(temp bool) error { return WrapDomainError(accountdata.ErrNoBinding, temp) },
+		"binding service unavailable": func(temp bool) error { return WrapDomainError(accountdata.ErrBindingServiceUnavailable, temp) },
+		"toolbox account binding missing": func(temp bool) error {
+			return normalizeToolboxDataFetchError(sekaiapi.ErrAccountBindingNotFound, "suite", nil, temp)
+		},
+		"toolbox invalid platform detail": func(temp bool) error { return normalizeToolboxDataFetchError(forbidden, "mysekai", nil, temp) },
+		"another user not bound": func(temp bool) error {
+			return normalizeBindingLookupError(accountdata.ErrNoBinding, i18n.M("binding.target_not_bound"), temp)
+		},
+		"binding lookup failure": func(temp bool) error {
+			return normalizeBindingLookupError(errors.New("db down"), i18n.Message{}, temp)
+		},
+		"lookup normalizer": func(temp bool) error { return normalizeLookupError(accountdata.ErrNoBinding, "jp", "", temp) },
+		"deck normalizer": func(temp bool) error {
+			return normalizeDeckUserFacingErrorForCommand(accountdata.ErrNoBinding, "jp", "", temp)
+		},
+		"mysekai normalizer": func(temp bool) error { return normalizeMySekaiUserFacingError(accountdata.ErrNoBinding, "", temp) },
+		"costume normalizer": func(temp bool) error { return normalizeCostume3DError(accountdata.ErrNoBinding, temp) },
 	} {
 		t.Run(name, func(t *testing.T) {
-			testutil.RequireUserError(t, err, usererror.CodeSetup, "binding.temp_environment")
+			testutil.RequireUserError(t, build(true), usererror.CodeSetup, "binding.temp_environment")
+			if typed, ok := usererror.As(build(false)); !ok || typed.Message.ID == "binding.temp_environment" {
+				t.Fatalf("without the temp profile the usual reply is expected, got %v", build(false))
+			}
 		})
+	}
+
+	title := cardCatalogSnapshotErrorTitle(sekaiapi.ErrInvalidPlatformUser, nil, true)
+	if !strings.Contains(title, firstLine(i18n.T("binding.temp_environment"))) {
+		t.Fatalf("card catalog notice under the temp profile = %q", title)
+	}
+}
+
+func TestTempBindingNoticeFollowsAppConfig(t *testing.T) {
+	if tempBindingNotice(nil) {
+		t.Fatal("a nil App is not the temp environment")
+	}
+	if tempBindingNotice(&renderapp.App{}) {
+		t.Fatal("the zero Config is not the temp environment")
+	}
+	app := &renderapp.App{Config: renderapp.Config{TempProfile: true}}
+	if !tempBindingNotice(app) {
+		t.Fatal("Config.TempProfile must select the temp notice")
+	}
+	var nilRC *RequestContext
+	if nilRC.tempBindingNotice() || (&RequestContext{}).tempBindingNotice() {
+		t.Fatal("a RequestContext without an App is not the temp environment")
+	}
+	if !(&RequestContext{App: app}).tempBindingNotice() {
+		t.Fatal("RequestContext must report its App's temp profile")
 	}
 }
 
@@ -118,15 +156,15 @@ func TestWrapDomainErrorClassifiesByType(t *testing.T) {
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			testutil.RequireUserError(t, WrapDomainError(tc.err), tc.code, tc.id)
+			testutil.RequireUserError(t, WrapDomainError(tc.err, false), tc.code, tc.id)
 		})
 	}
 	plain := errors.New("connection refused by something")
-	if WrapDomainError(plain) != plain {
+	if WrapDomainError(plain, false) != plain {
 		t.Fatal("an unclassified error must pass through (the reply layer gives the generic reply)")
 	}
 	typed := usererror.ReadOnly()
-	if WrapDomainError(typed) != typed {
+	if WrapDomainError(typed, false) != typed {
 		t.Fatal("a typed error must pass through unchanged")
 	}
 }
@@ -224,7 +262,7 @@ func TestCardCatalogSnapshotErrorTitleDistinguishesUpstreamFailure(t *testing.T)
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := cardCatalogSnapshotErrorTitle(tt.err, nil); got != tt.want {
+			if got := cardCatalogSnapshotErrorTitle(tt.err, nil, false); got != tt.want {
 				t.Fatalf("cardCatalogSnapshotErrorTitle() = %q, want %q", got, tt.want)
 			}
 		})

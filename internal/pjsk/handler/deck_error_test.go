@@ -81,12 +81,12 @@ func TestExecuteDeckReturnsDisabledMessage(t *testing.T) {
 }
 
 func TestNormalizeDeckUserFacingErrorForEventMusicNotFound(t *testing.T) {
-	err := normalizeDeckUserFacingErrorForCommand(notfound.Music("虾ex"), "jp", "deck-event")
+	err := normalizeDeckUserFacingErrorForCommand(notfound.Music("虾ex"), "jp", "deck-event", false)
 	testutil.RequireUserError(t, err, usererror.CodeNotFound, "music.not_found_in_region")
 }
 
 func TestNormalizeDeckUserFacingErrorForFutureEventMasterdataMissing(t *testing.T) {
-	err := normalizeDeckUserFacingErrorForCommand(deckRemoteError(404, "Event not found for eventId: 204"), "jp", "deck-event")
+	err := normalizeDeckUserFacingErrorForCommand(deckRemoteError(404, "Event not found for eventId: 204"), "jp", "deck-event", false)
 	testutil.RequireUserError(t, err, usererror.CodeUnavailable, "deck.event.data_not_synced")
 }
 

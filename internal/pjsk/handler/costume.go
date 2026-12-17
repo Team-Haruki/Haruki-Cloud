@@ -58,7 +58,7 @@ func executeCostume(rc *RequestContext) (onebot11.Message, error) {
 	q = rendercostume.Query{CardID: q.CardID, ColorPosition: q.ColorPosition, Region: rc.Cmd.Region, ExpectedPartType: "body"}
 	data, err := rc.App.Costumes.WithContext(rc.Ctx).RenderCostumeDetailImage(q)
 	if err != nil {
-		return nil, normalizeCostume3DError(err)
+		return nil, normalizeCostume3DError(err, rc.tempBindingNotice())
 	}
 	return rc.RenderedImageMessage(data)
 }

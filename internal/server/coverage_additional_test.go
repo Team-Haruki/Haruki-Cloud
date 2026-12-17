@@ -214,6 +214,7 @@ func TestConfigureSekaiRuntimeAndRenderInitialization(t *testing.T) {
 	banChecker := accountdata.NewBanService(usersClient)
 	streams := realtime.NewService(nil, harukiConfig.EventsConfig{}, realtime.Options{Logger: startupTestLogger(io.Discard)})
 
+	harukiConfig.Cfg.Profile = harukiConfig.ProfileTemp
 	runtime := initPJSKRenderIfEnabled(ctx, mainLogger, sekaiClient, pjskClient, renderRuntimeServices{
 		users:        usersClient,
 		banChecker:   banChecker,
@@ -231,6 +232,10 @@ func TestConfigureSekaiRuntimeAndRenderInitialization(t *testing.T) {
 	if runtime.Censor != censorService || runtime.EventStreams != streams {
 		t.Fatal("censor service and event streams must reach the runtime through renderapp.New")
 	}
+	if !runtime.Config.TempProfile {
+		t.Fatal("profile temp must reach the handlers as App.Config.TempProfile")
+	}
+	harukiConfig.Cfg.Profile = harukiConfig.ProfileDev
 
 	// Without the users database there is no binding service, but the alias
 	// service still exists; without the PJSK database there is neither.
@@ -238,6 +243,9 @@ func TestConfigureSekaiRuntimeAndRenderInitialization(t *testing.T) {
 	defer withoutUsers.Close()
 	if withoutUsers.Bindings != nil || withoutUsers.BanChecker != nil || withoutUsers.Aliases == nil || withoutUsers.MySekaiPayloads != nil {
 		t.Fatal("runtime without the users database should only carry the alias service")
+	}
+	if withoutUsers.Config.TempProfile {
+		t.Fatal("a non-temp profile must not select the temporary binding notice")
 	}
 	withoutPJSK := initPJSKRenderIfEnabled(ctx, mainLogger, sekaiClient, nil, renderRuntimeServices{users: usersClient})
 	defer withoutPJSK.Close()

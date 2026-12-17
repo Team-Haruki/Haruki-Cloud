@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -106,5 +109,95 @@ func TestToolboxProviderSkipsDependentMySekaiReadAfterSuiteFailure(t *testing.T)
 	}
 	if got := len(client.mysekaiKnownTimes); got != reads {
 		t.Fatalf("mysekai reads = %d, want %d (no read after the suite failed)", got, reads)
+	}
+}
+
+// panickingSuiteClient panics in the Suite read. When the MySekai read runs
+// at once, the Suite read panics only after it started, and the MySekai read
+// lingers before it returns, so a Resolve that unwound without waiting for it
+// would see it still running.
+type panickingSuiteClient struct {
+	*fakePrivateDataClient
+	mysekaiStarted  chan struct{}
+	waitForMySekai  bool
+	mysekaiReturned atomic.Bool
+	once            sync.Once
+}
+
+func (c *panickingSuiteClient) GetSuiteDataBodyConditionalContext(context.Context, string, int64, string, string, int64) (sekaiapi.PrivateDataBody, bool, error) {
+	if c.waitForMySekai {
+		<-c.mysekaiStarted
+	}
+	panic("suite read panicked")
+}
+
+func (c *panickingSuiteClient) GetMySekaiDataBodyConditionalContext(ctx context.Context, server string, uid int64, platform, requester string, known int64) (sekaiapi.PrivateDataBody, bool, error) {
+	c.once.Do(func() { close(c.mysekaiStarted) })
+	time.Sleep(50 * time.Millisecond)
+	defer c.mysekaiReturned.Store(true)
+	return c.fakePrivateDataClient.GetMySekaiDataBodyConditionalContext(ctx, server, uid, platform, requester, known)
+}
+
+// A panicking Suite read propagates out of Resolve and settles the MySekai
+// read first: one waiting on the Suite is released instead of leaked, and one
+// in flight finishes before Resolve unwinds.
+func TestToolboxProviderReleasesMySekaiReadWhenSuiteReadPanics(t *testing.T) {
+	for _, dependent := range []bool{false, true} {
+		name := "independent"
+		if dependent {
+			name = "dependent"
+		}
+		t.Run(name, func(t *testing.T) {
+			fake := &fakePrivateDataClient{suiteJSON: []byte(minimalSuiteJSON), mysekaiJSON: []byte(revalidationMySekaiJSON), uploadTime: "1710000000"}
+			provider := newRevalidationProvider(fake)
+			opts := ResolveOptions{NeedMySekai: true}
+			reads := 0
+			if dependent {
+				// A built snapshot without its raw MySekai entry makes the
+				// MySekai read wait for the Suite outcome.
+				warmBuiltOnly(t, provider, opts)
+				reads = len(fake.mysekaiKnownTimes)
+			}
+			client := &panickingSuiteClient{fakePrivateDataClient: fake, mysekaiStarted: make(chan struct{}), waitForMySekai: !dependent}
+			provider.client = client
+
+			recovered := func() (recovered any) {
+				defer func() { recovered = recover() }()
+				_, _ = provider.Resolve(WithRequestCache(context.Background()), validToolboxSelector(), opts)
+				return nil
+			}()
+			if recovered == nil {
+				t.Fatal("Resolve() did not propagate the suite panic")
+			}
+			if !strings.Contains(fmt.Sprint(recovered), "suite read panicked") {
+				t.Fatalf("Resolve() panic = %v, want the suite panic", recovered)
+			}
+			if !dependent && !client.mysekaiReturned.Load() {
+				t.Fatal("mysekai read still running after Resolve unwound")
+			}
+			if dependent && len(fake.mysekaiKnownTimes) != reads {
+				t.Fatalf("mysekai reads = %d, want %d (skipped after the suite panic)", len(fake.mysekaiKnownTimes), reads)
+			}
+			waitNoMySekaiFetchGoroutine(t)
+		})
+	}
+}
+
+// waitNoMySekaiFetchGoroutine fails when a startMySekaiFetch goroutine
+// outlives its Resolve. A released goroutine has closed done and is only
+// returning, so a short grace period covers its exit.
+func waitNoMySekaiFetchGoroutine(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	buf := make([]byte, 1<<20)
+	for {
+		stacks := string(buf[:runtime.Stack(buf, true)])
+		if !strings.Contains(stacks, "startMySekaiFetch.func") {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("mysekai fetch goroutine leaked:\n%s", stacks)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

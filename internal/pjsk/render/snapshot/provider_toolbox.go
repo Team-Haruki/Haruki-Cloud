@@ -162,6 +162,8 @@ func (p *ToolboxSnapshotProvider) Resolve(ctx context.Context, selector Selector
 		mysekaiRequest := privateDataRequest{server: binding.Server, dataType: "mysekai", uid: uid, platform: platform, imUserID: imUserID}
 		mysekai = p.startMySekaiFetch(ctx, mysekaiRequest, built, hasBuilt)
 	}
+	// Settles the MySekai read if the Suite read panics before wait/abandon.
+	defer mysekai.release()
 	suiteResult, err := p.fetchPrivateData(ctx, suiteRequest, fetchSuite)
 	if err == nil && suiteResult.size() == 0 && !suiteResult.versionOnly {
 		p.logEmptyPrivateData(ctx, binding.Server, "suite")
@@ -453,6 +455,8 @@ type mySekaiFetch struct {
 	// suite delivers the Suite outcome to a read waiting on it (buffered).
 	suite chan mySekaiSuiteOutcome
 	done  chan struct{}
+	// settled is set by wait, abandon or release, all on Resolve's goroutine.
+	settled bool
 
 	logger   *logger.Logger
 	payload  privateDataPayload
@@ -500,6 +504,7 @@ func (f *mySekaiFetch) wait(ctx context.Context, suiteUploadTime int64) (private
 	if f == nil {
 		return privateDataPayload{}, nil
 	}
+	f.settled = true
 	f.suite <- mySekaiSuiteOutcome{ok: true, uploadTime: suiteUploadTime}
 	<-f.done
 	if f.panicked != nil {
@@ -518,6 +523,7 @@ func (f *mySekaiFetch) abandon(ctx context.Context) {
 	if f == nil {
 		return
 	}
+	f.settled = true
 	f.suite <- mySekaiSuiteOutcome{}
 	<-f.done
 	if f.panicked != nil {
@@ -526,6 +532,21 @@ func (f *mySekaiFetch) abandon(ctx context.Context) {
 	if f.err != nil {
 		f.failure.log(ctx, f.logger, true)
 	}
+}
+
+// release is Resolve's deferred guard for a read neither waited for nor
+// abandoned, which happens only when the Suite read panicked. It skips a read
+// still waiting on the Suite and waits for one in flight, so the goroutine
+// neither leaks nor writes to this command's caches or trace after Resolve
+// unwound. The read's own outcome, panic included, is dropped: the Suite
+// panic keeps unwinding.
+func (f *mySekaiFetch) release() {
+	if f == nil || f.settled {
+		return
+	}
+	f.settled = true
+	f.suite <- mySekaiSuiteOutcome{}
+	<-f.done
 }
 
 func (p *ToolboxSnapshotProvider) refetchMySekaiData(ctx context.Context, server string, uid int64, platform, imUserID string) (privateDataPayload, error) {

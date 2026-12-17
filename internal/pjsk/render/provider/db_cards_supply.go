@@ -9,6 +9,7 @@ import (
 	"haruki-cloud/database/sekai/event"
 	"haruki-cloud/database/sekai/eventcard"
 	"haruki-cloud/internal/observability/commandtrace"
+	"haruki-cloud/internal/pjsk/filteralias"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 )
 
@@ -162,25 +163,13 @@ func cardNormalizeSupportUnit(raw string) string {
 	return value
 }
 
+// cardNormalizeUnit is filteralias.NormalizeUnit with "none" meaning no
+// unit.
 func cardNormalizeUnit(raw string) string {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "light_sound", "light_sound_club":
-		return "light_sound"
-	case "idol", "more_more_jump":
-		return "idol"
-	case "street", "vivid_bad_squad":
-		return "street"
-	case "theme_park", "wonderlands_x_showtime":
-		return "theme_park"
-	case "school_refusal", "25_ji_night_cord_de":
-		return "school_refusal"
-	case "piapro":
-		return "piapro"
-	case "", "none":
-		return ""
-	default:
-		return strings.ToLower(strings.TrimSpace(raw))
+	if normalized := filteralias.NormalizeUnit(raw); normalized != "none" {
+		return normalized
 	}
+	return ""
 }
 
 func cardNormalizeSupplyType(raw string) string {

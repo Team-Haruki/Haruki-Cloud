@@ -2,11 +2,11 @@ package common
 
 import "strings"
 
-// DefaultNicknames maps user-typed character aliases (pinyin abbreviations,
+// defaultNicknames maps user-typed character aliases (pinyin abbreviations,
 // Japanese kana/kanji, simplified/traditional Chinese) to game character IDs.
-// Shared across render sub-packages that need nickname lookup. Treat as
-// read-only — clone before mutating.
-var DefaultNicknames = map[string]int{
+// Every key is already in NormalizeNicknameQuery form. It is never modified;
+// other packages read it through DefaultNicknames and LookupDefaultNickname.
+var defaultNicknames = map[string]int{
 	"ick": 1, "ichika": 1, "星乃一歌": 1, "星乃": 1, "一歌": 1,
 	"saki": 2, "咲希": 2, "天马咲希": 2, "天馬咲希": 2,
 	"hnm": 3, "honami": 3, "穗波": 3, "望月穗波": 3, "望月穂波": 3, "望月": 3,
@@ -33,6 +33,23 @@ var DefaultNicknames = map[string]int{
 	"luka": 24, "巡音流歌": 24, "巡音ルカ": 24, "鱼": 24,
 	"meiko": 25, "mei": 25, "酒": 25,
 	"kaito": 26, "kai": 26, "冰": 26,
+}
+
+// DefaultNicknames returns a copy of the built-in character nickname table,
+// keyed by NormalizeNicknameQuery form. The caller owns the copy.
+func DefaultNicknames() map[string]int {
+	return CloneNicknames(defaultNicknames)
+}
+
+// LookupDefaultNickname returns the character the built-in table maps
+// query to, after NormalizeNicknameQuery.
+func LookupDefaultNickname(query string) (int, bool) {
+	key := NormalizeNicknameQuery(query)
+	if key == "" {
+		return 0, false
+	}
+	characterID, ok := defaultNicknames[key]
+	return characterID, ok
 }
 
 // CloneNicknames returns a shallow copy of the nickname map so callers can

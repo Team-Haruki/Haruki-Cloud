@@ -10,9 +10,10 @@ import (
 )
 
 // Package-local aliases for readability at the many in-package call sites.
-// The canonical definitions live in render/common.
+// The canonical definitions live in render/common; defaultNicknames is this
+// package's private copy of the built-in table and is never modified.
 var (
-	defaultNicknames       = common.DefaultNicknames
+	defaultNicknames       = common.DefaultNicknames()
 	cloneNicknames         = common.CloneNicknames
 	normalizeNicknameQuery = common.NormalizeNicknameQuery
 )
@@ -133,17 +134,10 @@ func DefaultCharacterNicknames() map[string]int {
 	return cloneNicknames(defaultNicknames)
 }
 
+// ResolveDefaultCharacterNickname resolves query against the built-in
+// nicknames only; approved aliases are not consulted.
 func ResolveDefaultCharacterNickname(query string) (int, bool) {
-	target := normalizeNicknameQuery(query)
-	if target == "" {
-		return 0, false
-	}
-	for nickname, characterID := range defaultNicknames {
-		if normalizeNicknameQuery(nickname) == target {
-			return characterID, true
-		}
-	}
-	return 0, false
+	return common.LookupDefaultNickname(query)
 }
 
 func isAllDigits(text string) bool {

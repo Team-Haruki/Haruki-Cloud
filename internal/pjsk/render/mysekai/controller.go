@@ -8,6 +8,7 @@ import (
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/assets"
+	"haruki-cloud/internal/pjsk/render/common"
 	"haruki-cloud/internal/pjsk/render/snapshot"
 	"haruki-cloud/internal/storage"
 )
@@ -183,7 +184,7 @@ func NewController(drawingClient *drawing.HarukiDrawingClient, snapshot snapshot
 		masterdata:              md,
 		resolver:                resolver,
 		defaultRegion:           region,
-		nicknames:               cloneNicknames(defaultNicknames),
+		nicknames:               common.DefaultNicknames(),
 		assets:                  assetHelper,
 		assetReader:             reader,
 		housingCompetitionStats: stats,

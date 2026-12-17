@@ -41,7 +41,7 @@ func validateHelpCardQuery(request *CommandRequest) error {
 	if request.Mode == cardBoxCommand && strings.TrimSpace(query.Query) == "" {
 		return nil
 	}
-	parser := card.NewParser(common.DefaultNicknames)
+	parser := card.NewParser(common.DefaultNicknames())
 	if query.StrictFilterOnly {
 		_, err := parser.ParseStrictFilter(query.Query)
 		return err

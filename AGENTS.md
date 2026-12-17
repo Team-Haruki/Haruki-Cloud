@@ -114,7 +114,7 @@ Haruki-Cloud/
 | `displaytime/`    | Time/region display helpers                                         |
 | `drawing/`        | Image rendering helpers (`ProfileBgSettings`, etc.)                 |
 | `eventutil/`      | Event windows; `SelectCurrentOrNext` is the default-event pick (deck: ranking-open window, sk: until closedAt) |
-| `filteralias/`    | Attribute / filter keyword alias tables                             |
+| `filteralias/`    | Attribute / filter keyword alias tables; `NormalizeUnit` / `IsUnit` are the only unit-name normalisation |
 | `handler/`        | Bot command parsing + execution dispatch (NOT the upstream client)  |
 | `meta/`           | Static meta tables                                                  |
 | `parser/`         | Free-text command parsers (card parser lives in `render/card`)      |

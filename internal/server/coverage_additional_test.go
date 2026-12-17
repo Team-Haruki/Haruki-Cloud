@@ -199,6 +199,17 @@ func TestConfigureSekaiRuntimeAndRenderInitialization(t *testing.T) {
 	harukiConfig.Cfg.PJSKRender.Enabled = true
 	harukiConfig.Cfg.PJSKRender.MusicMeta.RefreshInterval = time.Hour
 	harukiConfig.Cfg.PJSKRender.MusicMeta.OutputDir = t.TempDir()
+	// Keep the runtime off the network: the built-in music meta and SK
+	// forecast hosts are public third-party sites.
+	upstream := hermeticUpstreamURL(t)
+	harukiConfig.Cfg.PJSKRender.MusicMeta.BaseURL = upstream
+	harukiConfig.Cfg.PJSKRender.SKForecast = harukiConfig.SKForecastConfig{
+		ThirtyThreeKitURL:  upstream + "/predict.json",
+		MoesekaiBaseURL:    upstream,
+		SnowyLegacyBaseURL: upstream,
+		SekaRunBaseURL:     upstream,
+	}
+	harukiConfig.Cfg.PJSKRender.MySekaiFixtureFriendcodes.Disabled = true
 	harukiConfig.Cfg.PJSKRender.AssetDirs.Primary = t.TempDir()
 	// The public asset host set is mandatory (addendum B6).
 	harukiConfig.Cfg.PJSKRender.AssetDirs.AssetsBaseURL = "https://assets.example"
@@ -416,6 +427,15 @@ func TestSekaiRemoteSyncInitialAndBackgroundBranches(t *testing.T) {
 	(*sekaiDBRemoteSync)(nil).start(backgroundCtx, nil)
 }
 
+// hermeticUpstreamURL serves 404 for every path, so code that would reach a
+// public third-party default fails fast and locally instead.
+func hermeticUpstreamURL(t *testing.T) string {
+	t.Helper()
+	server := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(server.Close)
+	return server.URL
+}
+
 func TestRunMinimalServerLifecycle(t *testing.T) {
 	preserveServerConfig(t)
 	redisServer := miniredis.NewMiniRedis()
@@ -447,6 +467,9 @@ func TestRunMinimalServerLifecycle(t *testing.T) {
 		t.Fatalf("create static directory: %v", err)
 	}
 	keyHex := hex.EncodeToString(bytes.Repeat([]byte{0x2a}, 32))
+	// The render runtime is disabled here; the network sources still point
+	// at a local endpoint so the test stays hermetic if that ever changes.
+	upstream := hermeticUpstreamURL(t)
 	configPath := filepath.Join(dir, "run.yaml")
 	configBody := fmt.Sprintf(`profile: dev
 backend:
@@ -463,6 +486,15 @@ pjsk_render:
   enabled: false
   image_cache:
     dir: %q
+  music_meta:
+    base_url: %q
+  sk_forecast:
+    thirty_three_kit_url: %q
+    moesekai_base_url: %q
+    snowy_legacy_base_url: %q
+    sekarun_base_url: %q
+  mysekai_fixture_friendcodes:
+    disabled: true
 redis:
   host: %q
   port: %d
@@ -477,7 +509,7 @@ haruki_bot:
 users_db:
   db_type: sqlite3
   db_url: %q
-`, serverPort, staticDir, host, redisPort, serverCoverageSQLiteDSN(t, "run-bot"), keyHex, keyHex, serverCoverageSQLiteDSN(t, "run-users"))
+`, serverPort, staticDir, upstream, upstream+"/predict.json", upstream, upstream, upstream, host, redisPort, serverCoverageSQLiteDSN(t, "run-bot"), keyHex, keyHex, serverCoverageSQLiteDSN(t, "run-users"))
 	if err := os.WriteFile(configPath, []byte(configBody), 0o600); err != nil {
 		t.Fatalf("write Run config: %v", err)
 	}
@@ -509,9 +541,12 @@ users_db:
 		time.Sleep(20 * time.Millisecond)
 	}
 	cancel()
+	// Shutdown drains the HTTP server (bounded by httpShutdownTimeout) and
+	// flushes the log writers (logFlushTimeout); the wait covers both with
+	// headroom for a loaded -race run.
 	select {
 	case <-done:
-	case <-time.After(15 * time.Second):
+	case <-time.After(httpShutdownTimeout + logFlushTimeout + 10*time.Second):
 		t.Fatal("Run did not stop after context cancellation")
 	}
 	harukiLogger.SetGlobalFileWriter(io.Discard)

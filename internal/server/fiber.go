@@ -311,6 +311,9 @@ func closeClients(
 	}
 }
 
+// httpShutdownTimeout bounds the graceful drain of the main HTTP server.
+const httpShutdownTimeout = 10 * time.Second
+
 func startServer(ctx context.Context, mainLogger *harukiLogger.Logger, app *fiber.App) {
 	addr := fmt.Sprintf("%s:%d", harukiConfig.Cfg.Backend.Host, harukiConfig.Cfg.Backend.Port)
 	listenConfig := fiber.ListenConfig{
@@ -325,16 +328,12 @@ func startServer(ctx context.Context, mainLogger *harukiLogger.Logger, app *fibe
 		mainLogger.Info("HTTP server starting", "scheme", "http", "listen_addr", addr)
 	}
 
-	go func() {
-		<-ctx.Done()
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := app.ShutdownWithContext(shutdownCtx); err != nil {
-			mainLogger.Error("graceful HTTP shutdown failed", "error_type", fmt.Sprintf("%T", err))
-		}
-	}()
-
-	if err := app.Listen(addr, listenConfig); err != nil {
+	err := serveUntilDone(ctx, app, httpShutdownTimeout, nil, func(err error) {
+		mainLogger.Error("graceful HTTP shutdown failed", "error_type", fmt.Sprintf("%T", err))
+	}, func() error {
+		return app.Listen(addr, listenConfig)
+	})
+	if err != nil {
 		if ctx.Err() != nil {
 			mainLogger.Info("HTTP server stopped")
 			return

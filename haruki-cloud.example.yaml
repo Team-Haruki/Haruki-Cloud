@@ -699,6 +699,9 @@ pjsk_render:
     # target instead. 0 = 3, negative disables.
     max_retries: 3
     retry_wait_time: "1s"     # first backoff; doubles per retry up to 8x, jittered
+    # Algorithms "all" expands to (dfs is skipped there): dfs, ga, dfs_ga, rl, xbb.
+    # xbb (exact branch-and-bound) needs deck-service >= 0.8.0 on every target;
+    # older nodes reject it, so upgrade all deck nodes before listing it here.
     default_algs: ["dfs", "ga"]
 
 security:

@@ -48,11 +48,19 @@ func expandRecommendBatchOptions(recommender PjskDeckRecommender, recType string
 	return result
 }
 
+// applyEventRecommendRLDowngrade runs event recommendations as a single
+// cheap algorithm: RL, unless xbb was asked for explicitly. xbb is exact and
+// at least as fast as RL, so it is kept; "all" and every other choice still
+// become RL.
 func applyEventRecommendRLDowngrade(option map[string]any, recType string) {
 	if option == nil || recType != "event" {
 		return
 	}
-	option["algorithm"] = "rl"
+	if normalizeRecommendAlgorithmForService(optionString(option, "algorithm")) == "xbb" {
+		option["algorithm"] = "xbb"
+	} else {
+		option["algorithm"] = "rl"
+	}
 	delete(option, recommendAlgorithmSubsetKey)
 	delete(option, "ga_options")
 }
@@ -73,9 +81,10 @@ func normalizeBonusExactSolverOption(recType string, option map[string]any) map[
 	if recType != "bonus" && normalizeRecommendTarget(optionString(option, "target")) != "bonus" {
 		return option
 	}
-	// Exact target-bonus solving still relies on the dedicated DFS path, so
-	// accept any caller-facing algorithm hint but collapse the actual service
-	// request to a single DFS execution to keep the semantics correct.
+	// Exact target-bonus solving still relies on the dedicated DFS path (the
+	// engine rejects every other algorithm, xbb included, for a
+	// target_bonus_list), so accept any caller-facing algorithm hint but
+	// collapse the actual service request to a single DFS execution.
 	if normalizeRecommendAlgorithmForService(optionString(option, "algorithm")) == "dfs" {
 		if _, ok := option[recommendAlgorithmSubsetKey]; !ok {
 			return option

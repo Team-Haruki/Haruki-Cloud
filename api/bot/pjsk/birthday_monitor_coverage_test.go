@@ -287,13 +287,6 @@ func TestBirthdayMonitorRenderAndAckHandlerBranches(t *testing.T) {
 }
 
 func TestBirthdayMonitorPureHelpersAndResponseEncoding(t *testing.T) {
-	{
-		unset := newTestBotRouteDeps(t, nil)
-		testutil.RequireArgs(t, !(unset.Birthday.Subscriptions != nil), "nil render app produced a birthday service")
-		testutil.RequireArgs(t, !(unset.Birthday.Events != nil), "nil render app produced a birthday service")
-		testutil.RequireArgs(t, unset.Birthday.PublicBaseURL == "", "nil App has no HMES public base URL")
-	}
-
 	client := newAPIBirthdayDB(t)
 	renderApp := &renderapp.App{PJSK: client, Config: renderapp.Config{ReadOnly: true}}
 	deps := newTestBotRouteDeps(t, renderApp)

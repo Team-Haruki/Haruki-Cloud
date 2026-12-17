@@ -136,6 +136,10 @@ func testRenderApp(t *testing.T, drawingClient *drawing.HarukiDrawingClient) *re
 // internal/server does: one command Runtime, the shared Toolbox-backed and
 // DB-only birthday services, and the owner guard only for a configured ban
 // checker. A nil renderApp yields zero deps (no routes are registered).
+//
+// It mirrors newBotRouteDeps in internal/server, which this package cannot
+// import; internal/server/bot_route_deps_test.go pins the production wiring
+// (region policy, event streams, HMES client and read-only flag).
 func newTestBotRouteDeps(t *testing.T, renderApp *renderapp.App) BotRouteDeps {
 	t.Helper()
 	if renderApp == nil {

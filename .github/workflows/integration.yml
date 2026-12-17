@@ -18,7 +18,7 @@ concurrency:
 jobs:
   integration:
     name: Integration
-    uses: seiunx-dev/ci-templates/.github/workflows/go-ci.yml@6d865959d262b6d00eded0bd32f64ac22fcd2497
+    uses: seiunx-dev/ci-templates/.github/workflows/go-ci.yml@9ce637dab44626a8009b99fbca3b6ed34a23b6eb
     with:
       staticcheck: "off"
       tidy-check: false

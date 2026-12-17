@@ -20,7 +20,7 @@ concurrency:
 jobs:
   go:
     name: Go
-    uses: seiunx-dev/ci-templates/.github/workflows/go-ci.yml@6d865959d262b6d00eded0bd32f64ac22fcd2497
+    uses: seiunx-dev/ci-templates/.github/workflows/go-ci.yml@9ce637dab44626a8009b99fbca3b6ed34a23b6eb
     with:
       staticcheck-command: go run -modfile=.github/tools/go.mod honnef.co/go/tools/cmd/staticcheck
       postgres-image: docker.io/library/postgres:17-alpine
@@ -49,7 +49,7 @@ jobs:
       contents: read
       packages: write
       pull-requests: read
-    uses: seiunx-dev/ci-templates/.github/workflows/docker.yml@6d865959d262b6d00eded0bd32f64ac22fcd2497
+    uses: seiunx-dev/ci-templates/.github/workflows/docker.yml@9ce637dab44626a8009b99fbca3b6ed34a23b6eb
     with:
       defer-moving-tags: true # push :sha-* right away; :main moves after CI OK (docker-tags)
       version-build-arg: VERSION # main-<sha7> on main; the release build passes the tag

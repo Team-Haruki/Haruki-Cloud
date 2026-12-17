@@ -15,12 +15,27 @@ type sekaiProfileFetcher struct {
 	cache  *sekaiapi.ProfileCache
 }
 
-// fetch reads the public profile of userID in region.
+// fetch reads the public profile of userID in region, waiting for an
+// uncached profile as long as the fetch takes. Callers that show the
+// profile itself and have nothing to fall back to (/profile, the custom
+// profile card, arrest, MySekai) use it.
 func (f *sekaiProfileFetcher) fetch(ctx context.Context, region, userID string) (*sekaiapi.GetAnotherProfileResponse, error) {
 	if f == nil || f.client == nil {
 		return nil, sekaiapi.ErrClientNotConfigured
 	}
 	return f.cache.GetUserProfile(ctx, f.client, region, userID)
+}
+
+// fetchWithFallback is fetch for callers that fall back to the suite
+// snapshot when the profile is missing: an uncached profile is waited for
+// at most the cache's soft deadline, after which it fails with
+// sekaiapi.ErrProfileSoftTimeout while the shared fetch fills the cache in
+// the background.
+func (f *sekaiProfileFetcher) fetchWithFallback(ctx context.Context, region, userID string) (*sekaiapi.GetAnotherProfileResponse, error) {
+	if f == nil || f.client == nil {
+		return nil, sekaiapi.ErrClientNotConfigured
+	}
+	return f.cache.GetUserProfile(ctx, f.client, region, userID, sekaiapi.WithSoftDeadline(f.cache.SoftDeadline()))
 }
 
 // sekaiProfilePrefetch is a fetch started ahead of the step that consumes

@@ -52,7 +52,8 @@ func (p *publicProfiles) musicProfiles(
 	}
 	region := resolvedTargetRegion(regionStr, target)
 
-	resp, err := p.sekaiProfiles.fetch(ctx, region, target.PJSKUserID)
+	// The caller falls back to the suite snapshot without these cards.
+	resp, err := p.sekaiProfiles.fetchWithFallback(ctx, region, target.PJSKUserID)
 	if err != nil {
 		return nil, nil
 	}

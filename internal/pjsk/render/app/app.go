@@ -179,7 +179,7 @@ func New(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Client, cfg Config) *Ap
 		ImageIndex:         imgStore,
 		Censor:             cfg.CensorService,
 		SekaiAPI:           cfg.SekaiAPI,
-		SekaiProfiles:      sekaiapi.NewProfileCache(cfg.SekaiProfileCacheTTL),
+		SekaiProfiles:      sekaiapi.NewProfileCache(cfg.SekaiProfileCache),
 		Toolbox:            cfg.Toolbox,
 		Tracker:            cfg.Tracker,
 		Stores:             cfg.Stores,

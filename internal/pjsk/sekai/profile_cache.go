@@ -1,7 +1,9 @@
 package sekai
 
 import (
+	"container/list"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -10,6 +12,7 @@ import (
 	"time"
 
 	"haruki-cloud/config"
+	"haruki-cloud/internal/core/upstreamerr"
 	json "haruki-cloud/internal/jsonutil"
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/utils/logger"
@@ -19,29 +22,73 @@ import (
 
 const (
 	profileCacheMaxItemBytes  = 16 << 20
-	profileCacheMaxEntries    = 256
 	profileCacheMaxTotalBytes = 128 << 20
+
+	// DefaultProfileCacheMaxEntries is the entry capacity of a ProfileCache
+	// whose config leaves MaxEntries at zero. Failure entries count too.
+	DefaultProfileCacheMaxEntries = 4096
+	// DefaultProfileNotFoundTTL is how long a 404 (ErrUserNotFound) answer
+	// is cached when the config leaves NotFoundTTL at zero.
+	DefaultProfileNotFoundTTL = 30 * time.Minute
+	// DefaultProfileFailureTTL is how long a transport failure, timeout or
+	// 5xx answer is cached when the config leaves FailureTTL at zero.
+	DefaultProfileFailureTTL = 2 * time.Minute
+	// DefaultProfileSoftDeadline is the wait of a WithSoftDeadline caller
+	// when the config leaves SoftDeadline at zero.
+	DefaultProfileSoftDeadline = 1500 * time.Millisecond
 )
 
+// ErrProfileSoftTimeout is returned to a WithSoftDeadline caller whose
+// profile was not ready within the soft deadline. The shared fetch goes on
+// in the background and fills the cache for the next lookup.
+var ErrProfileSoftTimeout error = upstreamerr.NewSentinel(upstreamerr.ServiceGameData, upstreamerr.KindTimeout, 0, "sekai api: profile not ready within the soft deadline")
+
+// ProfileCacheConfig configures a ProfileCache. For the durations and
+// MaxEntries, zero picks the default; a negative value disables the feature
+// (TTL <= 0 disables the whole cache, negative caching included).
+type ProfileCacheConfig struct {
+	// TTL is how long a profile stays fresh (backend.api_cache_ttl).
+	TTL time.Duration
+	// MaxEntries bounds the entries, failure entries included; the least
+	// recently used entry is evicted first.
+	MaxEntries int
+	// NotFoundTTL is how long a 404 answer is cached.
+	NotFoundTTL time.Duration
+	// FailureTTL is how long a transport failure, timeout or 5xx answer is
+	// cached.
+	FailureTTL time.Duration
+	// SoftDeadline is what SoftDeadline reports: the wait callers with a
+	// fallback pass to WithSoftDeadline.
+	SoftDeadline time.Duration
+}
+
 // ProfileCache is the in-process cache of SekaiAPI profile responses. The
-// composition root builds one per process (backend.api_cache_ttl) and the
-// render App owns it. It is nil-receiver safe: a nil cache, or one with a
+// composition root builds one per process and the render App owns it. It
+// also caches failed lookups (404 for NotFoundTTL, transport failures,
+// timeouts and 5xx for FailureTTL) and answers them with the same error
+// until they expire. It is nil-receiver safe: a nil cache, or one with a
 // non-positive TTL, fetches every profile directly.
 type ProfileCache struct {
-	ttl time.Duration
+	ttl          time.Duration
+	notFoundTTL  time.Duration
+	failureTTL   time.Duration
+	softDeadline time.Duration
+	maxEntries   int
 
-	mu          sync.RWMutex
-	entries     map[string]profileCacheEntry
+	mu          sync.Mutex
+	entries     map[string]*list.Element
+	lru         *list.List // of *profileCacheEntry, most recently used first
 	bytes       int64
-	sequence    uint64
 	nextCleanup atomic.Int64
 	flight      singleflight.Group
 }
 
+// profileCacheEntry is a cached profile (raw) or a cached failure (err).
 type profileCacheEntry struct {
+	key       string
 	raw       []byte
+	err       error
 	expiresAt time.Time
-	sequence  uint64
 }
 
 type profileFlightResult struct {
@@ -55,9 +102,52 @@ type profileFlightResult struct {
 
 type profileFlightToken byte
 
-// NewProfileCache returns a profile cache holding responses for ttl.
-func NewProfileCache(ttl time.Duration) *ProfileCache {
-	return &ProfileCache{ttl: ttl, entries: make(map[string]profileCacheEntry)}
+// ProfileLookupOption tunes one ProfileCache lookup.
+type ProfileLookupOption func(*profileLookupOptions)
+
+type profileLookupOptions struct {
+	softDeadline time.Duration
+}
+
+// WithSoftDeadline bounds how long the caller waits for a profile that is
+// not cached: after d it gets ErrProfileSoftTimeout while the shared fetch
+// continues in the background (bounded by its own timeout) and fills the
+// cache. Only callers that can fall back (to the suite snapshot) should use
+// it. d <= 0 waits for the fetch as usual.
+func WithSoftDeadline(d time.Duration) ProfileLookupOption {
+	return func(o *profileLookupOptions) { o.softDeadline = d }
+}
+
+// NewProfileCache returns a profile cache configured by cfg.
+func NewProfileCache(cfg ProfileCacheConfig) *ProfileCache {
+	return &ProfileCache{
+		ttl:          cfg.TTL,
+		notFoundTTL:  durationOrDefault(cfg.NotFoundTTL, DefaultProfileNotFoundTTL),
+		failureTTL:   durationOrDefault(cfg.FailureTTL, DefaultProfileFailureTTL),
+		softDeadline: durationOrDefault(cfg.SoftDeadline, DefaultProfileSoftDeadline),
+		maxEntries:   intOrDefault(cfg.MaxEntries, DefaultProfileCacheMaxEntries),
+		entries:      make(map[string]*list.Element),
+		lru:          list.New(),
+	}
+}
+
+// durationOrDefault maps zero to def and a negative value to 0 (off).
+func durationOrDefault(value, def time.Duration) time.Duration {
+	switch {
+	case value == 0:
+		return def
+	case value < 0:
+		return 0
+	default:
+		return value
+	}
+}
+
+func intOrDefault(value, def int) int {
+	if value <= 0 {
+		return def
+	}
+	return value
 }
 
 // TTL reports how long a cached profile stays fresh; 0 disables caching.
@@ -68,10 +158,20 @@ func (c *ProfileCache) TTL() time.Duration {
 	return c.ttl
 }
 
+// SoftDeadline reports the configured wait for callers with a fallback; 0
+// (nil or disabled cache, or soft_deadline < 0) means wait for the fetch.
+func (c *ProfileCache) SoftDeadline() time.Duration {
+	if c.TTL() <= 0 {
+		return 0
+	}
+	return c.softDeadline
+}
+
 // GetUserProfile returns the cached profile of (region, userID) or fetches it
 // through client, sharing one upstream request between concurrent callers.
-// Every caller receives an independently decoded response.
-func (c *ProfileCache) GetUserProfile(ctx context.Context, client *HarukiSekaiAPIClient, region, userID string) (*GetAnotherProfileResponse, error) {
+// Every caller receives an independently decoded response. A cached failure
+// is returned as the same error the fetch produced.
+func (c *ProfileCache) GetUserProfile(ctx context.Context, client *HarukiSekaiAPIClient, region, userID string, opts ...ProfileLookupOption) (*GetAnotherProfileResponse, error) {
 	if client == nil {
 		return nil, ErrClientNotConfigured
 	}
@@ -87,12 +187,22 @@ func (c *ProfileCache) GetUserProfile(ctx context.Context, client *HarukiSekaiAP
 	if ttl <= 0 {
 		return client.WithContext(ctx).GetUserProfile(region, userID)
 	}
+	var lookup profileLookupOptions
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&lookup)
+		}
+	}
 
 	key := region + ":" + userID
 	finishLookup := commandtrace.MeasureOperation(ctx, "sekai.profile_cache_lookup")
-	resp, ok := c.load(key, time.Now())
+	resp, ok, cachedErr := c.load(key, time.Now())
 	finishLookup()
 	if ok {
+		if cachedErr != nil {
+			commandtrace.RecordOperation(ctx, "sekai.profile_neg_hit", 0)
+			return nil, cachedErr
+		}
 		return resp, nil
 	}
 
@@ -100,8 +210,11 @@ func (c *ProfileCache) GetUserProfile(ctx context.Context, client *HarukiSekaiAP
 	resultCh := c.flight.DoChan(key, func() (any, error) {
 		return c.runFlight(ctx, client, region, userID, key, ttl, callerToken), nil
 	})
-	resolved, err := waitProfileFlight(ctx, resultCh)
+	resolved, err := waitProfileFlight(ctx, resultCh, lookup.softDeadline)
 	if err != nil {
+		if errors.Is(err, ErrProfileSoftTimeout) {
+			commandtrace.RecordOperation(ctx, "sekai.profile_soft_timeout", lookup.softDeadline)
+		}
 		return nil, err
 	}
 	recordProfileFlightStats(ctx, resolved, callerToken)
@@ -121,6 +234,8 @@ func (c *ProfileCache) runFlight(
 	ttl time.Duration,
 	callerToken *profileFlightToken,
 ) profileFlightResult {
+	// The fetch is detached from the caller: a caller that gives up (its own
+	// cancellation or a soft deadline) leaves it running to fill the cache.
 	detached := logger.DetachedContext(parent)
 	detached = logger.WithContextAttrs(detached, slog.Bool("shared_work", true))
 	sharedBase, cancel := context.WithTimeout(detached, config.HTTPClientTimeout)
@@ -132,13 +247,17 @@ func (c *ProfileCache) runFlight(
 	}
 
 	now := time.Now()
-	if raw, ok := c.loadRaw(key, now); ok {
-		return complete(profileFlightResult{raw: raw, leader: callerToken})
+	if raw, ok, cachedErr := c.loadRaw(key, now); ok {
+		return complete(profileFlightResult{raw: raw, err: cachedErr, leader: callerToken})
 	}
 	startedAt := time.Now()
 	resp, err := client.WithContext(sharedCtx).GetUserProfile(region, userID)
 	result := profileFlightResult{httpElapsed: time.Since(startedAt), leader: callerToken}
 	if err != nil {
+		if negativeTTL := c.negativeTTL(err); negativeTTL > 0 {
+			finishedAt := time.Now()
+			c.storeError(key, err, finishedAt.Add(negativeTTL), finishedAt, ttl)
+		}
 		result.err = err
 		return complete(result)
 	}
@@ -154,12 +273,51 @@ func (c *ProfileCache) runFlight(
 	return complete(result)
 }
 
-func waitProfileFlight(ctx context.Context, resultCh <-chan singleflight.Result) (profileFlightResult, error) {
+// negativeTTL reports how long the failed fetch err is cached: NotFoundTTL
+// for a 404, FailureTTL for a transport failure, timeout or 5xx answer
+// (maintenance included), and 0 (not cached) for anything else. A
+// cancellation is never cached: it says nothing about the upstream.
+func (c *ProfileCache) negativeTTL(err error) time.Duration {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return 0
+	}
+	if errors.Is(err, ErrUserNotFound) {
+		return c.notFoundTTL
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return c.failureTTL
+	}
+	class, ok := upstreamerr.Classify(err)
+	if !ok {
+		return 0
+	}
+	switch class.Kind {
+	case upstreamerr.KindTimeout, upstreamerr.KindUnavailable, upstreamerr.KindMaintenance:
+		return c.failureTTL
+	}
+	if class.Status >= 500 {
+		return c.failureTTL
+	}
+	return 0
+}
+
+// waitProfileFlight waits for the shared fetch, the caller's cancellation or
+// the soft deadline (when positive), whichever comes first. Giving up never
+// stops the fetch.
+func waitProfileFlight(ctx context.Context, resultCh <-chan singleflight.Result, softDeadline time.Duration) (profileFlightResult, error) {
 	finishWait := commandtrace.MeasureOperation(ctx, "sekai.profile_cache_wait")
 	defer finishWait()
+	var softExpired <-chan time.Time
+	if softDeadline > 0 {
+		timer := time.NewTimer(softDeadline)
+		defer timer.Stop()
+		softExpired = timer.C
+	}
 	select {
 	case <-ctx.Done():
 		return profileFlightResult{}, ctx.Err()
+	case <-softExpired:
+		return profileFlightResult{}, ErrProfileSoftTimeout
 	case result := <-resultCh:
 		if result.Err != nil {
 			return profileFlightResult{}, result.Err
@@ -185,42 +343,46 @@ func recordProfileFlightStats(ctx context.Context, result profileFlightResult, c
 	}
 }
 
-func (c *ProfileCache) load(key string, now time.Time) (*GetAnotherProfileResponse, bool) {
-	raw, ok := c.loadRaw(key, now)
+// load returns the cached profile (decoded) or cached failure of key; the
+// bool is false on a miss. An entry that no longer decodes is dropped as a miss.
+func (c *ProfileCache) load(key string, now time.Time) (*GetAnotherProfileResponse, bool, error) {
+	raw, ok, cachedErr := c.loadRaw(key, now)
 	if !ok {
-		return nil, false
+		return nil, false, nil
+	}
+	if cachedErr != nil {
+		return nil, true, cachedErr
 	}
 	resp, err := decodeCachedProfile(raw)
 	if err != nil {
 		c.mu.Lock()
 		c.deleteLocked(key)
 		c.mu.Unlock()
-		return nil, false
+		return nil, false, nil
 	}
-	return resp, true
+	return resp, true, nil
 }
 
-// loadRaw returns the cached encoding of a profile. The bytes are shared with
-// the cache and must be treated as read-only.
-func (c *ProfileCache) loadRaw(key string, now time.Time) ([]byte, bool) {
-	c.mu.RLock()
-	entry, ok := c.entries[key]
-	c.mu.RUnlock()
+// loadRaw returns the cached encoding of a profile, or the cached failure,
+// and marks the entry most recently used. The bytes are shared with the
+// cache and must be treated as read-only.
+func (c *ProfileCache) loadRaw(key string, now time.Time) ([]byte, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	element, ok := c.entries[key]
 	if !ok {
-		return nil, false
+		return nil, false, nil
 	}
+	entry := element.Value.(*profileCacheEntry)
 	if !entry.expiresAt.IsZero() && now.After(entry.expiresAt) {
-		c.mu.Lock()
-		if current, ok := c.entries[key]; ok && current.sequence == entry.sequence {
-			c.deleteLocked(key)
-		}
-		c.mu.Unlock()
-		return nil, false
+		c.removeElementLocked(element)
+		return nil, false, nil
 	}
+	c.lru.MoveToFront(element)
 	// Entries are never modified after store copies them in, and callers only
 	// decode them, so the stored bytes are lent without a copy. Each decode
 	// yields an independent response for its caller.
-	return entry.raw, true
+	return entry.raw, true, entry.err
 }
 
 func decodeCachedProfile(raw []byte) (*GetAnotherProfileResponse, error) {
@@ -236,16 +398,23 @@ func (c *ProfileCache) store(key string, raw []byte, expiresAt, now time.Time, t
 		return
 	}
 	storedRaw := append([]byte(nil), raw...)
-
-	c.mu.Lock()
-	c.deleteLocked(key)
-	c.sequence++
-	c.entries[key] = profileCacheEntry{raw: storedRaw, expiresAt: expiresAt, sequence: c.sequence}
-	c.bytes += int64(len(storedRaw))
-	c.evictLocked(profileCacheMaxEntries, profileCacheMaxTotalBytes)
-	c.mu.Unlock()
-
+	c.put(&profileCacheEntry{key: key, raw: storedRaw, expiresAt: expiresAt})
 	c.maybeCleanup(now, ttl)
+}
+
+// storeError caches the failure err of key until expiresAt.
+func (c *ProfileCache) storeError(key string, err error, expiresAt, now time.Time, ttl time.Duration) {
+	c.put(&profileCacheEntry{key: key, err: err, expiresAt: expiresAt})
+	c.maybeCleanup(now, ttl)
+}
+
+func (c *ProfileCache) put(entry *profileCacheEntry) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.deleteLocked(entry.key)
+	c.entries[entry.key] = c.lru.PushFront(entry)
+	c.bytes += int64(len(entry.raw))
+	c.evictLocked(c.maxEntries, profileCacheMaxTotalBytes)
 }
 
 func (c *ProfileCache) maybeCleanup(now time.Time, ttl time.Duration) {
@@ -258,38 +427,37 @@ func (c *ProfileCache) maybeCleanup(now time.Time, ttl time.Duration) {
 		return
 	}
 	c.mu.Lock()
-	for key, entry := range c.entries {
+	for _, element := range c.entries {
+		entry := element.Value.(*profileCacheEntry)
 		if !entry.expiresAt.IsZero() && now.After(entry.expiresAt) {
-			c.deleteLocked(key)
+			c.removeElementLocked(element)
 		}
 	}
 	c.mu.Unlock()
 }
 
+// evictLocked drops least recently used entries until both bounds hold.
 func (c *ProfileCache) evictLocked(maxEntries int, maxBytes int64) {
 	for len(c.entries) > maxEntries || c.bytes > maxBytes {
-		oldestKey := ""
-		oldestSequence := ^uint64(0)
-		for key, entry := range c.entries {
-			if entry.sequence < oldestSequence {
-				oldestKey = key
-				oldestSequence = entry.sequence
-			}
-		}
-		if oldestKey == "" {
+		oldest := c.lru.Back()
+		if oldest == nil {
 			c.bytes = 0
 			return
 		}
-		c.deleteLocked(oldestKey)
+		c.removeElementLocked(oldest)
 	}
 }
 
 func (c *ProfileCache) deleteLocked(key string) {
-	entry, ok := c.entries[key]
-	if !ok {
-		return
+	if element, ok := c.entries[key]; ok {
+		c.removeElementLocked(element)
 	}
-	delete(c.entries, key)
+}
+
+func (c *ProfileCache) removeElementLocked(element *list.Element) {
+	entry := element.Value.(*profileCacheEntry)
+	c.lru.Remove(element)
+	delete(c.entries, entry.key)
 	c.bytes -= int64(len(entry.raw))
 	if c.bytes < 0 {
 		c.bytes = 0

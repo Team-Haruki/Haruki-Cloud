@@ -220,7 +220,8 @@ func resolveDeckPublicProfileForTarget(rc *RequestContext, target ResolvedGameTa
 		return nil
 	}
 	region = resolvedTargetRegion(region, target)
-	resp, err := rc.fetchSekaiProfile(region, target.PJSKUserID)
+	// Deck building works from the snapshot without the public profile.
+	resp, err := rc.fetchSekaiProfileWithFallback(region, target.PJSKUserID)
 	if err != nil {
 		return nil
 	}

@@ -137,9 +137,10 @@ type Config struct {
 	SekaiAPI *sekaiapi.HarukiSekaiAPIClient
 	Toolbox  *sekaiapi.HarukiToolboxClient
 	Tracker  *sekaiapi.TrackerClient
-	// SekaiProfileCacheTTL is backend.api_cache_ttl: how long the App-owned
-	// SekaiAPI profile cache keeps a response; <= 0 disables it.
-	SekaiProfileCacheTTL time.Duration
+	// SekaiProfileCache configures the App-owned SekaiAPI profile cache:
+	// TTL is backend.api_cache_ttl (<= 0 disables it), the rest
+	// sekai_api.profile_cache.
+	SekaiProfileCache sekaiapi.ProfileCacheConfig
 
 	// Process-wide services the composition root builds before New, so New
 	// wires one instance into every consumer instead of the caller assigning
@@ -253,8 +254,8 @@ type App struct {
 	ImageIndex *imagecache.PGStore
 	Censor     *censor.Service
 	SekaiAPI   *sekaiapi.HarukiSekaiAPIClient
-	// SekaiProfiles caches SekaiAPI profile responses for
-	// Config.SekaiProfileCacheTTL; nil fetches every profile directly.
+	// SekaiProfiles caches SekaiAPI profile responses as configured by
+	// Config.SekaiProfileCache; nil fetches every profile directly.
 	SekaiProfiles *sekaiapi.ProfileCache
 	Toolbox       *sekaiapi.HarukiToolboxClient
 	// EventStreams closes the realtime streams of a replaced or cancelled

@@ -2,8 +2,10 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"haruki-cloud/internal/pjsk/accountdata"
@@ -53,6 +55,9 @@ type RequestContext struct {
 	selfTarget        *ResolvedGameTarget
 	publicProfileOnce sync.Once
 	publicProfileResp *sekaiapi.GetAnotherProfileResponse
+	// publicProfileSoftTimeout records that publicProfileResp is nil because
+	// the profile missed the soft deadline.
+	publicProfileSoftTimeout atomic.Bool
 
 	// Lazy profile resolution
 	profileOnce     sync.Once
@@ -130,6 +135,12 @@ func (rc *RequestContext) resolveGameTarget(p userQueryParams, region string, re
 // through the profile cache.
 func (rc *RequestContext) fetchSekaiProfile(region, userID string) (*sekaiapi.GetAnotherProfileResponse, error) {
 	return rc.svc().sekaiProfiles.fetch(rc.Ctx, region, userID)
+}
+
+// fetchSekaiProfileWithFallback is fetchSekaiProfile for callers that fall
+// back to the suite snapshot; see sekaiProfileFetcher.fetchWithFallback.
+func (rc *RequestContext) fetchSekaiProfileWithFallback(region, userID string) (*sekaiapi.GetAnotherProfileResponse, error) {
+	return rc.svc().sekaiProfiles.fetchWithFallback(rc.Ctx, region, userID)
 }
 
 func (rc *RequestContext) requestScopedSelfQuery() userQueryParams {
@@ -293,8 +304,11 @@ func (rc *RequestContext) GetPublicProfileResponse() *sekaiapi.GetAnotherProfile
 			return
 		}
 		region := resolvedTargetRegion(rc.RegionStr, *target)
-		resp, err := rc.fetchSekaiProfile(region, target.PJSKUserID)
+		// Every consumer of the memoized profile falls back to the suite
+		// snapshot without it, so it waits at most the soft deadline.
+		resp, err := rc.fetchSekaiProfileWithFallback(region, target.PJSKUserID)
 		if err != nil {
+			rc.publicProfileSoftTimeout.Store(errors.Is(err, sekaiapi.ErrProfileSoftTimeout))
 			return
 		}
 		rc.publicProfileResp = resp
@@ -309,7 +323,9 @@ func (rc *RequestContext) resolveProfiles() {
 			recordCommandStage(rc.Ctx, "profile.resolve", time.Since(startedAt))
 		}()
 		rc.resolveProfilesFromTarget()
-		if rc.detailedProfile == nil && rc.profileCard == nil {
+		// After a soft timeout the same account's profile is still being
+		// fetched; asking again would only wait another soft deadline.
+		if rc.detailedProfile == nil && rc.profileCard == nil && !rc.publicProfileSoftTimeout.Load() {
 			rc.detailedProfile, rc.profileCard = buildPublicMusicProfiles(rc)
 		}
 		// Only fall back to the full suite snapshot when the cheaper public

@@ -508,6 +508,10 @@ func ApplyEnvOverrides(cfg *Config) error {
 	envStr("HARUKI_SEKAI_API_BACKUP_BASE_URL", &cfg.SekaiAPI.BackupBaseURL)
 	envStr("HARUKI_SEKAI_API_TOKEN", &cfg.SekaiAPI.Token)
 	envRetry("HARUKI_SEKAI_API", &cfg.SekaiAPI.Retry)
+	envInt("HARUKI_SEKAI_API_PROFILE_CACHE_MAX_ENTRIES", &cfg.SekaiAPI.ProfileCache.MaxEntries)
+	envDuration("HARUKI_SEKAI_API_PROFILE_CACHE_NOT_FOUND_TTL", &cfg.SekaiAPI.ProfileCache.NotFoundTTL)
+	envDuration("HARUKI_SEKAI_API_PROFILE_CACHE_FAILURE_TTL", &cfg.SekaiAPI.ProfileCache.FailureTTL)
+	envDuration("HARUKI_SEKAI_API_PROFILE_CACHE_SOFT_DEADLINE", &cfg.SekaiAPI.ProfileCache.SoftDeadline)
 
 	// Toolbox
 	envStr("HARUKI_TOOLBOX_BASE_URL", &cfg.Toolbox.BaseURL)
@@ -1399,6 +1403,25 @@ type SekaiAPIConfig struct {
 	Token         string                  `yaml:"token"`
 	Targets       []upstream.TargetConfig `yaml:"targets"`
 	Retry         UpstreamRetryConfig     `yaml:"retry"`
+	// ProfileCache tunes the in-process public profile cache, whose TTL is
+	// backend.api_cache_ttl.
+	ProfileCache SekaiProfileCacheConfig `yaml:"profile_cache"`
+}
+
+// SekaiProfileCacheConfig tunes the SekaiAPI public profile cache. Zero
+// picks the default of each field; a negative duration turns the feature
+// off (max_entries <= 0 keeps the default).
+type SekaiProfileCacheConfig struct {
+	// MaxEntries bounds the cached profiles and failures (LRU). Default 4096.
+	MaxEntries int `yaml:"max_entries"`
+	// NotFoundTTL caches a 404 (no such player). Default 30m.
+	NotFoundTTL time.Duration `yaml:"not_found_ttl"`
+	// FailureTTL caches a transport failure, timeout or 5xx answer.
+	// Default 2m.
+	FailureTTL time.Duration `yaml:"failure_ttl"`
+	// SoftDeadline is how long commands that can fall back to the suite
+	// snapshot wait for an uncached profile. Default 1.5s.
+	SoftDeadline time.Duration `yaml:"soft_deadline"`
 }
 
 // uniqueTargetNames renames every repeat of a target name to "<name>#<n>"

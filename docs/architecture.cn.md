@@ -293,6 +293,8 @@ diagnostics:               # 可选的运维诊断监听（独立于公网 Fiber
 
 `docker-compose.yml` 还为 Cloud 容器设置 `sysctls: net.ipv4.tcp_slow_start_after_idle: "0"`：bridge 网络的容器有独立的 network namespace，不继承宿主机的该值；默认值 1 会让空闲超过一个 RTO 的长连接回到 10 个报文段的拥塞窗口，约 300 KB 的图片 PUT 或组卡 userdata 上传因此多耗约 5 个 RTT。修改需要重建容器。
 
+仓库内 compose 模板不带任何默认密码：`POSTGRES_PASSWORD`、各库的 `{DB}_DB_PASSWORD` 与 `REDIS_PASSWORD` 都以 `${VAR:?}` 引用，`.env` 缺任何一项时 `docker compose` 直接报错；Redis 始终以 `--requirepass` 启动（经 `docker-entrypoint.sh` 降权到 redis 用户），健康检查用 `REDISCLI_AUTH`。Cloud 与 events 两个容器经 `env_file: .env` 透传未在 `environment:` 中列出的 `HARUKI_*` 设置，但 `environment:` 显式把 `POSTGRES_PASSWORD` 置空，postgres 超级用户密码不会进入应用容器（应用只拿各库自己的账号）。`docker-compose.override.yml` 会被自动合并，它把 5432 / 6379 只绑定到 `127.0.0.1`。`HARUKI_PJSK_RENDER_SK_FORECAST_LOCAL_BASE_URL` 不再带默认地址，留空即不使用本地 SK 预测服务。
+
 ---
 
 ## 4. 鉴权体系

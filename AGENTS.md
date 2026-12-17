@@ -411,7 +411,9 @@ staticcheck ./...
 
 - Baseline: all three are **green** (no known basal failures).
 - Integration tests under `integration/` are gated by environment variable —
-  they only run when `HARUKI_RUN_INTEGRATION=1` is set.
+  they only run when `HARUKI_RUN_INTEGRATION=1` is set. They have no built-in
+  DSNs: the database-backed checks need `HARUKI_TEST_USERS_DSN` /
+  `HARUKI_TEST_PJSK_DSN` and skip without them.
 - Render-layer tests prefer constructing minimal `&renderapp.App{...}` literals
   with only the dependencies under test populated (the rest are nil-safe).
 - When adding or extending an interface, all test mock implementations of that
@@ -499,6 +501,13 @@ first):
 
 **Always check `.env` first when a config value is not taking effect.**
 A stale or incorrect env var silently overrides the YAML.
+
+The repository's `docker-compose.yml` has no default passwords:
+`POSTGRES_PASSWORD`, every `{DB}_DB_PASSWORD` and `REDIS_PASSWORD` must be set
+in `.env` (`${VAR:?}`), and Redis always runs with `requirepass`. The Cloud
+containers still read `.env` through `env_file` for the `HARUKI_*` settings not
+listed under `environment:`, but `environment:` blanks `POSTGRES_PASSWORD`, so
+the postgres superuser password never reaches them.
 
 To verify what a running container actually sees:
 
@@ -822,7 +831,9 @@ The files in `.github/workflows` are thin callers:
 - `integration.yml` (`Integration`) is manual only and stays out of `CI`.
   `./integration/...` drives a **running** Haruki-Cloud server (`HARUKI_TEST_BASE_URL`,
   default `http://127.0.0.1:6666`) with a provisioned bot and its own users/pjsk
-  databases. The workflow starts Postgres and Redis but not that server, so it cannot pass
+  databases (`HARUKI_TEST_USERS_DSN` / `HARUKI_TEST_PJSK_DSN`; the workflow points them at
+  its throwaway Postgres service, since secrets cannot reach a reusable workflow's
+  `with:` inputs). The workflow starts Postgres and Redis but not that server, so it cannot pass
   on a hosted runner as it stands (it has never been run).
 - `release.yml` (`Release`): push a tag `v<version>` on a `main` commit whose `CI OK` is
   green. The version comes from the tag only (`version.Version` is `dev` in source and is

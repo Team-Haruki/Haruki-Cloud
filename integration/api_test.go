@@ -1,6 +1,10 @@
 // Package integration provides end-to-end integration tests for Haruki-Cloud APIs.
 //
 // Run with: HARUKI_RUN_INTEGRATION=1 go test -v ./integration -count=1
+//
+// The database-backed checks also need HARUKI_TEST_USERS_DSN and
+// HARUKI_TEST_PJSK_DSN; there are no built-in DSNs (they would carry
+// passwords), so those checks skip when the variables are unset.
 package integration_test
 
 import (
@@ -55,8 +59,6 @@ const (
 	defaultRegion              = "jp"
 	defaultGameUserID          = "GAME_USER_ID_REDACTED"
 	defaultCredentialSignToken = "CREDENTIAL_SIGN_TOKEN_REDACTED_0000000000000000000000000000000000"
-	defaultUsersDSN            = "host=localhost port=5432 user=haruki_users password=users_pw_2026 dbname=haruki_users sslmode=disable"
-	defaultPJSKDSN             = "host=localhost port=5432 user=haruki_pjsk password=pjsk_pw_2026 dbname=haruki_pjsk sslmode=disable"
 	defaultServerPubKeyHex     = "NOISE_PUB_KEY_REDACTED_0000000000000000000000000000000000000000000"
 	defaultImagePath           = "/IMG_7736.png"
 )
@@ -122,10 +124,12 @@ func loadIntegrationConfig() (integrationConfig, error) {
 			Region:              readEnvOrDefault(integrationRegionEnv, defaultRegion),
 			GameUserID:          readEnvOrDefault(integrationGameUserIDEnv, defaultGameUserID),
 			CredentialSignToken: readEnvOrDefault(integrationCredentialSignTokenEnv, defaultCredentialSignToken),
-			UsersDSN:            readEnvOrDefault(integrationUsersDSNEnv, defaultUsersDSN),
-			PJSKDSN:             readEnvOrDefault(integrationPJSKDSNEnv, defaultPJSKDSN),
-			ServerPubKeyHex:     readEnvOrDefault(integrationServerPubKeyEnv, defaultServerPubKeyHex),
-			ImagePath:           readEnvOrDefault(integrationImagePathEnv, defaultImagePath),
+			// No defaults: a DSN carries a password, so it only ever comes
+			// from the environment, and the tests that need it skip without it.
+			UsersDSN:        readEnvOrDefault(integrationUsersDSNEnv, ""),
+			PJSKDSN:         readEnvOrDefault(integrationPJSKDSNEnv, ""),
+			ServerPubKeyHex: readEnvOrDefault(integrationServerPubKeyEnv, defaultServerPubKeyHex),
+			ImagePath:       readEnvOrDefault(integrationImagePathEnv, defaultImagePath),
 		}
 		if cfg.BaseURL == "" {
 			loadConfigErr = fmt.Errorf("%s must not be empty", integrationBaseURLEnv)
@@ -150,6 +154,15 @@ func requireIntegrationConfig(t *testing.T) integrationConfig {
 	testutil.Require(t, !(err != nil), "load integration config: %v", err)
 
 	return cfg
+}
+
+// requireDSN skips the test when the DSN env var named by envName is unset.
+func requireDSN(t *testing.T, dsn, envName string) string {
+	t.Helper()
+	if dsn == "" {
+		t.Skipf("%s is not set; skipping the database-backed checks", envName)
+	}
+	return dsn
 }
 
 func ensureAuthenticated(t *testing.T) integrationConfig {
@@ -656,7 +669,7 @@ func recordIntegrationResult(t *testing.T, results map[string]string, name strin
 func resolveHarukiUserID(t *testing.T) int {
 	t.Helper()
 	cfg := requireIntegrationConfig(t)
-	db, err := sql.Open("postgres", cfg.UsersDSN)
+	db, err := sql.Open("postgres", requireDSN(t, cfg.UsersDSN, integrationUsersDSNEnv))
 	testutil.Require(t, !(err != nil), "open users DB: %v", err)
 
 	defer db.Close()
@@ -671,7 +684,7 @@ func resolveHarukiUserID(t *testing.T) int {
 func ensureAliasAdmin(t *testing.T, harukiUserID int) {
 	t.Helper()
 	cfg := requireIntegrationConfig(t)
-	db, err := sql.Open("postgres", cfg.PJSKDSN)
+	db, err := sql.Open("postgres", requireDSN(t, cfg.PJSKDSN, integrationPJSKDSNEnv))
 	testutil.Require(t, !(err != nil), "open pjsk DB: %v", err)
 
 	defer db.Close()
@@ -704,7 +717,7 @@ func startImageServer(t *testing.T) string {
 func getPendingAliasIDs(t *testing.T, limit int) []int64 {
 	t.Helper()
 	cfg := requireIntegrationConfig(t)
-	db, err := sql.Open("postgres", cfg.PJSKDSN)
+	db, err := sql.Open("postgres", requireDSN(t, cfg.PJSKDSN, integrationPJSKDSNEnv))
 	if err != nil {
 		t.Logf("open pjsk DB for pending: %v", err)
 		return nil
@@ -997,4 +1010,20 @@ func TestMain(m *testing.M) {
 	buf := make([]byte, 1)
 	rand.Read(buf)
 	os.Exit(m.Run())
+}
+
+// TestRequireDSN runs without HARUKI_RUN_INTEGRATION: an unset DSN skips
+// instead of falling back to a built-in one.
+func TestRequireDSN(t *testing.T) {
+	var got string
+	t.Run("unset", func(t *testing.T) {
+		got = requireDSN(t, "", integrationUsersDSNEnv)
+		t.Error("requireDSN must skip on an empty DSN")
+	})
+	if got != "" {
+		t.Fatalf("skipped requireDSN returned %q", got)
+	}
+	if dsn := requireDSN(t, "host=db", integrationPJSKDSNEnv); dsn != "host=db" {
+		t.Fatalf("requireDSN = %q, want the given DSN", dsn)
+	}
 }

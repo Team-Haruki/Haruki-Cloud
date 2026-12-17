@@ -24,8 +24,10 @@ profile.cov
 go.work
 go.work.sum
 
-# env file
+# env files (real secrets); only the example is tracked
 .env
+.env.*
+!.env.example
 
 # Editor/IDE
 .idea/

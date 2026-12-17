@@ -246,6 +246,7 @@ func (r *RemoteDeckRecommender) sendDeckPost(ctx context.Context, baseURL, path 
 		return deckPostOutcome{err: err, done: true}, false
 	}
 	req.Header.Set("Content-Type", contentType)
+	r.setAdminAuthorization(req.Header, path)
 	httpcoding.SetRequestHeaders(req.Header, coding)
 	start := time.Now()
 	finishHTTP := commandtrace.MeasureOperation(ctx, deckHTTPStage)
@@ -424,4 +425,17 @@ func buildMultipartPayload(ctx context.Context, segments ...[]byte) []byte {
 	}
 
 	return deckZstdEncoder.EncodeAll(raw.Bytes(), nil)
+}
+
+// deckAdminPathPrefix is the route prefix deck-service guards with
+// DECK_ADMIN_TOKEN.
+const deckAdminPathPrefix = "/update/"
+
+// setAdminAuthorization adds the configured bearer token to deck-service
+// admin calls only, so the token never travels with recommend traffic.
+func (r *RemoteDeckRecommender) setAdminAuthorization(header http.Header, path string) {
+	if r.adminToken == "" || !strings.HasPrefix(path, deckAdminPathPrefix) {
+		return
+	}
+	header.Set("Authorization", "Bearer "+r.adminToken)
 }

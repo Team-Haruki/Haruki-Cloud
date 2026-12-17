@@ -309,6 +309,7 @@ func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logge
 			MasterdataDir:             resolveDeckRecommendMasterdataDir(),
 			MasterdataRefreshInterval: harukiConfig.Cfg.PJSKRender.DeckRecommend.MasterdataRefreshInterval,
 			RegistryURL:               strings.TrimSpace(harukiConfig.Cfg.PJSKRender.DeckRecommend.RegistryURL),
+			AdminToken:                strings.TrimSpace(harukiConfig.Cfg.PJSKRender.DeckRecommend.AdminToken),
 			Timeout:                   harukiConfig.Cfg.PJSKRender.DeckRecommend.Timeout,
 			MaxRetries:                harukiConfig.Cfg.PJSKRender.DeckRecommend.MaxRetries,
 			RetryWaitTime:             harukiConfig.Cfg.PJSKRender.DeckRecommend.RetryWaitTime,

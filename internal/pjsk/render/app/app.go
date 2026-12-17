@@ -373,8 +373,8 @@ func newAppDeckController(cardProvider deck.CardSource, eventProvider deck.Event
 		DisableReason: cfg.DeckRecommend.DisableReason, ServiceBaseURL: cfg.DeckRecommend.ServiceBaseURL,
 		Targets: slices.Clone(cfg.DeckRecommend.Targets), SharedResources: cfg.SharedUpstreamResources,
 		MasterdataDir: cfg.DeckRecommend.MasterdataDir, MasterdataRefreshInterval: cfg.DeckRecommend.MasterdataRefreshInterval,
-		RegistryURL: cfg.DeckRecommend.RegistryURL,
-		Timeout:     cfg.DeckRecommend.Timeout, MaxRetries: cfg.DeckRecommend.MaxRetries,
+		RegistryURL: cfg.DeckRecommend.RegistryURL, AdminToken: cfg.DeckRecommend.AdminToken,
+		Timeout: cfg.DeckRecommend.Timeout, MaxRetries: cfg.DeckRecommend.MaxRetries,
 		RetryWaitTime: cfg.DeckRecommend.RetryWaitTime, DefaultAlgs: slices.Clone(cfg.DeckRecommend.DefaultAlgs),
 		Lifecycle: cfg.InitContext,
 	}, cfg.MetaLoader)

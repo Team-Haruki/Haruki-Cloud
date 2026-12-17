@@ -108,7 +108,11 @@ type RecommendConfig struct {
 	// RegistryURL is the Haruki master registry base URL. When set,
 	// deck-service pulls master data from the registry itself and Cloud only
 	// tracks the published contentHash; MasterdataDir is then optional.
-	RegistryURL   string
+	RegistryURL string
+	// AdminToken is sent as a bearer token on deck-service admin routes
+	// (/update/*), matching the service's DECK_ADMIN_TOKEN. Empty sends no
+	// Authorization header.
+	AdminToken    string
 	Timeout       time.Duration
 	MaxRetries    int
 	RetryWaitTime time.Duration
@@ -222,6 +226,7 @@ type RemoteDeckRecommender struct {
 	// Registry mode: the last published contentHash seen for this region
 	// and the ETag of that manifest response (conditional polling).
 	registryURL         string
+	adminToken          string
 	registryContentHash string
 	registryETag        string
 	region              string

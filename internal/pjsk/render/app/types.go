@@ -48,13 +48,15 @@ import (
 
 type Config struct {
 	PlayerFrameOverrides []config.PlayerFrameOverride
-	InitContext          context.Context
-	DefaultRegion        renderregion.Value
-	DrawingBaseURL       string
-	DrawingTargets       []upstream.TargetConfig
-	DrawingTimeout       time.Duration
-	DrawingRetryCount    int
-	DrawingCache         drawing.RenderCacheConfig
+	// SponsorFrame sets how long Toolbox sponsor-frame answers are reused.
+	SponsorFrame      playerframe.PreferencesConfig
+	InitContext       context.Context
+	DefaultRegion     renderregion.Value
+	DrawingBaseURL    string
+	DrawingTargets    []upstream.TargetConfig
+	DrawingTimeout    time.Duration
+	DrawingRetryCount int
+	DrawingCache      drawing.RenderCacheConfig
 	// DrawingForceCooldown is pjsk_render.drawing_cache.force_cooldown: how
 	// often one user may force a fresh render of one command; 0 selects the
 	// default (60s), a negative value disables --force.

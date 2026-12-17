@@ -642,6 +642,8 @@ func ApplyEnvOverrides(cfg *Config) error {
 	envDuration("HARUKI_PJSK_RENDER_ASSET_PROBE_REQUEST_BUDGET", &cfg.PJSKRender.AssetProbe.RequestBudget)
 	envInt("HARUKI_PJSK_RENDER_ASSET_PROBE_REQUEST_MAX_STORE_CALLS", &cfg.PJSKRender.AssetProbe.RequestMaxStoreCalls)
 	envInt("HARUKI_PJSK_RENDER_ASSET_PROBE_REQUEST_CONCURRENCY", &cfg.PJSKRender.AssetProbe.RequestConcurrency)
+	envDuration("HARUKI_PJSK_RENDER_SPONSOR_FRAME_CACHE_TTL", &cfg.PJSKRender.SponsorFrame.CacheTTL)
+	envDuration("HARUKI_PJSK_RENDER_SPONSOR_FRAME_NOT_FOUND_TTL", &cfg.PJSKRender.SponsorFrame.NotFoundTTL)
 	envSnapshotCache("HARUKI_PJSK_RENDER_USER_SNAPSHOT_PRIVATE_DATA_CACHE", &cfg.PJSKRender.UserSnapshot.PrivateDataCache)
 	envSnapshotCache("HARUKI_PJSK_RENDER_USER_SNAPSHOT_BUILT_CACHE", &cfg.PJSKRender.UserSnapshot.BuiltCache)
 	envDuration("HARUKI_PJSK_RENDER_MUSIC_META_REFRESH_INTERVAL", &cfg.PJSKRender.MusicMeta.RefreshInterval)
@@ -881,6 +883,15 @@ type UserSnapshotConfig struct {
 	// (compressed bodies); BuiltCache bounds the built-snapshot memo.
 	PrivateDataCache SnapshotCacheConfig `yaml:"private_data_cache"`
 	BuiltCache       SnapshotCacheConfig `yaml:"built_cache"`
+}
+
+// SponsorFrameConfig is pjsk_render.sponsor_frame: how long Toolbox
+// sponsor-frame answers are reused. Zero or negative fields select the
+// defaults (5m with a frame, 1m without one); failed lookups are kept 10s at
+// most and never longer than NotFoundTTL.
+type SponsorFrameConfig struct {
+	CacheTTL    time.Duration `yaml:"cache_ttl"`
+	NotFoundTTL time.Duration `yaml:"not_found_ttl"`
 }
 
 // SnapshotCacheConfig bounds one process-wide snapshot cache. Zero or
@@ -1184,6 +1195,7 @@ type MySekaiCNWhitelistEntry struct {
 
 type PJSKRenderConfig struct {
 	PlayerFrameOverrides      []PlayerFrameOverride           `yaml:"player_frame_overrides"`
+	SponsorFrame              SponsorFrameConfig              `yaml:"sponsor_frame"`
 	AssetIndex                AssetIndexConfig                `yaml:"asset_index"`
 	DrawingCacheVersions      DrawingCacheVersionsConfig      `yaml:"drawing_cache_versions"`
 	CachePersistenceNamespace string                          `yaml:"cache_persistence_namespace"`

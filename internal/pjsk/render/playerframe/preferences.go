@@ -7,9 +7,13 @@ import (
 	"sync"
 	"time"
 
+	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
+	"haruki-cloud/utils/logger"
+
+	"golang.org/x/sync/singleflight"
 )
 
 // Preferences resolves an account's decoration after its real server and UID
@@ -27,19 +31,67 @@ type preferenceEntry struct {
 	expires time.Time
 }
 
-// ToolboxPreferences bounds both latency and memory. A short TTL also bounds
-// how long a change, unlink, ban or ownership transfer takes to reach images.
-// Outages fall back to the existing operator/game frame, never fail rendering.
+// PreferencesConfig sets how long Toolbox sponsor-frame answers are reused.
+// Zero or negative fields select the defaults.
+type PreferencesConfig struct {
+	// CacheTTL keeps a selected frame; it bounds how long a change, unlink,
+	// ban or ownership transfer takes to reach images.
+	CacheTTL time.Duration
+	// NotFoundTTL keeps an answer without a frame (most accounts).
+	NotFoundTTL time.Duration
+}
+
+const (
+	DefaultPreferenceCacheTTL    = 5 * time.Minute
+	DefaultPreferenceNotFoundTTL = time.Minute
+	// preferenceErrorTTL keeps a failed lookup (transport error, timeout,
+	// unexpected answer) only briefly, so an outage costs one timeout per
+	// account and window rather than one per render, and recovery is quick.
+	preferenceErrorTTL = 10 * time.Second
+	// preferenceLookupTimeout bounds one Toolbox lookup; renders fall back to
+	// the operator/game frame when it expires.
+	preferenceLookupTimeout   = 1500 * time.Millisecond
+	preferenceCacheMaxEntries = 2048
+)
+
+// ToolboxPreferences bounds both latency and memory. Concurrent lookups of one
+// account share a single Toolbox request; outages fall back to the existing
+// operator/game frame, never fail rendering.
 type ToolboxPreferences struct {
-	client frameClient
-	mu     sync.Mutex
-	cache  map[string]preferenceEntry
+	client      frameClient
+	ttl         time.Duration
+	notFoundTTL time.Duration
+	errorTTL    time.Duration
+	now         func() time.Time
+	lookups     singleflight.Group
+	mu          sync.Mutex
+	cache       map[string]preferenceEntry
 }
 
 func NewToolboxPreferences(client frameClient) *ToolboxPreferences {
-	return &ToolboxPreferences{client: client, cache: make(map[string]preferenceEntry)}
+	return NewToolboxPreferencesWithConfig(client, PreferencesConfig{})
 }
 
+func NewToolboxPreferencesWithConfig(client frameClient, cfg PreferencesConfig) *ToolboxPreferences {
+	if cfg.CacheTTL <= 0 {
+		cfg.CacheTTL = DefaultPreferenceCacheTTL
+	}
+	if cfg.NotFoundTTL <= 0 {
+		cfg.NotFoundTTL = DefaultPreferenceNotFoundTTL
+	}
+	return &ToolboxPreferences{
+		client:      client,
+		ttl:         cfg.CacheTTL,
+		notFoundTTL: cfg.NotFoundTTL,
+		errorTTL:    min(preferenceErrorTTL, cfg.NotFoundTTL),
+		now:         time.Now,
+		cache:       make(map[string]preferenceEntry),
+	}
+}
+
+// Lookup returns the account's selected sponsor frame. The Toolbox request
+// is traced as toolbox.frame (the caller's wait, shared or not); cached
+// answers record toolbox.frame_cache_hit.
 func (p *ToolboxPreferences) Lookup(ctx context.Context, region renderregion.Value, uid string) *drawing.PlayerFramePaths {
 	if p == nil || p.client == nil || uid == "" {
 		return nil
@@ -48,29 +100,63 @@ func (p *ToolboxPreferences) Lookup(ctx context.Context, region renderregion.Val
 	p.mu.Lock()
 	entry, exists := p.cache[key]
 	p.mu.Unlock()
-	if exists && time.Now().Before(entry.expires) {
+	if exists && p.now().Before(entry.expires) {
+		commandtrace.RecordOperation(ctx, "toolbox.frame_cache_hit", 0)
 		return preferencePaths(entry.frame)
 	}
-	requestCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	finish := commandtrace.MeasureOperation(ctx, "toolbox.frame")
+	defer finish()
+	// The shared lookup keeps only logging attributes: one waiter giving up
+	// must not cancel it for the others. preferenceLookupTimeout bounds it.
+	base := logger.DetachedContext(ctx)
+	result := p.lookups.DoChan(key, func() (any, error) {
+		return p.fetch(base, key, region, uid), nil
+	})
+	select {
+	case <-ctx.Done():
+		commandtrace.RecordOperation(ctx, "toolbox.frame_wait_canceled", 0)
+		return nil
+	case res := <-result:
+		if res.Shared {
+			commandtrace.RecordOperation(ctx, "toolbox.frame_shared", 0)
+		}
+		frame, _ := res.Val.(*sekaiapi.SponsorFrame)
+		return preferencePaths(frame)
+	}
+}
+
+// fetch asks Toolbox once and caches the answer: a frame for ttl, no frame
+// for notFoundTTL, a failure for errorTTL.
+func (p *ToolboxPreferences) fetch(base context.Context, key string, region renderregion.Value, uid string) *sekaiapi.SponsorFrame {
+	requestCtx, cancel := context.WithTimeout(base, preferenceLookupTimeout)
 	defer cancel()
 	frame, err := p.client.GetSponsorFrameContext(requestCtx, region.String(), uid)
-	if err != nil {
-		frame = nil
+	ttl := p.notFoundTTL
+	switch {
+	case err != nil:
+		frame, ttl = nil, p.errorTTL
+	case frame != nil:
+		// Store a value copy only. Each returned Drawing model is independent.
+		frame, ttl = new(*frame), p.ttl
 	}
-	// Store a value copy only. Each returned Drawing model is independent.
-	if frame != nil {
-		frame = new(*frame)
-	}
+	now := p.now()
 	p.mu.Lock()
-	if len(p.cache) >= 2048 {
+	if len(p.cache) >= preferenceCacheMaxEntries {
+		for k, e := range p.cache {
+			if !now.Before(e.expires) {
+				delete(p.cache, k)
+			}
+		}
 		for k := range p.cache {
+			if len(p.cache) < preferenceCacheMaxEntries {
+				break
+			}
 			delete(p.cache, k)
-			break
 		}
 	}
-	p.cache[key] = preferenceEntry{frame: frame, expires: time.Now().Add(15 * time.Second)}
+	p.cache[key] = preferenceEntry{frame: frame, expires: now.Add(ttl)}
 	p.mu.Unlock()
-	return preferencePaths(frame)
+	return frame
 }
 
 func preferenceParts(p sekaiapi.SponsorFrameParts) (drawing.PlayerFrameParts, bool) {

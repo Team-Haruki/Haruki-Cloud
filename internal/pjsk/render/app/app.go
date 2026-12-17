@@ -86,7 +86,7 @@ func New(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Client, cfg Config) *Ap
 	gachaController := databaseControllers.gachas
 	honorController := databaseControllers.honors
 	profileController := databaseControllers.profiles
-	framePreferences := playerframe.NewToolboxPreferences(cfg.Toolbox)
+	framePreferences := playerframe.NewToolboxPreferencesWithConfig(cfg.Toolbox, cfg.SponsorFrame)
 	profileController.SetFramePreferences(framePreferences)
 	if profileController != nil {
 		skController.SetPlayerProfileBuilder(profileController)

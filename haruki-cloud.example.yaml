@@ -377,6 +377,11 @@ pjsk_render:
   #     righttop: static_images/custom_frames/my_frame/vertical/frame_righttop.png
   #     leftbottom: static_images/custom_frames/my_frame/vertical/frame_leftbottom.png
   #     rightbottom: static_images/custom_frames/my_frame/vertical/frame_rightbottom.png
+  # Toolbox 赞助头像框查询的缓存（env HARUKI_PJSK_RENDER_SPONSOR_FRAME_{CACHE_TTL,NOT_FOUND_TTL}）。
+  # 失败的查询只缓存 10s（且不超过 not_found_ttl）；单次查询上限 1.5s。
+  sponsor_frame:
+    cache_ttl: "5m"       # 有头像框；也是更换/解绑生效的最长延迟
+    not_found_ttl: "1m"   # 无头像框
   enabled: true
   drawing_base_url: "http://INTERNAL_IP_1:28000"
   # drawing_targets:

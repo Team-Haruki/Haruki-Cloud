@@ -45,6 +45,7 @@ import (
 	renderassets "haruki-cloud/internal/pjsk/render/assets"
 	rendercostume "haruki-cloud/internal/pjsk/render/costume"
 	rendermysekai "haruki-cloud/internal/pjsk/render/mysekai"
+	renderplayerframe "haruki-cloud/internal/pjsk/render/playerframe"
 	rendersk "haruki-cloud/internal/pjsk/render/sk"
 	rendersnapshot "haruki-cloud/internal/pjsk/render/snapshot"
 )
@@ -175,7 +176,11 @@ func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logge
 	sekaiServices := newSekaiRuntimeServices(sekaiClient, pjskClient, deps, sekaiAPIClient, toolboxClient, stores)
 
 	runtime := renderapp.New(sekaiClient, pjskClient, renderapp.Config{
-		PlayerFrameOverrides:      harukiConfig.Cfg.PJSKRender.PlayerFrameOverrides,
+		PlayerFrameOverrides: harukiConfig.Cfg.PJSKRender.PlayerFrameOverrides,
+		SponsorFrame: renderplayerframe.PreferencesConfig{
+			CacheTTL:    harukiConfig.Cfg.PJSKRender.SponsorFrame.CacheTTL,
+			NotFoundTTL: harukiConfig.Cfg.PJSKRender.SponsorFrame.NotFoundTTL,
+		},
 		InitContext:               ctx,
 		CachePersistenceNamespace: cachePersistenceNamespace(harukiConfig.Cfg.PJSKRender.CachePersistenceNamespace),
 		AssetIndex: assetindex.Config{

@@ -489,7 +489,7 @@ func TestApplyEnvOverridesPJSKRenderAssetProbe(t *testing.T) {
 	testutil.Require(t, cfg.PJSKRender.AssetProbe.Timeout == 1500*time.Millisecond, "unexpected asset probe timeout: %v", cfg.PJSKRender.AssetProbe.Timeout)
 }
 
-func TestApplyEnvOverridesPJSKRenderSnapshotCaches(t *testing.T) {
+func TestApplyEnvOverridesPJSKRenderToolboxCaches(t *testing.T) {
 	t.Setenv("HARUKI_PJSK_RENDER_USER_SNAPSHOT_PRIVATE_DATA_CACHE_MAX_BYTES", "268435456")
 	t.Setenv("HARUKI_PJSK_RENDER_USER_SNAPSHOT_PRIVATE_DATA_CACHE_MAX_ENTRIES", "1000")
 	t.Setenv("HARUKI_PJSK_RENDER_USER_SNAPSHOT_PRIVATE_DATA_CACHE_IDLE_TTL", "3h")
@@ -497,8 +497,12 @@ func TestApplyEnvOverridesPJSKRenderSnapshotCaches(t *testing.T) {
 	t.Setenv("HARUKI_PJSK_RENDER_USER_SNAPSHOT_BUILT_CACHE_MAX_ENTRIES", "512")
 	t.Setenv("HARUKI_PJSK_RENDER_USER_SNAPSHOT_BUILT_CACHE_IDLE_TTL", "90m")
 
+	t.Setenv("HARUKI_PJSK_RENDER_SPONSOR_FRAME_CACHE_TTL", "10m")
+	t.Setenv("HARUKI_PJSK_RENDER_SPONSOR_FRAME_NOT_FOUND_TTL", "2m")
+
 	cfg := &Config{}
 	testutil.Require(t, ApplyEnvOverrides(cfg) == nil, "ApplyEnvOverrides failed")
+	testutil.Require(t, cfg.PJSKRender.SponsorFrame == SponsorFrameConfig{CacheTTL: 10 * time.Minute, NotFoundTTL: 2 * time.Minute}, "unexpected sponsor frame: %+v", cfg.PJSKRender.SponsorFrame)
 	raw, built := cfg.PJSKRender.UserSnapshot.PrivateDataCache, cfg.PJSKRender.UserSnapshot.BuiltCache
 	testutil.Require(t, raw == SnapshotCacheConfig{MaxBytes: 256 << 20, MaxEntries: 1000, IdleTTL: 3 * time.Hour}, "unexpected private data cache: %+v", raw)
 	testutil.Require(t, built == SnapshotCacheConfig{MaxBytes: 1 << 30, MaxEntries: 512, IdleTTL: 90 * time.Minute}, "unexpected built cache: %+v", built)

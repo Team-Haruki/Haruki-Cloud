@@ -71,6 +71,8 @@ func (f *forwarder) forward(body []byte) {
 }
 
 func (f *forwarder) post(body []byte) error {
+	// Detached: the forward goroutine outlives the ingest request, whose Fiber
+	// context is released when the handler returns.
 	ctx, cancel := context.WithTimeout(context.Background(), config.DefaultEventsForwardTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, f.url, bytes.NewReader(body))

@@ -21,8 +21,8 @@ func newBotRouteDeps(renderRuntime *renderapp.App) botPJSK.BotRouteDeps {
 		ReadOnly:         renderRuntime.Config.ReadOnly,
 		Preview3DEnabled: renderRuntime.Config.Preview3D.Enabled,
 		Birthday: botPJSK.BirthdayDeps{
-			Subscriptions: newBirthdayMonitorService(renderRuntime, handlerRuntime),
-			Events:        newBirthdayMonitorDBService(renderRuntime),
+			Subscriptions: newBirthdayToolboxService(renderRuntime, handlerRuntime),
+			Events:        newBirthdayDBService(renderRuntime),
 			PublicBaseURL: renderRuntime.Config.HMES.PublicBaseURL,
 		},
 	}
@@ -34,9 +34,9 @@ func newBotRouteDeps(renderRuntime *renderapp.App) botPJSK.BotRouteDeps {
 	return deps
 }
 
-// newBirthdayMonitorService is the Toolbox-backed birthday monitor service
+// newBirthdayToolboxService is the Toolbox-backed birthday monitor service
 // the bot routes and the internal subscription routes share.
-func newBirthdayMonitorService(renderApp *renderapp.App, rt *pjskhandler.Runtime) *subscription.Service {
+func newBirthdayToolboxService(renderApp *renderapp.App, rt *pjskhandler.Runtime) *subscription.Service {
 	service := subscription.NewServiceWithToolbox(renderApp.PJSK, renderApp.Bindings, renderApp.Toolbox)
 	service.SetReadOnly(renderApp.Config.ReadOnly)
 	service.SetEventStreams(renderApp.EventStreams)
@@ -45,9 +45,9 @@ func newBirthdayMonitorService(renderApp *renderapp.App, rt *pjskhandler.Runtime
 	return service
 }
 
-// newBirthdayMonitorDBService is the DB-only birthday monitor service the
+// newBirthdayDBService is the DB-only birthday monitor service the
 // internal event write route stores with.
-func newBirthdayMonitorDBService(renderApp *renderapp.App) *subscription.Service {
+func newBirthdayDBService(renderApp *renderapp.App) *subscription.Service {
 	service := subscription.NewService(renderApp.PJSK, renderApp.Bindings)
 	service.SetReadOnly(renderApp.Config.ReadOnly)
 	return service

@@ -70,6 +70,7 @@ Haruki-Cloud/
 ├── internal/
 │   ├── archtest/           # layering guard test over the `go list` import graph + pinned import aliases + handler wiring + election placement + config.Cfg readers + context roots (§3 Layering rules)
 │   ├── bot/election/       # bot response election + request guard (Redis scripts, keys, roster); frozen dual-run contract, see ContractParts
+│   ├── bot/commandlogs/    # command_logs retention job (daily batched delete on writable API nodes)
 │   ├── cachepersist/       # bounded background writer for rebuildable cache snapshots
 │   ├── cluster/            # read-only write guard (EnsureWritable/ErrReadOnly); node.read_only is read once in internal/server and injected
 │   ├── commandregistry/    # command trie + bot routes as a Registry value (no package-level state)

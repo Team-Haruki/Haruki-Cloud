@@ -253,6 +253,17 @@ haruki_bot:
   build_policy_path: ""
   build_policy_mode: ""
   build_policy_root_public_key: ""
+  # command_logs retention, run once per interval on writable API nodes only
+  # (skipped when node.read_only is set). Rows older than `days` are deleted
+  # oldest-first in batches of `batch` with `batch_pause` between batches.
+  # days: 0 = default (180), negative = disabled.
+  # env HARUKI_BOT_COMMAND_LOG_RETENTION_{DAYS,BATCH,BATCH_PAUSE,INTERVAL,INITIAL_DELAY}
+  command_log_retention:
+    days: 180
+    batch: 5000
+    batch_pause: "1s"
+    interval: "24h"
+    initial_delay: "10m"
 
 users_db:
   db_type: "postgres"

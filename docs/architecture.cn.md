@@ -261,8 +261,8 @@ users_db:                  # 通用用户数据库（身份、绑定与全局封
 moderation:                # 高权限全局管理命令
   admin_qq_ids: []         # 可执行 /back 的 QQ 白名单；空列表默认拒绝全部
 
-censor:                    # 内容审核（百度/腾讯凭据 + censor DB）；未配置腾讯 secret_id/secret_key 时不做图片审核
-  censor_db_url: "..."     # 图片审核结果按送审字节的 SHA-256 缓存在 image_mod_verdict（7 天）；IMS 出错/超时时拒绝上传（fail closed）
+censor:                    # 内容审核（百度/腾讯凭据 + censor DB）；只有未配置腾讯 secret_id/secret_key 时才不做图片审核（背景直接保存）
+  censor_db_url: "..."     # 图片审核结果按送审字节的 SHA-256 缓存在 image_mod_verdict（7 天）；IMS 出错/超时时拒绝上传（fail closed）。配置了腾讯凭据但 censor DB 未配置/连不上/建表失败时，启动记 censor_unavailable 错误，所有背景上传以 profile.bg.moderation_unavailable 拒绝（不计违规、不保存）
 
 toolbox:                   # Toolbox 外部服务
   base_url: ""
@@ -699,7 +699,7 @@ Asset-Updater 在完整区域上传和谱面同步成功后、区域任务锁内
 
 BPM 查询优先读发布端生成的区域索引，不在线下载整批 SUS。没有有效索引时，同谱面请求合并、读取有界并发，结果按区域资源版本隔离；不把临时读取或解析错误记成不存在。
 
-用户背景修改采用账户 revision CAS 与持久清理队列；先提交数据库状态，旧图再由主写节点回收。上传分两步：`ProfileBGStore.PrepareProfileBackground` 只下载一次（SSRF 防护、大小与像素上限，重新编码为 JPEG），`StoreProfileBackgroundTracked` 存储的正是这份字节；两步之间 `BindingService` 把同一份字节以 base64 `FileContent` 送腾讯 IMS（`censor.Service.CensorImageContent`，结果按字节 SHA-256 缓存在 `image_mod_verdict`，见 database-schemas.cn.md）。审核 fail closed：IMS 出错、超时或无结论时拒绝上传并提示重试，不计违规次数；IMS 不接受的图片（超过 7 MiB、边长或长宽比超限）在本地直接拒绝。违规累计 3 次后不再允许上传。预测与房屋统计的可重建 JSON 缓存采用单 worker 合并后台写入，应用关闭时有界 flush。`cache_persistence_namespace` 应为每个同时运行的 Cloud 实例指定不同的稳定名称，缺省使用主机名加进程 ID，避免多个进程覆盖同一 key；首次读取可兼容旧共享 key，写入只落新命名空间。
+用户背景修改采用账户 revision CAS 与持久清理队列；先提交数据库状态，旧图再由主写节点回收。上传分两步：`ProfileBGStore.PrepareProfileBackground` 只下载一次（SSRF 防护、大小与像素上限，重新编码为 JPEG），`StoreProfileBackgroundTracked` 存储的正是这份字节；两步之间 `BindingService` 把同一份字节以 base64 `FileContent` 送腾讯 IMS（`censor.Service.CensorImageContent`，结果按字节 SHA-256 缓存在 `image_mod_verdict`，见 database-schemas.cn.md）。审核 fail closed：IMS 出错、超时或无结论时拒绝上传并提示重试，不计违规次数；配置了腾讯 IMS 凭据（`censor.tencent_secret_id`/`tencent_secret_key`）而 censor 服务没能建起来（censor DB 未配置、连接失败或建表失败）时，服务器给 `BindingService` 设 `SetImageModerationRequired(true)`，上传在下载前就以 `profile.bg.moderation_unavailable` 拒绝，同样不计违规、不保存；只有没配置腾讯凭据时才不做图片审核。IMS 不接受的图片（超过 7 MiB、边长或长宽比超限）在本地直接拒绝。违规累计 3 次后不再允许上传。预测与房屋统计的可重建 JSON 缓存采用单 worker 合并后台写入，应用关闭时有界 flush。`cache_persistence_namespace` 应为每个同时运行的 Cloud 实例指定不同的稳定名称，缺省使用主机名加进程 ID，避免多个进程覆盖同一 key；首次读取可兼容旧共享 key，写入只落新命名空间。
 
 ### 6.4 Toolbox 快照缓存
 

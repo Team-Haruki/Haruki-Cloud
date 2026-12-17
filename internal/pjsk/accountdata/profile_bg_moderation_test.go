@@ -162,3 +162,51 @@ func TestProfileBGUploadRejectsBlockedAndUnsupportedImages(t *testing.T) {
 		t.Fatalf("upload intents = %d, err=%v; nothing may be stored", n, err)
 	}
 }
+
+// With Tencent IMS credentials configured but no censor service (unset or
+// unreachable censor DB) uploads fail closed: refused before download, no
+// strike, nothing stored.
+func TestProfileBGUploadRefusedWhenModerationRequiredButCensorMissing(t *testing.T) {
+	service, db, binding, _ := backgroundLedgerFixture(t)
+	var requests atomic.Int32
+	img := shadedPNG(t, 80, 80, 4)
+	service.bgStorage.(*ProfileBGStore).client = switchingImageClient(img, img, &requests)
+	service.SetImageModerationRequired(true)
+
+	_, err := service.setBindingProfileBG(t.Context(), "qq", "42", binding, "https://example.test/bg.png")
+	if !errors.Is(err, censor.ErrImageModerationUnavailable) || testutil.MessageID(err) != "profile.bg.moderation_unavailable" {
+		t.Fatalf("setBindingProfileBG() error = %v (%s), want moderation_unavailable", err, testutil.MessageID(err))
+	}
+	if got := requests.Load(); got != 0 {
+		t.Fatalf("image downloads = %d, want 0 when moderation cannot run", got)
+	}
+	if n := noncompliantCount(t, service, binding.HarukiUserID); n != 0 {
+		t.Fatalf("noncompliant count = %d, want 0 for an unavailable moderator", n)
+	}
+	if n, err := db.ProfileBGCleanup.Query().Count(t.Context()); err != nil || n != 0 {
+		t.Fatalf("upload intents = %d, err=%v; nothing may be stored", n, err)
+	}
+
+	// A censor service without an image moderator is not enough either.
+	service.SetCensorService(moderationTestCensor(t, nil))
+	if _, err := service.setBindingProfileBG(t.Context(), "qq", "42", binding, "https://example.test/bg.png"); testutil.MessageID(err) != "profile.bg.moderation_unavailable" {
+		t.Fatalf("censor without IMS error = %v (%s), want moderation_unavailable", err, testutil.MessageID(err))
+	}
+	if err := service.moderateProfileBG(t.Context(), binding, 0, &PreparedProfileBG{Data: img}); testutil.MessageID(err) != "profile.bg.moderation_unavailable" {
+		t.Fatalf("moderateProfileBG() error = %v, want moderation_unavailable", err)
+	}
+}
+
+// Without credentials (moderation not required) a missing censor service
+// keeps the old behaviour: the background is stored unmoderated.
+func TestProfileBGUploadUnmoderatedWhenModerationNotRequired(t *testing.T) {
+	service, _, binding, _ := backgroundLedgerFixture(t)
+	service.bgStorage.(*ProfileBGStore).client = profileBGImageClient(shadedPNG(t, 80, 80, 5))
+	if service.ImageModerationRequired() {
+		t.Fatal("moderation must not be required by default")
+	}
+	item, err := service.setBindingProfileBG(t.Context(), "qq", "42", binding, "https://example.test/bg.png")
+	if err != nil || item == nil || item.Bg == nil || item.Bg.ImgPath == nil {
+		t.Fatalf("setBindingProfileBG() = %+v, %v; want a stored background", item, err)
+	}
+}

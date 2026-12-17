@@ -51,11 +51,14 @@ import (
 // renderRuntimeServices are the services built before the render runtime
 // that renderapp.New wires in; New receives them fully constructed.
 type renderRuntimeServices struct {
-	users        *usersDB.Client
-	banChecker   *accountdata.BanService
-	censor       *censor.Service
-	redis        *redis.Client
-	eventStreams realtime.Closer
+	users      *usersDB.Client
+	banChecker *accountdata.BanService
+	censor     *censor.Service
+	// imageModerationRequired is true when Tencent IMS credentials are
+	// configured; binding uploads then fail closed without a censor service.
+	imageModerationRequired bool
+	redis                   *redis.Client
+	eventStreams            realtime.Closer
 }
 
 // sekaiRuntimeServices are the account and alias services of the process.
@@ -89,6 +92,7 @@ func newSekaiRuntimeServices(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Cli
 		if deps.censor != nil {
 			bindings.SetCensorService(deps.censor)
 		}
+		bindings.SetImageModerationRequired(deps.imageModerationRequired)
 		services.bindings = bindings
 		services.banChecker = deps.banChecker
 	}
@@ -657,8 +661,21 @@ func openCensorClient() (*censorDB.Client, error) {
 	return censorDB.NewClient(censorDB.Driver(drv)), nil
 }
 
+// imageModerationConfigured reports whether Tencent IMS credentials are set.
+// With them, profile background moderation is mandatory: when the censor
+// service cannot be built, uploads fail closed rather than run unmoderated.
+func imageModerationConfigured() bool {
+	cfg := harukiConfig.Cfg.Censor
+	return strings.TrimSpace(cfg.TencentSecretID) != "" && strings.TrimSpace(cfg.TencentSecretKey) != ""
+}
+
 func initCensorIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logger) *censor.Service {
+	required := imageModerationConfigured()
 	if !censorDBConfigured() {
+		if required {
+			mainLogger.Error("image moderation is configured but censor_db_type/censor_db_url are not set; profile background uploads will be refused",
+				"event", "censor_unavailable")
+		}
 		return nil
 	}
 	ctx = ensureContext(ctx)
@@ -666,12 +683,12 @@ func initCensorIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logger) *
 
 	censorClient, err := openCensorClient()
 	if err != nil {
-		mainLogger.Error("failed to connect to Censor DB", "error_type", fmt.Sprintf("%T", err))
+		logCensorUnavailable(mainLogger, required, "failed to connect to Censor DB", err)
 		return nil
 	}
 	if autoMigrateEnabled() {
 		if err := censorClient.Schema.Create(ctx); err != nil {
-			mainLogger.Error("failed to create schema for Censor DB", "error_type", fmt.Sprintf("%T", err))
+			logCensorUnavailable(mainLogger, required, "failed to create schema for Censor DB", err)
 			_ = censorClient.Close()
 			return nil
 		}
@@ -684,8 +701,17 @@ func initCensorIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logger) *
 		censorClient,
 	)
 
-	mainLogger.Info("censor service initialized")
+	mainLogger.Info("censor service initialized", "image_moderation", svc.ImageModerationEnabled())
 	return svc
+}
+
+// logCensorUnavailable logs a censor DB failure without the DSN. When image
+// moderation is required it also states that uploads now fail closed.
+func logCensorUnavailable(mainLogger *harukiLogger.Logger, required bool, msg string, err error) {
+	if required {
+		msg += "; image moderation is configured, so profile background uploads will be refused"
+	}
+	mainLogger.Error(msg, "event", "censor_unavailable", "error_type", fmt.Sprintf("%T", err))
 }
 
 // initBuildPolicy loads the client build policy (release allowlist and

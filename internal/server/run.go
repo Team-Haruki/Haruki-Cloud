@@ -57,11 +57,12 @@ func Run(ctx context.Context) {
 	censorService := initCensorIfEnabled(ctx, mainLogger)
 	timer.phase("censor_db")
 	renderRuntime := initPJSKRenderIfEnabled(ctx, mainLogger, sekaiClient, pjskClient, renderRuntimeServices{
-		users:        usersClient,
-		banChecker:   banChecker,
-		censor:       censorService,
-		redis:        redisClient,
-		eventStreams: eventStreamCloser(embeddedEvents),
+		users:                   usersClient,
+		banChecker:              banChecker,
+		censor:                  censorService,
+		imageModerationRequired: imageModerationConfigured(),
+		redis:                   redisClient,
+		eventStreams:            eventStreamCloser(embeddedEvents),
 	})
 	timer.phase("render_runtime")
 	startRenderHostProbers(ctx, renderRuntime)

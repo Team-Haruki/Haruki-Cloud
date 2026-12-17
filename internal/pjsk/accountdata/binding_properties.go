@@ -41,6 +41,10 @@ func (s *BindingService) setBindingProfileBG(ctx context.Context, platform, plat
 	if err != nil {
 		return nil, err
 	}
+	// Refuse before downloading when moderation is required but cannot run.
+	if err := s.requireImageModerationAvailable(); err != nil {
+		return nil, err
+	}
 
 	ctx, cancel := context.WithTimeout(ctx, profileBGMutationTimeout)
 	defer cancel()
@@ -102,9 +106,25 @@ func (s *BindingService) profileBGNoncompliantCount(ctx context.Context, binding
 	return currentCount, nil
 }
 
+// requireImageModerationAvailable fails closed when image moderation is
+// required (Tencent IMS credentials configured) but the censor service could
+// not be built, e.g. an unset or unreachable censor database. No strike is
+// counted: the user did nothing wrong.
+func (s *BindingService) requireImageModerationAvailable() error {
+	if !s.imageModerationRequired || s.censor.ImageModerationEnabled() {
+		return nil
+	}
+	return usererror.Wrap(usererror.CodeUnavailable, i18n.M("profile.bg.moderation_unavailable"),
+		fmt.Errorf("%w: image moderation is required but the censor service is not available", censor.ErrImageModerationUnavailable))
+}
+
 // moderateProfileBG moderates exactly the prepared bytes. It fails closed: when
 // no verdict can be obtained the upload is refused without counting a strike.
+// Without a censor service it passes only when moderation is not required.
 func (s *BindingService) moderateProfileBG(ctx context.Context, binding *pjskdb.UserBinding, currentCount int, prepared *PreparedProfileBG) error {
+	if err := s.requireImageModerationAvailable(); err != nil {
+		return err
+	}
 	if s.censor == nil || prepared == nil {
 		return nil
 	}

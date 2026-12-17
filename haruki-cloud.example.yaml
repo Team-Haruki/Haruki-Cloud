@@ -177,7 +177,10 @@ censor:
   baidu_api_key: ""
   baidu_secret: ""
   # Image censor — Tencent Cloud Image Moderation Service (IMS). Empty secret_id/secret_key
-  # disables image moderation. Profile backgrounds are downloaded once and those exact bytes
+  # disables image moderation (backgrounds are stored unmoderated). With both set, moderation
+  # is mandatory: if the censor DB below is unset, unreachable or its schema cannot be created,
+  # startup logs a censor_unavailable error and every profile background upload is refused
+  # (profile.bg.moderation_unavailable, no strike, nothing stored). Profile backgrounds are downloaded once and those exact bytes
   # are sent to IMS (FileContent); verdicts are cached for 7 days by the bytes' SHA-256 in the
   # censor DB (image_mod_verdict). Fails closed: an IMS error, timeout or empty verdict
   # rejects the upload (no strike); images IMS cannot accept (> 7 MiB, side or aspect ratio

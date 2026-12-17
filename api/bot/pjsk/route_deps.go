@@ -45,8 +45,9 @@ type BirthdayDeps struct {
 // per bot for up to 30 seconds). owner reads the bot's owner identity; its
 // error is returned as is.
 //
-// This process drops a cached entry on Kill/Back of the owner and when bot
-// auth (login, verify-session) reads the bot row (BotAuthOptions.BotRows).
+// This process drops a cached entry on Kill/Back of the owner, when login
+// reads the bot row, and when verify-session finds it missing
+// (BotAuthOptions.BotRows).
 // Changes made elsewhere are seen only after the TTL: Kill/Back on another
 // node, scripts/provision_bot creating or re-binding a bot, or a bot row
 // deleted by hand. Until then a deleted bot with a live session still passes

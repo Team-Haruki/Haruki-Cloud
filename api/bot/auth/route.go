@@ -28,8 +28,10 @@ func RegisterBotRoutes(app *fiber.App, dbClient *ent.Client, redisClient *redis.
 type BotAuthOptions struct {
 	NoiseKeys  *crypto.KeyRing
 	BanChecker GlobalBanChecker
-	// BotRows is told when login or verify-session reads a bot row, so the
-	// bot owner guard's cache drops what it held for that bot. Nil disables
+	// BotRows is told when login reads a bot row (a missing one, or one
+	// whose credential checks out) and when verify-session finds a bot row
+	// missing, so the bot owner guard's cache drops what it held for that
+	// bot. verify-session does not detect a re-assigned bot. Nil disables
 	// it; it must be an untyped nil, never a typed-nil pointer.
 	BotRows     BotRowCache
 	BuildPolicy *buildpolicy.Store

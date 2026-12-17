@@ -145,14 +145,14 @@ func TestOwnerBanCacheIsBounded(t *testing.T) {
 	now := time.Now()
 	cache.now = func() time.Time { return now }
 	for id := 1; id <= 10; id++ {
-		cache.put(id, ownerBanEntry{platform: "qq", userID: fmt.Sprint(id), fetchedAt: now}, 0)
+		cache.put(id, ownerBanEntry{platform: "qq", userID: fmt.Sprint(id), fetchedAt: now}, 0, 0)
 	}
 	if got := len(cache.entries); got != 3 {
 		t.Fatalf("entries = %d, want 3", got)
 	}
 	// A put that raced a ban write is dropped.
 	cache.dropOwner("qq", "nobody")
-	cache.put(11, ownerBanEntry{fetchedAt: now}, 0)
+	cache.put(11, ownerBanEntry{fetchedAt: now}, 0, 0)
 	if _, ok := cache.entries[11]; ok {
 		t.Fatal("stale-generation entry was stored")
 	}
@@ -234,6 +234,84 @@ func TestOwnerBanCacheBotChangedDropsLookupInFlight(t *testing.T) {
 	service.owners.mu.Unlock()
 	if stored {
 		t.Fatal("lookup that raced BotChanged stored its owner")
+	}
+}
+
+// BotChanged on IDs this process never looked up (an unknown-bot login with
+// arbitrary bot_ids) neither stops a lookup of another bot from filling the
+// cache nor grows the cache's bookkeeping.
+func TestOwnerBanCacheBotChangedSpamKeepsOtherBotsCached(t *testing.T) {
+	service, _ := newOwnerBanTestService(t)
+	ctx := context.Background()
+	stub := &ownerLookupStub{gate: make(chan struct{})}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = service.BotOwnerBanned(ctx, 1, stub.lookup)
+	}()
+	for stub.calls.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	for id := 1000; id < 11000; id++ {
+		service.BotChanged(id)
+	}
+	close(stub.gate)
+	<-done
+	if _, err := service.BotOwnerBanned(ctx, 1, stub.lookup); err != nil {
+		t.Fatal(err)
+	}
+	if got := stub.calls.Load(); got != 1 {
+		t.Fatalf("owner lookups of bot 1 = %d, want 1 (entry stored despite BotChanged spam)", got)
+	}
+	owners := service.owners
+	owners.mu.Lock()
+	defer owners.mu.Unlock()
+	if len(owners.botGenerations) != 0 || len(owners.flights) != 0 {
+		t.Fatalf("bookkeeping grew: botGenerations=%d flights=%d, want 0", len(owners.botGenerations), len(owners.flights))
+	}
+}
+
+// A bot's generation is tracked only while the bot has an entry or a lookup
+// in flight, so the bookkeeping stays within the cache bound.
+func TestOwnerBanCacheBotGenerationsStayBounded(t *testing.T) {
+	cache := newOwnerBanCache(time.Minute, 3)
+	now := time.Now()
+	cache.now = func() time.Time { return now }
+	for id := 1; id <= 50; id++ {
+		gate := make(chan struct{})
+		started := make(chan struct{})
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_, _ = cache.status(context.Background(), id, func(context.Context) (ownerBanEntry, error) {
+				close(started)
+				<-gate
+				return ownerBanEntry{platform: "qq", userID: fmt.Sprint(id)}, nil
+			})
+		}()
+		<-started
+		cache.dropBot(id) // tracked: a lookup is in flight
+		close(gate)
+		<-done
+		// The stale lookup was dropped, so a fresh one stores the bot.
+		if _, err := cache.status(context.Background(), id, func(context.Context) (ownerBanEntry, error) {
+			return ownerBanEntry{platform: "qq", userID: fmt.Sprint(id)}, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if len(cache.entries) != 3 {
+		t.Fatalf("entries = %d, want 3", len(cache.entries))
+	}
+	if len(cache.botGenerations) > len(cache.entries) || len(cache.flights) != 0 {
+		t.Fatalf("botGenerations=%d flights=%d with %d entries", len(cache.botGenerations), len(cache.flights), len(cache.entries))
+	}
+	for id := range cache.botGenerations {
+		if _, ok := cache.entries[id]; !ok {
+			t.Fatalf("bot %d tracked without an entry or flight", id)
+		}
 	}
 }
 

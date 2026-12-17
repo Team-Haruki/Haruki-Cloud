@@ -39,10 +39,21 @@ type ownerBanCache struct {
 	max int
 	now func() time.Time
 
-	mu         sync.Mutex
-	entries    map[int]ownerBanEntry
+	mu      sync.Mutex
+	entries map[int]ownerBanEntry
+	// generation is bumped by every ban write (dropOwner): no lookup that
+	// started before it stores what it read.
 	generation uint64
-	flight     singleflight.Group
+	// botGenerations holds the stamp of the last BotChanged of a bot that
+	// had a lookup in flight; an absent bot has stamp 0. Stamps come from
+	// botSeq, so they never repeat. A bot is tracked only while it has an
+	// entry or a lookup in flight, which keeps the map as small as the
+	// cache however many unknown bot IDs BotChanged is given.
+	botGenerations map[int]uint64
+	botSeq         uint64
+	// flights counts the lookups running per bot.
+	flights map[int]int
+	flight  singleflight.Group
 }
 
 type ownerBanEntry struct {
@@ -53,7 +64,14 @@ type ownerBanEntry struct {
 }
 
 func newOwnerBanCache(ttl time.Duration, maxEntries int) *ownerBanCache {
-	return &ownerBanCache{ttl: ttl, max: maxEntries, now: time.Now, entries: make(map[int]ownerBanEntry)}
+	return &ownerBanCache{
+		ttl:            ttl,
+		max:            maxEntries,
+		now:            time.Now,
+		entries:        make(map[int]ownerBanEntry),
+		botGenerations: make(map[int]uint64),
+		flights:        make(map[int]int),
+	}
 }
 
 // BotOwnerBanned reports whether the owner of botID is globally banned. The
@@ -109,6 +127,7 @@ func (c *ownerBanCache) status(ctx context.Context, botID int, load func(context
 	c.mu.Lock()
 	entry, ok := c.entries[botID]
 	generation := c.generation
+	botGeneration := c.botGenerations[botID]
 	c.mu.Unlock()
 	if ok && now.Sub(entry.fetchedAt) < c.ttl {
 		commandtrace.RecordOperation(ctx, "owner_ban.cache_hit", 0)
@@ -122,10 +141,13 @@ func (c *ownerBanCache) status(ctx context.Context, botID int, load func(context
 	}
 	finish := commandtrace.MeasureOperation(ctx, "owner_ban.cache_load")
 	defer finish()
-	// The generation is part of the key: a lookup that starts after a ban
-	// write or a bot change never joins a flight that read before it.
-	key := strconv.Itoa(botID) + "/" + strconv.FormatUint(generation, 10)
+	// The generations are part of the key: a lookup that starts after a ban
+	// write or a change of this bot never joins a flight that read before
+	// it.
+	key := strconv.Itoa(botID) + "/" + strconv.FormatUint(generation, 10) + "/" + strconv.FormatUint(botGeneration, 10)
 	results := c.flight.DoChan(key, func() (any, error) {
+		c.startFlight(botID)
+		defer c.endFlight(botID)
 		// Shared by every waiting request: one request's cancellation must
 		// not fail the others, and the lookup outlives a caller that stops
 		// waiting.
@@ -136,7 +158,7 @@ func (c *ownerBanCache) status(ctx context.Context, botID int, load func(context
 			return ownerBanEntry{}, err
 		}
 		loaded.fetchedAt = c.now()
-		c.put(botID, loaded, generation)
+		c.put(botID, loaded, generation, botGeneration)
 		return loaded, nil
 	})
 	select {
@@ -150,12 +172,42 @@ func (c *ownerBanCache) status(ctx context.Context, botID int, load func(context
 	}
 }
 
-// put stores an entry unless a ban write invalidated the cache since the
-// lookup started.
-func (c *ownerBanCache) put(botID int, entry ownerBanEntry, generation uint64) {
+// startFlight records that a lookup of botID is about to read, so a
+// BotChanged from now on invalidates what it reads.
+func (c *ownerBanCache) startFlight(botID int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.generation != generation {
+	c.flights[botID]++
+}
+
+func (c *ownerBanCache) endFlight(botID int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.flights[botID]--; c.flights[botID] <= 0 {
+		delete(c.flights, botID)
+	}
+	c.forgetLocked(botID)
+}
+
+// forgetLocked stops tracking botID's generation once it has neither an
+// entry nor a lookup in flight: nothing is left that the stamp could
+// invalidate, and a lookup that starts later reads the current row.
+func (c *ownerBanCache) forgetLocked(botID int) {
+	if _, cached := c.entries[botID]; cached {
+		return
+	}
+	if c.flights[botID] > 0 {
+		return
+	}
+	delete(c.botGenerations, botID)
+}
+
+// put stores an entry unless a ban write or a change of this bot
+// invalidated it since the lookup started.
+func (c *ownerBanCache) put(botID int, entry ownerBanEntry, generation, botGeneration uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.generation != generation || c.botGenerations[botID] != botGeneration {
 		return
 	}
 	if _, exists := c.entries[botID]; !exists && len(c.entries) >= c.max {
@@ -170,6 +222,7 @@ func (c *ownerBanCache) evictLocked(now time.Time) {
 	for id, entry := range c.entries {
 		if now.Sub(entry.fetchedAt) >= c.ttl {
 			delete(c.entries, id)
+			c.forgetLocked(id)
 		}
 	}
 	if len(c.entries) < c.max {
@@ -177,6 +230,7 @@ func (c *ownerBanCache) evictLocked(now time.Time) {
 	}
 	for id := range c.entries {
 		delete(c.entries, id)
+		c.forgetLocked(id)
 		return
 	}
 }
@@ -191,18 +245,25 @@ func (c *ownerBanCache) dropOwner(platform, userID string) {
 	for id, entry := range c.entries {
 		if entry.platform == platform && entry.userID == userID {
 			delete(c.entries, id)
+			c.forgetLocked(id)
 		}
 	}
 }
 
-// dropBot removes the entry of botID and starts a new generation, so a
-// lookup in flight does not store the owner it read before the bot row
-// changed.
+// dropBot removes the entry of botID and, when a lookup of botID is in
+// flight, gives the bot a new generation so that lookup does not store the
+// owner it read before the bot row changed. Other bots are untouched, and a
+// bot with neither an entry nor a lookup in flight costs nothing, so
+// BotChanged on arbitrary IDs cannot keep the cache from filling.
 func (c *ownerBanCache) dropBot(botID int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.generation++
+	if c.flights[botID] > 0 {
+		c.botSeq++
+		c.botGenerations[botID] = c.botSeq
+	}
 	delete(c.entries, botID)
+	c.forgetLocked(botID)
 }
 
 // statusAt is the cached ban as of now: a timed ban past its expiry is

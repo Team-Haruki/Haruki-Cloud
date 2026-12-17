@@ -68,6 +68,7 @@ Haruki-Cloud/
 │   └── trust/              # GET /api/v3/trust/keyset (serves the offline-signed keyset)
 │
 ├── internal/
+│   ├── archtest/           # layering guard test over the `go list` import graph (§3 Layering rules)
 │   ├── cachepersist/       # bounded background writer for rebuildable cache snapshots
 │   ├── cluster/            # read-only write guard (EnsureWritable/ErrReadOnly); node.read_only is read once in internal/server and injected
 │   ├── commandregistry/    # command trie + bot routes as a Registry value (no package-level state)
@@ -185,6 +186,28 @@ Redis client, and runtime config.
   rendering goes through a controller (`rc.App.<Controller>.WithContext(ctx)`).
 - Tests can construct `&renderapp.App{...}` literals and only set the fields
   they need; the unset clients are nil-safe.
+
+### Layering rules
+
+`internal/archtest` (`TestLayerImportRules`, part of `go test ./...`) loads the
+module import graph with `go list -json ./...`, test-file imports included,
+and fails on any of these edges (each path covers its whole subtree):
+
+| From                                                 | Must not import                                          |
+|------------------------------------------------------|----------------------------------------------------------|
+| `internal/**`                                        | `api/**`                                                 |
+| `internal/pjsk/render/**`                            | `internal/pjsk/handler/**`, `api/**`, `internal/server/**` |
+| `internal/pjsk/handler/**`, `internal/pjsk/requestbuilder/**` | `database/sekai/**`                              |
+| `database/**` (generated)                            | `internal/pjsk/**`                                       |
+| `internal/core/**`                                   | `internal/pjsk/**`, `api/**`                             |
+
+Exceptions live only in the test's `allowedEdges`, each with a reason and a
+prod/test scope; an entry no import uses any more also fails the test.
+Current exceptions: `internal/server` -> `api/**` (prod and test; the
+bootstrap mounts the api route groups) and `internal/pjsk/handler`,
+`internal/pjsk/requestbuilder` -> `database/sekai/**` (test only; `enttest`
+fixtures back the DB provider). Fix a new violation by moving the code to the
+right layer, not by widening the allowlist.
 
 ### Sekai / Toolbox / Tracker clients
 
@@ -393,6 +416,8 @@ staticcheck ./...
   with only the dependencies under test populated (the rest are nil-safe).
 - When adding or extending an interface, all test mock implementations of that
   interface must be updated to implement the new methods.
+- The layering guard `internal/archtest` (see §3 Layering rules) runs as an
+  ordinary test and shells out to `go list`.
 - User-copy guards (see §12) run as ordinary tests and all require zero
   findings: `internal/i18n` (catalog style, catalog integrity, every message
   renders, copylint, help-doc style, helper golden file) and

@@ -88,6 +88,7 @@ Haruki-Cloud/
 │       └── pjsk/                 #     Bot 指令端点（由 handler registry 动态注册）→ /api/v2/bot/:botId/pjsk/*
 │
 ├── internal/                     # ── 内部业务逻辑（不对外暴露） ──
+│   ├── archtest/                 #   分层守护测试（go list 导入图，见 §2.1）
 │   ├── cluster/                  #   只读写保护（EnsureWritable）；node.read_only 只在 internal/server 读取后注入
 │   ├── commandregistry/          #   统一命令注册表（Registry 值：trie + bot route；PJSK 命令表见 pjsk/handler.Commands()）
 │   ├── core/crypto/              #   Noise NK 协议加密工具（含多 key 密钥环）
@@ -157,6 +158,25 @@ Haruki-Cloud/
 ├── go.mod / go.sum               #   Go 模块定义
 └── haruki-cloud.example.yaml     #   配置文件模板
 ```
+
+### 2.1 分层规则
+
+`internal/archtest` 的 `TestLayerImportRules` 在 `go test ./...` 中运行：用 `go list -json ./...` 读取模块内全部包的导入图（含 `_test.go` 的导入），违反以下规则即失败。路径按模块内相对路径匹配，规则对该目录及其全部子包生效。
+
+| 规则 | 禁止的导入 |
+|------|-----------|
+| `internal/**` 不依赖传输层 | `api/**` |
+| `internal/pjsk/render/**` 不依赖上层 | `internal/pjsk/handler/**`、`api/**`、`internal/server/**` |
+| `internal/pjsk/handler/**`、`internal/pjsk/requestbuilder/**` 经 `render/provider` 读主数据 | `database/sekai/**` |
+| 生成的 `database/**` 不依赖 PJSK 领域 | `internal/pjsk/**` |
+| `internal/core/**` 是通用基础层 | `internal/pjsk/**`、`api/**` |
+
+例外只能写进测试里的 `allowedEdges`，每条注明原因，并区分 prod（非测试文件）与 test（测试文件）。当前例外：
+
+- `internal/server` → `api/**`（prod 与 test）：进程启动包负责挂载 api 路由组并注入依赖，是唯一位于 api 之上的 internal 包。
+- `internal/pjsk/handler`、`internal/pjsk/requestbuilder` → `database/sekai/**`（仅 test）：测试用 `enttest` 建内存主数据库，作为 DB provider 的数据源；非测试代码不 import `database/*`。
+
+不再被任何导入使用的例外也会让测试失败，需要同步删除。`ent/` schema 与 `database/` 不得 import 应用包的更严格约束由 `ent/persistence_layering_test.go` 检查。
 
 ---
 

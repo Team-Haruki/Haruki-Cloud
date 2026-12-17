@@ -48,6 +48,39 @@ func TestHealthWindowAndTransitions(t *testing.T) {
 	testutil.Require(t, nilHealth.Healthy("a"), "nil Health reports every target healthy")
 }
 
+func TestLeaseReleaseWithHealthOrder(t *testing.T) {
+	var events []string
+	h := NewHealth(time.Minute, nil, func(string, bool) {
+		events = append(events, "notify")
+	})
+	for _, down := range []bool{true, true, false, false} {
+		events = nil
+		changed := h.Healthy("primary") == down
+		lease := &Lease{Target: TargetConfig{Name: "primary"}, release: func() {
+			if h.Healthy("primary") == down {
+				t.Error("slot released before health was published")
+			}
+			events = append(events, "release")
+		}}
+		lease.ReleaseWithHealth(h, down)
+		lease.ReleaseWithHealth(h, !down) // a second release has no effect
+		want := []string{"release"}
+		if changed {
+			want = append(want, "notify")
+		}
+		if !slices.Equal(events, want) {
+			t.Fatalf("down=%v: got %v, want %v", down, events, want)
+		}
+	}
+	lease := &Lease{release: func() { events = append(events, "release") }}
+	events = nil
+	lease.ReleaseWithHealth(nil, false)
+	if !slices.Equal(events, []string{"release"}) {
+		t.Fatalf("nil health must still release the slot: %v", events)
+	}
+	(*Lease)(nil).ReleaseWithHealth(h, true)
+}
+
 func TestAcquireHealthyTiers(t *testing.T) {
 	targets := []TargetConfig{
 		{Name: "a", BaseURL: "https://a.example.com"},

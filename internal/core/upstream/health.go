@@ -47,32 +47,44 @@ func (h *Health) Healthy(name string) bool {
 // MarkDown starts (or extends) name's down window. onChange fires only when
 // the target was not already inside a window.
 func (h *Health) MarkDown(name string) {
-	if h == nil {
-		return
-	}
-	h.mu.Lock()
-	now := h.now()
-	until, ok := h.downTill[name]
-	wasUp := !ok || !now.Before(until)
-	h.downTill[name] = now.Add(h.window)
-	h.mu.Unlock()
-	if wasUp && h.onChange != nil {
-		h.onChange(name, true)
-	}
+	h.mark(name, true, nil)
 }
 
 // MarkUp clears name's down state. onChange fires only when the target had
 // been marked down (its window may already have passed).
 func (h *Health) MarkUp(name string) {
+	h.mark(name, false, nil)
+}
+
+// ReleaseWithHealth publishes the target state before waking a queued
+// caller, then notifies observers without occupying the slot.
+func (l *Lease) ReleaseWithHealth(h *Health, down bool) {
+	if l == nil || l.release == nil {
+		return
+	}
+	h.mark(l.Target.Name, down, l)
+}
+
+func (h *Health) mark(name string, down bool, lease *Lease) {
 	if h == nil {
+		lease.Release()
 		return
 	}
 	h.mu.Lock()
-	_, wasDown := h.downTill[name]
-	delete(h.downTill, name)
+	until, wasDown := h.downTill[name]
+	changed := wasDown
+	if down {
+		now := h.now()
+		changed = !wasDown || !now.Before(until)
+		h.downTill[name] = now.Add(h.window)
+	} else {
+		delete(h.downTill, name)
+	}
 	h.mu.Unlock()
-	if wasDown && h.onChange != nil {
-		h.onChange(name, false)
+
+	lease.Release()
+	if changed && h.onChange != nil {
+		h.onChange(name, down)
 	}
 }
 

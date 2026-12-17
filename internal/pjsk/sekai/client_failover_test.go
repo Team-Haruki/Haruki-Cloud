@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"haruki-cloud/config"
@@ -402,6 +403,42 @@ func TestIsNoRouteFailure(t *testing.T) {
 			testutil.Check(t, isNoRouteFailure(tc.resp, tc.err) == tc.want, "isNoRouteFailure(%v) = %v", tc.err, !tc.want)
 		})
 	}
+}
+
+// A queued caller rechecks health as soon as the slot becomes available.
+// A slow notification must not hold that slot once health has changed.
+func TestSekaiAPIMarksDownBeforeReleasingSlot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client := NewSekaiAPIClient(&config.SekaiAPIConfig{Targets: []upstream.TargetConfig{
+			{Name: "primary", BaseURL: "http://primary.invalid", Concurrency: 1},
+			{Name: "standby", BaseURL: "http://standby.invalid", Backup: true},
+		}})
+		client.http.OnBeforeRequest(func(*resty.Client, *resty.Request) error {
+			return syscall.ECONNREFUSED
+		})
+		var marked bool
+		client.health = upstream.NewHealth(sekaiTargetDownWindow, nil, func(name string, down bool) {
+			if !down || name != "primary" {
+				return
+			}
+			marked = true
+			// AcquireFunc ignores health and probes only slot availability.
+			// Bound a regression with the virtual clock.
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			lease, err := client.pool.AcquireFunc(ctx, func(target upstream.TargetConfig) bool {
+				return target.Name == name
+			})
+			lease.Release()
+			if err != nil {
+				t.Errorf("primary slot still held during notification: %v", err)
+			}
+		})
+		_, err := client.GetSystem("jp")
+		if err == nil || !marked {
+			t.Fatalf("expected a failed request and primary marked down, got %v, marked=%v", err, marked)
+		}
+	})
 }
 
 func TestSekaiAPIQueuedRequestSkipsPrimaryMarkedDownWhileWaiting(t *testing.T) {

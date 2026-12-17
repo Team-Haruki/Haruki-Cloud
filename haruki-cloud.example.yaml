@@ -655,6 +655,7 @@ pjsk_render:
     masterdata_dir: "/data/HarukiServices/alpha/Data/master/haruki-sekai-master" # root dir; Cloud will resolve the region subdir (not needed when registry_url is set)
     masterdata_refresh_interval: "5m" # re-check mounted masterdata files (or the registry manifest) and ask deck-service to reload
     registry_url: ""          # Haruki master registry base URL; when set, deck-service pulls master data from it (POST /update/masterdata/registry) and Cloud only tracks the published contentHash
+    admin_token: ""           # bearer token for deck-service /update/* calls; must match one of the service's DECK_ADMIN_TOKEN values. Prefer HARUKI_PJSK_RENDER_DECK_RECOMMEND_ADMIN_TOKEN
     timeout: "10s"
     # Same-target retries of a request the target never received (dial error, refused,
     # connection broken while writing); 502/504 is retried once; timeouts, 503 and other 5xx

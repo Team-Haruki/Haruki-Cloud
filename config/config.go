@@ -653,6 +653,7 @@ func ApplyEnvOverrides(cfg *Config) error {
 	envStr("HARUKI_PJSK_RENDER_DECK_RECOMMEND_MASTERDATA_DIR", &cfg.PJSKRender.DeckRecommend.MasterdataDir)
 	envDuration("HARUKI_PJSK_RENDER_DECK_RECOMMEND_MASTERDATA_REFRESH_INTERVAL", &cfg.PJSKRender.DeckRecommend.MasterdataRefreshInterval)
 	envStr("HARUKI_PJSK_RENDER_DECK_RECOMMEND_REGISTRY_URL", &cfg.PJSKRender.DeckRecommend.RegistryURL)
+	envStr("HARUKI_PJSK_RENDER_DECK_RECOMMEND_ADMIN_TOKEN", &cfg.PJSKRender.DeckRecommend.AdminToken)
 	envBool("HARUKI_PJSK_RENDER_DECK_RECOMMEND_DISABLE", &cfg.PJSKRender.DeckRecommend.Disable)
 	envStr("HARUKI_PJSK_RENDER_DECK_RECOMMEND_DISABLE_REASON", &cfg.PJSKRender.DeckRecommend.DisableReason)
 	envBool("HARUKI_PJSK_RENDER_LOCAL_MASTERDATA_ENABLED", &cfg.PJSKRender.LocalMasterdata.Enabled)
@@ -873,6 +874,7 @@ type DeckRecommendConfig struct {
 	MasterdataDir             string                  `yaml:"masterdata_dir"`
 	MasterdataRefreshInterval time.Duration           `yaml:"masterdata_refresh_interval"`
 	RegistryURL               string                  `yaml:"registry_url"` // Haruki master registry base URL; when set, deck-service loads master data from it and masterdata_dir is not needed
+	AdminToken                string                  `yaml:"admin_token"`  // bearer token for deck-service /update/* (its DECK_ADMIN_TOKEN); empty sends no Authorization header
 	Timeout                   time.Duration           `yaml:"timeout"`
 	MaxRetries                int                     `yaml:"max_retries"`
 	RetryWaitTime             time.Duration           `yaml:"retry_wait_time"`

@@ -89,6 +89,7 @@ func (p *remoteEngineProvider) Get(region string) (PjskDeckRecommender, error) {
 		defaultAlgs:   algs,
 		masterdataDir: masterdataDir,
 		registryURL:   p.registryURL,
+		adminToken:    strings.TrimSpace(p.cfg.AdminToken),
 		lifecycle:     p.lifecycle,
 		region:        region,
 		maxRetries:    maxRetries,

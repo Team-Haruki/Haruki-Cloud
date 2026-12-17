@@ -52,6 +52,7 @@ func NewControllerWithConfig(cards CardSource, events EventSource, drawingClient
 			MasterdataDir:             cfg.MasterdataDir,
 			MasterdataRefreshInterval: cfg.MasterdataRefreshInterval,
 			RegistryURL:               strings.TrimSpace(cfg.RegistryURL),
+			AdminToken:                strings.TrimSpace(cfg.AdminToken),
 			Timeout:                   cfg.Timeout,
 			MaxRetries:                cfg.MaxRetries,
 			RetryWaitTime:             cfg.RetryWaitTime,

@@ -203,6 +203,7 @@ type DeckRecommendConfig struct {
 	MasterdataDir             string
 	MasterdataRefreshInterval time.Duration
 	RegistryURL               string
+	AdminToken                string
 	Timeout                   time.Duration
 	MaxRetries                int
 	RetryWaitTime             time.Duration

@@ -1,20 +1,16 @@
 # Haruki-Cloud PJSK 指令系统设计
 
-> 最后更新：2026-03-26
+> 最后更新：2026-12-17
 >
 > 本文档描述的是当前已落地的主模型。若后续实现发生变化，应以代码和本文档同步更新后的内容为准。
 >
-> 2026-04-09 补充：
+> 当前代码入口（`internal/pjsk/handler` 在调用方一律以 `pjskhandler` 别名导入）：
 >
-> 1. 当前主协议已经完全收口为 `POST /api/v2/bot/:botId/pjsk/<path>`。
-> 2. `/internal/pjsk/*` 兼容路由已从仓库与运行时移除。
-> 3. 当前活跃 Bot path 以 handler registry（`internal/pjsk/handler/sekai_registry.go` 注册的 handler）为准。
->
-> 2026-10-09 命名说明（下文设计章节保留了当时的名称）：
->
-> 1. `parser.ResolvedCommand` 现为 `internal/pjsk/handler` 包内的 `CommandRequest`，由 `makeCommandRequest(...)` / `makeCommandRequestWithParams(...)` 构造。
-> 2. `commandhandler.Execute(...)` 现为 `commandhandler.ExecuteCommandRequest(...)`（`internal/pjsk/handler/command_executor.go`），按 handler 绑定的执行函数分发。
-> 3. `bridge.go` 与 `handler/sekai/` 子包已平铺进 `internal/pjsk/handler/`（如 `profile.go`、`alias.go`）。
+> 1. 主协议为 `POST /api/v2/bot/:botId/pjsk/<path>`；`/internal/pjsk/*` 兼容路由已移除。
+> 2. 命令注册表是 `internal/commandregistry` 的 `*Registry` 值（前缀 Trie + 精确查找表 + Bot route 表）。PJSK 的全部命令由 `pjskhandler.NewCommandRegistry()` 构建（`internal/pjsk/handler/sekai_registry.go`，反射收集 `sekaiHandlers` 上返回 `HarukiSekaiCommandHandler` 的方法）；进程内共用的那一份通过 `pjskhandler.Commands()`（`sync.OnceValue` 惰性构建一次，之后只读）取得。测试可以调用 `NewCommandRegistry()` 或 `commandregistry.New()` 自建独立的注册表。
+> 3. handler 解析结果是 `pjskhandler.CommandRequest`（`internal/pjsk/handler/command_request.go`），由 `makeCommandRequest(...)` / `makeCommandRequestWithParams(...)` 构造；handler 拿到的上下文类型是 `HarrukiSekaiHandlerContext`。
+> 4. 统一执行入口是 `pjskhandler.ExecuteCommandRequest(...)`（`internal/pjsk/handler/command_executor.go`），按 handler 绑定的执行函数分发。
+> 5. `/<区服>` 指令前缀（如 `/jpsk`、`/CN查卡`）统一由 `region.CutCommandPrefix`（`internal/pjsk/region/region.go`）解析，Bot API、命令 handler 与生日提醒解析共用同一个实现。
 
 ## 1. 核心结论
 
@@ -71,7 +67,7 @@ Haruki-Cloud 下发 command_manifests
 
 这里的 `path` 是客户端命中后要请求的端点路径，不是云端内部 render target。
 
-当前实现中，manifest 的命令前缀优先来源于 `internal/pjsk/handler/sekai` 中带 `GetPath()` 的 handler。
+当前实现中，manifest 的命令前缀来源于 `pjskhandler.Commands().ListBotRoutes()`，即 `internal/pjsk/handler` 中带 `Path` 的 handler（`api/bot/pjsk/seed.go` 的 `commandManifestRoutes()` 再追加生日提醒等特殊 route）。
 
 当前代码已经开始按这个目标收口：
 
@@ -102,7 +98,7 @@ Haruki-Cloud 下发 command_manifests
 
 1. 校验 Bot session
 2. 从 `BotCommandRequest` 恢复 OneBot 消息段
-3. 构造 `HandlerContext`，提取纯文本参数与 `at` 列表
+3. 通过 `pjskhandler.BuildContext(ctx, event)` 构造 `*PjskHandlerContext`，提取纯文本参数与 `at` 列表
 4. 校验 `matched_command` 是否属于当前端点
 5. 使用对应 handler 在当前端点语义范围内解析原文
 6. 提取当前端点所需参数
@@ -120,7 +116,7 @@ Bot 端点不应该再把“请求发到哪个端点”这个问题重新交给�
 1. 优先从请求体读取 OneBot `message` 段数组
 2. Noise 模式下使用 `MsgPack` 解码
 3. 明文模式下使用 `JSON` 解码
-4. `HandlerContext` 从消息段中提取纯文本参数与 `at` 列表
+4. `pjskhandler.BuildContext(...)` 从消息段中提取纯文本参数与 `at` 列表，写入 `PjskHandlerContext`
 5. 参数解析失败或指令失败时，错误回复只来自文案目录（`internal/i18n`）。除非请求显式设置 `enableParamEcho: true`，否则回复不回显用户输入（查询词、参数值、名称、别名、未注册的指令、从指令里解析出的 ID 和数字），使用对应消息的 `_no_echo` 形式；开启后显示带回显的形式（用户输入截断到 30 个字）
 
 当前 `at` 信息只识别 OneBot `at` 段中的 `qq` 字段。
@@ -133,15 +129,23 @@ Bot 端点不应该再把“请求发到哪个端点”这个问题重新交给�
 2. 游戏 UID，例如 `12345678901234`
 3. `@qq`，包括文本中的 `@123456789` 和消息段中的 `at.qq`
 
-这些参数由 `Extractor.ExtractUid` 统一提取，并写入 `SekaiHandlerContext.uidArg`。
+这些参数由 `Extractor.ExtractUid` 统一提取，并写入 `HarrukiSekaiHandlerContext.uidArg`（handler 通过 `UIDArg()` 读取）。
 
 默认情况下：
 
-1. `SekaiCommandHandler.ParseUIDArg` 视为开启
+1. `HarukiSekaiCommandHandler.ParseUIDArg` 为 `nil` 时视为开启
 2. 提取顺序为 `u[i] -> uid -> @qq`
 3. 若消息段中存在真实 `at.qq`，会作为最终账号选择器覆盖文本解析结果
 
 绑定、解绑、主账号等需要自行解释 `u1` / UID 的命令，会显式关闭这层通用提取。
+
+### 3.3.3 区服前缀
+
+触发词开头的 `/<区服>`（`/jpsk`、`/cn查卡` 等，大小写不敏感）由 `region.CutCommandPrefix(trigger, allowed...)` 解析：
+
+1. `HarukiSekaiCommandHandler.Handle` 在构造 `HarrukiSekaiHandlerContext` 前调用它，命中时写入 `Region()` 并标记 `HasExplicitRegion()`，同时从触发词中去掉区服代码（`/jpsk` -> `/sk`）
+2. `allowed` 为该 handler 的 `Regions`；未命中时取 `Regions[0]` 作为默认区服
+3. Bot API（`api/bot/pjsk/handler.go` 的 `explicitRegionFromCommandText`）对 `matched_command` 与消息原文用同一个函数判断是否显式指定了区服，所以两边认定的“显式区服前缀”一致
 
 ### 3.4 参数解析层
 
@@ -184,37 +188,29 @@ Bot 端点不应该再把“请求发到哪个端点”这个问题重新交给�
 
 需要额外明确：
 
-1. `sekai/*Handle()` 与其他 handler 一样，只负责解析原文并产出 `makeResolvedCmd(...)` 或 `makeResolvedCmdWithParams(...)`
+1. `internal/pjsk/handler` 中各 handler 的解析函数（`HarukiSekaiCommandHandler` 的 `handleFunc`，签名 `func(HarrukiSekaiHandlerContext) (*CommandRequest, error)`）只负责解析原文并产出 `makeCommandRequest(...)` 或 `makeCommandRequestWithParams(...)`
 2. handler 不应在自身内部直接完成绑定、解绑、默认绑定切换等业务执行
-3. 文本型结果与图片型结果都必须经过 `commandhandler.Execute(...)`
-4. `refer/profile.py` 仅作为语义参考，不作为 Cloud 分层实现方式的直接模板
+3. 文本型结果与图片型结果都必须经过 `pjskhandler.ExecuteCommandRequest(...)`
 
-## 4. `GlobalCommandResolver` 的定位
+## 4. 不存在全局选路器
 
-`GlobalCommandResolver` 这类“输入原文后直接给出 module + mode”的全局选路器，不应再作为 Bot 主协议的核心。
+代码中没有“输入原文后直接给出 module + mode”的全局选路器，Bot 主协议也不依赖这类组件。端点由客户端按 manifest 选定，云端只在该端点范围内校验与解析。
 
-更准确的定位应当是：
+## 5. 命令注册表（`commandregistry.Registry`）的定位
 
-1. 可作为内部通用入口的兼容能力
-2. 可作为迁移期的辅助实现
-3. 可用于测试、调试、内部工具
+`internal/commandregistry` 的 `Registry` 不负责“拿到原文后为 Bot 主链路重新选路”，但它仍然是当前协议中的关键组件。PJSK 使用的实例由 `pjskhandler.Commands()` 返回。
 
-但它不应定义客户端联调的主链路。
+当前职责：
 
-## 5. `handler` Trie 的定位
-
-`internal/pjsk/handler` 中的 Trie 不再负责“拿到原文后为 Bot 主链路重新选路”，但它仍然是当前协议中的关键组件。
-
-当前职责应当是：
-
-1. 作为命令注册表，维护 `command -> handler -> path`
-2. 作为 manifest 的命令来源之一
-3. 在 Bot 端点收到 `matched_command` 后，定位对应 handler
-4. 由该 handler 对原文继续做详细解析
+1. 作为命令注册表，维护 `command -> handler -> path`（`Register(module, handler)`）
+2. 通过 `ListBotRoutes()` 导出 Bot route，供 HTTP 路由注册与 manifest seed 共用
+3. 在 Bot 端点收到 `matched_command` 后，用 `Lookup(matched_command)` 定位对应 handler（忽略大小写与命令分隔符）
+4. 用 `Match(message)` 对原文做前缀匹配，仅用于纠正与回退：原文命中一个以 `matched_command` 为前缀、更长更具体的命令时改用该命令及其 path（记录 `bot command matched route corrected` 日志）；`matched_command` 未注册或未开放给 Bot API 时回退到原文命中的 handler，此时它必须属于当前 endpoint path，否则返回 `400`
+5. 由命中的 handler 对原文继续做详细解析
 
 也就是说：
 
-Trie 仍然保留，但不再承担“替客户端决定访问哪个端点”的职责。
+注册表的 Trie 仍然保留，但不再承担“替客户端决定访问哪个端点”的职责。
 
 ## 6. 端点应如何解析原文
 
@@ -264,7 +260,7 @@ Trie 仍然保留，但不再承担“替客户端决定访问哪个端点”的
 
 下面这些内容不应再被文档写成客户端主链路：
 
-1. `GlobalCommandResolver` 先决定 module + mode，再进入 Bot 端点
+1. 云端先用全局选路器决定 module + mode，再进入 Bot 端点
 2. 云端根据原文重新全局决定目标端点
 3. 客户端直接调用 `/internal/pjsk/render`
 4. 客户端直接调用 `/internal/pjsk/command`
@@ -287,8 +283,8 @@ Trie 仍然保留，但不再承担“替客户端决定访问哪个端点”的
 
 1. 每个对外暴露的 Bot handler 直接在自身定义处声明 `Path`
 2. `internal/pjsk/handler` registry 聚合同一路径下的命令集合
-3. Bot HTTP 路由注册使用 `ListBotRoutes()`
-4. manifest seed 也使用同一份 route 数据
+3. Bot HTTP 路由注册使用 `pjskhandler.Commands().ListBotRoutes()`
+4. manifest seed 也使用同一份 route 数据（`api/bot/pjsk/seed.go`）
 
 `api/bot/pjsk/route_table.go` 已不存在。
 
@@ -342,7 +338,7 @@ Trie 仍然保留，但不再承担“替客户端决定访问哪个端点”的
 3. `ProfileSetMainHandle`
 4. `ProfileClearDefaultBindingHandle`
 
-这几类 handler 的返回值都应与其他 handler 保持一致，统一返回 `*parser.ResolvedCommand`。
+这几类 handler 的返回值都应与其他 handler 保持一致，统一返回 `*CommandRequest`。
 
 禁止再采用下面这种做法：
 
@@ -358,8 +354,8 @@ Trie 仍然保留，但不再承担“替客户端决定访问哪个端点”的
 Bot 端点
   -> handler 校验 matched_command 是否属于当前 path
   -> handler 解析原文
-  -> handler 返回 ResolvedCommand
-  -> commandhandler.Execute(...)
+  -> handler 返回 *CommandRequest
+  -> pjskhandler.ExecuteCommandRequest(...)
   -> profile 执行分发
   -> 返回 onebot11.Message
   -> Bot API 直接输出 OneBot11 JSON 响应
@@ -368,12 +364,12 @@ Bot 端点
 也就是说：
 
 1. handler 负责“命令解释”
-2. `Execute` 负责“命令执行”
+2. `ExecuteCommandRequest` 负责“命令执行”
 3. Bot API 负责“HTTP 出站”
 
 三者不能混在一起。
 
-### 11.3 `ResolvedCommand` 侧的要求
+### 11.3 `CommandRequest` 侧的要求
 
 绑定相关 handler 应新增并使用明确的 `Mode`，例如：
 
@@ -388,12 +384,7 @@ Bot 端点
 1. 原始输入中的 UID、`uN`、是否显式指定区服等信息，应由 handler 解析后写入 `Params`
 2. `Query` 仍可保留原始剩余参数，但不能把真正的业务执行放在 handler 内完成
 
-### 11.4 `Execute` 返回值收口
-
-这条链路已经走过两步收口：
-
-1. 第一阶段先把图片/文本统一到 `Execute(...)`
-2. 第二阶段再把 `Execute(...)` 的外部契约进一步收口为 `onebot11.Message`
+### 11.4 `ExecuteCommandRequest` 返回值
 
 当前代码状态是：
 
@@ -405,22 +396,22 @@ func ExecuteCommandRequest(ctx context.Context, resolved *CommandRequest, app *r
 
 1. 图片类 `execute*` 在 `internal/pjsk/handler` 内完成渲染并转换为 `onebot11.Image(url)`（字节结果经 `ImageCache.StoreAndGetURL(...)` 取得 URL，已有公开 URL 的结果直接使用）
 2. 文本类 `execute*` 直接返回 `onebot11.Text(text)`；回复里有只能在开启参数回显时出现的用户输入（目前是还没有审核的别名原文）时，返回 `onebot11.LocalizedText(msg)`，由 `api/bot/pjsk` 按不回显和回显各渲染一次（共享结果同时带两种回复）
-3. 不再有 `CommandResultDataType`；图片/文本区分只存在于各 `execute*` 内部，不作为 API 对外契约
-4. Bot API 与 legacy API 不再根据 `data_type` 分支出站
+3. 没有单独的结果类型枚举；图片/文本区分只存在于各 `execute*` 内部，不作为 API 对外契约
+4. Bot API 不根据结果类型分支出站
 
 ### 11.5 Bot API 的正确职责
 
-`api/bot/pjsk/handler.go` 应当调整为：
+`api/bot/pjsk/handler.go`（`resolveBotCommand` 与 `makeBotHandler`）当前的做法是：
 
-1. 调用 handler，拿到 `*parser.ResolvedCommand`
-2. 调用 `commandhandler.Execute(...)`
-3. 直接输出 `Execute(...)` 返回的 `onebot11.Message`
+1. 调用 handler，拿到 `*pjskhandler.CommandRequest`
+2. 调用 `pjskhandler.ExecuteCommandRequest(...)`
+3. 直接输出 `ExecuteCommandRequest(...)` 返回的 `onebot11.Message`
 
-当前实现还补充了两个关键约束：
+当前实现还补充了几个关键约束：
 
-1. `BuildContext(ctx, event)` 只负责从消息段提取 `ArgText` 与 `at` 列表
-2. 真正的命令匹配通过 `MatchCommandHandler(ctx.GetArgs())` 完成，并校验结果与请求头 `matched_command` 及当前 endpoint path 一致
-3. API 层不再保留 `case *parser.ResolvedCommand`、`case string` 或 `case data_type` 这类业务分流逻辑
+1. `pjskhandler.BuildContext(ctx, event)` 只负责从消息段提取 `ArgText` 与 `at` 列表
+2. 真正的命令匹配由 `selectBotCommandMatch` 完成：`pjskhandler.Commands().Lookup(matched_command)` 定位请求体 `matched_command` 对应的 handler，`pjskhandler.Commands().Match(ctx.GetArgs())` 只用于纠正与回退（见第 5 节）；除纠正情形外，最终 handler 的 path 必须与当前 endpoint path 一致
+3. API 层不按 handler 返回类型（字符串、结果类型字段等）做业务分流
 
 ### 11.6 `profile` 执行分发要求
 
@@ -429,29 +420,18 @@ func ExecuteCommandRequest(ctx context.Context, resolved *CommandRequest, app *r
 1. 传统资料卡类图片模式
 2. 账号绑定相关文本模式
 
-也就是说，绑定 service 的实际调用位置应下沉到 `executeProfile(...)` 对应分发中，或其继续调用的 profile 执行层中，而不是停留在 `sekai/profile.go` 的 handler 内。
+也就是说，绑定 service 的实际调用位置在 `executeProfile(...)` 对应分发中，或其继续调用的 profile 执行层中，而不是在 `profile.go` 的 handler 解析函数内。
 
-### 11.7 本轮修正的实施顺序
+### 11.7 验收标准
 
-当前这轮收口实际按下面顺序落地：
+账号绑定链路的正确状态为：
 
-1. 先回退 handler 内部直接执行业务、直接返回字符串的实现
-2. 为 profile 绑定命令定义稳定的 `ResolvedCommand.Mode`
-3. 先用 `payload + data_type` 打通图片/文本统一执行
-4. 再把 `Execute(...)`、bot API、legacy API 的外部契约统一收口到 `onebot11.Message`
-5. 最后再把 `BuildContext` 简化为只负责消息提取，把命令匹配收回 registry
+1. binding 相关 handler 与其他 handler 一样，只返回 `*CommandRequest`，并使用稳定的 `CommandRequest.Mode`
+2. Bot API 不根据 handler 返回 `string` 做特殊分支
+3. `pjskhandler.ExecuteCommandRequest(...)` 是图片命令和文本命令的统一执行入口，并直接返回 `onebot11.Message`
+4. Bot API 直接输出 `ExecuteCommandRequest(...)` 结果，不以结果类型字段为外部协议
 
-### 11.8 验收标准
-
-账号绑定链路的最终正确状态应为：
-
-1. binding 相关 handler 与其他 handler 一样，只返回 `ResolvedCommand`
-2. Bot API 不再根据 handler 返回 `string` 做特殊分支
-3. `commandhandler.Execute(...)` 成为图片命令和文本命令的统一执行入口，并直接返回 `onebot11.Message`
-4. bot API 与 legacy API 直接输出 `Execute(...)` 结果，不再以 `data_type` 为外部协议
-5. `refer/profile.py` 只保留语义参考价值，不污染 Cloud 当前的分层结构
-
-## 12. Alias 模块命令补充（2026-03-26）
+## 12. Alias 模块命令
 
 当前歌曲别名已经从 `music` 模块内的占位逻辑独立出来，并与角色别名一起收口到 `ModuleAlias` 文本执行链路。
 
@@ -556,6 +536,6 @@ internal/pjsk/handler/alias.go
 
 ## 14. 相关文档
 
-- [ZeroBot 与 Cloud 联调方案](zerobot-cloud-integration-plan.cn.md)
-- [项目进展总结](project-status-summary.cn.md)
-- [ZeroBot 渲染接入后续事项](zerobot-render-followup.cn.md)
+- [架构说明](architecture.cn.md)
+- [公开 Bot v2 API](public-bot-v2-api.cn.md)
+- [数据库 Schema](database-schemas.cn.md)

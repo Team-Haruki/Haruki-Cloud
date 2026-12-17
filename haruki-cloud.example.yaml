@@ -440,23 +440,23 @@ pjsk_render:
     base_url: ""              # required for source=registry (e.g. http://music-registry:9998); optional mirror host for legacy
   sk_forecast:
     local_base_url: ""        # private address of the local SK forecast service, e.g. http://sk-forecast:18746 (env HARUKI_PJSK_RENDER_SK_FORECAST_LOCAL_BASE_URL)
-    proxy_url: ""             # optional HTTP proxy for the third-party sources (33kit, moesekai, sekarun); the local service stays direct
-    cache_path: "/data/haruki/cache/drawing/sk_forecast_cache.json"
+    proxy_url: ""             # optional HTTP proxy for the third-party sources (33kit, moesekai, sekarun); the local service stays direct (env HARUKI_PJSK_RENDER_SK_FORECAST_PROXY_URL)
+    cache_path: "/data/haruki/cache/drawing/sk_forecast_cache.json"  # env HARUKI_PJSK_RENDER_SK_FORECAST_CACHE_PATH
     # Third-party source locations; empty = the built-in defaults shown here.
-    thirty_three_kit_url: ""  # https://sekai-data.3-3.dev/predict.json (full URL)
-    moesekai_base_url: ""     # https://rk.exmeaning.com
-    snowy_legacy_base_url: "" # https://sekaibangdan.exmeaning.com
-    sekarun_base_url: ""      # https://jiiku831.github.io
+    thirty_three_kit_url: ""  # https://sekai-data.3-3.dev/predict.json (full URL) (env HARUKI_PJSK_RENDER_SK_FORECAST_THIRTY_THREE_KIT_URL)
+    moesekai_base_url: ""     # https://rk.exmeaning.com (env HARUKI_PJSK_RENDER_SK_FORECAST_MOESEKAI_BASE_URL)
+    snowy_legacy_base_url: "" # https://sekaibangdan.exmeaning.com (env HARUKI_PJSK_RENDER_SK_FORECAST_SNOWY_LEGACY_BASE_URL)
+    sekarun_base_url: ""      # https://jiiku831.github.io (env HARUKI_PJSK_RENDER_SK_FORECAST_SEKARUN_BASE_URL)
   mysekai_housing_competition:
     cache_path: "/data/haruki/cache/drawing/mysekai_housing_competition_stats.json"
     refresh_interval: "10s"
   mysekai_fixture_friendcodes:  # third-party friend-code source on fixture cards (JP)
-    disabled: false
-    url: ""                   # "" = https://pjsk-static.8823.eu.org/api/fixtures/
-    label: ""                 # source name shown on the card; "" = sekai.8823.eu.org
-    ttl: "0s"                 # 0 = 3h
-    failure_ttl: "0s"         # a failed fetch suppresses refetches for this long; 0 = 5m
-    timeout: "0s"             # 0 = 10s
+    disabled: false           # env HARUKI_PJSK_RENDER_MYSEKAI_FIXTURE_FRIENDCODES_DISABLED
+    url: ""                   # "" = https://pjsk-static.8823.eu.org/api/fixtures/ (env HARUKI_PJSK_RENDER_MYSEKAI_FIXTURE_FRIENDCODES_URL)
+    label: ""                 # source name shown on the card; "" = sekai.8823.eu.org (env HARUKI_PJSK_RENDER_MYSEKAI_FIXTURE_FRIENDCODES_LABEL)
+    ttl: "0s"                 # 0 = 3h (env HARUKI_PJSK_RENDER_MYSEKAI_FIXTURE_FRIENDCODES_TTL)
+    failure_ttl: "0s"         # a failed fetch suppresses refetches for this long; 0 = 5m (env HARUKI_PJSK_RENDER_MYSEKAI_FIXTURE_FRIENDCODES_FAILURE_TTL)
+    timeout: "0s"             # 0 = 10s (env HARUKI_PJSK_RENDER_MYSEKAI_FIXTURE_FRIENDCODES_TIMEOUT)
   preview_3d:
     enabled: false
     engine_base_url: "http://haruki-3d-engine:8080"

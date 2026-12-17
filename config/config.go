@@ -1100,10 +1100,6 @@ func DefaultDrawingArtifactStoreRefUncachedPaths() []string {
 	return []string{"api/pjsk/event/detail"}
 }
 
-// DefaultDrawingArtifactNoStorePaths are the per-user renders whose render
-// index rows were almost never reused (2026-10-01: sk 1/543, mysekai
-// map/resource/talk-list/music-record/door-upgrade 1/215, deck 0/37,
-// event planner 0/2), so the artifact upload is pure latency for them.
 // DefaultDeckRecommendAlgorithms is the deck_recommend.default_algs default:
 // the algorithms an explicit "all" expands to. Requests without an algorithm
 // run xbb regardless of this list.
@@ -1111,6 +1107,10 @@ func DefaultDeckRecommendAlgorithms() []string {
 	return []string{"xbb"}
 }
 
+// DefaultDrawingArtifactNoStorePaths are the per-user renders whose render
+// index rows were almost never reused (2026-10-01: sk 1/543, mysekai
+// map/resource/talk-list/music-record/door-upgrade 1/215, deck 0/37,
+// event planner 0/2), so the artifact upload is pure latency for them.
 func DefaultDrawingArtifactNoStorePaths() []string {
 	return []string{
 		"api/pjsk/deck",

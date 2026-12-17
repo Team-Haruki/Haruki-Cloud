@@ -288,6 +288,7 @@ func closeClients(
 	botDBClient *botDB.Client,
 ) {
 	if redisClient != nil {
+		observeRedisPool(redisPoolMain, nil)
 		_ = redisClient.Close()
 	}
 	if censorService != nil {

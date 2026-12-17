@@ -228,7 +228,7 @@ backend:                   # 服务基础配置
   write_timeout: "120s"              # 写响应的上限（handler 返回后才开始计时，长渲染不受影响）；不写或 "0s" = 默认 120s；events.embedded=true 时不设（SSE 长连接）
   idle_timeout: "180s"               # keep-alive 空闲上限；不写或 "0s" = 默认 180s（高于 Caddy 上游 2m 空闲超时）
 
-redis:                     # Redis 连接
+redis:                     # Redis 连接；连接池统计见诊断监听 /debug/vars 的 redis_pools
   addr: "localhost:6379"
 
 pjsk:                      # PJSK 数据库
@@ -314,7 +314,7 @@ diagnostics:               # 可选的运维诊断监听（独立于公网 Fiber
   allow_non_loopback: false # 无鉴权；非 loopback 地址会被拒绝启动（记 ERROR，主服务照常运行），除非显式置 true
 ```
 
-`diagnostics` 的环境变量为 `HARUKI_DIAGNOSTICS_LISTEN_ADDR` / `HARUKI_DIAGNOSTICS_ALLOW_NON_LOOPBACK`。生产上在 `cloud.env` 里设 `HARUKI_DIAGNOSTICS_LISTEN_ADDR=127.0.0.1:6060`，然后 `docker exec haruki-cloud-v3 wget -qO- http://127.0.0.1:6060/debug/runtime`，或经 SSH 隧道用 `go tool pprof http://127.0.0.1:6060/debug/pprof/profile`。诊断监听随主服务一起优雅关闭。仓库内 `docker-compose.yml` 默认即为 `127.0.0.1:6060`（推荐的生产设置，设为空字符串可关闭）；`/debug/vars` 另含 `db_pools`（各连接池的 open / in_use / idle / wait_count / max_idle_closed 等）、`access_log_probes_suppressed`、`image_cache_gc`（图片缓存 GC 的累计回收计数与字节）与 `log_writers`。
+`diagnostics` 的环境变量为 `HARUKI_DIAGNOSTICS_LISTEN_ADDR` / `HARUKI_DIAGNOSTICS_ALLOW_NON_LOOPBACK`。生产上在 `cloud.env` 里设 `HARUKI_DIAGNOSTICS_LISTEN_ADDR=127.0.0.1:6060`，然后 `docker exec haruki-cloud-v3 wget -qO- http://127.0.0.1:6060/debug/runtime`，或经 SSH 隧道用 `go tool pprof http://127.0.0.1:6060/debug/pprof/profile`。诊断监听随主服务一起优雅关闭。仓库内 `docker-compose.yml` 默认即为 `127.0.0.1:6060`（推荐的生产设置，设为空字符串可关闭）；`/debug/vars` 另含 `db_pools`（各连接池的 open / in_use / idle / wait_count / max_idle_closed 等）、`access_log_probes_suppressed`、`image_cache_gc`（图片缓存 GC 的累计回收计数与字节）、`log_writers` 与 `redis_pools`（共享 Redis 客户端 `main` 的 go-redis 连接池：`pool_size` / `total_conns` / `idle_conns` / `stale_conns` / `pending_requests` 与累计的 `hits` / `misses` / `timeouts` / `unusable` / `wait_count` / `wait_duration_ms`）。
 
 **异步日志写出。** 主日志、指令日志与单独文件的访问日志各经一个有界队列（`utils/logger.AsyncWriter`，容量 4096）写出，请求 goroutine 不做终端/文件 I/O。写出 goroutine 把队列里已经排着的记录按原顺序合成一次写（最多 64 条、64 KiB；单条超过 64 KiB 单独写），不为凑批等待，所以空闲时每条记录仍立即写出；一次写失败按一次 `write_errors` 计。队列满时同步写到 stderr（溢出，不丢记录）。关闭时先排空队列再返回（有 5 秒上限）。`/debug/vars` 的 `log_writers` 按 `main` / `command` / `access` 给出 `queued` / `capacity`（当前队列深度）、`writes` / `records_written`（批量效果）、`overflowed`、`overflow_wait_ms`（写日志的请求在溢出写上累计阻塞的时间）、`dropped` 与 `write_errors`；出现丢弃、溢出或写失败时另由 stderr 的 `async_log_sink_health` 记录汇报这些计数及队列深度。
 

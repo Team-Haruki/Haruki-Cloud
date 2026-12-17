@@ -110,6 +110,7 @@ sekai:
     pg_restore_path: "pg_restore"
 
 redis:
+  # Live pool stats: /debug/vars "redis_pools" on the diagnostics listener.
   host: "localhost"
   port: 6379
   password: ""
@@ -748,7 +749,7 @@ diagnostics:
   # Env: HARUKI_DIAGNOSTICS_LISTEN_ADDR / HARUKI_DIAGNOSTICS_ALLOW_NON_LOOPBACK.
   # Recommended in production: "127.0.0.1:6060" (the repo docker-compose.yml sets it via
   # HARUKI_DIAGNOSTICS_LISTEN_ADDR). /debug/vars also carries db_pools,
-  # access_log_probes_suppressed and log_writers (async log queue depth,
-  # overflow wait and batching counters per sink).
+  # access_log_probes_suppressed, log_writers (async log queue depth,
+  # overflow wait and batching counters per sink) and redis_pools.
   listen_addr: ""             # e.g. "127.0.0.1:6060"
   allow_non_loopback: false   # a non-loopback host is refused (logged, service keeps running) unless true

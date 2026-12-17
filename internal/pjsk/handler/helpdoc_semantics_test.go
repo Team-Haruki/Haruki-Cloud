@@ -77,7 +77,7 @@ func TestHelpPlannerMultipleSongExampleKeepsSeparateSongs(t *testing.T) {
 			continue
 		}
 		found = true
-		songs := eventPlannerSongsForRequest(params, buildEventPlannerBaseDeckQuery("jp", params.Deck))
+		songs := params.Songs
 		if params.TargetPoint != 10000000 || params.CurrentPoint != 1200000 || len(songs) != 2 {
 			t.Fatalf("example %q: target=%d current=%d songs=%+v", example, params.TargetPoint, params.CurrentPoint, songs)
 		}

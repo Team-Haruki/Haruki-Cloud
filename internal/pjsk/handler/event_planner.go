@@ -1,36 +1,28 @@
 package handler
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"math"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/accountdata"
 	"haruki-cloud/internal/pjsk/drawing"
-	"haruki-cloud/internal/pjsk/eventutil"
-	"haruki-cloud/internal/pjsk/notfound"
 	"haruki-cloud/internal/pjsk/parser"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
-	renderassets "haruki-cloud/internal/pjsk/render/assets"
 	renderdeck "haruki-cloud/internal/pjsk/render/deck"
-	"haruki-cloud/internal/pjsk/render/masterdata"
 	renderprovider "haruki-cloud/internal/pjsk/render/provider"
-	rendersnapshot "haruki-cloud/internal/pjsk/render/snapshot"
-	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/utils/usererror"
 )
 
-const eventPlannerLostAndFoundMusicID = 226
-const eventPlannerOmakaseMusicID = deckOmakaseMusicID
+// eventPlannerSongSelection is the song choice the planner command carries
+// in its params; the planner itself lives in render/deck.
+type eventPlannerSongSelection = renderdeck.EventPlannerSongSelection
 
 type eventPlannerCommandParams struct {
 	Selector        string                      `json:"selector,omitempty"`
@@ -45,12 +37,6 @@ type eventPlannerCommandParams struct {
 	Boosts          []int                       `json:"boosts,omitempty"`
 }
 
-type eventPlannerSongSelection struct {
-	Query      string `json:"query"`
-	Difficulty string `json:"difficulty,omitempty"`
-	MusicID    int    `json:"music_id,omitempty"`
-}
-
 //copylint:ignore-block 解析关键字
 var (
 	eventPlannerTargetRankRE = regexp.MustCompile(`(?i)(?:^|\s)t\s*([0-9]+)|([0-9]+)\s*名`)
@@ -63,20 +49,6 @@ var (
 	//copylint:ignore-block 解析关键字
 	eventPlannerTotalRankingRE = regexp.MustCompile(`(?i)(?:总榜|總榜|total|overall)`)
 )
-
-var eventPlannerBoostMultipliers = map[int]int64{
-	0:  1,
-	1:  5,
-	2:  10,
-	3:  15,
-	4:  20,
-	5:  25,
-	6:  27,
-	7:  29,
-	8:  31,
-	9:  33,
-	10: 35,
-}
 
 func (sekaiHandlers) EventPlannerHandle() HarukiSekaiCommandHandler {
 	return bindRequestExecutor(HarukiSekaiCommandHandler{
@@ -137,7 +109,7 @@ func parseEventPlannerParams(args string, trigger string) (eventPlannerCommandPa
 	}
 	params.Songs, deckArgs = parseEventPlannerSongs(deckArgs)
 	if len(params.Songs) > 0 {
-		applyEventPlannerDefaultSongDifficulties(params.Songs)
+		renderdeck.ApplyEventPlannerSongDefaults(params.Songs)
 	}
 	if err := parseEventPlannerDeckParams(deckArgs, &params.Deck, trigger); err != nil {
 		return eventPlannerCommandParams{}, err
@@ -171,6 +143,10 @@ func parseEventPlannerDeckParams(args string, params *deckAutoQueryParams, trigg
 	return nil
 }
 
+// executeEventPlanner resolves the requester's account and the deck query's
+// character text, then hands the parsed command to the deck controller,
+// which resolves the event, target and current point, recommends the decks
+// and assembles the Drawing request.
 func executeEventPlanner(rc *RequestContext) (onebot11.Message, error) {
 	var params eventPlannerCommandParams
 	mergeParams(rc.Cmd.Params, &params)
@@ -203,31 +179,13 @@ func executeEventPlanner(rc *RequestContext) (onebot11.Message, error) {
 	if err := resolveDeckCharacterSelections(rc.Ctx, &baseQuery, rc.App); err != nil {
 		return nil, err
 	}
-	eventInfo, eventWarning, err := resolveEventPlannerEventFromQuery(rc.Ctx, rc.App, region, baseQuery)
+	deckCtrl := rc.App.Decks.WithContext(rc.Ctx).WithSnapshot(snap)
+	req, err := deckCtrl.BuildEventPlannerRequest(
+		eventPlannerInput(region, baseQuery, params, binding),
+		eventPlannerSources(rc, region),
+	)
 	if err != nil {
 		return nil, err
-	}
-	if baseQuery.EventID == nil || *baseQuery.EventID <= 0 {
-		if eventInfo.ID > 0 {
-			baseQuery.EventID = drawing.IntPtr(eventInfo.ID)
-		}
-	}
-	targetPoint, targetSource, err := resolveEventPlannerTargetPoint(rc, region, eventInfo, baseQuery, params)
-	if err != nil {
-		return nil, err
-	}
-	currentPoint, currentPointKnown, currentWarning := resolveEventPlannerCurrentPoint(rc, binding, region, eventInfo, baseQuery, params)
-
-	songs := eventPlannerSongsForRequest(params, baseQuery)
-	req, err := buildEventPlannerDrawingRequest(rc, region, eventInfo, snap, baseQuery, params, songs, targetPoint, targetSource, currentPoint, currentPointKnown)
-	if err != nil {
-		return nil, err
-	}
-	if eventWarning != "" {
-		req.Warnings = append(req.Warnings, eventWarning)
-	}
-	if currentWarning != "" {
-		req.Warnings = append(req.Warnings, currentWarning)
 	}
 
 	finishBuild()
@@ -238,176 +196,44 @@ func executeEventPlanner(rc *RequestContext) (onebot11.Message, error) {
 	return rc.RenderedImageMessage(data)
 }
 
-func buildEventPlannerDrawingRequest(
-	rc *RequestContext,
-	region renderregion.Value,
-	eventInfo *masterdata.Event,
-	snap rendersnapshot.Snapshot,
-	baseQuery renderdeck.AutoQuery,
-	params eventPlannerCommandParams,
-	songs []eventPlannerSongSelection,
-	targetPoint int64,
-	targetSource string,
-	currentPoint int64,
-	currentPointKnown bool,
-) (*drawing.EventPlannerRequest, error) {
-	if eventInfo == nil {
-		return nil, errors.New("event planner: event info is nil")
+func eventPlannerInput(region renderregion.Value, query renderdeck.AutoQuery, params eventPlannerCommandParams, binding *accountdata.ResolvedBinding) renderdeck.EventPlannerInput {
+	input := renderdeck.EventPlannerInput{
+		Region:          region,
+		Query:           query,
+		TargetPoint:     params.TargetPoint,
+		TargetRank:      params.TargetRank,
+		CurrentPoint:    params.CurrentPoint,
+		CurrentPointSet: params.CurrentPointSet,
+		TotalRanking:    params.TotalRanking,
+		Songs:           params.Songs,
+		Boosts:          params.Boosts,
 	}
+	if binding != nil {
+		input.UserID = binding.PJSKUserID
+	}
+	return input
+}
 
-	req := newEventPlannerDrawingRequest(rc, region, eventInfo, targetPoint, targetSource, currentPoint, currentPointKnown)
-
-	deckCtrl := rc.App.Decks.WithContext(rc.Ctx).WithSnapshot(snap)
-	for _, selection := range songs {
-		planSong, deckReq, deckData, err := buildEventPlannerDrawingSong(
-			deckCtrl, rc.App, region, eventInfo.ID, baseQuery, selection, params.Boosts, req.RemainingPoint,
-		)
-		if err != nil {
-			return nil, err
+// eventPlannerSources hands the planner the region's event provider, the
+// request-bound tracker and the deck command's song resolver.
+func eventPlannerSources(rc *RequestContext, region renderregion.Value) renderdeck.EventPlannerSources {
+	var sources renderdeck.EventPlannerSources
+	if rc == nil || rc.App == nil {
+		return sources
+	}
+	app := rc.App
+	if provider := eventPlannerProvider(app, region); provider != nil {
+		if events := provider.Events(); events != nil {
+			sources.Events = events
 		}
-		req.Songs = append(req.Songs, planSong)
-		if len(req.DeckCards) == 0 {
-			applyEventPlannerDeckDetails(req, deckReq, deckData, baseQuery)
-		}
 	}
-	if len(req.Songs) == 0 {
-		return nil, usererror.New(usererror.CodeNotFound, i18n.M("event.planner.no_songs"))
+	if app.Tracker != nil {
+		sources.Tracker = app.Tracker.WithContext(rc.Ctx)
 	}
-	return req, nil
-}
-
-func newEventPlannerDrawingRequest(
-	rc *RequestContext,
-	region renderregion.Value,
-	eventInfo *masterdata.Event,
-	targetPoint int64,
-	targetSource string,
-	currentPoint int64,
-	currentPointKnown bool,
-) *drawing.EventPlannerRequest {
-	remaining := max(targetPoint-currentPoint, 0)
-	return &drawing.EventPlannerRequest{
-		Title:           i18n.T("event.planner.title"),
-		Region:          region.String(),
-		EventID:         eventInfo.ID,
-		EventName:       eventInfo.Name,
-		EventBannerPath: eventPlannerEventBannerPath(rc.App, region, eventInfo),
-		TargetPoint:     targetPoint,
-		CurrentPoint:    currentPoint,
-		RemainingPoint:  remaining,
-		DailyPoint:      eventPlannerDailyPoint(targetPoint, currentPoint, eventInfo.StartAt, eventInfo.AggregateAt, time.Now().UnixMilli(), currentPointKnown),
-		TargetSource:    targetSource,
+	sources.ResolveMusic = func(query *renderdeck.AutoQuery) error {
+		return resolveDeckMusicSelection(query, app)
 	}
-}
-
-func buildEventPlannerDrawingSong(
-	deckCtrl *renderdeck.Controller,
-	app *renderapp.App,
-	region renderregion.Value,
-	eventID int,
-	baseQuery renderdeck.AutoQuery,
-	selection eventPlannerSongSelection,
-	boosts []int,
-	remaining int64,
-) (drawing.EventPlannerSong, *drawing.DeckRequest, drawing.DeckData, error) {
-	deckReq, err := buildEventPlannerSongDeckRequest(deckCtrl, app, region, eventID, baseQuery, selection)
-	if err != nil {
-		return drawing.EventPlannerSong{}, nil, drawing.DeckData{}, err
-	}
-	if len(deckReq.DeckData) == 0 {
-		return drawing.EventPlannerSong{}, nil, drawing.DeckData{}, usererror.New(usererror.CodeUnavailable, i18n.M("event.planner.no_deck", i18n.Data{"UserSong": i18n.EchoQuery(selection.Query)}))
-	}
-	deckData := deckReq.DeckData[0]
-	basePoint := eventPlannerIntValue(deckData.Score)
-	if basePoint <= 0 {
-		return drawing.EventPlannerSong{}, nil, drawing.DeckData{}, usererror.New(usererror.CodeUnavailable, i18n.M("event.planner.no_deck", i18n.Data{"UserSong": i18n.EchoQuery(selection.Query)}))
-	}
-	planSong := drawing.EventPlannerSong{
-		Query:          selection.Query,
-		Title:          eventPlannerStringValue(deckReq.MusicTitle, selection.Query),
-		Difficulty:     eventPlannerStringValue(deckReq.MusicDiff, selection.Difficulty),
-		MusicCoverPath: eventPlannerStringValue(deckReq.MusicCoverPath, ""),
-		Rows:           eventPlannerBoostRows(basePoint, boosts, remaining),
-	}
-	if deckReq.MusicID != nil {
-		planSong.MusicID = *deckReq.MusicID
-	}
-	return planSong, deckReq, deckData, nil
-}
-
-func eventPlannerBoostRows(basePoint int, boosts []int, remaining int64) []drawing.EventPlannerBoostRow {
-	rows := make([]drawing.EventPlannerBoostRow, 0, len(boosts))
-	for _, boost := range boosts {
-		point := int64(basePoint) * eventPlannerBoostMultiplier(boost)
-		plays := int64(0)
-		if remaining > 0 && point > 0 {
-			plays = int64(math.Ceil(float64(remaining) / float64(point)))
-		}
-		rows = append(rows, drawing.EventPlannerBoostRow{
-			Boost:        boost,
-			PointPerPlay: point,
-			Plays:        plays,
-			Energy:       plays * int64(boost),
-		})
-	}
-	return rows
-}
-
-func applyEventPlannerDeckDetails(
-	req *drawing.EventPlannerRequest,
-	deckReq *drawing.DeckRequest,
-	deckData drawing.DeckData,
-	baseQuery renderdeck.AutoQuery,
-) {
-	req.DeckRequest = deckReq
-	req.Profile = &deckReq.Profile
-	if deckReq.EventBannerPath != nil && strings.TrimSpace(*deckReq.EventBannerPath) != "" {
-		req.EventBannerPath = *deckReq.EventBannerPath
-	}
-	req.LiveName = eventPlannerStringValue(deckReq.LiveName, "")
-	req.DeckCards = eventPlannerDeckCards(deckData.CardData)
-	req.DeckTotalPower = eventPlannerIntValue(deckData.TotalPower)
-	req.DeckEventBonus = eventPlannerFloatValue(deckData.EventBonusRate)
-	req.DeckSkillUp = eventPlannerFloatValue(deckData.MultiLiveScoreUp)
-	req.DeckSummary = buildEventPlannerDeckSummary(baseQuery, req.DeckTotalPower, req.DeckEventBonus, req.DeckSkillUp)
-}
-
-func buildEventPlannerSongDeckRequest(
-	deckCtrl *renderdeck.Controller,
-	app *renderapp.App,
-	region renderregion.Value,
-	eventID int,
-	baseQuery renderdeck.AutoQuery,
-	selection eventPlannerSongSelection,
-) (*drawing.DeckRequest, error) {
-	query := baseQuery
-	query.Region = region.String()
-	query.RecommendType = "event"
-	if eventID > 0 {
-		query.EventID = drawing.IntPtr(eventID)
-	} else if query.EventID != nil && *query.EventID <= 0 {
-		query.EventID = nil
-	}
-	query.Limit = 1
-	query.MusicCompare = false
-	query.MusicCompareQueries = nil
-	query.MusicCompareSelections = nil
-	query.MusicID = nil
-	query.MusicTitle = ""
-	query.MusicCoverPath = ""
-	query.MusicQuery = strings.TrimSpace(selection.Query)
-	query.MusicDiff = strings.TrimSpace(selection.Difficulty)
-	if selection.MusicID > 0 {
-		query.MusicID = drawing.IntPtr(selection.MusicID)
-		query.MusicQuery = ""
-	} else if musicID := eventPlannerMusicIDOverride(selection.Query); musicID > 0 {
-		query.MusicID = drawing.IntPtr(musicID)
-		query.MusicQuery = ""
-	}
-	if err := resolveDeckMusicSelection(&query, app); err != nil {
-		return nil, err
-	}
-	return deckCtrl.BuildAutoRecommendRequest(query)
+	return sources
 }
 
 func buildEventPlannerBaseDeckQuery(region renderregion.Value, params deckAutoQueryParams) renderdeck.AutoQuery {
@@ -475,131 +301,6 @@ func buildEventPlannerBaseDeckQuery(region renderregion.Value, params deckAutoQu
 	return query
 }
 
-func eventPlannerSongsForRequest(params eventPlannerCommandParams, query renderdeck.AutoQuery) []eventPlannerSongSelection {
-	if len(params.Songs) > 0 {
-		songs := slices.Clone(params.Songs)
-		applyEventPlannerDefaultSongDifficulties(songs)
-		return songs
-	}
-	if query.MusicID != nil && *query.MusicID > 0 {
-		diff := strings.TrimSpace(query.MusicDiff)
-		if diff == "" {
-			diff = "master"
-		}
-		return []eventPlannerSongSelection{{Query: query.MusicQuery, Difficulty: diff, MusicID: *query.MusicID}}
-	}
-	if strings.TrimSpace(query.MusicQuery) != "" {
-		selection := eventPlannerSongSelection{Query: strings.TrimSpace(query.MusicQuery), Difficulty: strings.TrimSpace(query.MusicDiff)}
-		if selection.Difficulty == "" {
-			selection.Difficulty = defaultEventPlannerSongDifficulty(selection.Query)
-		}
-		if musicID := eventPlannerMusicIDOverride(selection.Query); musicID > 0 {
-			selection.MusicID = musicID
-		}
-		return []eventPlannerSongSelection{selection}
-	}
-	return []eventPlannerSongSelection{
-		{Query: "虾", Difficulty: "expert"},                                         //copylint:ignore 歌曲昵称（解析关键字）
-		{Query: "龙", Difficulty: "hard", MusicID: eventPlannerLostAndFoundMusicID}, //copylint:ignore 歌曲昵称（解析关键字）
-		{Query: "野车", Difficulty: "master", MusicID: eventPlannerOmakaseMusicID},   //copylint:ignore 歌曲昵称（解析关键字）
-	}
-}
-
-func eventPlannerEventBannerPath(app *renderapp.App, region renderregion.Value, eventInfo *masterdata.Event) string {
-	if app == nil || eventInfo == nil {
-		return ""
-	}
-	return renderassets.ResolveEventBannerPath(app.Assets, region.String(), eventInfo.AssetBundleName)
-}
-
-func eventPlannerDailyPoint(targetPoint, currentPoint, startAt, aggregateAt, now int64, currentPointKnown bool) int64 {
-	if targetPoint <= 0 || aggregateAt <= startAt {
-		return 0
-	}
-	point := targetPoint
-	periodStart := startAt
-	if currentPointKnown && startAt < now && now < aggregateAt {
-		point = targetPoint - currentPoint
-		if point < 0 {
-			point = 0
-		}
-		periodStart = now
-	}
-	durationDays := float64(aggregateAt-periodStart) / float64(24*time.Hour/time.Millisecond)
-	if durationDays <= 0 {
-		return 0
-	}
-	return int64(math.Ceil(float64(point) / durationDays))
-}
-
-func resolveEventPlannerEvent(ctx context.Context, app *renderapp.App, region renderregion.Value, eventID int) (*masterdata.Event, string, error) {
-	provider := eventPlannerProvider(app, region)
-	if provider == nil {
-		return nil, "", usererror.Unavailable(i18n.FeatureGameData, fmt.Errorf("event planner: no event provider for region %s", region))
-	}
-	if eventID > 0 {
-		eventInfo, err := provider.Events().GetByID(ctx, eventID)
-		if err != nil {
-			return nil, "", err
-		}
-		if eventInfo == nil {
-			return nil, "", notfound.Event()
-		}
-		return eventInfo, "", nil
-	}
-
-	now := time.Now().UnixMilli()
-	var current *masterdata.Event
-	for _, item := range provider.Events().GetAll(ctx) {
-		if item == nil || !eventutil.IsRankingOpen(item.StartAt, item.AggregateAt, now) {
-			continue
-		}
-		if current == nil || item.StartAt > current.StartAt {
-			current = item
-		}
-	}
-	if current == nil {
-		return nil, "", usererror.New(usererror.CodeNotFound, i18n.M("event.planner.no_current", i18n.Data{"Region": i18n.RegionLabel(region.String())}))
-	}
-	return current, i18n.T("event.planner.warn_current_event", i18n.Data{"Event": current.Name}), nil
-}
-
-func resolveEventPlannerEventFromQuery(ctx context.Context, app *renderapp.App, region renderregion.Value, query renderdeck.AutoQuery) (*masterdata.Event, string, error) {
-	if query.EventID != nil && *query.EventID > 0 {
-		return resolveEventPlannerEvent(ctx, app, region, *query.EventID)
-	}
-	if strings.TrimSpace(query.EventAttr) != "" || strings.TrimSpace(query.EventUnit) != "" ||
-		(query.WorldBloomEventTurn != nil && *query.WorldBloomEventTurn > 0) ||
-		(query.WorldBloomFinaleTurn != nil && *query.WorldBloomFinaleTurn > 0) {
-		return &masterdata.Event{
-			ID:          0,
-			Name:        eventPlannerSimulatedEventName(query),
-			EventType:   eventPlannerSimulatedEventType(query),
-			StartAt:     time.Now().UnixMilli(),
-			AggregateAt: time.Now().Add(7 * 24 * time.Hour).UnixMilli(),
-		}, i18n.T("event.planner.warn_simulated"), nil
-	}
-	return resolveEventPlannerEvent(ctx, app, region, 0)
-}
-
-func eventPlannerSimulatedEventName(query renderdeck.AutoQuery) string {
-	if query.WorldBloomFinaleTurn != nil && *query.WorldBloomFinaleTurn > 0 {
-		return i18n.T("event.planner.simulated_wl_finale", i18n.Data{"Turn": *query.WorldBloomFinaleTurn})
-	}
-	if query.WorldBloomEventTurn != nil && *query.WorldBloomEventTurn > 0 {
-		return i18n.T("event.planner.simulated_wl", i18n.Data{"Turn": *query.WorldBloomEventTurn})
-	}
-	return i18n.T("event.planner.simulated")
-}
-
-func eventPlannerSimulatedEventType(query renderdeck.AutoQuery) string {
-	if (query.WorldBloomEventTurn != nil && *query.WorldBloomEventTurn > 0) ||
-		(query.WorldBloomFinaleTurn != nil && *query.WorldBloomFinaleTurn > 0) {
-		return "world_bloom"
-	}
-	return ""
-}
-
 func eventPlannerProvider(app *renderapp.App, region renderregion.Value) renderprovider.MasterDataProvider {
 	if app == nil {
 		return nil
@@ -614,146 +315,6 @@ func eventPlannerProvider(app *renderapp.App, region renderregion.Value) renderp
 		return app.Provider
 	}
 	return app.Provider
-}
-
-func resolveEventPlannerTargetPoint(
-	rc *RequestContext,
-	region renderregion.Value,
-	eventInfo *masterdata.Event,
-	query renderdeck.AutoQuery,
-	params eventPlannerCommandParams,
-) (int64, string, error) {
-	if params.TargetPoint > 0 {
-		return params.TargetPoint, i18n.T("event.planner.source.input"), nil
-	}
-	if params.TargetRank <= 0 {
-		return 0, "", usererror.Misuse(i18n.M("event.planner.target_required"))
-	}
-	if eventInfo == nil || eventInfo.ID <= 0 {
-		return 0, "", usererror.Invalid(i18n.M("event.planner.simulated_rank", i18n.Data{"UserRank": i18n.UserNumber(params.TargetRank)}))
-	}
-	if rc == nil || rc.App == nil || rc.App.Tracker == nil {
-		return 0, "", usererror.Misconfigured(fmt.Errorf("event planner: tracker is not configured (rank %d)", params.TargetRank))
-	}
-	characterID, worldBloom, err := eventPlannerTargetRankingScope(eventInfo, query, params)
-	if err != nil {
-		return 0, "", err
-	}
-	lines, err := rc.App.Tracker.WithContext(rc.Ctx).GetCloudSKLine(
-		region.String(), eventInfo.ID, characterID, []int{params.TargetRank}, nil, false, 3600,
-	)
-	if err != nil {
-		return 0, "", err
-	}
-	if lines == nil || len(lines.Ranks) == 0 || lines.Ranks[0].Score <= 0 {
-		if worldBloom {
-			return 0, "", usererror.New(usererror.CodeNotFound, i18n.M("event.planner.no_line_wl", i18n.Data{"UserRank": i18n.UserNumber(params.TargetRank)}))
-		}
-		return 0, "", usererror.New(usererror.CodeNotFound, i18n.M("event.planner.no_line", i18n.Data{"UserRank": i18n.UserNumber(params.TargetRank)}))
-	}
-	source := i18n.T("event.planner.source.ranking", i18n.Data{"Rank": params.TargetRank})
-	if worldBloom {
-		source = i18n.T("event.planner.source.ranking_wl", i18n.Data{"Rank": params.TargetRank})
-	}
-	return int64(lines.Ranks[0].Score), source, nil
-}
-
-func eventPlannerTargetRankingScope(
-	eventInfo *masterdata.Event,
-	query renderdeck.AutoQuery,
-	params eventPlannerCommandParams,
-) (*int, bool, error) {
-	if !eventPlannerUseWorldBloomRanking(eventInfo, params) {
-		return nil, false, nil
-	}
-	characterID, ok := eventPlannerWorldBloomCharacterID(query)
-	if !ok {
-		return nil, false, usererror.Misuse(i18n.M("event.planner.wl_character_required"))
-	}
-	return &characterID, true, nil
-}
-
-func eventPlannerUseWorldBloomRanking(eventInfo *masterdata.Event, params eventPlannerCommandParams) bool {
-	return eventInfo != nil &&
-		strings.EqualFold(eventInfo.EventType, "world_bloom") &&
-		!params.TotalRanking
-}
-
-func resolveEventPlannerCurrentPoint(
-	rc *RequestContext,
-	binding *accountdata.ResolvedBinding,
-	region renderregion.Value,
-	eventInfo *masterdata.Event,
-	query renderdeck.AutoQuery,
-	params eventPlannerCommandParams,
-) (int64, bool, string) {
-	if params.CurrentPointSet {
-		return params.CurrentPoint, true, ""
-	}
-	if rc == nil || rc.App == nil || rc.App.Tracker == nil {
-		return 0, true, i18n.T("event.planner.current_zero.unavailable")
-	}
-	if eventInfo == nil || eventInfo.ID <= 0 {
-		return 0, true, i18n.T("event.planner.current_zero.simulated")
-	}
-	uid, ok := eventPlannerBindingUID(binding)
-	if !ok {
-		return 0, true, i18n.T("event.planner.current_zero.uid_invalid")
-	}
-
-	tracker := rc.App.Tracker.WithContext(rc.Ctx)
-	if eventPlannerUseWorldBloomRanking(eventInfo, params) {
-		charID, ok := eventPlannerWorldBloomCharacterID(query)
-		if !ok {
-			return 0, true, i18n.T("event.planner.current_zero.wl_chapter_unknown")
-		}
-		resp, err := tracker.GetCloudSKQuery(region.String(), eventInfo.ID, &charID, nil, &uid, false, false, 3600)
-		if err == nil && resp != nil && len(resp.Ranks) > 0 {
-			return int64(resp.Ranks[0].Score), true, ""
-		}
-		return 0, true, eventPlannerCurrentPointTrackerWarning(err, true)
-	}
-
-	resp, err := tracker.GetCloudSKQuery(region.String(), eventInfo.ID, nil, nil, &uid, false, false, 3600)
-	if err == nil && resp != nil && len(resp.Ranks) > 0 {
-		return int64(resp.Ranks[0].Score), true, ""
-	}
-	return 0, true, eventPlannerCurrentPointTrackerWarning(err, false)
-}
-
-func eventPlannerBindingUID(binding *accountdata.ResolvedBinding) (int64, bool) {
-	if binding == nil {
-		return 0, false
-	}
-	uid, err := strconv.ParseInt(strings.TrimSpace(binding.PJSKUserID), 10, 64)
-	if err != nil || uid <= 0 {
-		return 0, false
-	}
-	return uid, true
-}
-
-func eventPlannerWorldBloomCharacterID(query renderdeck.AutoQuery) (int, bool) {
-	if query.WorldBloomCharacterID != nil && *query.WorldBloomCharacterID > 0 {
-		return *query.WorldBloomCharacterID, true
-	}
-	if query.MetadataWorldBloomCharacterID != nil && *query.MetadataWorldBloomCharacterID > 0 {
-		return *query.MetadataWorldBloomCharacterID, true
-	}
-	return 0, false
-}
-
-func eventPlannerCurrentPointTrackerWarning(err error, worldBloom bool) string {
-	notRanked := errors.Is(err, sekaiapi.ErrRankingNotFound)
-	switch {
-	case notRanked && worldBloom:
-		return i18n.T("event.planner.current_zero.not_ranked_wl")
-	case notRanked:
-		return i18n.T("event.planner.current_zero.not_ranked")
-	case worldBloom:
-		return i18n.T("event.planner.current_zero.read_failed_wl")
-	default:
-		return i18n.T("event.planner.current_zero.read_failed")
-	}
 }
 
 func parseEventPlannerRank(args string) int {
@@ -908,40 +469,6 @@ func eventPlannerSongSelectionsFromText(text string) ([]eventPlannerSongSelectio
 	return songs, strings.TrimSpace(strings.Join(remaining, " "))
 }
 
-func applyEventPlannerDefaultSongDifficulties(songs []eventPlannerSongSelection) {
-	for i := range songs {
-		if songs[i].MusicID <= 0 {
-			songs[i].MusicID = eventPlannerMusicIDOverride(songs[i].Query)
-		}
-		if strings.TrimSpace(songs[i].Difficulty) != "" {
-			continue
-		}
-		songs[i].Difficulty = defaultEventPlannerSongDifficulty(songs[i].Query)
-	}
-}
-
-func defaultEventPlannerSongDifficulty(query string) string {
-	switch strings.TrimSpace(strings.ToLower(query)) {
-	case "虾": //copylint:ignore 解析关键字
-		return "expert"
-	case "龙": //copylint:ignore 解析关键字
-		return "hard"
-	default:
-		return "master"
-	}
-}
-
-func eventPlannerMusicIDOverride(query string) int {
-	switch strings.TrimSpace(strings.ToLower(query)) {
-	case "龙": //copylint:ignore 解析关键字
-		return eventPlannerLostAndFoundMusicID
-	case "野车", "omakase", "随机": //copylint:ignore 解析关键字
-		return eventPlannerOmakaseMusicID
-	default:
-		return 0
-	}
-}
-
 func eventPlannerLooksLikeSongToken(token string) bool {
 	if token == "" || strings.HasPrefix(token, "#") {
 		return false
@@ -1007,70 +534,4 @@ func eventPlannerIsDigits(text string) bool {
 		}
 	}
 	return true
-}
-
-func eventPlannerBoostMultiplier(boost int) int64 {
-	if value := eventPlannerBoostMultipliers[boost]; value > 0 {
-		return value
-	}
-	return 1
-}
-
-func eventPlannerDeckCards(cards []drawing.DeckCardData) []drawing.EventPlannerDeckCard {
-	result := make([]drawing.EventPlannerDeckCard, 0, len(cards))
-	for _, card := range cards {
-		result = append(result, drawing.EventPlannerDeckCard{
-			CardThumbnail:  card.CardThumbnail,
-			SkillLevel:     card.SkillLevel,
-			SkillRate:      card.SkillRate,
-			EventBonusRate: card.EventBonusRate,
-		})
-	}
-	return result
-}
-
-func buildEventPlannerDeckSummary(query renderdeck.AutoQuery, totalPower int, eventBonus, skillUp float64) string {
-	label := i18n.M("event.planner.deck.optimal")
-	switch {
-	case len(query.FixedCards) > 0 || len(query.FixedCharacters) > 0:
-		label = i18n.M("event.planner.deck.fixed")
-	case query.UseCurrentDeck:
-		label = i18n.M("event.planner.deck.current")
-	case query.MaxProfile:
-		label = i18n.M("event.planner.deck.max_profile")
-	case query.SubMaxProfile:
-		label = i18n.M("event.planner.deck.sub_max_profile")
-	}
-	parts := []string{label.String()}
-	if totalPower > 0 {
-		parts = append(parts, i18n.T("event.planner.deck.power", i18n.Data{"Power": i18n.Thousands(int64(totalPower))}))
-	}
-	if eventBonus > 0 {
-		parts = append(parts, i18n.T("event.planner.deck.bonus", i18n.Data{"Bonus": i18n.Percent(eventBonus)}))
-	}
-	if skillUp > 0 {
-		parts = append(parts, i18n.T("event.planner.deck.skill_up", i18n.Data{"SkillUp": i18n.Percent(skillUp)}))
-	}
-	return strings.Join(parts, " / ")
-}
-
-func eventPlannerIntValue(value *int) int {
-	if value == nil {
-		return 0
-	}
-	return *value
-}
-
-func eventPlannerFloatValue(value *float64) float64 {
-	if value == nil {
-		return 0
-	}
-	return *value
-}
-
-func eventPlannerStringValue(value *string, fallback string) string {
-	if value == nil || strings.TrimSpace(*value) == "" {
-		return fallback
-	}
-	return *value
 }

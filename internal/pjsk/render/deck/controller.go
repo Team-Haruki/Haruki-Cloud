@@ -144,18 +144,6 @@ func (c *Controller) BuildRecommendRequest(req drawing.DeckRequest) (*drawing.De
 	return &req, nil
 }
 
-// RenderEventPlannerImage renders an event planner request the handler
-// built from this controller's deck recommendations.
-func (c *Controller) RenderEventPlannerImage(req *drawing.EventPlannerRequest) (drawing.ImageResult, error) {
-	if c == nil || c.drawing == nil {
-		return drawing.ImageResult{}, drawing.ErrNotConfigured
-	}
-	if req == nil {
-		return drawing.ImageResult{}, errors.New("event planner request is nil")
-	}
-	return c.drawing.GenerateEventPlannerImage(req)
-}
-
 func (c *Controller) BuildAutoRecommendRequest(query AutoQuery) (*drawing.DeckRequest, error) {
 	if c == nil {
 		return nil, usererror.Misconfigured(errors.New("deck controller is not initialized"))

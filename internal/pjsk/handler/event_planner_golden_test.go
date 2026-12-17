@@ -19,6 +19,7 @@ import (
 	json "haruki-cloud/internal/jsonutil"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
+	renderdeck "haruki-cloud/internal/pjsk/render/deck"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	"haruki-cloud/internal/pjsk/render/provider"
 	rendersnapshot "haruki-cloud/internal/pjsk/render/snapshot"
@@ -53,7 +54,7 @@ type eventPlannerGoldenResult struct {
 }
 
 func TestEventPlannerPayloadGolden(t *testing.T) {
-	omakase := []eventPlannerSongSelection{{Query: "野车", Difficulty: "master", MusicID: eventPlannerOmakaseMusicID}}
+	omakase := []eventPlannerSongSelection{{Query: "野车", Difficulty: "master", MusicID: renderdeck.OmakaseMusicID}}
 	trackerLine := func(score int) func(string) (int, string) {
 		return func(path string) (int, string) {
 			switch {

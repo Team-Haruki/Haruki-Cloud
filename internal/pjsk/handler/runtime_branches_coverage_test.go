@@ -3,10 +3,8 @@ package handler
 import (
 	"context"
 	"errors"
-	"haruki-cloud/internal/i18n"
 	"strings"
 	"testing"
-	"time"
 
 	json "haruki-cloud/internal/jsonutil"
 	"haruki-cloud/internal/pjsk/accountdata"
@@ -249,30 +247,6 @@ func TestEventPlannerExecutionAndRequestBranches(t *testing.T) {
 		testutil.RequireArgs(t, !(err == nil), "hidden planner suite unexpectedly succeeded")
 	}
 
-	eventInfo := &masterdata.Event{
-		ID:              7,
-		Name:            "Planner Event",
-		AssetBundleName: "event_7",
-		StartAt:         time.Now().Add(-24 * time.Hour).UnixMilli(),
-		AggregateAt:     time.Now().Add(6 * 24 * time.Hour).UnixMilli(),
-	}
-	{
-		_, err := buildEventPlannerDrawingRequest(rc, renderregion.JP, nil, &runtimeSnapshotStub{}, renderdeck.AutoQuery{}, eventPlannerCommandParams{}, nil, 100, "input", 0, true)
-		testutil.RequireArgs(t, !(err == nil), "nil planner event unexpectedly accepted")
-	}
-	{
-
-		_, err := buildEventPlannerDrawingRequest(rc, renderregion.JP, eventInfo, &runtimeSnapshotStub{}, renderdeck.AutoQuery{}, eventPlannerCommandParams{}, nil, 100, "input", 200, true)
-		testutil.RequireArgs(t, !(err == nil), "empty planner songs unexpectedly accepted")
-	}
-
-	params := eventPlannerCommandParams{Boosts: []int{1, 10}}
-	selection := []eventPlannerSongSelection{{Query: "野车", Difficulty: "master", MusicID: eventPlannerOmakaseMusicID}}
-	{
-		_, err := buildEventPlannerDrawingRequest(rc, renderregion.JP, eventInfo, &runtimeSnapshotStub{}, renderdeck.AutoQuery{}, params, selection, 100, "input", 0, true)
-		testutil.RequireArgs(t, !(err == nil), "unconfigured planner deck unexpectedly succeeded")
-	}
-
 	base := buildEventPlannerBaseDeckQuery(renderregion.TW, deckAutoQueryParams{UseCurrentDeck: true})
 	{
 		testutil.Require(t, base.UseExactCardState, "planner base defaults = %+v", base)
@@ -281,46 +255,10 @@ func TestEventPlannerExecutionAndRequestBranches(t *testing.T) {
 		testutil.Require(t, !(base.Target != "score"), "planner base defaults = %+v", base)
 	}
 
-	for _, songs := range [][]eventPlannerSongSelection{
-		eventPlannerSongsForRequest(eventPlannerCommandParams{Songs: []eventPlannerSongSelection{{Query: "虾"}}}, renderdeck.AutoQuery{}),
-		eventPlannerSongsForRequest(eventPlannerCommandParams{}, renderdeck.AutoQuery{MusicID: drawing.IntPtr(123), MusicQuery: "song"}),
-		eventPlannerSongsForRequest(eventPlannerCommandParams{}, renderdeck.AutoQuery{MusicQuery: "野车"}),
-		eventPlannerSongsForRequest(eventPlannerCommandParams{}, renderdeck.AutoQuery{}),
-	} {
-		testutil.RequireArgs(t, !(len(songs) == 0), "planner song source returned no songs")
-
-	}
-	{
-		testutil.RequireArgs(t, !(eventPlannerEventBannerPath(nil, renderregion.JP, eventInfo) != ""), "nil planner banner returned a path")
-		testutil.RequireArgs(t, !(eventPlannerEventBannerPath(baseApp, renderregion.JP, nil) != ""), "nil planner banner returned a path")
-	}
-
-	for _, tt := range []struct {
-		target, current, start, aggregate, now int64
-		known                                  bool
-	}{
-		{0, 0, 0, 1, 0, false},
-		{100, 0, 10, 10, 10, false},
-		{100, 200, 0, 100, 50, true},
-		{100, 0, 0, 100, 200, true},
-	} {
-		_ = eventPlannerDailyPoint(tt.target, tt.current, tt.start, tt.aggregate, tt.now, tt.known)
-	}
 }
 
-func TestEventPlannerProviderTargetAndCurrentPointBranches(t *testing.T) {
-	ctx := context.Background()
-	{
-		_, _, err := resolveEventPlannerEvent(ctx, nil, renderregion.JP, 0)
-		testutil.RequireArgs(t, !(err == nil), "nil planner provider unexpectedly resolved")
-	}
-
-	now := time.Now()
-	events := &bridgeDeckTestEventProvider{events: []*masterdata.Event{
-		{ID: 1, Name: "Old", StartAt: now.Add(-2 * time.Hour).UnixMilli(), AggregateAt: now.Add(time.Hour).UnixMilli()},
-		{ID: 2, Name: "Current", StartAt: now.Add(-time.Hour).UnixMilli(), AggregateAt: now.Add(2 * time.Hour).UnixMilli()},
-		nil,
-	}}
+func TestEventPlannerProviderSelection(t *testing.T) {
+	events := &bridgeDeckTestEventProvider{events: []*masterdata.Event{{ID: 2, Name: "Current"}}}
 	provider := bridgeDeckTestMasterProvider{region: renderregion.JP, events: events}
 	app := &renderapp.App{
 		Provider: provider,
@@ -328,112 +266,16 @@ func TestEventPlannerProviderTargetAndCurrentPointBranches(t *testing.T) {
 			renderregion.JP: provider,
 		},
 	}
-	{
-		event, warning, err := resolveEventPlannerEvent(ctx, app, renderregion.JP, 2)
-		{
-			testutil.Require(t, !(err != nil), "explicit planner event = %+v, %q, %v", event, warning, err)
-			testutil.Require(t, !(event == nil), "explicit planner event = %+v, %q, %v", event, warning, err)
-			testutil.Require(t, !(event.ID != 2), "explicit planner event = %+v, %q, %v", event, warning, err)
-			testutil.Require(t, !(warning != ""), "explicit planner event = %+v, %q, %v", event, warning, err)
-		}
-	}
-	{
-
-		_, _, err := resolveEventPlannerEvent(ctx, app, renderregion.JP, 999)
-		testutil.RequireArgs(t, !(err == nil), "missing planner event unexpectedly resolved")
-	}
-	{
-
-		event, warning, err := resolveEventPlannerEvent(ctx, app, renderregion.JP, 0)
-		{
-			testutil.Require(t, !(err != nil), "current planner event = %+v, %q, %v", event, warning, err)
-			testutil.Require(t, !(event == nil), "current planner event = %+v, %q, %v", event, warning, err)
-			testutil.Require(t, !(event.ID != 2), "current planner event = %+v, %q, %v", event, warning, err)
-			testutil.Require(t, !(warning == ""), "current planner event = %+v, %q, %v", event, warning, err)
-		}
-	}
-
-	closedProvider := bridgeDeckTestMasterProvider{region: renderregion.JP, events: &bridgeDeckTestEventProvider{events: []*masterdata.Event{{ID: 3, StartAt: now.Add(-2 * time.Hour).UnixMilli(), AggregateAt: now.Add(-time.Hour).UnixMilli()}}}}
-	{
-		_, _, err := resolveEventPlannerEvent(ctx, &renderapp.App{Provider: closedProvider}, renderregion.JP, 0)
-		testutil.RequireArgs(t, !(err == nil), "closed planner event unexpectedly current")
-	}
-
-	turn := 3
-	simulated, warning, err := resolveEventPlannerEventFromQuery(ctx, nil, renderregion.JP, renderdeck.AutoQuery{WorldBloomEventTurn: &turn})
-	{
-		testutil.Require(t, !(err != nil), "simulated WL planner event = %+v, %q, %v", simulated, warning, err)
-		testutil.Require(t, !(simulated == nil), "simulated WL planner event = %+v, %q, %v", simulated, warning, err)
-		testutil.Require(t, !(simulated.EventType != "world_bloom"), "simulated WL planner event = %+v, %q, %v", simulated, warning, err)
-		testutil.Require(t, !(warning == ""), "simulated WL planner event = %+v, %q, %v", simulated, warning, err)
-	}
-	{
-		testutil.RequireArgs(t, !(eventPlannerSimulatedEventName(renderdeck.AutoQuery{}) != i18n.T("event.planner.simulated")), "regular simulated planner labels mismatch")
-		testutil.RequireArgs(t, !(eventPlannerSimulatedEventType(renderdeck.AutoQuery{}) != ""), "regular simulated planner labels mismatch")
-	}
 	testutil.RequireArgs(t, !(eventPlannerProvider(nil, renderregion.JP) != nil), "nil event planner provider unexpectedly resolved")
 	{
-
 		got := eventPlannerProvider(app, renderregion.Unknown)
 		{
 			testutil.Require(t, !(got == nil), "fallback planner provider = %#v", got)
 			testutil.Require(t, !(got.Region() != renderregion.JP), "fallback planner provider = %#v", got)
 		}
 	}
-
-	rc := &RequestContext{Ctx: ctx, App: &renderapp.App{}}
-	eventInfo := &masterdata.Event{ID: 7, EventType: "world_bloom"}
-	params := eventPlannerCommandParams{TargetPoint: 123}
 	{
-		point, source, err := resolveEventPlannerTargetPoint(rc, renderregion.JP, eventInfo, renderdeck.AutoQuery{}, params)
-		{
-			testutil.Require(t, !(err != nil), "direct planner target = %d, %q, %v", point, source, err)
-			testutil.Require(t, !(point != 123), "direct planner target = %d, %q, %v", point, source, err)
-			testutil.Require(t, !(source == ""), "direct planner target = %d, %q, %v", point, source, err)
-		}
+		got := eventPlannerProvider(&renderapp.App{Provider: provider}, renderregion.CN)
+		testutil.Require(t, got != nil && got.Region() == renderregion.JP, "legacy planner provider = %#v", got)
 	}
-	{
-
-		_, _, err := resolveEventPlannerTargetPoint(rc, renderregion.JP, eventInfo, renderdeck.AutoQuery{}, eventPlannerCommandParams{})
-		testutil.RequireArgs(t, !(err == nil), "missing planner target unexpectedly accepted")
-	}
-	{
-
-		_, _, err := resolveEventPlannerTargetPoint(rc, renderregion.JP, &masterdata.Event{}, renderdeck.AutoQuery{}, eventPlannerCommandParams{TargetRank: 100})
-		testutil.RequireArgs(t, !(err == nil), "simulated rank target unexpectedly accepted")
-	}
-	{
-
-		_, _, err := resolveEventPlannerTargetPoint(rc, renderregion.JP, eventInfo, renderdeck.AutoQuery{}, eventPlannerCommandParams{TargetRank: 100})
-		testutil.RequireArgs(t, !(err == nil), "rank target without tracker unexpectedly accepted")
-	}
-	{
-
-		point, known, warning := resolveEventPlannerCurrentPoint(nil, nil, renderregion.JP, eventInfo, renderdeck.AutoQuery{}, eventPlannerCommandParams{CurrentPointSet: true, CurrentPoint: 50})
-		{
-			testutil.Require(t, !(point != 50), "explicit current point = %d, %v, %q", point, known, warning)
-			testutil.Require(t, known, "explicit current point = %d, %v, %q", point, known, warning)
-			testutil.Require(t, !(warning != ""), "explicit current point = %d, %v, %q", point, known, warning)
-		}
-	}
-	{
-
-		_, _, warning := resolveEventPlannerCurrentPoint(rc, nil, renderregion.JP, eventInfo, renderdeck.AutoQuery{}, eventPlannerCommandParams{})
-		testutil.RequireArgs(t, !(warning == ""), "missing tracker current-point warning omitted")
-	}
-
-	for _, binding := range []*accountdata.ResolvedBinding{nil, {PJSKUserID: "bad"}, {PJSKUserID: "1234567890"}} {
-		_, _ = eventPlannerBindingUID(binding)
-	}
-	metadataID := 22
-	for _, query := range []renderdeck.AutoQuery{{}, {WorldBloomCharacterID: drawing.IntPtr(21)}, {MetadataWorldBloomCharacterID: &metadataID}} {
-		_, _ = eventPlannerWorldBloomCharacterID(query)
-	}
-	_ = eventPlannerCurrentPointTrackerWarning(sekaiapi.ErrRankingNotFound, false)
-	_ = eventPlannerCurrentPointTrackerWarning(errors.New("boom"), true)
-	{
-		testutil.RequireArgs(t, eventPlannerUseWorldBloomRanking(eventInfo, eventPlannerCommandParams{}), "planner WL ranking selection mismatch")
-		testutil.RequireArgs(t, !(eventPlannerUseWorldBloomRanking(eventInfo, eventPlannerCommandParams{TotalRanking: true})), "planner WL ranking selection mismatch")
-	}
-
 }

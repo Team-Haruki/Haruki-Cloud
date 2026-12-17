@@ -17,7 +17,9 @@ import (
 )
 
 // resolveTrackerWorldBloomEvent returns the World Link event a tracker query
-// targets (the given event, else the one running now) with its chapters.
+// targets (the given event, else the one running now) with its chapters. An
+// explicit future event is refused with deck's EventLockedError until it is
+// released.
 func resolveTrackerWorldBloomEvent(ctx context.Context, app *renderapp.App, region renderregion.Value, eventID int) (*masterdata.Event, []*masterdata.WorldBloom, error) {
 	events := deckEventSelector(app, region)
 	if events.Source == nil {
@@ -34,6 +36,11 @@ func resolveTrackerWorldBloomEvent(ctx context.Context, app *renderapp.App, regi
 		}
 		if !renderevent.IsWorldBloom(eventInfo) {
 			return nil, nil, usererror.Invalid(i18n.M("sk.wl.not_wl_event", i18n.Data{"Event": eventLabel(region.String(), eventID)}))
+		}
+		// The event source falls back to leaked local master data, so an
+		// unreleased World Link must stay hidden here as it is for /deck.
+		if err := events.EnsureUnlocked(ctx, eventInfo); err != nil {
+			return nil, nil, err
 		}
 		chapters, err := events.WorldBloomChapters(ctx, eventID)
 		if err != nil {

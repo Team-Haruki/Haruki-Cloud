@@ -174,7 +174,7 @@ func executeEventPlanner(rc *RequestContext) (onebot11.Message, error) {
 	defer finishBuild()
 	region := renderregion.WithDefault(renderregion.Normalize(resolvedTargetRegion(rc.RegionStr, ResolvedGameTarget{Binding: binding})))
 	baseQuery := buildEventPlannerBaseDeckQuery(region, params.Deck)
-	if err := resolveDeckCharacterSelections(rc.Ctx, &baseQuery, rc.App); err != nil {
+	if err := resolveDeckCharacterSelections(rc.Ctx, &baseQuery, rc.svc().characters); err != nil {
 		return nil, err
 	}
 	deckCtrl := rc.App.Decks.WithContext(rc.Ctx).WithSnapshot(snap)

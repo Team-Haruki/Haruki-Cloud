@@ -200,7 +200,8 @@ Redis client, and runtime config.
 - `internal/pjsk/handler/` and `internal/pjsk/requestbuilder/` non-test code
   imports no `database/*` package: masterdata reads go through
   `App.ProviderForRegion` / `App.RegionProvider` (strict, never another
-  region) / `App.OrderedProviders` and the `render/provider` interfaces, and
+  region) / `App.OrderedProviders` (in request services, the matching
+  `provider.RegionSet` methods) and the `render/provider` interfaces, and
   rendering goes through a controller (`rc.App.<Controller>.WithContext(ctx)`).
 - Tests can construct `&renderapp.App{...}` literals and only set the fields
   they need; the unset clients are nil-safe.
@@ -507,7 +508,7 @@ the code wins; please update the doc in the same change.
 
 ## 9. Pitfalls worth re-checking after a merge
 
-- `resolver_snapshot.go`, `runtime_test.go`, `command_execution_test.go` —
+- `services_snapshots.go` (formerly `resolver_snapshot.go`), `runtime_test.go`, `command_execution_test.go` —
   former hot spots of the singleton-removal refactor; merges from older
   branches sometimes resurrect `sekaiapi.GetToolboxClient()`-style APIs.
 - `parser/parser.go` no longer exists; do not re-import the deleted

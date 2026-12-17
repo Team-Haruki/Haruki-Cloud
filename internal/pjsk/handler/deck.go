@@ -249,7 +249,7 @@ func executeStandardDeck(rc *RequestContext, recommendType string) (onebot11.Mes
 		q.Profile = detail
 	}
 	q.PublicProfileResp = publicResp
-	if err := resolveDeckCharacterSelections(rc.Ctx, &q, rc.App); err != nil {
+	if err := resolveDeckCharacterSelections(rc.Ctx, &q, rc.svc().characters); err != nil {
 		return nil, err
 	}
 	applyDefaultChallengeDeckAutoQueryMusic(&q)
@@ -313,7 +313,7 @@ func executeTargetMySekaiDeck(rc *RequestContext, query deck.AutoQuery, params u
 		return rc.svc().mysekaiGate.reject(rc)
 	}
 	platform, platformUserID := platformCredentials(params)
-	targetSnapshot, err := resolveTargetSnapshotWithError(rc.Ctx, rc.App, regionStr, platform, platformUserID, target.PJSKUserID, false)
+	targetSnapshot, err := rc.svc().snapshots.resolveTargetWithError(rc.Ctx, rc.Assets(), regionStr, platform, platformUserID, target.PJSKUserID, false)
 	if err != nil {
 		return nil, normalizeToolboxDataFetchError(err, "suite", target.Binding, rc.tempBindingNotice())
 	}
@@ -331,7 +331,7 @@ func executeTargetMySekaiDeck(rc *RequestContext, query deck.AutoQuery, params u
 
 func prepareMySekaiDeckQuery(rc *RequestContext, query *deck.AutoQuery) error {
 	explicitEventSelection := hasExplicitMySekaiEventSelection(*query)
-	if err := resolveDeckCharacterSelections(rc.Ctx, query, rc.App); err != nil {
+	if err := resolveDeckCharacterSelections(rc.Ctx, query, rc.svc().characters); err != nil {
 		return err
 	}
 	applyDefaultChallengeDeckAutoQueryMusic(query)

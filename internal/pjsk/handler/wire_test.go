@@ -76,9 +76,14 @@ func requireRuntimeWiring(t *testing.T, name string, rt *Runtime, wantHas map[st
 	if rt == nil {
 		t.Fatalf("%s: NewRuntime returned nil", name)
 	}
+	seenPassThrough := map[string]bool{}
 	for _, field := range walkRuntimeWiring(rt) {
+		_, passThrough := nilablePassThroughFields[field.path]
+		if passThrough {
+			seenPassThrough[field.path] = true
+		}
 		switch {
-		case field.value.Kind() == reflect.Interface && field.value.IsNil():
+		case field.value.Kind() == reflect.Interface && field.value.IsNil() && !passThrough:
 			t.Errorf("%s: %s is an untyped nil interface", name, field.path)
 		case field.value.Kind() == reflect.Bool && strings.HasPrefix(field.path[strings.LastIndex(field.path, ".")+1:], "has"):
 			if got := field.value.Bool(); got != wantHas[field.path] {
@@ -86,6 +91,18 @@ func requireRuntimeWiring(t *testing.T, name string, rt *Runtime, wantHas map[st
 			}
 		}
 	}
+	for path := range nilablePassThroughFields {
+		if !seenPassThrough[path] {
+			t.Errorf("%s: stale nilable pass-through field %s", name, path)
+		}
+	}
+}
+
+// nilablePassThroughFields are interface fields that hold an App value the
+// handler never calls: it hands them on unchanged, and a nil value is a
+// documented "none" that every consumer checks. They may be untyped nil.
+var nilablePassThroughFields = map[string]string{
+	"Runtime.services.snapshots.framePreferences": "App.FramePreferences, passed to snapshot.Service.WithPlayerFrames, which skips a nil Preferences",
 }
 
 func TestNewRuntimeWiringNilConvention(t *testing.T) {

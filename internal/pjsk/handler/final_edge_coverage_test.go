@@ -167,10 +167,13 @@ func testFinalProfileCloneEdges(t *testing.T) {
 }
 
 func testFinalPublicProfileBuilderEdges(t *testing.T) {
-	if detail, compact := buildPublicMusicProfilesFromResolvedTarget(context.Background(), ResolvedGameTarget{}, "jp", "", "", nil, nil); detail != nil || compact != nil {
+	if detail, compact := appServices(nil).publicProfiles.fromResolvedTarget(context.Background(), nil, ResolvedGameTarget{}, "jp", "", "", nil); detail != nil || compact != nil {
 		t.Fatal("nil public profile dependencies should stay nil")
 	}
-	if card, err := buildPublicProfileCardForTarget(context.Background(), ResolvedGameTarget{}, "jp", nil, nil, nil); err != nil || card != nil {
+	if detail, compact := (*publicProfiles)(nil).fromResolvedTarget(context.Background(), nil, ResolvedGameTarget{}, "jp", "", "", &sekaiapi.GetAnotherProfileResponse{}); detail != nil || compact != nil {
+		t.Fatal("nil public profiles should stay nil")
+	}
+	if card, err := appServices(nil).publicProfiles.profileCardForTarget(context.Background(), ResolvedGameTarget{}, "jp", nil); err != nil || card != nil {
 		t.Fatalf("nil profile controller = %+v, %v", card, err)
 	}
 }
@@ -207,11 +210,14 @@ func testFinalTargetAndRegionResolution(t *testing.T) {
 }
 
 func testFinalSnapshotProviderResolution(t *testing.T) {
-	if defaultSnapshotProviderFactory(nil) != nil || defaultSnapshotProviderFactory(&renderapp.App{}) != nil {
+	providersFor := func(app *renderapp.App) rendersnapshot.HarukiSnapshotProvider {
+		return appServices(app).snapshots.providers.For(nil)
+	}
+	if providersFor(nil) != nil || providersFor(&renderapp.App{}) != nil {
 		t.Fatal("empty snapshot app unexpectedly produced provider")
 	}
 	static := rendersnapshot.NewStaticSnapshotProvider(&runtimeSnapshotStub{})
-	if defaultSnapshotProviderFactory(&renderapp.App{Config: renderapp.Config{UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true}}, Snapshots: static}) == nil {
+	if providersFor(&renderapp.App{Config: renderapp.Config{UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true}}, Snapshots: static}) != static {
 		t.Fatal("static fallback snapshot provider missing")
 	}
 	liveApp := &renderapp.App{
@@ -223,7 +229,7 @@ func testFinalSnapshotProviderResolution(t *testing.T) {
 			AllowFallback: true,
 		}},
 	}
-	if liveSnapshotProvider(liveApp) == nil || defaultSnapshotProviderFactory(liveApp) == nil {
+	if _, ok := providersFor(liveApp).(*rendersnapshot.FallbackSnapshotProvider); !ok {
 		t.Fatal("live/fallback snapshot providers missing")
 	}
 	if platform, userID := platformCredentials(userQueryParams{Mode: "at_user", Platform: "qq", AtUserID: "42"}); platform != "qq" || userID != "42" {

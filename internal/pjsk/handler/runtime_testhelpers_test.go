@@ -9,6 +9,7 @@ import (
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	renderassets "haruki-cloud/internal/pjsk/render/assets"
 	rendermusic "haruki-cloud/internal/pjsk/render/music"
+	rendersnapshot "haruki-cloud/internal/pjsk/render/snapshot"
 )
 
 // testRequestOption customizes a RequestContext built by
@@ -104,4 +105,24 @@ func withAppServices(rc *RequestContext) *RequestContext {
 // that call a service or a helper taking the services directly.
 func appServices(app *renderapp.App) *requestServices {
 	return NewRuntime(app).services
+}
+
+// appCharacters is the character resolver NewRuntime wires from app.
+func appCharacters(app *renderapp.App) *characterResolver {
+	return appServices(app).characters
+}
+
+// snapshotProvidersFunc is a snapshotProviderSource fake: tests install it
+// as rt.services.snapshots.providers (or rc.svc().snapshots.providers) to
+// replace the request snapshot chain.
+type snapshotProvidersFunc func(*renderassets.AssetHelper) rendersnapshot.HarukiSnapshotProvider
+
+func (f snapshotProvidersFunc) For(assetHelper *renderassets.AssetHelper) rendersnapshot.HarukiSnapshotProvider {
+	return f(assetHelper)
+}
+
+// fixedSnapshotProviders is a snapshotProviderSource that always returns
+// provider, ignoring the request assets.
+func fixedSnapshotProviders(provider rendersnapshot.HarukiSnapshotProvider) snapshotProviderSource {
+	return snapshotProvidersFunc(func(*renderassets.AssetHelper) rendersnapshot.HarukiSnapshotProvider { return provider })
 }

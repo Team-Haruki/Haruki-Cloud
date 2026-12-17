@@ -2392,14 +2392,14 @@ func TestFormatArrestTextUsesResolvedChallengeCharacterName(t *testing.T) {
 		},
 	}
 
-	text := formatArrestText(resp, defaultEnabledDiffs(), resolveArrestChallengeCharacterName(ctx, app, 21), true)
+	text := formatArrestText(resp, defaultEnabledDiffs(), appCharacters(app).characterName(ctx, 21), true)
 	if !strings.Contains(text, i18n.T("misc.arrest.header", i18n.Data{"Name": "ArrestUser", "UID": "123456789", "Rank": 88})) {
 		t.Fatalf("unexpected arrest text: %s", text)
 	}
-	if !strings.HasSuffix(text, i18n.T("misc.arrest.challenge", i18n.Data{"Character": i18n.Verbatim(resolveArrestChallengeCharacterName(ctx, app, 21)), "Score": "123,456"})) {
+	if !strings.HasSuffix(text, i18n.T("misc.arrest.challenge", i18n.Data{"Character": i18n.Verbatim(appCharacters(app).characterName(ctx, 21)), "Score": "123,456"})) {
 		t.Fatalf("unexpected arrest text: %s", text)
 	}
-	masked := formatArrestText(resp, defaultEnabledDiffs(), resolveArrestChallengeCharacterName(ctx, app, 21), false)
+	masked := formatArrestText(resp, defaultEnabledDiffs(), appCharacters(app).characterName(ctx, 21), false)
 	if !strings.Contains(masked, "123***789") || strings.Contains(masked, "123456789") {
 		t.Fatalf("expected masked uid, got: %s", masked)
 	}
@@ -2421,7 +2421,7 @@ func TestResolveEducationAreaCharacterIDUsesMasterdataName(t *testing.T) {
 		t.Fatalf("create gamecharacter: %v", err)
 	}
 
-	id, err := resolveEducationAreaCharacterID(ctx, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}, renderregion.JP, "初音未来")
+	id, err := appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}).resolveEducationAreaCharacterID(ctx, renderregion.JP, "初音未来")
 	if err != nil {
 		t.Fatalf("resolveEducationAreaCharacterID() error = %v", err)
 	}
@@ -2429,7 +2429,7 @@ func TestResolveEducationAreaCharacterIDUsesMasterdataName(t *testing.T) {
 		t.Fatalf("unexpected character id: %d", id)
 	}
 
-	id, err = resolveEducationAreaCharacterID(ctx, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}, renderregion.JP, "Hatsune Miku")
+	id, err = appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}).resolveEducationAreaCharacterID(ctx, renderregion.JP, "Hatsune Miku")
 	if err != nil {
 		t.Fatalf("resolveEducationAreaCharacterID() english error = %v", err)
 	}
@@ -2475,7 +2475,7 @@ func TestResolveDeckCharacterSelectionsUsesMasterdataQueries(t *testing.T) {
 		FixedCharacterQueries:       []string{"巡音流歌"},
 	}
 
-	if err := resolveDeckCharacterSelections(context.Background(), &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(context.Background(), &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.WorldBloomCharacterID == nil || *query.WorldBloomCharacterID != 21 {
@@ -2518,7 +2518,7 @@ func TestResolveDeckCharacterSelectionsFallsBackChallengeQueryToMusic(t *testing
 		ChallengeLiveCharacterQuery: "neo",
 	}
 
-	if err := resolveDeckCharacterSelections(context.Background(), &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(context.Background(), &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	applyDefaultChallengeDeckAutoQueryMusic(&query)
@@ -2555,7 +2555,7 @@ func TestDefaultChallengeDeckMusicAppliesAfterCharacterResolution(t *testing.T) 
 		ChallengeLiveCharacterQuery: "Hatsune Miku",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	applyDefaultChallengeDeckAutoQueryMusic(&query)
@@ -2590,7 +2590,7 @@ func TestResolveDeckCharacterSelectionsFallbackChallengeQueryExtractsInlineDiffi
 		ChallengeLiveCharacterQuery: "群青ex",
 	}
 
-	if err := resolveDeckCharacterSelections(context.Background(), &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(context.Background(), &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.ChallengeLiveCharacterID != nil {
@@ -2630,7 +2630,7 @@ func TestResolveDeckCharacterSelectionsRejectsUnknownWorldBloomQuery(t *testing.
 		WorldBloomCharacterQuery: "neo",
 	}
 
-	err := resolveDeckCharacterSelections(context.Background(), &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})
+	err := resolveDeckCharacterSelections(context.Background(), &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}))
 	if err == nil {
 		t.Fatalf("expected unknown WL character query to fail")
 	}
@@ -2655,7 +2655,7 @@ func TestResolveDeckCharacterSelectionsRejectsEventMissingFromRegion(t *testing.
 		EventID:       drawing.IntPtr(186),
 	}
 
-	err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})
+	err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}))
 	testutil.RequireUserError(t, err, usererror.CodeNotFound, "event.not_found_in_region")
 }
 
@@ -2694,7 +2694,7 @@ func TestResolveDeckCharacterSelectionsResolvesExplicitWorldBloomSelector(t *tes
 		WorldBloomCharacterQuery: "wl2",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.WorldBloomCharacterID == nil || *query.WorldBloomCharacterID != 24 {
@@ -2767,7 +2767,7 @@ func TestResolveDeckCharacterSelectionsResolvesDefaultWorldBloomChapterForExplic
 		EventID:       drawing.IntPtr(502),
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.WorldBloomCharacterID == nil || *query.WorldBloomCharacterID != 21 {
@@ -2803,7 +2803,7 @@ func TestResolveDeckCharacterSelectionsPrefersWorldBloomCharacterAliasOverMusicF
 		MusicQuery:    "an",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.WorldBloomCharacterID == nil || *query.WorldBloomCharacterID != 10 {
@@ -2838,7 +2838,7 @@ func TestResolveDeckCharacterSelectionsPrefersWorldBloomCharacterAliasOverMusicF
 		MusicQuery:    "an",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.EventID == nil || *query.EventID != 506 {
@@ -2879,7 +2879,7 @@ func TestResolveDeckCharacterSelectionsPrefersWorldBloomCharacterFullNameOverMus
 		MusicQuery:    "Hatsune Miku",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.WorldBloomCharacterID == nil || *query.WorldBloomCharacterID != 21 {
@@ -2917,7 +2917,7 @@ func TestResolveDeckCharacterSelectionsSplitsLeadingWorldBloomCharacterFromMusic
 		MusicDiff:     "expert",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.EventID == nil || *query.EventID != 508 {
@@ -2969,7 +2969,7 @@ func TestResolveDeckCharacterSelectionsFallsBackUnknownWorldBloomQueryToMusicAnd
 		WorldBloomCharacterQuery: "虾",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.WorldBloomCharacterID == nil || *query.WorldBloomCharacterID != 21 {
@@ -2992,7 +2992,7 @@ func TestResolveDeckCharacterSelectionsTreatsFinalChapterAsWorldBloomWithoutSele
 		WorldBloomCharacterID:    drawing.IntPtr(21),
 	}
 
-	if err := resolveDeckCharacterSelections(context.Background(), &query, &renderapp.App{}); err != nil {
+	if err := resolveDeckCharacterSelections(context.Background(), &query, appCharacters(&renderapp.App{})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.EventID == nil || *query.EventID != 180 {
@@ -3031,7 +3031,7 @@ func TestResolveDeckCharacterSelectionsResolvesWorldBloomFinaleTurn(t *testing.T
 		WorldBloomFinaleTurn:    drawing.IntPtr(3),
 		ForcedLeaderCharacterID: drawing.IntPtr(11),
 	}
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.EventID == nil || *query.EventID != 999 {
@@ -3064,7 +3064,7 @@ func TestResolveDeckCharacterSelectionsSimulatesWorldBloomFinaleWithoutMasterdat
 		WorldBloomFinaleTurn:    drawing.IntPtr(3),
 		ForcedLeaderCharacterID: drawing.IntPtr(11),
 	}
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.EventID != nil {
@@ -3113,7 +3113,7 @@ func TestResolveDeckCharacterSelectionsResolvesCurrentWorldBloomEventWhenEventID
 		RecommendType: "event",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.EventID == nil || *query.EventID != 503 {
@@ -3162,7 +3162,7 @@ func TestResolveDeckCharacterSelectionsResolvesWorldBloomEventTurnByCharacterOcc
 		WorldBloomCharacterQuery: "巡音流歌",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.EventID == nil || *query.EventID != 520 {
@@ -3230,7 +3230,7 @@ func TestResolveDeckCharacterSelectionsResolvesWorldBloomEventTurnByVSCharacterA
 		WorldBloomCharacterQuery: "初音未来",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.EventID == nil || *query.EventID != 520 {
@@ -3296,7 +3296,7 @@ func TestResolveDeckCharacterSelectionsResolvesMikuWorldBloomTurnWithLateChapter
 			WorldBloomCharacterQuery: "miku",
 		}
 
-		if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+		if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 			t.Fatalf("resolveDeckCharacterSelections(wl%d miku) error = %v", tc.turn, err)
 		}
 		if query.EventID == nil || *query.EventID != tc.wantEventID {
@@ -3339,7 +3339,7 @@ func TestResolveDeckCharacterSelectionsKeepsFutureWorldBloomTurnForSimulation(t 
 		WorldBloomCharacterQuery: "miku",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.EventID != nil {
@@ -3398,7 +3398,7 @@ func TestResolveDeckCharacterSelectionsResolvesWorldBloomEventTurnByPiaproUnitOn
 		EventUnit:           "piapro",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.EventID == nil || *query.EventID != 640 {
@@ -3416,7 +3416,7 @@ func TestResolveDeckCharacterSelectionsFallsBackEventRecommendToNoEventWhenNoEve
 		RecommendType: "event",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.RecommendType != "no_event" {
@@ -3461,7 +3461,7 @@ func TestResolveDeckCharacterSelectionsUsesRequestedRegionInsteadOfDefaultProvid
 		RecommendType: "event",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, app); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(app)); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.RecommendType != "event" {
@@ -3519,7 +3519,7 @@ func TestResolveDeckCharacterSelectionsClearsWorldBloomTurnAfterResolvingCharact
 		EventUnit:             "school_refusal",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.EventID == nil || *query.EventID != 170 {
@@ -3555,7 +3555,7 @@ func TestResolveDeckCharacterSelectionsUsesLeadingMusicCompareQueryAsWorldBloomC
 		MusicCompareQueries: []string{"mzk", "盘古mas", "虾"},
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.EventID == nil || *query.EventID != 170 {
@@ -3599,7 +3599,7 @@ func TestPickCurrentOrNextDeckEventAllowsJPFutureLeakAfterCardRelease(t *testing
 		},
 	}
 
-	eventInfo, err := deckEventSelector(app, renderregion.JP).PickAutoEvent(ctx, "")
+	eventInfo, err := appCharacters(app).eventSelector(renderregion.JP).PickAutoEvent(ctx, "")
 	if err != nil {
 		t.Fatalf("PickAutoEvent() error = %v", err)
 	}
@@ -3635,7 +3635,7 @@ func TestPickCurrentOrNextDeckEventRejectsJPFutureLeakBeforeCardRelease(t *testi
 		},
 	}
 
-	eventInfo, err := deckEventSelector(app, renderregion.JP).PickAutoEvent(ctx, "")
+	eventInfo, err := appCharacters(app).eventSelector(renderregion.JP).PickAutoEvent(ctx, "")
 	if err == nil {
 		t.Fatalf("expected future leak without released cards to be rejected, got %+v", eventInfo)
 	}
@@ -3677,7 +3677,7 @@ func TestQueryDeckEventByIDUsesRegionProviderForNonDefaultRegion(t *testing.T) {
 		},
 	}
 
-	eventInfo, err := deckEventSelector(app, renderregion.EN).EventByID(ctx, 163)
+	eventInfo, err := appCharacters(app).eventSelector(renderregion.EN).EventByID(ctx, 163)
 	if err != nil {
 		t.Fatalf("EventByID() error = %v", err)
 	}
@@ -3701,7 +3701,7 @@ func TestResolveDeckCharacterSelectionsRejectsWorldBloomSelectorOnNonWorldBloomE
 		WorldBloomCharacterQuery: "wl1",
 	}
 
-	err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})
+	err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}))
 	if err == nil {
 		t.Fatalf("expected non-world bloom event to reject wl selector")
 	}
@@ -3723,7 +3723,7 @@ func TestResolveDeckCharacterSelectionsClearsWorldBloomCharacterForNonWorldBloom
 		WorldBloomCharacterID: drawing.IntPtr(21),
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.WorldBloomCharacterID != nil {
@@ -3957,7 +3957,7 @@ func TestResolveTrackerCharacterSelectionUsesWorldBloomCharacterQuery(t *testing
 		WlCharacterQuery: "Hatsune Miku",
 	}
 
-	if err := resolveTrackerCharacterSelection(ctx, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}, &req); err != nil {
+	if err := resolveTrackerCharacterSelection(ctx, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}), &req); err != nil {
 		t.Fatalf("resolveTrackerCharacterSelection() error = %v", err)
 	}
 	if req.WlCharacterID == nil || *req.WlCharacterID != 21 {
@@ -4002,7 +4002,7 @@ func TestResolveTrackerCharacterSelectionResolvesCurrentWorldBloomChapter(t *tes
 		WlCharacterQuery: "wl",
 	}
 
-	if err := resolveTrackerCharacterSelection(ctx, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}, &req); err != nil {
+	if err := resolveTrackerCharacterSelection(ctx, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}), &req); err != nil {
 		t.Fatalf("resolveTrackerCharacterSelection() error = %v", err)
 	}
 	if req.EventID != 201 {
@@ -4047,7 +4047,7 @@ func TestResolveTrackerCharacterSelectionResolvesWorldBloomChapterSelector(t *te
 		WlCharacterQuery: "wl2",
 	}
 
-	if err := resolveTrackerCharacterSelection(ctx, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}, &req); err != nil {
+	if err := resolveTrackerCharacterSelection(ctx, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}), &req); err != nil {
 		t.Fatalf("resolveTrackerCharacterSelection() error = %v", err)
 	}
 	if req.EventID != 301 {
@@ -4092,7 +4092,7 @@ func TestResolveTrackerCharacterSelectionRejectsWhenNoCurrentWorldBloomEvent(t *
 		WlCharacterQuery: "wl",
 	}
 
-	err := resolveTrackerCharacterSelection(ctx, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}, &req)
+	err := resolveTrackerCharacterSelection(ctx, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}), &req)
 	if err == nil {
 		t.Fatalf("expected current world bloom error")
 	}
@@ -4102,7 +4102,7 @@ func TestResolveTrackerCharacterSelectionRejectsWhenNoCurrentWorldBloomEvent(t *
 	}
 
 	req.EventID = 401
-	if err := resolveTrackerCharacterSelection(ctx, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}, &req); err != nil {
+	if err := resolveTrackerCharacterSelection(ctx, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}), &req); err != nil {
 		t.Fatalf("explicit previous world bloom event should still resolve: %v", err)
 	}
 	if req.WlCharacterID == nil || *req.WlCharacterID != 24 {
@@ -4140,7 +4140,7 @@ func TestResolveGameCharacterIDByQueryUsesApprovedAlias(t *testing.T) {
 		Providers: sekaiTestProviders(sekaiClient),
 		Aliases:   pjskalias.NewService(sekaiClient, pjskClient, nil),
 	}
-	charID, err := resolveGameCharacterIDByQuery(ctx, app, renderregion.JP, "葱", "bridge test")
+	charID, err := appCharacters(app).resolveGameCharacterIDByQuery(ctx, renderregion.JP, "葱", "bridge test")
 	if err != nil {
 		t.Fatalf("resolveGameCharacterIDByQuery() error = %v", err)
 	}

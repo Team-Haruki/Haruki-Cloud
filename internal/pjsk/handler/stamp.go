@@ -10,7 +10,6 @@ import (
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/parser"
 	renderregion "haruki-cloud/internal/pjsk/region"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/render/assets"
 	"haruki-cloud/internal/pjsk/render/stamp"
 	"haruki-cloud/utils/usererror"
@@ -117,7 +116,7 @@ func executeStamp(rc *RequestContext) (message onebot11.Message, err error) {
 func executeStampList(rc *RequestContext, stampCtrl *stamp.Controller, region renderregion.Value) (onebot11.Message, error) {
 	q := stamp.ListQuery{Region: region}
 	mergeParams(rc.Cmd.Params, &q)
-	resolveStampCharacterSelection(rc.Ctx, rc.App, &q, rc.Cmd.Query)
+	resolveStampCharacterSelection(rc.Ctx, rc.svc().characters, &q, rc.Cmd.Query)
 	if message, ok, err := resolveDirectStampImage(rc.Ctx, stampCtrl, rc.svc().images, rc.Assets(), q); ok {
 		return message, err
 	}
@@ -195,14 +194,14 @@ func directStampURLPath(region renderregion.Value, imagePath string) string {
 	return assets.RegionAssetDirByMode(renderregion.WithDefault(region).String(), assets.RegionAssetStartApp) + "/" + trimmed
 }
 
-func resolveStampCharacterSelection(ctx context.Context, app *renderapp.App, query *stamp.ListQuery, rawQuery string) {
+func resolveStampCharacterSelection(ctx context.Context, chars *characterResolver, query *stamp.ListQuery, rawQuery string) {
 	if query == nil || len(query.CharacterIDs) > 0 {
 		return
 	}
 	if strings.TrimSpace(rawQuery) == "" {
 		return
 	}
-	characterID, err := resolveGameCharacterIDByQuery(ctx, app, query.Region, rawQuery, "stamp")
+	characterID, err := chars.resolveGameCharacterIDByQuery(ctx, query.Region, rawQuery, "stamp")
 	if err != nil || characterID <= 0 {
 		return
 	}

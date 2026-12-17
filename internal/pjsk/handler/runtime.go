@@ -235,7 +235,7 @@ func (rc *RequestContext) ResolveSnapshot(needMySekai bool) snapshot.Snapshot {
 				recordCommandStage(rc.Ctx, "snapshot.resolve_full", time.Since(tSnapshot))
 			}()
 			selector, opts := rc.snapshotSelector(true)
-			rc.fullSnapshot, rc.fullSnapshotErr = resolveSnapshotBySelectorWithError(rc.Ctx, rc.App, selector, opts)
+			rc.fullSnapshot, rc.fullSnapshotErr = rc.svc().snapshots.resolveBySelector(rc.Ctx, rc.Assets(), selector, opts)
 		})
 		return rc.fullSnapshot
 	}
@@ -245,7 +245,7 @@ func (rc *RequestContext) ResolveSnapshot(needMySekai bool) snapshot.Snapshot {
 			recordCommandStage(rc.Ctx, "snapshot.resolve_basic", time.Since(tSnapshot))
 		}()
 		selector, opts := rc.snapshotSelector(false)
-		rc.basicSnapshot, rc.basicSnapshotErr = resolveSnapshotBySelectorWithError(rc.Ctx, rc.App, selector, opts)
+		rc.basicSnapshot, rc.basicSnapshotErr = rc.svc().snapshots.resolveBySelector(rc.Ctx, rc.Assets(), selector, opts)
 	})
 	return rc.basicSnapshot
 }
@@ -341,8 +341,8 @@ func (rc *RequestContext) resolveProfilesFromTarget() {
 		return
 	}
 	region := resolvedTargetRegion(rc.RegionStr, *target)
-	rc.detailedProfile, rc.profileCard = buildPublicMusicProfilesFromResolvedTarget(
-		rc.Ctx, *target, region, rc.Platform, rc.PlatformUserID, resp, rc.App,
+	rc.detailedProfile, rc.profileCard = rc.svc().publicProfiles.fromResolvedTarget(
+		rc.Ctx, rc.Assets(), *target, region, rc.Platform, rc.PlatformUserID, resp,
 	)
 }
 

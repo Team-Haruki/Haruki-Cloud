@@ -95,13 +95,13 @@ func resolveMySekaiRenderContextWithOptions(
 		return preferredResult, preferredErr
 	}
 
-	snap, snapshotErr := resolveTargetSnapshotWithSuiteFields(ctx, app, regionStr, platform, platformUserID, target.PJSKUserID, !opts.SuiteOnlySnapshot, opts.SuiteFields)
+	snap, snapshotErr := svc.snapshots.resolveTargetWithSuiteFields(ctx, app.Assets, regionStr, platform, platformUserID, target.PJSKUserID, !opts.SuiteOnlySnapshot, opts.SuiteFields)
 	if snapshotErr != nil {
 		return mySekaiRenderContext{}, normalizeToolboxDataFetchError(snapshotErr, mySekaiSnapshotLabel(opts), target.Binding, svc.targets.tempBindingNotice())
 	}
 	if snap != nil {
 		result.Controller = result.Controller.WithSnapshot(snap)
-		if err := resolveMySekaiProfile(ctx, app, svc, &result, target, regionStr, snap, opts); err != nil {
+		if err := resolveMySekaiProfile(ctx, svc, &result, target, regionStr, snap, opts); err != nil {
 			return mySekaiRenderContext{}, err
 		}
 		return result, nil
@@ -120,7 +120,7 @@ func resolveMySekaiContextWithoutSnapshot(
 	regionStr string,
 	opts mySekaiRenderContextOptions,
 ) (mySekaiRenderContext, error) {
-	if err := resolveMySekaiProfile(ctx, app, svc, &result, target, regionStr, nil, opts); err != nil {
+	if err := resolveMySekaiProfile(ctx, svc, &result, target, regionStr, nil, opts); err != nil {
 		return mySekaiRenderContext{}, err
 	}
 	if !opts.PreferMySekaiPayload {
@@ -157,7 +157,7 @@ func tryPreferredMySekaiPayload(
 		return true, mySekaiRenderContext{}, err
 	}
 	if resolved {
-		err = resolveMySekaiProfile(ctx, app, svc, &result, target, regionStr, nil, opts)
+		err = resolveMySekaiProfile(ctx, svc, &result, target, regionStr, nil, opts)
 		if err != nil {
 			return true, mySekaiRenderContext{}, err
 		}
@@ -200,7 +200,6 @@ func attachMySekaiPayload(
 
 func resolveMySekaiProfile(
 	ctx context.Context,
-	app *renderapp.App,
 	svc *requestServices,
 	result *mySekaiRenderContext,
 	target ResolvedGameTarget,
@@ -211,7 +210,7 @@ func resolveMySekaiProfile(
 	if !opts.NeedProfile {
 		return nil
 	}
-	profile, err := buildPublicProfileCardForTargetWithPrefetch(ctx, target, regionStr, app, svc.sekaiProfiles, snap, opts.profilePrefetch)
+	profile, err := svc.publicProfiles.profileCardForTargetWithPrefetch(ctx, target, regionStr, snap, opts.profilePrefetch)
 	if err != nil {
 		return normalizeSekaiAPIFetchError(err)
 	}

@@ -532,7 +532,7 @@ func (e *educationExecution) powerSnapshot() snapshot.Snapshot {
 	if !e.hasMySekaiData {
 		return e.snapshot
 	}
-	full := resolveTargetSnapshot(e.rc.Ctx, e.rc.App, e.rc.RegionStr, e.platform, e.platformUserID, e.pjskUserID, true)
+	full := e.rc.svc().snapshots.resolveTarget(e.rc.Ctx, e.rc.Assets(), e.rc.RegionStr, e.platform, e.platformUserID, e.pjskUserID, true)
 	if full != nil {
 		return full
 	}
@@ -568,7 +568,7 @@ func resolveEducationAreaQueryCharacter(rc *RequestContext, query *education.Are
 	if query.Cid > 0 || strings.TrimSpace(query.CharacterQuery) == "" {
 		return nil
 	}
-	characterID, err := resolveEducationAreaCharacterID(rc.Ctx, rc.App, rc.Region, query.CharacterQuery)
+	characterID, err := rc.svc().characters.resolveEducationAreaCharacterID(rc.Ctx, rc.Region, query.CharacterQuery)
 	if err != nil {
 		return err
 	}
@@ -580,7 +580,7 @@ func resolveEducationBondsQueryCharacter(rc *RequestContext, query *education.Bo
 	if query.Cid > 0 || strings.TrimSpace(query.CharacterQuery) == "" {
 		return nil
 	}
-	characterID, err := resolveEducationBondsCharacterID(rc.Ctx, rc.App, rc.Region, query.CharacterQuery)
+	characterID, err := rc.svc().characters.resolveEducationBondsCharacterID(rc.Ctx, rc.Region, query.CharacterQuery)
 	if err != nil {
 		return err
 	}
@@ -592,7 +592,7 @@ func resolveEducationMissionQueryCharacter(rc *RequestContext, query *education.
 	if query.Cid > 0 || strings.TrimSpace(query.CharacterQuery) == "" {
 		return nil
 	}
-	characterID, err := resolveEducationBondsCharacterID(rc.Ctx, rc.App, rc.Region, query.CharacterQuery)
+	characterID, err := rc.svc().characters.resolveEducationBondsCharacterID(rc.Ctx, rc.Region, query.CharacterQuery)
 	if err != nil {
 		return err
 	}

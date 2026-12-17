@@ -13,7 +13,6 @@ import (
 	"haruki-cloud/internal/pjsk/drawing"
 	"haruki-cloud/internal/pjsk/parser"
 	renderregion "haruki-cloud/internal/pjsk/region"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 	renderevent "haruki-cloud/internal/pjsk/render/event"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	"haruki-cloud/internal/pjsk/render/sk"
@@ -292,7 +291,7 @@ func skImageResult(data drawing.ImageResult, err error) (skExecutionResult, erro
 func executeSKLine(rc *RequestContext, skCtrl *sk.Controller) (drawing.ImageResult, error) {
 	if trackerReq, ok := trackerRankQueryFromParams(rc.Cmd); ok {
 		selfQuery := isSKSelfTrackerQuery(rc, trackerReq)
-		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
+		if err := prepareTrackerRankQuery(rc.Ctx, rc.svc().characters, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
 			return drawing.ImageResult{}, err
 		}
 		payload, err := skCtrl.BuildLineRequestFromTracker(trackerReq)
@@ -309,7 +308,7 @@ func executeSKLine(rc *RequestContext, skCtrl *sk.Controller) (drawing.ImageResu
 func executeSKQuery(rc *RequestContext, skCtrl *sk.Controller) (skExecutionResult, error) {
 	if trackerReq, ok := trackerRankQueryFromParams(rc.Cmd); ok {
 		selfQuery := isSKSelfTrackerQuery(rc, trackerReq)
-		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
+		if err := prepareTrackerRankQuery(rc.Ctx, rc.svc().characters, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
 			return skExecutionResult{}, err
 		}
 		applyRequesterSKLayout(rc, &trackerReq)
@@ -348,7 +347,7 @@ func applyRequesterSKLayout(rc *RequestContext, req *sk.TrackerRankQuery) {
 func executeSKCheckRoom(rc *RequestContext, skCtrl *sk.Controller) (skExecutionResult, error) {
 	if trackerReq, ok := trackerRankQueryFromParams(rc.Cmd); ok {
 		selfQuery := isSKSelfTrackerQuery(rc, trackerReq)
-		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
+		if err := prepareTrackerRankQuery(rc.Ctx, rc.svc().characters, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
 			return skExecutionResult{}, err
 		}
 		applyRequesterSKLayout(rc, &trackerReq)
@@ -374,7 +373,7 @@ func executeSKCheckRoom(rc *RequestContext, skCtrl *sk.Controller) (skExecutionR
 func executeSKCSB(rc *RequestContext, skCtrl *sk.Controller) (skExecutionResult, error) {
 	if trackerReq, ok := trackerRankQueryFromParams(rc.Cmd); ok {
 		selfQuery := isSKSelfTrackerQuery(rc, trackerReq)
-		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
+		if err := prepareTrackerRankQuery(rc.Ctx, rc.svc().characters, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
 			return skExecutionResult{}, err
 		}
 		applyRequesterSKLayout(rc, &trackerReq)
@@ -399,7 +398,7 @@ func executeSKCSB(rc *RequestContext, skCtrl *sk.Controller) (skExecutionResult,
 
 func executeSKSpeed(rc *RequestContext, skCtrl *sk.Controller) (drawing.ImageResult, error) {
 	if trackerReq, ok := trackerRankQueryFromParams(rc.Cmd); ok {
-		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
+		if err := prepareTrackerRankQuery(rc.Ctx, rc.svc().characters, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
 			return drawing.ImageResult{}, err
 		}
 		payload, err := skCtrl.BuildSpeedRequestFromTracker(trackerReq)
@@ -422,7 +421,7 @@ func executeSKPlayerTrace(rc *RequestContext, skCtrl *sk.Controller) (drawing.Im
 		}
 	}
 	selfQuery := isSKSelfTrackerQuery(rc, trackerReq)
-	if err := resolveTrackerCharacterSelection(rc.Ctx, rc.App, &trackerReq); err != nil {
+	if err := resolveTrackerCharacterSelection(rc.Ctx, rc.svc().characters, &trackerReq); err != nil {
 		return drawing.ImageResult{}, err
 	}
 	hasExplicitTarget := strings.TrimSpace(trackerReq.TargetUserID) != ""
@@ -460,7 +459,7 @@ func executeSKPlayerTrace(rc *RequestContext, skCtrl *sk.Controller) (drawing.Im
 
 func executeSKRankTrace(rc *RequestContext, skCtrl *sk.Controller) (drawing.ImageResult, error) {
 	if trackerReq, ok := trackerRankQueryFromParams(rc.Cmd); ok {
-		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
+		if err := prepareTrackerRankQuery(rc.Ctx, rc.svc().characters, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
 			return drawing.ImageResult{}, err
 		}
 		payload, err := skCtrl.BuildRankTraceRequestFromTracker(trackerReq)
@@ -500,7 +499,7 @@ func normalizeSKSelfRankingNotFoundError(selfQuery bool, region string, err erro
 
 func executeSKPredict(rc *RequestContext, skCtrl *sk.Controller) (drawing.ImageResult, error) {
 	if trackerReq, ok := trackerRankQueryFromParams(rc.Cmd); ok {
-		if err := prepareTrackerRankQuery(rc.Ctx, rc.App, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
+		if err := prepareTrackerRankQuery(rc.Ctx, rc.svc().characters, rc.svc().targets, &trackerReq, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID); err != nil {
 			return drawing.ImageResult{}, err
 		}
 		return skCtrl.RenderPredictLineFromTrackerImage(trackerReq)
@@ -547,14 +546,14 @@ func trackerRankQueryFromParams(r *CommandRequest) (sk.TrackerRankQuery, bool) {
 	return req, true
 }
 
-func prepareTrackerRankQuery(ctx context.Context, app *renderapp.App, targets *targetResolver, req *sk.TrackerRankQuery, requesterPlatform, requesterUserID string) error {
-	if err := resolveTrackerCharacterSelection(ctx, app, req); err != nil {
+func prepareTrackerRankQuery(ctx context.Context, chars *characterResolver, targets *targetResolver, req *sk.TrackerRankQuery, requesterPlatform, requesterUserID string) error {
+	if err := resolveTrackerCharacterSelection(ctx, chars, req); err != nil {
 		return err
 	}
 	return resolveTrackerTargetUser(ctx, targets, req, requesterPlatform, requesterUserID)
 }
 
-func resolveTrackerCharacterSelection(ctx context.Context, app *renderapp.App, req *sk.TrackerRankQuery) error {
+func resolveTrackerCharacterSelection(ctx context.Context, chars *characterResolver, req *sk.TrackerRankQuery) error {
 	if req == nil {
 		return nil
 	}
@@ -568,7 +567,7 @@ func resolveTrackerCharacterSelection(ctx context.Context, app *renderapp.App, r
 	}
 
 	region := renderregion.WithDefault(renderregion.Normalize(req.Region))
-	eventInfo, chapters, err := resolveTrackerWorldBloomEvent(ctx, app, region, req.EventID)
+	eventInfo, chapters, err := chars.resolveTrackerWorldBloomEvent(ctx, region, req.EventID)
 	if err != nil {
 		return err
 	}
@@ -577,7 +576,7 @@ func resolveTrackerCharacterSelection(ctx context.Context, app *renderapp.App, r
 	if req.WlCharacterID != nil {
 		chapter := renderevent.FindChapterByCharacter(chapters, *req.WlCharacterID)
 		if chapter == nil {
-			return usererror.Invalid(i18n.M("sk.wl.no_character_chapter", i18n.Data{"Event": eventLabel(region.String(), req.EventID), "Character": characterLabel(ctx, app, *req.WlCharacterID)}))
+			return usererror.Invalid(i18n.M("sk.wl.no_character_chapter", i18n.Data{"Event": eventLabel(region.String(), req.EventID), "Character": chars.characterLabel(ctx, *req.WlCharacterID)}))
 		}
 		applyTrackerWorldBloomChapterTiming(req, chapter)
 		skTrackerDebugLogger.DebugContext(ctx, "world link tracker selection resolved",
@@ -590,7 +589,7 @@ func resolveTrackerCharacterSelection(ctx context.Context, app *renderapp.App, r
 		return nil
 	}
 
-	chapter, err := resolveTrackerWorldBloomChapterSelection(ctx, app, region, eventInfo, chapters, query)
+	chapter, err := chars.resolveTrackerWorldBloomChapterSelection(ctx, region, eventInfo, chapters, query)
 	if err != nil {
 		return err
 	}

@@ -810,7 +810,7 @@ internal/pjsk/handler/            # PJSK 功能命令（已扁平化，无子包
 ├── execution_helpers.go          # 执行辅助函数（mergeParams）
 ├── wire.go                       # NewRuntime：由 *renderapp.App 装配 Runtime 的共享请求服务与命令族
 ├── command_runtime.go            # Runtime / requestServices / commandFamilies 与 bindFamily
-├── services_*.go                 # 共享请求服务（images 出图、help 帮助、mysekai_gate 国服烤森策略、targets 绑定/目标/默认区服、preferences 时区/谱面样式/SK 样式/难度、sekai_profiles SekaiAPI 个人信息抓取）
+├── services_*.go                 # 共享请求服务（images 出图、help 帮助、mysekai_gate 国服烤森策略、targets 绑定/目标/默认区服、preferences 时区/谱面样式/SK 样式/难度、sekai_profiles SekaiAPI 个人信息抓取、snapshots 请求快照链与头像框、public_profiles 公开个人信息名片、characters 角色/World Link/角色名解析）
 ├── *_family.go                   # 命令族（如 costume_family.go）：xFamily + xDeps + newXFamily，执行器为方法
 ├── context.go                    # Event, Context 接口, HandlerContext
 ├── runtime.go                    # 运行时装配
@@ -822,7 +822,7 @@ internal/pjsk/handler/            # PJSK 功能命令（已扁平化，无子包
 ├── score_*.go                    # 分数相关（board_params 等）
 ├── profile_*.go                  # Profile 相关（settings, bg）
 ├── mysekai_*.go                  # MySekai 相关（parse 等）
-├── resolver_*.go                 # 各类解析器（snapshot, profiles, mysekai, character 等）
+├── resolver_*.go                 # 各类解析器（profiles 的请求侧入口、mysekai、worldbloom 等）
 └── *_test.go                     # 测试文件
 ```
 
@@ -832,13 +832,13 @@ internal/pjsk/handler/            # PJSK 功能命令（已扁平化，无子包
 
 **设计说明：** 原有的 `bridge_*.go` 分发层和 `sekai/` 子包已在 2026-04-18 的 handler 重构中合并。每个命令文件（如 `card.go`、`music.go`）现在同时包含解析逻辑和执行逻辑，不再需要中间桥梁层。`execute_prelude.go` 提供统一的执行前置处理（封禁检查、区服默认值、时区设置），各命令执行器直接返回 `onebot11.Message`。
 
-**活动主数据路径：** handler 中与活动相关的代码（组卡活动选择 `deck_resolve_event.go`、冲榜 World Link 选择 `resolver_worldbloom.go`/`sk.go`、活动记录 `event_record_builder.go`）不再直接查询 ent，也不 import `database/sekai`；全部经 `App.ProviderForRegion(region)` 的 `MasterDataProvider`（`Events()`、`Education()`）读取，类型统一为 `render/masterdata`。区服没有 provider 时，组卡活动选择的数据查询全部失败，冲榜 World Link 选择与活动记录返回 Misconfigured。逻辑分工：
+**活动主数据路径：** handler 中与活动相关的代码（组卡活动选择 `deck_resolve_event.go`、冲榜 World Link 选择 `resolver_worldbloom.go`/`sk.go`、活动记录 `event_record_builder.go`）不再直接查询 ent，也不 import `database/sekai`；全部经区服 provider（`provider.RegionSet.ForRegion(region)`，组卡与冲榜经 `characterResolver.eventSelector`）的 `MasterDataProvider`（`Events()`、`Education()`）读取，类型统一为 `render/masterdata`。区服没有 provider 时，组卡活动选择的数据查询全部失败，冲榜 World Link 选择与活动记录返回 Misconfigured。逻辑分工：
 - `render/deck/event_selection.go`：`EventSelector` 负责组卡活动选择的数据部分，即自动选当前/下一期活动、未发布活动的锁定判断（JP 看活动卡是否已发布，其他区服看 `GetPublishedEventIDs`）、World Link 第 N 期（按角色、按团体、终章）与期数计算，以及 `EventLockedError`、`FutureWorldBloomTurnError`、`FutureWorldBloomFinaleTurnError`。handler 只保留角色/曲名查询解析和 `AutoQuery` 的规范化。
 - `render/event/worldbloom.go`：World Link 章节通用规则（默认章节、最近已开始章节、按章节号/角色查找、终章判断、`wl<N>` 解析）和活动标签 `Label`，组卡和冲榜共用。
 - `render/event/record.go`：`BuildRecordHistories` 根据快照和 `GetRankingRecords`/资源宝箱构建活动记录的普通活动行与 World Link 章节行（排名边界过滤、称号回填档位、排序、区服排名说明）；handler 只负责解析快照、选 provider 和生成名片头部。
 - `render/deck/event_planner.go`：活动规划（`/活动规划`）的计算全部在 `deck.Controller.BuildEventPlannerRequest`：按组卡查询定活动（指定活动、属性/团体/World Link 期数的模拟活动、或当前排名开放的活动）、目标 PT（直接给出，或经 tracker 读 T 名榜线；World Link 活动默认读章节榜，`总榜` 读全活动榜）、当前 PT（直接给出，或经 tracker 按绑定 UID 查询，查不到按 0 计并给出提示）、每日所需 PT、曲目列表（显式曲目、组卡查询的曲目，或默认的虾/龙/野车）、逐曲组卡推荐和火数行，最后组装 `drawing.EventPlannerRequest`，出图经 `RenderEventPlannerImage`。它只经 `EventPlannerSources` 读数据：区服 provider 的 `Events()`、绑定了请求 ctx 的 tracker、以及曲名解析回调（复用组卡的 `resolveDeckMusicSelection`）；时间可由 `Now` 注入。handler 的 `event_planner.go` 只保留触发词、参数解析（目标/当前 PT、火数、曲目、组卡选项）、按参数构造基础 `AutoQuery`、角色查询解析（与组卡共用 `resolveDeckCharacterSelections`）和 provider 选择；`handler/testdata/event_planner_payload.golden.json` 固定了端到端的 Drawing 请求与错误文案。
 
-**角色与生日主数据路径：** handler 与 requestbuilder 的非测试代码不 import 任何 `database/*` 包。按名字查角色（养成区域/羁绊、组卡 World Link 角色、生日）走 `provider.LookupCharacterIDs`：先在 `App.RegionProvider(region)`（只取该区服的 provider，不替换成其他区服）的 `Characters().List` 中匹配，没有命中再在 `App.OrderedProviders()`（JP、CN、TW、EN、KR 顺序）的全部区服中匹配；名字比较忽略大小写和空白，覆盖本名、英文名及其拼接形式（`provider.CharacterNames`）。逮捕的挑战角色名按同一区服顺序取第一个认识该角色的 provider 的全名。生日的生日卡（`Cards().Filter` 按角色和 `rarity_birthday`，按发布时间排序）与角色颜色（`Characters().GetColorCode`，缺省 `#FFFFFF`）读请求区服的 provider；区服没有 provider 时生日卡返回 Misconfigured，完全没有 provider 时角色查询与生日返回 Misconfigured。
+**角色与生日主数据路径：** handler 与 requestbuilder 的非测试代码不 import 任何 `database/*` 包。按名字查角色（养成区域/羁绊、组卡 World Link 角色、生日）走 `provider.LookupCharacterIDs`：由 `services_characters.go` 的 `characterResolver` 完成：先在 `RegionSet.Region(region)`（只取该区服的 provider，不替换成其他区服）的 `Characters().List` 中匹配，没有命中再在 `RegionSet.Ordered()`（JP、CN、TW、EN、KR 顺序）的全部区服中匹配；名字比较忽略大小写和空白，覆盖本名、英文名及其拼接形式（`provider.CharacterNames`）。逮捕的挑战角色名按同一区服顺序取第一个认识该角色的 provider 的全名。生日的生日卡（`Cards().Filter` 按角色和 `rarity_birthday`，按发布时间排序）与角色颜色（`Characters().GetColorCode`，缺省 `#FFFFFF`）读请求区服的 provider；区服没有 provider 时生日卡返回 Misconfigured，完全没有 provider 时角色查询与生日返回 Misconfigured。
 
 **自定义个人信息：** 资源解析在 `render/profile/custom_profile_resources.go`（`Controller.BuildCustomProfileResources`），渲染经 `Controller.RenderCustomProfileCardImage`，handler 只负责目标解析、抓取 profile、审核和错误映射。所有 master 行（`customProfile*`、`omikujis`、剧情收藏、称号背景/文字层）只从该区服注册在 profile controller 上的数据源读取（`ProviderAdapter.CustomProfileMasterRows` → provider 行存储：DB 优先，其次 provider 自己配置的本地 masterdata），没有独立的文件加载器、目录探测或包级缓存，行缓存与失效归 provider（masterdata 重置时一并清理）；返回给 Drawing 的行是克隆。区服没有数据源时报错，不会用其他区服的行。称号请求用同一数据源的 `renderhonor.Builder` 构建。
 

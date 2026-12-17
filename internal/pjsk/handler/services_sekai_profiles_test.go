@@ -336,10 +336,9 @@ func TestSekaiProfilePrefetchWaitIsRepeatable(t *testing.T) {
 			t.Fatalf("wait() = %v, %v", resp, err)
 		}
 	}
-	card, err := buildPublicProfileCardForTargetWithPrefetch(context.Background(), ResolvedGameTarget{}, "jp",
-		&renderapp.App{Profiles: renderprofile.NewController(runtimeProfileDataSourceStub{region: renderregion.JP}, nil, nil, nil)},
-		nil, nil, prefetch)
+	profiles := appServices(&renderapp.App{Profiles: renderprofile.NewController(runtimeProfileDataSourceStub{region: renderregion.JP}, nil, nil, nil)}).publicProfiles
+	card, err := profiles.profileCardForTargetWithPrefetch(context.Background(), ResolvedGameTarget{}, "jp", nil, prefetch)
 	if card != nil || !errors.Is(err, sekaiapi.ErrClientNotConfigured) || !strings.HasPrefix(err.Error(), "sekaiapi profile fetch failed") {
-		t.Fatalf("buildPublicProfileCardForTargetWithPrefetch() = %v, %v", card, err)
+		t.Fatalf("profileCardForTargetWithPrefetch() = %v, %v", card, err)
 	}
 }

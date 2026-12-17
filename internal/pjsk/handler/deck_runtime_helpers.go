@@ -178,7 +178,7 @@ func resolveDeckRenderProfileSnapshotAndPublic(rc *RequestContext, selector stri
 	)
 	var group errgroup.Group
 	group.Go(func() error {
-		snapshot, snapshotErr = resolveTargetSnapshotWithError(rc.Ctx, rc.App, region, rc.Platform, rc.PlatformUserID, target.PJSKUserID, false)
+		snapshot, snapshotErr = rc.svc().snapshots.resolveTargetWithError(rc.Ctx, rc.Assets(), region, rc.Platform, rc.PlatformUserID, target.PJSKUserID, false)
 		return nil
 	})
 	group.Go(func() error {

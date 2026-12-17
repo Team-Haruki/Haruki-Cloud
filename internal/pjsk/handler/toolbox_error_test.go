@@ -202,15 +202,12 @@ func TestResolveTargetSnapshotWithErrorPreservesToolboxFailure(t *testing.T) {
 	provider := &runtimeSnapshotProviderStub{
 		err: &sekaiapi.ToolboxAPIError{StatusCode: 503, Message: "toolbox service unavailable"},
 	}
-	originalFactory := snapshotProviderFactory
-	snapshotProviderFactory = func(*renderapp.App) rendersnapshot.HarukiSnapshotProvider {
-		return provider
-	}
-	t.Cleanup(func() { snapshotProviderFactory = originalFactory })
+	snapshots := appServices(&renderapp.App{}).snapshots
+	snapshots.providers = fixedSnapshotProviders(provider)
 
-	snap, err := resolveTargetSnapshotWithError(
+	snap, err := snapshots.resolveTargetWithError(
 		context.Background(),
-		&renderapp.App{},
+		nil,
 		"jp",
 		"qq",
 		"42",

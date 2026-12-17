@@ -117,14 +117,9 @@ func newWarmProfileServer(t *testing.T, uid string, probe *warmOverlapProbe, fai
 	return s
 }
 
-func useWarmSnapshotProvider(t *testing.T, provider rendersnapshot.HarukiSnapshotProvider) {
-	t.Helper()
-	original := snapshotProviderFactory
-	snapshotProviderFactory = func(*renderapp.App) rendersnapshot.HarukiSnapshotProvider { return provider }
-	t.Cleanup(func() { snapshotProviderFactory = original })
-}
-
-func newWarmTestRequestContext(t *testing.T, uid string, suiteVisible bool) *RequestContext {
+// newWarmTestRequestContext builds a request for the bound account uid
+// whose snapshot chain is provider (the real chain when provider is nil).
+func newWarmTestRequestContext(t *testing.T, uid string, suiteVisible bool, provider rendersnapshot.HarukiSnapshotProvider) *RequestContext {
 	t.Helper()
 	ctx := context.Background()
 	service := newHandlerTestBindingServiceWithValidator(t, handlerMultiRegionBindingValidator{
@@ -138,11 +133,15 @@ func newWarmTestRequestContext(t *testing.T, uid string, suiteVisible bool) *Req
 			t.Fatalf("hide suite: %v", err)
 		}
 	}
-	return NewRuntime(&renderapp.App{
+	rt := NewRuntime(&renderapp.App{
 		Config:   renderapp.Config{UserSnapshot: renderapp.UserSnapshotConfig{Provider: "toolbox"}},
 		Bindings: service,
 		SekaiAPI: sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI),
-	}).NewRequestContext(ctx, &CommandRequest{
+	})
+	if provider != nil {
+		rt.services.snapshots.providers = fixedSnapshotProviders(provider)
+	}
+	return rt.NewRequestContext(ctx, &CommandRequest{
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "warm-" + uid,
@@ -154,8 +153,7 @@ func TestWarmSuiteAndPublicProfileOverlapsBothFetches(t *testing.T) {
 	probe := newWarmOverlapProbe()
 	server := newWarmProfileServer(t, uid, probe, false)
 	provider := &warmSnapshotProviderStub{probe: probe, snapshot: &runtimeSnapshotStub{}}
-	useWarmSnapshotProvider(t, provider)
-	rc := newWarmTestRequestContext(t, uid, true)
+	rc := newWarmTestRequestContext(t, uid, true, provider)
 
 	rc.warmSuiteAndPublicProfile(false)
 
@@ -179,15 +177,14 @@ func TestWarmSuiteAndPublicProfileKeepsSnapshotErrorAndProfile(t *testing.T) {
 	const uid = "20000000000002"
 	server := newWarmProfileServer(t, uid, nil, false)
 	provider := &warmSnapshotProviderStub{err: sekaiapi.ErrGameDataNotFound}
-	useWarmSnapshotProvider(t, provider)
 
-	warmed := newWarmTestRequestContext(t, uid, true)
+	warmed := newWarmTestRequestContext(t, uid, true, provider)
 	warmed.warmSuiteAndPublicProfile(false)
 	_, _, warmedErr := warmed.requireVisibleSuiteSnapshot()
 
 	// The snapshot failure must surface exactly as the serial path reports it,
 	// and must not have cancelled the profile fetch that ran next to it.
-	serial := newWarmTestRequestContext(t, uid, true)
+	serial := newWarmTestRequestContext(t, uid, true, provider)
 	_, _, serialErr := serial.requireVisibleSuiteSnapshot()
 	if warmedErr == nil || serialErr == nil || warmedErr.Error() != serialErr.Error() {
 		t.Fatalf("snapshot error changed: warmed=%v serial=%v", warmedErr, serialErr)
@@ -205,8 +202,7 @@ func TestWarmSuiteAndPublicProfileKeepsSnapshotWhenProfileFails(t *testing.T) {
 	const uid = "20000000000003"
 	newWarmProfileServer(t, uid, nil, true)
 	provider := &warmSnapshotProviderStub{snapshot: &runtimeSnapshotStub{}}
-	useWarmSnapshotProvider(t, provider)
-	rc := newWarmTestRequestContext(t, uid, true)
+	rc := newWarmTestRequestContext(t, uid, true, provider)
 
 	rc.warmSuiteAndPublicProfile(false)
 
@@ -222,15 +218,16 @@ func TestWarmSuiteAndPublicProfileSkipsWhenNothingWouldBeFetched(t *testing.T) {
 	const uid = "20000000000004"
 	server := newWarmProfileServer(t, uid, nil, false)
 	provider := &warmSnapshotProviderStub{snapshot: &runtimeSnapshotStub{}}
-	useWarmSnapshotProvider(t, provider)
 
-	hidden := newWarmTestRequestContext(t, uid, false)
+	hidden := newWarmTestRequestContext(t, uid, false, provider)
 	hidden.warmSuiteAndPublicProfile(false)
 	if binding, snap, err := hidden.requireVisibleSuiteSnapshot(); err != nil || binding == nil || snap != nil {
 		t.Fatalf("hidden suite = %v, %v, %v", binding, snap, err)
 	}
 
-	unbound := NewRuntime(hidden.App).NewRequestContext(context.Background(), &CommandRequest{
+	unboundRuntime := NewRuntime(hidden.App)
+	unboundRuntime.services.snapshots.providers = fixedSnapshotProviders(provider)
+	unbound := unboundRuntime.NewRequestContext(context.Background(), &CommandRequest{
 		Region: "jp", RequesterPlatform: "qq", RequesterUserID: "warm-unbound",
 	})
 	unbound.warmSuiteAndPublicProfile(false)
@@ -258,8 +255,7 @@ func TestFetchProfileAndTargetSnapshotOverlapsAndKeepsProfileErrorFatal(t *testi
 	t.Run("overlap", func(t *testing.T) {
 		probe := newWarmOverlapProbe()
 		newWarmProfileServer(t, uid, probe, false)
-		useWarmSnapshotProvider(t, &warmSnapshotProviderStub{probe: probe, snapshot: &runtimeSnapshotStub{}})
-		rc := newWarmTestRequestContext(t, uid, true)
+		rc := newWarmTestRequestContext(t, uid, true, &warmSnapshotProviderStub{probe: probe, snapshot: &runtimeSnapshotStub{}})
 		resp, snap, err := fetchProfileAndTargetSnapshot(rc, selfQuery, target, "jp")
 		if err != nil || resp == nil || snap == nil {
 			t.Fatalf("fetchProfileAndTargetSnapshot() = %v, %v, %v", resp, snap, err)
@@ -271,8 +267,7 @@ func TestFetchProfileAndTargetSnapshotOverlapsAndKeepsProfileErrorFatal(t *testi
 
 	t.Run("snapshot error is optional", func(t *testing.T) {
 		newWarmProfileServer(t, uid, nil, false)
-		useWarmSnapshotProvider(t, &warmSnapshotProviderStub{err: errors.New("toolbox down")})
-		rc := newWarmTestRequestContext(t, uid, true)
+		rc := newWarmTestRequestContext(t, uid, true, &warmSnapshotProviderStub{err: errors.New("toolbox down")})
 		resp, snap, err := fetchProfileAndTargetSnapshot(rc, selfQuery, target, "jp")
 		if err != nil || resp == nil || snap != nil {
 			t.Fatalf("fetchProfileAndTargetSnapshot() = %v, %v, %v", resp, snap, err)
@@ -281,8 +276,7 @@ func TestFetchProfileAndTargetSnapshotOverlapsAndKeepsProfileErrorFatal(t *testi
 
 	t.Run("profile error is fatal", func(t *testing.T) {
 		newWarmProfileServer(t, uid, nil, true)
-		useWarmSnapshotProvider(t, &warmSnapshotProviderStub{snapshot: &runtimeSnapshotStub{}})
-		rc := newWarmTestRequestContext(t, uid, true)
+		rc := newWarmTestRequestContext(t, uid, true, &warmSnapshotProviderStub{snapshot: &runtimeSnapshotStub{}})
 		resp, snap, err := fetchProfileAndTargetSnapshot(rc, selfQuery, target, "jp")
 		if !errors.Is(err, sekaiapi.ErrUserNotFound) || resp != nil || snap != nil {
 			t.Fatalf("fetchProfileAndTargetSnapshot() = %v, %v, %v", resp, snap, err)
@@ -292,8 +286,7 @@ func TestFetchProfileAndTargetSnapshotOverlapsAndKeepsProfileErrorFatal(t *testi
 	t.Run("no snapshot outside self mode", func(t *testing.T) {
 		newWarmProfileServer(t, uid, nil, false)
 		provider := &warmSnapshotProviderStub{snapshot: &runtimeSnapshotStub{}}
-		useWarmSnapshotProvider(t, provider)
-		rc := newWarmTestRequestContext(t, uid, true)
+		rc := newWarmTestRequestContext(t, uid, true, provider)
 		resp, snap, err := fetchProfileAndTargetSnapshot(rc, userQueryParams{Mode: "uid", PJSKUserID: uid}, target, "jp")
 		if err != nil || resp == nil || snap != nil || provider.calls.Load() != 0 {
 			t.Fatalf("fetchProfileAndTargetSnapshot() = %v, %v, %v (snapshot calls %d)", resp, snap, err, provider.calls.Load())
@@ -321,7 +314,7 @@ func TestResolveMySekaiRenderContextPrefetchesProfile(t *testing.T) {
 	params := userQueryParams{Mode: "self", Platform: "qq", PlatformUserID: "warm-" + uid}
 	opts := mySekaiRenderContextOptions{NeedProfile: true, PreferMySekaiPayload: true, MySekaiPayloadOnly: true}
 	newApp := func(t *testing.T, payloads rendersnapshot.MySekaiPayloadProvider) *renderapp.App {
-		app := newWarmTestRequestContext(t, uid, true).App
+		app := newWarmTestRequestContext(t, uid, true, nil).App
 		app.MySekai = rendermysekai.NewController(nil, nil, renderregion.JP, nil, rendermysekai.MasterdataOptions{AllowFallback: true})
 		app.Profiles = renderprofile.NewController(runtimeProfileDataSourceStub{region: renderregion.JP}, nil, nil, nil)
 		app.MySekaiPayloads = payloads

@@ -398,7 +398,7 @@ func fetchProfileAndTargetSnapshot(rc *RequestContext, p userQueryParams, target
 	var wg sync.WaitGroup
 	if platform != "" {
 		wg.Go(func() {
-			profileSnapshot = resolveTargetSnapshot(rc.Ctx, rc.App, region, platform, platformUserID, target.PJSKUserID, false)
+			profileSnapshot = rc.svc().snapshots.resolveTarget(rc.Ctx, rc.Assets(), region, platform, platformUserID, target.PJSKUserID, false)
 		})
 	}
 	resp, err := rc.fetchSekaiProfile(region, target.PJSKUserID)

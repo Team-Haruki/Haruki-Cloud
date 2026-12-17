@@ -32,10 +32,10 @@ func TestResolveArrestChallengeCharacterNamePrefersRegionOrder(t *testing.T) {
 	}
 	app := &renderapp.App{Providers: sekaiTestProviders(client)}
 
-	testutil.Require(t, resolveArrestChallengeCharacterName(ctx, app, 21) == "初音未来", "CN must win over EN: %q", resolveArrestChallengeCharacterName(ctx, app, 21))
-	testutil.Require(t, resolveArrestChallengeCharacterName(ctx, app, 22) == "KagamineRin", "only KR knows 22: %q", resolveArrestChallengeCharacterName(ctx, app, 22))
-	testutil.Require(t, resolveArrestChallengeCharacterName(ctx, app, 23) == "", "a nameless row yields no name")
-	testutil.Require(t, resolveArrestChallengeCharacterName(ctx, app, 99) == "", "an unknown character yields no name")
-	testutil.Require(t, resolveArrestChallengeCharacterName(ctx, nil, 21) == "", "nil app yields no name")
-	testutil.Require(t, resolveArrestChallengeCharacterName(ctx, &renderapp.App{}, 21) == "", "an app without providers yields no name")
+	testutil.Require(t, appCharacters(app).characterName(ctx, 21) == "初音未来", "CN must win over EN: %q", appCharacters(app).characterName(ctx, 21))
+	testutil.Require(t, appCharacters(app).characterName(ctx, 22) == "KagamineRin", "only KR knows 22: %q", appCharacters(app).characterName(ctx, 22))
+	testutil.Require(t, appCharacters(app).characterName(ctx, 23) == "", "a nameless row yields no name")
+	testutil.Require(t, appCharacters(app).characterName(ctx, 99) == "", "an unknown character yields no name")
+	testutil.Require(t, appCharacters(nil).characterName(ctx, 21) == "", "nil app yields no name")
+	testutil.Require(t, appCharacters(&renderapp.App{}).characterName(ctx, 21) == "", "an app without providers yields no name")
 }

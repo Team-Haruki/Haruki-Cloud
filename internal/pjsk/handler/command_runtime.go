@@ -50,6 +50,12 @@ type requestServices struct {
 	targets *targetResolver
 	// sekaiProfiles fetches public SekaiAPI profiles through the cache.
 	sekaiProfiles *sekaiProfileFetcher
+	// snapshots resolves request snapshots through the provider chain.
+	snapshots *snapshotService
+	// publicProfiles builds profile cards from public SekaiAPI profiles.
+	publicProfiles *publicProfiles
+	// characters resolves characters, World Link chapters and their names.
+	characters *characterResolver
 }
 
 // commandFamilies holds one executor family per command group; registry

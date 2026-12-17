@@ -13,9 +13,12 @@ package handler
 
 import (
 	"haruki-cloud/internal/pjsk/accountdata"
+	pjskalias "haruki-cloud/internal/pjsk/alias"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	rendercostume "haruki-cloud/internal/pjsk/render/costume"
+	"haruki-cloud/internal/pjsk/render/profile"
+	"haruki-cloud/internal/pjsk/render/snapshot"
 	"haruki-cloud/utils/imagecache"
 )
 
@@ -51,6 +54,11 @@ func newRequestServices(app *renderapp.App) *requestServices {
 		prefs       = &userPreferences{}
 		targets     = &targetResolver{}
 		profiles    = &sekaiProfileFetcher{}
+		snapshots   = &snapshotService{}
+		providers   *snapshot.RequestProviderFactory
+		profileCtrl *profile.Controller
+		characters  = &characterResolver{}
+		aliases     *pjskalias.Service
 	)
 	if app != nil {
 		imageCache = app.ImageCache
@@ -69,12 +77,25 @@ func newRequestServices(app *renderapp.App) *requestServices {
 		targets.tempNotice = app.Config.TempProfile
 		profiles.client = app.SekaiAPI
 		profiles.cache = app.SekaiProfiles
+		regions := app.ProviderSet()
+		providers = newSnapshotProviderFactory(app)
+		snapshots.configured = true
+		snapshots.masterdata = regions
+		snapshots.frameOverrides = app.FrameOverrides
+		snapshots.framePreferences = app.FramePreferences
+		profileCtrl = app.Profiles
+		characters.configured = true
+		characters.masterdata = regions
+		characters.hasAliases = app.Aliases != nil
+		aliases = app.Aliases
 	}
 	images.store = imageCache
 	mysekaiGate.attempts = banService
 	prefs.bindings = bindings
 	prefs.settings = settings
 	targets.bindings = bindings
+	snapshots.providers = providers
+	characters.aliases = aliases
 	return &requestServices{
 		images:        images,
 		help:          &helpRenderer{drawing: drawingAPI, images: images},
@@ -83,7 +104,38 @@ func newRequestServices(app *renderapp.App) *requestServices {
 		prefs:         prefs,
 		targets:       targets,
 		sekaiProfiles: profiles,
+		snapshots:     snapshots,
+		publicProfiles: &publicProfiles{
+			profiles:      profileCtrl,
+			targets:       targets,
+			sekaiProfiles: profiles,
+			snapshots:     snapshots,
+		},
+		characters: characters,
 	}
+}
+
+// newSnapshotProviderFactory is the request snapshot chain of app: the live
+// Toolbox provider, then the local fallback when allowed. The interface
+// fields stay nil (never a typed-nil pointer) when app has no meta loader or
+// fallback provider, as snapshot.RequestProviderFactory requires.
+func newSnapshotProviderFactory(app *renderapp.App) *snapshot.RequestProviderFactory {
+	factory := &snapshot.RequestProviderFactory{
+		Bindings:      app.Bindings,
+		Toolbox:       app.Toolbox,
+		Sekai:         app.Sekai,
+		PrivateData:   app.PrivateDataCache,
+		Built:         app.BuiltSnapshotCache,
+		Provider:      app.Config.UserSnapshot.Provider,
+		AllowFallback: app.Config.UserSnapshot.AllowFallback,
+	}
+	if app.MetaLoader != nil {
+		factory.MusicMeta = app.MetaLoader
+	}
+	if app.Snapshots != nil {
+		factory.Fallback = app.Snapshots
+	}
+	return factory
 }
 
 // newCommandFamilies wires the command families in dependency order.

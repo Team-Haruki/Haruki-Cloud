@@ -443,14 +443,6 @@ func TestExecuteEducationPowerFallsBackToSuiteSnapshotWhenMySekaiSnapshotUnavail
 		ImageCache: imagecache.New("https://example.com", cacheDir),
 	}
 
-	originalFactory := snapshotProviderFactory
-	snapshotProviderFactory = func(app *renderapp.App) rendersnapshot.HarukiSnapshotProvider {
-		return provider
-	}
-	defer func() {
-		snapshotProviderFactory = originalFactory
-	}()
-
 	rc := withAppServices(&RequestContext{
 		Ctx: ctx,
 		Cmd: &CommandRequest{
@@ -466,6 +458,8 @@ func TestExecuteEducationPowerFallsBackToSuiteSnapshotWhenMySekaiSnapshotUnavail
 		Platform:       "qq",
 		PlatformUserID: "42",
 	})
+
+	rc.svc().snapshots.providers = fixedSnapshotProviders(provider)
 
 	message, err := executeEducation(rc)
 	if err != nil {

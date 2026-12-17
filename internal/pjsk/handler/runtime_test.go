@@ -272,23 +272,19 @@ func TestRequestContextUsesConfiguredSnapshotProviderFactory(t *testing.T) {
 		snapshot: &runtimeSnapshotStub{},
 	}
 
-	originalFactory := snapshotProviderFactory
-	snapshotProviderFactory = func(app *renderapp.App) rendersnapshot.HarukiSnapshotProvider {
-		if app != nil && app.Config.UserSnapshot.Provider == "internal_cloud" {
-			return liveProvider
-		}
-		return originalFactory(app)
-	}
-	defer func() {
-		snapshotProviderFactory = originalFactory
-	}()
-
-	rc := NewRuntime(&renderapp.App{
+	rt := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{Provider: "internal_cloud"},
 		},
 		Snapshots: fallbackProvider,
-	}).NewRequestContext(context.Background(), &CommandRequest{
+	})
+	// The configured chain has no live provider here (no bindings or
+	// Toolbox); stand one in so the request must pick it over the fallback.
+	if rt.services.snapshots.providers.For(nil) != nil {
+		t.Fatal("chain without bindings must have no provider")
+	}
+	rt.services.snapshots.providers = fixedSnapshotProviders(liveProvider)
+	rc := rt.NewRequestContext(context.Background(), &CommandRequest{
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",

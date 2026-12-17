@@ -6,25 +6,44 @@ import (
 	"strings"
 	"time"
 
+	"haruki-cloud/internal/pjsk/accountdata"
 	renderregion "haruki-cloud/internal/pjsk/region"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
+	renderassets "haruki-cloud/internal/pjsk/render/assets"
+	"haruki-cloud/internal/pjsk/render/playerframe"
 	renderprovider "haruki-cloud/internal/pjsk/render/provider"
 	"haruki-cloud/internal/pjsk/render/snapshot"
-
-	"haruki-cloud/internal/pjsk/accountdata"
 	"haruki-cloud/utils/logger"
 )
 
 var snapshotDebugLogger = logger.NewLoggerFromGlobal("PJSKSnapshot")
 
-func resolveSnapshotBySelectorWithError(ctx context.Context, app *renderapp.App, selector snapshot.Selector, opts snapshot.ResolveOptions) (snapshot.Snapshot, error) {
-	providerApp := app
-	if app != nil {
-		contextualApp := *app
-		contextualApp.Assets = app.Assets.WithContext(ctx)
-		providerApp = &contextualApp
+// snapshotProviderSource builds the snapshot provider chain of one request
+// around its asset helper (snapshot.RequestProviderFactory). For returns nil
+// when no provider is available.
+type snapshotProviderSource interface {
+	For(assetHelper *renderassets.AssetHelper) snapshot.HarukiSnapshotProvider
+}
+
+// snapshotService resolves request snapshots through the configured provider
+// chain and decorates built suite snapshots with the account's player frames.
+// configured is false for an unconfigured runtime, which resolves nothing
+// and never decorates. A nil *snapshotService behaves like an unconfigured
+// one.
+type snapshotService struct {
+	configured       bool
+	providers        snapshotProviderSource
+	masterdata       renderprovider.RegionSet
+	frameOverrides   playerframe.Overrides
+	framePreferences playerframe.Preferences
+}
+
+// resolveBySelector resolves the snapshot selector picks. The provider chain
+// is built around assets rebound to ctx.
+func (s *snapshotService) resolveBySelector(ctx context.Context, assets *renderassets.AssetHelper, selector snapshot.Selector, opts snapshot.ResolveOptions) (snapshot.Snapshot, error) {
+	var provider snapshot.HarukiSnapshotProvider
+	if s != nil && s.providers != nil {
+		provider = s.providers.For(assets.WithContext(ctx))
 	}
-	provider := snapshotProviderFactory(providerApp)
 	if provider == nil {
 		snapshotDebugLogger.DebugContext(ctx, "snapshot resolve skipped",
 			"reason", "provider_unavailable",
@@ -51,95 +70,54 @@ func resolveSnapshotBySelectorWithError(ctx context.Context, app *renderapp.App,
 		"need_mysekai", opts.NeedMySekai,
 		"prefer_global_default", opts.PreferGlobalDefault,
 	)
-	if service, ok := snap.(*snapshot.Service); ok && app != nil {
+	if service, ok := snap.(*snapshot.Service); ok && s.configured {
 		var frames renderprovider.PlayerFrameProvider
-		if master := app.ProviderForRegion(selector.Region); master != nil {
+		if master := s.masterdata.ForRegion(selector.Region); master != nil {
 			frames = master.PlayerFrames()
 		}
-		snap = service.WithPlayerFrames(ctx, frames, app.FrameOverrides, app.FramePreferences)
+		snap = service.WithPlayerFrames(ctx, frames, s.frameOverrides, s.framePreferences)
 	}
 	return snap, nil
 }
 
-var snapshotProviderFactory = defaultSnapshotProviderFactory
-
-func defaultSnapshotProviderFactory(app *renderapp.App) snapshot.HarukiSnapshotProvider {
-	if app == nil {
-		return nil
-	}
-
-	providers := make([]snapshot.HarukiSnapshotProvider, 0, 2)
-	if primary := liveSnapshotProvider(app); primary != nil {
-		providers = append(providers, primary)
-	}
-	if app.Config.UserSnapshot.AllowFallback && app.Snapshots != nil {
-		providers = append(providers, app.Snapshots)
-	}
-	switch len(providers) {
-	case 0:
-		return nil
-	case 1:
-		return providers[0]
-	default:
-		return snapshot.NewFallbackSnapshotProvider(app.Config.UserSnapshot.AllowFallback, providers...)
-	}
-}
-
-func liveSnapshotProvider(app *renderapp.App) snapshot.HarukiSnapshotProvider {
-	if app == nil || app.Bindings == nil {
-		return nil
-	}
-
-	switch strings.ToLower(strings.TrimSpace(app.Config.UserSnapshot.Provider)) {
-	case "toolbox", "internal_cloud":
-	default:
-		return nil
-	}
-
-	if app.Toolbox == nil {
-		return nil
-	}
-	provider := snapshot.NewToolboxSnapshotProvider(app.Bindings, app.Toolbox, app.Sekai, app.Assets)
-	provider = provider.WithPrivateDataCache(app.PrivateDataCache).WithBuiltSnapshotCache(app.BuiltSnapshotCache)
-	if app.MetaLoader != nil {
-		provider = provider.WithMusicMetaSource(app.MetaLoader)
-	}
-	return provider
-}
-
-func resolveTargetSnapshot(
+// resolveTarget is resolveTargetWithError without the error.
+func (s *snapshotService) resolveTarget(
 	ctx context.Context,
-	app *renderapp.App,
+	assets *renderassets.AssetHelper,
 	regionStr string,
 	platform string,
 	platformUserID string,
 	pjskUserID string,
 	needMySekai bool,
 ) snapshot.Snapshot {
-	snap, _ := resolveTargetSnapshotWithError(ctx, app, regionStr, platform, platformUserID, pjskUserID, needMySekai)
+	snap, _ := s.resolveTargetWithError(ctx, assets, regionStr, platform, platformUserID, pjskUserID, needMySekai)
 	return snap
 }
 
-func resolveTargetSnapshotWithError(
+// resolveTargetWithError resolves the snapshot of the bound account
+// pjskUserID of (platform, platformUserID) in regionStr.
+func (s *snapshotService) resolveTargetWithError(
 	ctx context.Context,
-	app *renderapp.App,
+	assets *renderassets.AssetHelper,
 	regionStr string,
 	platform string,
 	platformUserID string,
 	pjskUserID string,
 	needMySekai bool,
 ) (snapshot.Snapshot, error) {
-	return resolveTargetSnapshotWithSuiteFields(ctx, app, regionStr, platform, platformUserID, pjskUserID, needMySekai, nil)
+	return s.resolveTargetWithSuiteFields(ctx, assets, regionStr, platform, platformUserID, pjskUserID, needMySekai, nil)
 }
 
-func resolveTargetSnapshotWithSuiteFields(
+// resolveTargetWithSuiteFields is resolveTargetWithError limited to
+// suiteFields (all fields when empty).
+func (s *snapshotService) resolveTargetWithSuiteFields(
 	ctx context.Context,
-	app *renderapp.App,
+	assets *renderassets.AssetHelper,
 	regionStr, platform, platformUserID, pjskUserID string,
 	needMySekai bool,
 	suiteFields []string,
 ) (snapshot.Snapshot, error) {
-	return resolveSnapshotBySelectorWithError(ctx, app, snapshot.Selector{
+	return s.resolveBySelector(ctx, assets, snapshot.Selector{
 		IMPlatform: strings.TrimSpace(platform),
 		IMUserID:   strings.TrimSpace(platformUserID),
 		Region:     renderregion.Normalize(regionStr),

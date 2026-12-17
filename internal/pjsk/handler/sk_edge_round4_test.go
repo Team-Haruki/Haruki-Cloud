@@ -320,7 +320,7 @@ func TestSKRound4WorldBloomSelectionBranches(t *testing.T) {
 	app := &renderapp.App{Sekai: client, Providers: sekaiTestProviders(client)}
 
 	explicit := rendersk.TrackerRankQuery{Region: "jp", EventID: 404, WlCharacterID: drawing.IntPtr(21), WlCharacterQuery: "ignored"}
-	if err := resolveTrackerCharacterSelection(ctx, app, &explicit); err != nil {
+	if err := resolveTrackerCharacterSelection(ctx, appCharacters(app), &explicit); err != nil {
 		t.Fatalf("explicit character selection: %v", err)
 	}
 	if explicit.WlCharacterQuery != "" || explicit.EventStartAt == nil || explicit.EventAggregateAt == nil {
@@ -328,17 +328,17 @@ func TestSKRound4WorldBloomSelectionBranches(t *testing.T) {
 	}
 
 	missing := rendersk.TrackerRankQuery{Region: "jp", EventID: 404, WlCharacterID: drawing.IntPtr(99)}
-	if err := resolveTrackerCharacterSelection(ctx, app, &missing); err == nil {
+	if err := resolveTrackerCharacterSelection(ctx, appCharacters(app), &missing); err == nil {
 		t.Fatal("missing explicit character unexpectedly resolved")
 	}
 
 	badChapter := rendersk.TrackerRankQuery{Region: "jp", EventID: 404, WlCharacterQuery: "wl99"}
-	if err := resolveTrackerCharacterSelection(ctx, app, &badChapter); err == nil {
+	if err := resolveTrackerCharacterSelection(ctx, appCharacters(app), &badChapter); err == nil {
 		t.Fatal("missing chapter unexpectedly resolved")
 	}
 
 	noCharacter := rendersk.TrackerRankQuery{Region: "jp", EventID: 404, WlCharacterQuery: "wl2"}
-	if err := resolveTrackerCharacterSelection(ctx, app, &noCharacter); err == nil {
+	if err := resolveTrackerCharacterSelection(ctx, appCharacters(app), &noCharacter); err == nil {
 		t.Fatal("chapter without character unexpectedly resolved")
 	}
 }

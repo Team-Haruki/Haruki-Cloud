@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"context"
 	"strconv"
 	"strings"
 	"time"
@@ -12,9 +11,7 @@ import (
 	"haruki-cloud/internal/pjsk/displaytime"
 	"haruki-cloud/internal/pjsk/parser"
 	renderregion "haruki-cloud/internal/pjsk/region"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/render/common"
-	renderprovider "haruki-cloud/internal/pjsk/render/provider"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/utils/usererror"
 )
@@ -155,7 +152,7 @@ func executeArrest(rc *RequestContext) (onebot11.Message, error) {
 			enabledDiffs = stored
 		}
 	}
-	text := formatArrestText(resp, enabledDiffs, resolveArrestChallengeCharacterName(rc.Ctx, rc.App, resp.UserChallengeLiveSoloResult.CharacterID), visible)
+	text := formatArrestText(resp, enabledDiffs, rc.svc().characters.characterName(rc.Ctx, resp.UserChallengeLiveSoloResult.CharacterID), visible)
 	return onebot11.Message{onebot11.Text(text)}, nil
 }
 
@@ -199,30 +196,6 @@ func formatArrestText(resp *sekaiapi.GetAnotherProfileResponse, diffs []sekaiapi
 	}
 
 	return i18n.LinesText(lines)
-}
-
-// resolveArrestChallengeCharacterName returns the character's full name from
-// the first region provider, in JP, CN, TW, EN, KR order, that knows the
-// character, or "" when none does.
-func resolveArrestChallengeCharacterName(ctx context.Context, app *renderapp.App, characterID int) string {
-	if characterID <= 0 || app == nil {
-		return ""
-	}
-	for _, src := range app.OrderedProviders() {
-		if src.Characters() == nil {
-			continue
-		}
-		character, err := src.Characters().GetByID(ctx, characterID)
-		if err != nil || character == nil {
-			continue
-		}
-		for _, name := range renderprovider.CharacterFullNames(character) {
-			if name != "" {
-				return name
-			}
-		}
-	}
-	return ""
 }
 
 func arrestChallengeCharacterLabel(characterID int, resolvedName string) i18n.Message {

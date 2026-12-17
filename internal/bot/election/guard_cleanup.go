@@ -21,8 +21,8 @@ const (
 )
 
 var (
-	requestGuardLogger        = logger.NewLoggerFromGlobal("Guard")
-	requestGuardFailureLogger = logger.NewLoggerWithCommandWriter("Guard", "WARN")
+	requestGuardLogger        = logger.NewLoggerFromGlobal("RequestGuard")
+	requestGuardFailureLogger = logger.NewLoggerWithCommandWriter("RequestGuard", "WARN")
 )
 
 type requestGuardCleanupJob struct {

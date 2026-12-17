@@ -7,8 +7,11 @@ import (
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/accountdata"
+	pjskalias "haruki-cloud/internal/pjsk/alias"
 	"haruki-cloud/internal/pjsk/drawing"
 	"haruki-cloud/internal/pjsk/parser"
+	rendermisc "haruki-cloud/internal/pjsk/render/misc"
+	renderprovider "haruki-cloud/internal/pjsk/render/provider"
 	"haruki-cloud/internal/pjsk/requestbuilder"
 	"haruki-cloud/utils/usererror"
 )
@@ -20,7 +23,7 @@ type miscBirthdayParams struct {
 }
 
 func (sekaiHandlers) MiscBirthdayHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "misc/birthday",
 		Commands: []string{
 			"/pjsk chara birthday", "/角色生日", "/生日", "/查生日",
@@ -32,7 +35,7 @@ func (sekaiHandlers) MiscBirthdayHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleMisc, "misc-birthday", params), nil
 		},
-	}, executeMisc)
+	}, func(fs *commandFamilies) *miscFamily { return fs.misc }, (*miscFamily).executeMisc)
 }
 
 func buildMiscBirthdayParams(args string) (miscBirthdayParams, error) {
@@ -67,13 +70,40 @@ func (sekaiHandlers) ProfileHandle() HarukiSekaiCommandHandler {
 	}, executeProfile)
 }
 
-func executeMisc(rc *RequestContext) (message onebot11.Message, err error) {
-	miscCtrl := rc.App.Misc.WithContext(rc.Ctx)
+// miscDeps are the dependencies of the misc family.
+type miscDeps struct {
+	// misc renders the character birthday image.
+	misc *rendermisc.Controller
+	// masterdata is the master data by region the birthday cards and
+	// characters are read from.
+	masterdata renderprovider.RegionSet
+	// aliases resolves character aliases of a birthday query; nil skips the
+	// alias lookup.
+	aliases *pjskalias.Service
+}
+
+// miscFamily executes the misc commands (character birthdays).
+type miscFamily struct {
+	misc       *rendermisc.Controller
+	masterdata renderprovider.RegionSet
+	aliases    *pjskalias.Service
+}
+
+func newMiscFamily(deps miscDeps) *miscFamily {
+	return &miscFamily{misc: deps.misc, masterdata: deps.masterdata, aliases: deps.aliases}
+}
+
+func (f *miscFamily) executeMisc(rc *RequestContext) (message onebot11.Message, err error) {
+	miscCtrl := f.misc.WithContext(rc.Ctx)
 	var data drawing.ImageResult
 	switch rc.Cmd.Mode {
 	case "misc-birthday":
 		finishBuild := measurePayloadBuild(rc.Ctx)
-		req, resolveErr := requestbuilder.BuildMiscBirthdayRequest(rc.Ctx, toRequestBuilderCommandInput(rc.Cmd), rc.App)
+		req, resolveErr := requestbuilder.BuildMiscBirthdayRequest(rc.Ctx, toRequestBuilderCommandInput(rc.Cmd), requestbuilder.MiscBirthdayDeps{
+			Providers: f.masterdata,
+			Aliases:   f.aliases,
+			Assets:    rc.Assets(),
+		})
 		finishBuild()
 		if resolveErr != nil {
 			return nil, resolveErr

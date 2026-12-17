@@ -126,6 +126,7 @@ func TestExecuteSKDrawingModesCoverage(t *testing.T) {
 
 func TestExecuteScorePrefilledRequestsCoverage(t *testing.T) {
 	app, _ := newExecutionCoverageApp(t)
+	score := appFamilies(app).score
 	cases := []struct {
 		mode   string
 		params any
@@ -148,7 +149,7 @@ func TestExecuteScorePrefilledRequestsCoverage(t *testing.T) {
 		},
 	}
 	for _, tc := range cases {
-		message, err := executeScore(executionCoverageContext(t, app, tc.mode, tc.params))
+		message, err := score.executeScore(executionCoverageContext(t, app, tc.mode, tc.params))
 		if err != nil {
 			t.Fatalf("executeScore(%s): %v", tc.mode, err)
 		}
@@ -158,10 +159,10 @@ func TestExecuteScorePrefilledRequestsCoverage(t *testing.T) {
 	}
 	invalidMusicMeta := executionCoverageContext(t, app, "score-music-meta", nil)
 	invalidMusicMeta.Cmd.Params = []byte("{")
-	if _, err := executeScore(invalidMusicMeta); err == nil {
+	if _, err := score.executeScore(invalidMusicMeta); err == nil {
 		t.Fatal("expected invalid music-meta params error")
 	}
-	if _, err := executeScore(executionCoverageContext(t, app, "score-unknown", nil)); err == nil {
+	if _, err := score.executeScore(executionCoverageContext(t, app, "score-unknown", nil)); err == nil {
 		t.Fatal("expected unsupported score mode")
 	}
 	if got := splitScoreMusicMetaQueries(" a / b || c "); len(got) != 3 {
@@ -238,9 +239,9 @@ func TestExecuteControllerGuardAndModeCoverage(t *testing.T) {
 		message, err := executeEvent(executionCoverageContext(t, app, mode, nil))
 		assertExecutionCoverageOutcome(t, message, err)
 	}
-	message, err = executeMisc(executionCoverageContext(t, app, "misc-birthday", miscBirthdayParams{UpcomingIndex: 1}))
+	message, err = families.misc.executeMisc(executionCoverageContext(t, app, "misc-birthday", miscBirthdayParams{UpcomingIndex: 1}))
 	assertExecutionCoverageOutcome(t, message, err)
-	if _, err := executeMisc(executionCoverageContext(t, app, "misc-unknown", nil)); err == nil {
+	if _, err := families.misc.executeMisc(executionCoverageContext(t, app, "misc-unknown", nil)); err == nil {
 		t.Fatal("expected unsupported misc mode")
 	}
 }

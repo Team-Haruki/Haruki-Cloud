@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	renderregion "haruki-cloud/internal/pjsk/region"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/render/assets"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	"haruki-cloud/internal/pjsk/render/music"
@@ -96,15 +95,15 @@ func TestBuildCustomRoomScoreRequestRequiresController(t *testing.T) {
 	{
 		_, err := BuildCustomRoomScoreRequest(&CommandInput{Query: "22"}, nil)
 		{
-			testutil.Require(t, !(err == nil), "nil app error = %v", err)
-			testutil.Require(t, strings.Contains(testutil.ErrorDetail(err), "music controller"), "nil app error = %v", err)
+			testutil.Require(t, !(err == nil), "nil music error = %v", err)
+			testutil.Require(t, strings.Contains(testutil.ErrorDetail(err), "music controller"), "nil music error = %v", err)
 		}
 	}
 
 }
 
 func TestBuildCustomRoomScoreRequestValidationAndMusicErrors(t *testing.T) {
-	app := &renderapp.App{Music: music.NewController(nil, nil, nil, nil, nil)}
+	musicCtrl := music.NewController(nil, nil, nil, nil, nil)
 	for name, input := range map[string]*CommandInput{
 		"invalid selection": {Query: "invalid"},
 		"nonpositive":       {Params: []byte(`{"target_point":-1}`)},
@@ -113,14 +112,14 @@ func TestBuildCustomRoomScoreRequestValidationAndMusicErrors(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			{
-				_, err := BuildCustomRoomScoreRequest(input, app)
+				_, err := BuildCustomRoomScoreRequest(input, musicCtrl)
 				testutil.RequireArgs(t, !(err == nil), "invalid custom-room request unexpectedly succeeded")
 			}
 
 		})
 	}
 	{
-		_, err := BuildCustomRoomScoreRequest(&CommandInput{Query: "22"}, app)
+		_, err := BuildCustomRoomScoreRequest(&CommandInput{Query: "22"}, musicCtrl)
 		{
 			testutil.Require(t, !(err == nil), "missing music source error = %v", err)
 			testutil.Require(t, strings.Contains(testutil.ErrorDetail(err), "data source"), "missing music source error = %v", err)
@@ -153,7 +152,7 @@ func TestBuildCustomRoomScoreRequestSuccess(t *testing.T) {
 		1: {ID: 1, Title: "Room Song", AssetBundleName: "jacket_room"},
 	}}, nil, helper, snapshot, nil)
 
-	req, err := BuildCustomRoomScoreRequest(&CommandInput{Region: "jp", Query: "22"}, &renderapp.App{Music: controller})
+	req, err := BuildCustomRoomScoreRequest(&CommandInput{Region: "jp", Query: "22"}, controller)
 	testutil.Require(t, !(err != nil), "BuildCustomRoomScoreRequest() error = %v", err)
 	{
 		testutil.Require(t, !(req.TargetPoint != 22), "unexpected custom-room request: %+v", req)

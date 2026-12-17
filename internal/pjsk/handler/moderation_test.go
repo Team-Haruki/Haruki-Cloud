@@ -66,27 +66,31 @@ func TestModerationUsageErrorsPointToHelp(t *testing.T) {
 }
 
 func TestGlobalModerationErrorsAreTyped(t *testing.T) {
-	_, err := executeGlobalModeration(nil)
+	_, err := newModerationFamily(moderationDeps{}).executeGlobalModeration(nil)
 	requireUserError(t, err, usererror.CodeMisconfigured, "common.misconfigured")
 	if usererror.IsExpected(err) || errors.Unwrap(err) == nil {
 		t.Fatalf("misconfiguration must be logged with its cause: %v", err)
 	}
+	_, err = NewRuntime(&renderapp.App{}).families.moderation.executeGlobalModeration(&RequestContext{Ctx: context.Background(), Cmd: &CommandRequest{Mode: modeGlobalBack}})
+	requireUserError(t, err, usererror.CodeMisconfigured, "common.misconfigured")
 
 	service := &accountdata.BanService{}
-	rc := &RequestContext{Ctx: context.Background(), App: &renderapp.App{BanChecker: service}, Cmd: &CommandRequest{Mode: modeGlobalBack, Params: json.RawMessage(`{`)}}
-	_, err = executeGlobalModeration(rc)
+	rt := NewRuntime(&renderapp.App{BanChecker: service})
+	moderation := rt.families.moderation
+	rc := rt.NewRequestContext(context.Background(), &CommandRequest{Mode: modeGlobalBack, Params: json.RawMessage(`{`)})
+	_, err = moderation.executeGlobalModeration(rc)
 	requireUserError(t, err, usererror.CodeInternal, "common.request_failed")
 
 	rc.Cmd.Params = json.RawMessage(`{"platform":"qq","platform_user_id":"10001","qq_id":"12","reason":"spam"}`)
-	_, err = executeGlobalModeration(rc)
+	_, err = moderation.executeGlobalModeration(rc)
 	requireUserError(t, err, usererror.CodeForbidden, "moderation.not_admin")
 
 	service.SetAdminQQIDs([]string{"10001"})
-	_, err = executeGlobalModeration(rc)
+	_, err = moderation.executeGlobalModeration(rc)
 	requireUserError(t, err, usererror.CodeMisconfigured, "common.misconfigured")
 
 	rc.Cmd = &CommandRequest{Mode: "wrong"}
-	_, err = executeGlobalModeration(rc)
+	_, err = moderation.executeGlobalModeration(rc)
 	requireUserError(t, err, usererror.CodeInternal, "common.request_failed")
 }
 
@@ -110,11 +114,9 @@ func TestGlobalKillCommandRemoved(t *testing.T) {
 	if _, ok := Commands().Lookup("/back"); !ok {
 		t.Fatal("back command is missing")
 	}
-	_, err := executeGlobalModeration(&RequestContext{
-		Ctx: context.Background(),
-		App: &renderapp.App{BanChecker: &accountdata.BanService{}},
-		Cmd: &CommandRequest{Mode: "global-kill", Params: json.RawMessage(`{}`)},
-	})
+	rt := NewRuntime(&renderapp.App{BanChecker: &accountdata.BanService{}})
+	_, err := rt.families.moderation.executeGlobalModeration(rt.NewRequestContext(context.Background(),
+		&CommandRequest{Mode: "global-kill", Params: json.RawMessage(`{}`)}))
 	if err == nil || !strings.Contains(usererror.LogText(err), "unsupported global moderation mode") {
 		t.Fatalf("removed kill mode should be unsupported, got %v", err)
 	}

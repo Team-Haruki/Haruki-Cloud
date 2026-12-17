@@ -16,6 +16,7 @@ import (
 	"haruki-cloud/internal/pjsk/parser"
 	renderassets "haruki-cloud/internal/pjsk/render/assets"
 	"haruki-cloud/internal/pjsk/render/common"
+	rendermisc "haruki-cloud/internal/pjsk/render/misc"
 	rendermusic "haruki-cloud/internal/pjsk/render/music"
 	"haruki-cloud/utils/usererror"
 )
@@ -75,7 +76,7 @@ func (sekaiHandlers) CharacterAliasDeleteHandle() HarukiSekaiCommandHandler {
 }
 
 func (sekaiHandlers) AliasPendingHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "alias/pending",
 		Commands: []string{
 			"/待审核别名", "/别名待审核",
@@ -91,11 +92,11 @@ func (sekaiHandlers) AliasPendingHandle() HarukiSekaiCommandHandler {
 				PlatformUserID: ctx.GetUserId(),
 			}), nil
 		},
-	}, executeAlias)
+	}, func(fs *commandFamilies) *aliasFamily { return fs.alias }, (*aliasFamily).executeAlias)
 }
 
 func (sekaiHandlers) AliasSubmitterHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path:        "alias/submitter",
 		Commands:    []string{"/查询别名提交者", "/别名提交者"},
 		ParseUIDArg: common.BoolPtr(false),
@@ -110,11 +111,11 @@ func (sekaiHandlers) AliasSubmitterHandle() HarukiSekaiCommandHandler {
 				ReviewID:       reviewID,
 			}), nil
 		},
-	}, executeAlias)
+	}, func(fs *commandFamilies) *aliasFamily { return fs.alias }, (*aliasFamily).executeAlias)
 }
 
 func (sekaiHandlers) AliasBanSubmitterHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path:        "alias/ban_submitter",
 		Commands:    []string{"/禁用别名提交", "/禁止别名提交"},
 		ParseUIDArg: common.BoolPtr(false),
@@ -134,11 +135,11 @@ func (sekaiHandlers) AliasBanSubmitterHandle() HarukiSekaiCommandHandler {
 				TargetPlatformUserID: targetUserID,
 			}), nil
 		},
-	}, executeAlias)
+	}, func(fs *commandFamilies) *aliasFamily { return fs.alias }, (*aliasFamily).executeAlias)
 }
 
 func (sekaiHandlers) AliasApproveHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "alias/approve",
 		Commands: []string{
 			"/同意别名", "/通过别名",
@@ -155,11 +156,11 @@ func (sekaiHandlers) AliasApproveHandle() HarukiSekaiCommandHandler {
 				ReviewIDs:      reviewIDs,
 			}), nil
 		},
-	}, executeAlias)
+	}, func(fs *commandFamilies) *aliasFamily { return fs.alias }, (*aliasFamily).executeAlias)
 }
 
 func (sekaiHandlers) AliasRejectHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "alias/reject",
 		Commands: []string{
 			"/拒绝别名",
@@ -177,11 +178,11 @@ func (sekaiHandlers) AliasRejectHandle() HarukiSekaiCommandHandler {
 				Reason:         reason,
 			}), nil
 		},
-	}, executeAlias)
+	}, func(fs *commandFamilies) *aliasFamily { return fs.alias }, (*aliasFamily).executeAlias)
 }
 
 func (sekaiHandlers) AliasBatchRejectHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path:        "alias/batch-reject",
 		Commands:    []string{"/批量拒绝别名"},
 		ParseUIDArg: common.BoolPtr(false),
@@ -196,11 +197,11 @@ func (sekaiHandlers) AliasBatchRejectHandle() HarukiSekaiCommandHandler {
 				ReviewIDs:      reviewIDs,
 			}), nil
 		},
-	}, executeAlias)
+	}, func(fs *commandFamilies) *aliasFamily { return fs.alias }, (*aliasFamily).executeAlias)
 }
 
 func newEntityAliasQueryHandler(aliasType, path string, commands []string) HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path:        path,
 		Commands:    commands,
 		ParseUIDArg: common.BoolPtr(false),
@@ -214,11 +215,11 @@ func newEntityAliasQueryHandler(aliasType, path string, commands []string) Haruk
 				Target:    target,
 			}), nil
 		},
-	}, executeAlias)
+	}, func(fs *commandFamilies) *aliasFamily { return fs.alias }, (*aliasFamily).executeAlias)
 }
 
 func newEntityAliasAddHandler(aliasType, path string, commands []string) HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path:        path,
 		Commands:    commands,
 		ParseUIDArg: common.BoolPtr(false),
@@ -235,11 +236,11 @@ func newEntityAliasAddHandler(aliasType, path string, commands []string) HarukiS
 				Aliases:        aliasValues,
 			}), nil
 		},
-	}, executeAlias)
+	}, func(fs *commandFamilies) *aliasFamily { return fs.alias }, (*aliasFamily).executeAlias)
 }
 
 func newEntityAliasDeleteHandler(aliasType, path string, commands []string) HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path:        path,
 		Commands:    commands,
 		ParseUIDArg: common.BoolPtr(false),
@@ -256,7 +257,7 @@ func newEntityAliasDeleteHandler(aliasType, path string, commands []string) Haru
 				Aliases:        aliasValues,
 			}), nil
 		},
-	}, executeAlias)
+	}, func(fs *commandFamilies) *aliasFamily { return fs.alias }, (*aliasFamily).executeAlias)
 }
 
 // aliasTargetRequiredError is the reply when an alias query names no song
@@ -369,22 +370,43 @@ func parseAliasRejectArgs(args string) ([]int64, string, error) {
 	return reviewIDs, "", nil
 }
 
-func executeAlias(rc *RequestContext) (onebot11.Message, error) {
-	if rc.App == nil || rc.App.Aliases == nil {
+// aliasDeps are the dependencies of the alias family; the music controller
+// is the request-bound one (RequestContext.Music).
+type aliasDeps struct {
+	// aliases is the alias service. It stays concrete: aliases.ExecuteCommand
+	// takes the *aliases.Service. Nil when the alias databases are not
+	// configured.
+	aliases *aliases.Service
+	// misc renders the alias list image of large alias queries.
+	misc *rendermisc.Controller
+}
+
+// aliasFamily executes the alias query, submission and review commands.
+type aliasFamily struct {
+	aliases *aliases.Service
+	misc    *rendermisc.Controller
+}
+
+func newAliasFamily(deps aliasDeps) *aliasFamily {
+	return &aliasFamily{aliases: deps.aliases, misc: deps.misc}
+}
+
+func (f *aliasFamily) executeAlias(rc *RequestContext) (onebot11.Message, error) {
+	if f.aliases == nil {
 		return nil, usererror.Unavailable(i18n.M("alias.feature"), errors.New("alias service is not configured"))
 	}
-	if message, ok, err := tryRenderAliasQueryAsImage(rc); ok {
+	if message, ok, err := f.tryRenderAliasQueryAsImage(rc); ok {
 		return message, err
 	}
-	reply, err := aliases.ExecuteCommand(rc.Ctx, rc.App.Aliases, rc.Cmd.Mode, rc.Cmd.Params)
+	reply, err := aliases.ExecuteCommand(rc.Ctx, f.aliases, rc.Cmd.Mode, rc.Cmd.Params)
 	if err != nil {
 		return nil, err
 	}
 	return onebot11.Message{onebot11.LocalizedText(reply)}, nil
 }
 
-func tryRenderAliasQueryAsImage(rc *RequestContext) (onebot11.Message, bool, error) {
-	if rc == nil || rc.App == nil || rc.App.Aliases == nil || rc.App.Music == nil {
+func (f *aliasFamily) tryRenderAliasQueryAsImage(rc *RequestContext) (onebot11.Message, bool, error) {
+	if rc == nil || f.aliases == nil || rc.Music() == nil {
 		return nil, false, nil
 	}
 	if rc.Cmd == nil || rc.Cmd.Mode != aliases.ModeQuery {
@@ -401,7 +423,7 @@ func tryRenderAliasQueryAsImage(rc *RequestContext) (onebot11.Message, bool, err
 		return nil, false, nil
 	}
 
-	result, err := rc.App.Aliases.Query(rc.Ctx, params.AliasType, params.Target)
+	result, err := f.aliases.Query(rc.Ctx, params.AliasType, params.Target)
 	if err != nil {
 		return nil, false, err
 	}
@@ -410,15 +432,15 @@ func tryRenderAliasQueryAsImage(rc *RequestContext) (onebot11.Message, bool, err
 	}
 
 	req, ok := buildAliasListImageRequest(
-		rc.App.Music.WithContext(rc.Ctx),
+		rc.Music().WithContext(rc.Ctx),
 		params.AliasType,
 		result,
 		rc.svc().prefs.requesterTimeZone(rc.Ctx, rc.Platform, rc.PlatformUserID),
 	)
-	if !ok || rc.App.Misc == nil {
+	if !ok || f.misc == nil {
 		return nil, false, nil
 	}
-	payload, renderErr := rc.App.Misc.WithContext(rc.Ctx).RenderAliasListImage(req)
+	payload, renderErr := f.misc.WithContext(rc.Ctx).RenderAliasListImage(req)
 	if renderErr != nil {
 		slog.WarnContext(rc.Ctx, "alias image fallback render failed",
 			"alias_type", params.AliasType,

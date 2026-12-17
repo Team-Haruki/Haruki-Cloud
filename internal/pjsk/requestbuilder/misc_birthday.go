@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"haruki-cloud/internal/i18n"
+	pjskalias "haruki-cloud/internal/pjsk/alias"
 	"haruki-cloud/internal/pjsk/drawing"
 	"haruki-cloud/internal/pjsk/parser"
 	renderregion "haruki-cloud/internal/pjsk/region"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/render/assets"
 	rendercard "haruki-cloud/internal/pjsk/render/card"
 	renderprovider "haruki-cloud/internal/pjsk/render/provider"
@@ -113,8 +113,19 @@ var (
 	}
 )
 
-func BuildMiscBirthdayRequest(ctx context.Context, r *CommandInput, app *renderapp.App) (*drawing.CharaBirthdayRequest, error) {
-	if app == nil || len(app.OrderedProviders()) == 0 {
+// MiscBirthdayDeps are the dependencies of BuildMiscBirthdayRequest.
+type MiscBirthdayDeps struct {
+	// Providers is the master data by region.
+	Providers renderprovider.RegionSet
+	// Aliases resolves character aliases; nil skips the alias lookup.
+	Aliases *pjskalias.Service
+	// Assets is the request-bound asset helper the image paths resolve
+	// through.
+	Assets *assets.AssetHelper
+}
+
+func BuildMiscBirthdayRequest(ctx context.Context, r *CommandInput, deps MiscBirthdayDeps) (*drawing.CharaBirthdayRequest, error) {
+	if len(deps.Providers.Ordered()) == 0 {
 		return nil, usererror.Misconfigured(errors.New("misc birthday service unavailable: masterdata provider not configured"))
 	}
 	if ctx == nil {
@@ -122,13 +133,13 @@ func BuildMiscBirthdayRequest(ctx context.Context, r *CommandInput, app *rendera
 	}
 
 	region := renderregion.WithDefault(renderregion.Normalize(r.Region))
-	src := app.RegionProvider(region)
+	src := deps.Providers.Region(region)
 	selection, err := normalizeBirthdaySelection(r)
 	if err != nil {
 		return nil, err
 	}
 	if selection.Cid == 0 && strings.TrimSpace(selection.Query) != "" {
-		selection.Cid, err = resolveBirthdayCharacterID(ctx, app, region, selection.Query)
+		selection.Cid, err = resolveBirthdayCharacterID(ctx, deps, region, selection.Query)
 		if err != nil {
 			return nil, err
 		}
@@ -140,7 +151,7 @@ func BuildMiscBirthdayRequest(ctx context.Context, r *CommandInput, app *rendera
 		return nil, err
 	}
 
-	cards, cardImagePath, err := loadBirthdayCards(ctx, app, src, region, info.Cid)
+	cards, cardImagePath, err := loadBirthdayCards(ctx, deps.Assets, src, region, info.Cid)
 	if err != nil {
 		return nil, err
 	}
@@ -160,12 +171,12 @@ func BuildMiscBirthdayRequest(ctx context.Context, r *CommandInput, app *rendera
 		DaysUntilBirthday: birthdayDaysUntil(now, nextTime),
 		ColorCode:         resolveBirthdayColorCode(ctx, src, info.Cid),
 		SdImagePath: assets.ResolveRegionAssetPath(
-			app.Assets,
+			deps.Assets,
 			region.String(),
 			fmt.Sprintf("character/character_sd_l/chr_sp_%d.png", info.Cid),
 		),
 		TitleImagePath: assets.ResolveRegionAssetPath(
-			app.Assets,
+			deps.Assets,
 			region.String(),
 			fmt.Sprintf("character/label_horizontal/chr_h_lb_%d.png", info.Cid),
 		),
@@ -174,7 +185,7 @@ func BuildMiscBirthdayRequest(ctx context.Context, r *CommandInput, app *rendera
 		IsFifthAnniv:  isFifthAnniv,
 		GachaTime:     buildBirthdayEventTime(gachaStart, gachaEnd),
 		LiveTime:      buildBirthdayEventTime(liveStart, liveEnd),
-		AllCharacters: buildBirthdayCalendar(app, infos),
+		AllCharacters: buildBirthdayCalendar(deps.Assets, infos),
 	}
 
 	if isFifthAnniv {
@@ -261,7 +272,7 @@ func selectBirthdayInfo(infos []birthdayCharacterInfo, selection miscBirthdaySel
 	return infos[index-1], nil
 }
 
-func resolveBirthdayCharacterID(ctx context.Context, app *renderapp.App, region renderregion.Value, query string) (int, error) {
+func resolveBirthdayCharacterID(ctx context.Context, deps MiscBirthdayDeps, region renderregion.Value, query string) (int, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return 0, usererror.Misuse(i18n.M("character.query_required"))
@@ -276,15 +287,15 @@ func resolveBirthdayCharacterID(ctx context.Context, app *renderapp.App, region 
 		return result.Value, nil
 	}
 
-	if app != nil && app.Aliases != nil {
-		if charID, ok, err := app.Aliases.TryResolveCharacterID(ctx, query); err != nil {
+	if deps.Aliases != nil {
+		if charID, ok, err := deps.Aliases.TryResolveCharacterID(ctx, query); err != nil {
 			return 0, err
 		} else if ok && charID > 0 {
 			return charID, nil
 		}
 	}
 
-	ids, err := lookupBirthdayCharacterIDs(ctx, app, region, query)
+	ids, err := lookupBirthdayCharacterIDs(ctx, deps.Providers, region, query)
 	if err != nil {
 		return 0, err
 	}
@@ -298,14 +309,14 @@ func resolveBirthdayCharacterID(ctx context.Context, app *renderapp.App, region 
 	}
 }
 
-func lookupBirthdayCharacterIDs(ctx context.Context, app *renderapp.App, region renderregion.Value, query string) ([]int, error) {
-	if app == nil || len(app.OrderedProviders()) == 0 {
+func lookupBirthdayCharacterIDs(ctx context.Context, providers renderprovider.RegionSet, region renderregion.Value, query string) ([]int, error) {
+	if len(providers.Ordered()) == 0 {
 		return nil, usererror.Misconfigured(errors.New("misc birthday service unavailable: masterdata provider not configured"))
 	}
 	if ctx == nil {
 		ctx = context.TODO()
 	}
-	ids, err := renderprovider.LookupCharacterIDs(ctx, app.RegionProvider(region), app.OrderedProviders(), query)
+	ids, err := renderprovider.LookupCharacterIDs(ctx, providers.Region(region), providers.Ordered(), query)
 	if err != nil {
 		return nil, fmt.Errorf("query birthday characters failed: %w", err)
 	}

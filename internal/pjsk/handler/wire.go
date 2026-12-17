@@ -147,6 +147,11 @@ func newCommandFamilies(app *renderapp.App) *commandFamilies {
 		stamps    stampDeps
 		vlives    vliveDeps
 		inventory inventoryDeps
+		scores    scoreDeps
+		alias     aliasDeps
+		misc      miscDeps
+		moderator moderationDeps
+		bans      *accountdata.BanService
 	)
 	if app != nil {
 		costumes.costumes = app.Costumes
@@ -158,14 +163,28 @@ func newCommandFamilies(app *renderapp.App) *commandFamilies {
 		vlives.vlive = app.VLive
 		inventory.inventory = app.Inventory
 		inventory.masterdata = app.ProviderSet()
+		scores.score = app.Score
+		alias.aliases = app.Aliases
+		alias.misc = app.Misc
+		misc.misc = app.Misc
+		misc.masterdata = app.ProviderSet()
+		misc.aliases = app.Aliases
+		bans = app.BanChecker
+		moderator.hasModerator = app.BanChecker != nil
 	}
+	moderator.moderator = bans
 	return &commandFamilies{
-		costume:   newCostumeFamily(costumes),
-		card:      newCardFamily(cards),
-		gacha:     newGachaFamily(gachas),
-		education: newEducationFamily(edu),
-		stamp:     newStampFamily(stamps),
-		vlive:     newVLiveFamily(vlives),
-		inventory: newInventoryFamily(inventory),
+		costume:    newCostumeFamily(costumes),
+		card:       newCardFamily(cards),
+		gacha:      newGachaFamily(gachas),
+		education:  newEducationFamily(edu),
+		stamp:      newStampFamily(stamps),
+		vlive:      newVLiveFamily(vlives),
+		inventory:  newInventoryFamily(inventory),
+		music:      newMusicFamily(musicDeps{}),
+		score:      newScoreFamily(scores),
+		alias:      newAliasFamily(alias),
+		misc:       newMiscFamily(misc),
+		moderation: newModerationFamily(moderator),
 	}
 }

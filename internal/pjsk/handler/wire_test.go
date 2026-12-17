@@ -15,6 +15,7 @@ import (
 	"haruki-cloud/internal/core/urlhost"
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/accountdata"
+	pjskalias "haruki-cloud/internal/pjsk/alias"
 	"haruki-cloud/internal/pjsk/drawing"
 	"haruki-cloud/internal/pjsk/parser"
 	renderregion "haruki-cloud/internal/pjsk/region"
@@ -25,8 +26,10 @@ import (
 	rendereducation "haruki-cloud/internal/pjsk/render/education"
 	rendergacha "haruki-cloud/internal/pjsk/render/gacha"
 	renderinventory "haruki-cloud/internal/pjsk/render/inventory"
+	rendermisc "haruki-cloud/internal/pjsk/render/misc"
 	rendermusic "haruki-cloud/internal/pjsk/render/music"
 	renderprovider "haruki-cloud/internal/pjsk/render/provider"
+	renderscore "haruki-cloud/internal/pjsk/render/score"
 	renderstamp "haruki-cloud/internal/pjsk/render/stamp"
 	rendervlive "haruki-cloud/internal/pjsk/render/vlive"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
@@ -156,7 +159,10 @@ func TestNewRuntimeWiresEdgeServicesAndCostume(t *testing.T) {
 		Config:      renderapp.Config{AllowCNMySekai: allow},
 	}
 	rt := NewRuntime(app)
-	requireRuntimeWiring(t, "populated app", rt, map[string]bool{"Runtime.services.images.hasStore": true})
+	requireRuntimeWiring(t, "populated app", rt, map[string]bool{
+		"Runtime.services.images.hasStore":         true,
+		"Runtime.families.moderation.hasModerator": true,
+	})
 
 	services := rt.services
 	images := services.images
@@ -168,6 +174,9 @@ func TestNewRuntimeWiresEdgeServicesAndCostume(t *testing.T) {
 	}
 	if services.bans != banChecker(bans) || services.mysekaiGate.attempts != cnAttemptRecorder(bans) || len(services.mysekaiGate.allowCN) != 1 {
 		t.Fatalf("bans = %v, gate = %+v", services.bans, services.mysekaiGate)
+	}
+	if rt.families.moderation.moderator != globalModerator(bans) {
+		t.Fatalf("moderation family = %+v", rt.families.moderation)
 	}
 	if rt.families.costume == nil || rt.families.costume.costumes != costumes {
 		t.Fatalf("costume family = %+v", rt.families.costume)
@@ -388,6 +397,52 @@ func TestNewRuntimeWiresSimpleFamilies(t *testing.T) {
 		if fs.card.cards != nil || fs.gacha.gachas != nil || fs.education.edu != nil || fs.stamp.stamps != nil ||
 			fs.stamp.assetHosts != nil || fs.vlive.vlive != nil || fs.inventory.inventory != nil || fs.inventory.masterdata.ForRegion(renderregion.JP) != nil {
 			t.Fatalf("unconfigured families hold dependencies: %+v", fs)
+		}
+	}
+}
+
+// A populated App wires the score and misc controllers, the alias service
+// and the master data into the score, alias and misc families; without them
+// every family exists, holds nil dependencies and the moderation family
+// keeps the typed-nil ban service.
+func TestNewRuntimeWiresMusicScoreAliasMiscAndModerationFamilies(t *testing.T) {
+	score := renderscore.NewController(nil)
+	misc := rendermisc.NewController(nil)
+	aliasService := pjskalias.NewService(nil, nil, nil)
+	jp := renderprovider.NewLocalProvider(t.TempDir(), renderregion.JP)
+	app := &renderapp.App{
+		Score:     score,
+		Misc:      misc,
+		Aliases:   aliasService,
+		Providers: map[renderregion.Value]renderprovider.MasterDataProvider{renderregion.JP: jp},
+	}
+	rt := NewRuntime(app)
+	requireRuntimeWiring(t, "music score alias misc app", rt, nil)
+	families := rt.families
+	if families.music == nil || families.score.score != score {
+		t.Fatalf("music/score families = %+v, %+v", families.music, families.score)
+	}
+	if families.alias.aliases != aliasService || families.alias.misc != misc {
+		t.Fatalf("alias family = %+v", families.alias)
+	}
+	if families.misc.misc != misc || families.misc.aliases != aliasService || families.misc.masterdata.ForRegion(renderregion.JP) != jp {
+		t.Fatalf("misc family = %+v", families.misc)
+	}
+
+	for _, empty := range []*Runtime{NewRuntime(nil), NewRuntime(&renderapp.App{})} {
+		fs := empty.families
+		if fs.music == nil || fs.score == nil || fs.alias == nil || fs.misc == nil || fs.moderation == nil {
+			t.Fatalf("unconfigured families = %+v", fs)
+		}
+		if fs.score.score != nil || fs.alias.aliases != nil || fs.alias.misc != nil || fs.misc.misc != nil ||
+			fs.misc.aliases != nil || len(fs.misc.masterdata.Ordered()) != 0 {
+			t.Fatalf("unconfigured families hold dependencies: %+v", fs)
+		}
+		if fs.moderation.hasModerator || fs.moderation.moderator.IsAdmin("qq", "1") {
+			t.Fatalf("unconfigured moderation family = %+v", fs.moderation)
+		}
+		if err := fs.moderation.moderator.Back(t.Context(), "1"); err == nil {
+			t.Fatal("an unset ban service must refuse back")
 		}
 	}
 }

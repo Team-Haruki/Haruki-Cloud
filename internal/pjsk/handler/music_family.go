@@ -18,7 +18,7 @@ import (
 )
 
 func (sekaiHandlers) MusicListHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "music/list",
 		Commands: []string{
 			"/歌曲列表", "/歌曲一览", "/乐曲列表", "/乐曲一览", "/难度排行", "/定数表", "/歌曲定数", "/查乐曲", "/music-list", "/pjsk music list",
@@ -53,11 +53,11 @@ func (sekaiHandlers) MusicListHandle() HarukiSekaiCommandHandler {
 			ctx.SetArgs(args)
 			return makeCommandRequestWithParams(ctx, parser.ModuleMusic, "music-list", params), nil
 		},
-	}, executeMusic)
+	}, func(fs *commandFamilies) *musicFamily { return fs.music }, (*musicFamily).executeMusic)
 }
 
 func (sekaiHandlers) MusicRewardsHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "music/rewards",
 		Commands: []string{
 			"/曲目奖励", "/歌曲奖励", "/music rewards", "/music-rewards", "/pjsk music rewards",
@@ -70,11 +70,11 @@ func (sekaiHandlers) MusicRewardsHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleMusic, "music-rewards", params), nil
 		},
-	}, executeMusic)
+	}, func(fs *commandFamilies) *musicFamily { return fs.music }, (*musicFamily).executeMusic)
 }
 
 func (sekaiHandlers) MusicProgressHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "music/progress",
 		Commands: []string{
 			"/打歌进度", "/歌曲进度", "/打歌信息", "/pjsk进度", "/progress", "/music-progress", "/pjsk music progress", "/pjsk progress",
@@ -91,11 +91,11 @@ func (sekaiHandlers) MusicProgressHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleMusic, "music-progress", params), nil
 		},
-	}, executeMusic)
+	}, func(fs *commandFamilies) *musicFamily { return fs.music }, (*musicFamily).executeMusic)
 }
 
 func (sekaiHandlers) SongHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "music",
 		Commands: []string{
 			"/pjsk song", "/pjsk music", "/song", "/music",
@@ -114,11 +114,11 @@ func (sekaiHandlers) SongHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequest(ctx, parser.ModuleMusic, musicDetailCommand), nil
 		},
-	}, executeMusic)
+	}, func(fs *commandFamilies) *musicFamily { return fs.music }, (*musicFamily).executeMusic)
 }
 
 func (sekaiHandlers) NoteNumHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "music/note-count",
 		Commands: []string{
 			"/pjsk note num", "/pjsk note count",
@@ -140,11 +140,11 @@ func (sekaiHandlers) NoteNumHandle() HarukiSekaiCommandHandler {
 			params["note_count"] = noteCount
 			return makeCommandRequestWithParams(ctx, parser.ModuleMusic, "music-note-count", params), nil
 		},
-	}, executeMusic)
+	}, func(fs *commandFamilies) *musicFamily { return fs.music }, (*musicFamily).executeMusic)
 }
 
 func (sekaiHandlers) BPMHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "music/bpm",
 		Commands: []string{
 			"/pjsk bpm", "/查bpm", "/查BPM",
@@ -166,11 +166,11 @@ func (sekaiHandlers) BPMHandle() HarukiSekaiCommandHandler {
 			ctx.SetArgs(query)
 			return makeCommandRequestWithParams(ctx, parser.ModuleMusic, "music-bpm-detail", params), nil
 		},
-	}, executeMusic)
+	}, func(fs *commandFamilies) *musicFamily { return fs.music }, (*musicFamily).executeMusic)
 }
 
 func (sekaiHandlers) BPMSearchHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "music/bpm-search",
 		Commands: []string{
 			"/bpms", "/bpm搜索", "/BPM搜索", "/pjsk bpms", "/pjsk bpm search",
@@ -194,11 +194,11 @@ func (sekaiHandlers) BPMSearchHandle() HarukiSekaiCommandHandler {
 			params["bpm"] = bpmValue
 			return makeCommandRequestWithParams(ctx, parser.ModuleMusic, "music-bpm", params), nil
 		},
-	}, executeMusic)
+	}, func(fs *commandFamilies) *musicFamily { return fs.music }, (*musicFamily).executeMusic)
 }
 
 func (sekaiHandlers) MusicCoverHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "music/cover",
 		Commands: []string{
 			"/pjsk music cover",
@@ -211,7 +211,7 @@ func (sekaiHandlers) MusicCoverHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequest(ctx, parser.ModuleMusic, "music-cover"), nil
 		},
-	}, executeMusic)
+	}, func(fs *commandFamilies) *musicFamily { return fs.music }, (*musicFamily).executeMusic)
 }
 
 func extractMusicListResultFilter(args string) (string, string, bool) {
@@ -425,13 +425,24 @@ func joinMusicListTokensExcluding(tokens []string, skipIndexes ...int) string {
 	return strings.TrimSpace(strings.Join(remaining, " "))
 }
 
-func executeMusic(rc *RequestContext) (message onebot11.Message, err error) {
+// musicDeps are the dependencies of the music family. It has none of its
+// own: the music controller is the request-bound one (RequestContext.Music).
+type musicDeps struct{}
+
+// musicFamily executes the music commands, including the chart preview.
+type musicFamily struct{}
+
+func newMusicFamily(musicDeps) *musicFamily {
+	return &musicFamily{}
+}
+
+func (f *musicFamily) executeMusic(rc *RequestContext) (message onebot11.Message, err error) {
 	defer normalizeExecuteMusicError(rc, &err)
 
-	if rc.App == nil || rc.App.Music == nil {
+	if rc.Music() == nil {
 		return nil, usererror.Misconfigured(errors.New("music service unavailable: music controller is not configured"))
 	}
-	musicCtrl := rc.App.Music.WithContext(rc.Ctx)
+	musicCtrl := rc.Music().WithContext(rc.Ctx)
 	switch rc.Cmd.Mode {
 	case musicDetailCommand:
 		return executeMusicDetail(rc, musicCtrl)
@@ -447,7 +458,7 @@ func executeMusic(rc *RequestContext) (message onebot11.Message, err error) {
 	case "music-progress":
 		return executeMusicProgress(rc, musicCtrl)
 	case "music-rewards":
-		return renderMusicRewards(rc)
+		return renderMusicRewards(rc, musicCtrl)
 	case "music-note-count":
 		return executeMusicNoteCount(rc, musicCtrl)
 	case "music-cover":
@@ -812,8 +823,7 @@ func formatMusicBPM(value float64) string {
 	return strconv.FormatFloat(value, 'f', -1, 64)
 }
 
-func renderMusicRewards(rc *RequestContext) (onebot11.Message, error) {
-	musicCtrl := rc.App.Music.WithContext(rc.Ctx)
+func renderMusicRewards(rc *RequestContext, musicCtrl *rendermusic.Controller) (onebot11.Message, error) {
 	rc.warmSuiteAndPublicProfile(false)
 	binding, snapshot, err := rc.requireVisibleSuiteSnapshot()
 	if err != nil {

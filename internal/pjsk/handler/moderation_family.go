@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strconv"
@@ -24,7 +25,7 @@ type globalBackParams struct {
 }
 
 func (sekaiHandlers) GlobalBackHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path:        "admin/back",
 		Commands:    []string{"/back"},
 		ParseUIDArg: common.BoolPtr(false),
@@ -39,7 +40,7 @@ func (sekaiHandlers) GlobalBackHandle() HarukiSekaiCommandHandler {
 				QQID:           qqID,
 			}), nil
 		},
-	}, executeGlobalModeration)
+	}, func(fs *commandFamilies) *moderationFamily { return fs.moderation }, (*moderationFamily).executeGlobalModeration)
 }
 
 func parseQQIDArg(args string) (string, error) {
@@ -59,8 +60,34 @@ func validateQQID(value string) (string, error) {
 	return strconv.FormatInt(qqID, 10), nil
 }
 
-func executeGlobalModeration(rc *RequestContext) (onebot11.Message, error) {
-	if rc == nil || rc.App == nil || rc.App.BanChecker == nil {
+// globalModerator is the ban service as the global moderation commands use
+// it.
+type globalModerator interface {
+	IsAdmin(platform, userID string) bool
+	Back(ctx context.Context, qqID string) error
+}
+
+// moderationDeps are the dependencies of the moderation family.
+type moderationDeps struct {
+	// moderator is the ban service, assigned as is (a nil service keeps its
+	// nil-receiver replies).
+	moderator globalModerator
+	// hasModerator reports whether a ban service is configured.
+	hasModerator bool
+}
+
+// moderationFamily executes the global moderation commands.
+type moderationFamily struct {
+	moderator    globalModerator
+	hasModerator bool
+}
+
+func newModerationFamily(deps moderationDeps) *moderationFamily {
+	return &moderationFamily{moderator: deps.moderator, hasModerator: deps.hasModerator}
+}
+
+func (f *moderationFamily) executeGlobalModeration(rc *RequestContext) (onebot11.Message, error) {
+	if rc == nil || !f.hasModerator {
 		return nil, usererror.Misconfigured(usererror.Misconfigured(errors.New("global moderation: ban checker is not configured")))
 	}
 	switch rc.Cmd.Mode {
@@ -69,10 +96,10 @@ func executeGlobalModeration(rc *RequestContext) (onebot11.Message, error) {
 		if err := json.Unmarshal(rc.Cmd.Params, &params); err != nil {
 			return nil, usererror.Internal(fmt.Errorf("decode back params: %w", err))
 		}
-		if !rc.App.BanChecker.IsAdmin(params.Platform, params.PlatformUserID) {
+		if !f.moderator.IsAdmin(params.Platform, params.PlatformUserID) {
 			return nil, usererror.Forbidden(i18n.M("moderation.not_admin"))
 		}
-		if err := rc.App.BanChecker.Back(rc.Ctx, params.QQID); err != nil {
+		if err := f.moderator.Back(rc.Ctx, params.QQID); err != nil {
 			return nil, moderationFailure(err)
 		}
 		return onebot11.Message{onebot11.Text(i18n.T("moderation.back.done", i18n.Data{"QQ": params.QQID}))}, nil

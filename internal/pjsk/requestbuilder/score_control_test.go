@@ -10,7 +10,6 @@ import (
 	json "haruki-cloud/internal/jsonutil"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/render/assets"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	"haruki-cloud/internal/pjsk/render/music"
@@ -148,9 +147,7 @@ func TestBuildScoreControlRequestPreservesControllerAliasResolver(t *testing.T) 
 	req, err := BuildScoreControlRequest(context.Background(), &CommandInput{
 		Region: "jp",
 		Params: params,
-	}, &renderapp.App{
-		Music: controller,
-	})
+	}, controller)
 	if err != nil {
 		t.Fatalf("BuildScoreControlRequest() error = %v", err)
 	}
@@ -218,11 +215,11 @@ func TestBuildScoreControlRequestValidationBranches(t *testing.T) {
 	if _, err := BuildScoreControlRequest(context.Background(), &CommandInput{Query: "100"}, nil); err == nil {
 		t.Fatal("nil application unexpectedly succeeded")
 	}
-	app := &renderapp.App{Music: music.NewController(nil, nil, nil, nil, nil)}
-	if _, err := BuildScoreControlRequest(context.Background(), &CommandInput{Params: []byte(`{`)}, app); err == nil {
+	musicCtrl := music.NewController(nil, nil, nil, nil, nil)
+	if _, err := BuildScoreControlRequest(context.Background(), &CommandInput{Params: []byte(`{`)}, musicCtrl); err == nil {
 		t.Fatal("malformed selection unexpectedly succeeded")
 	}
-	if _, err := BuildScoreControlRequest(context.Background(), &CommandInput{Query: "100"}, app); err == nil || !strings.Contains(testutil.ErrorDetail(err), "data source") {
+	if _, err := BuildScoreControlRequest(context.Background(), &CommandInput{Query: "100"}, musicCtrl); err == nil || !strings.Contains(testutil.ErrorDetail(err), "data source") {
 		t.Fatalf("unconfigured source error = %v", err)
 	}
 }

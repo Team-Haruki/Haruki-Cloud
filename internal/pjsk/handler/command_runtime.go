@@ -61,13 +61,18 @@ type requestServices struct {
 // commandFamilies holds one executor family per command group; registry
 // entries bound with bindFamily select theirs at execution time.
 type commandFamilies struct {
-	costume   *costumeFamily
-	card      *cardFamily
-	gacha     *gachaFamily
-	education *educationFamily
-	stamp     *stampFamily
-	vlive     *vliveFamily
-	inventory *inventoryFamily
+	costume    *costumeFamily
+	card       *cardFamily
+	gacha      *gachaFamily
+	education  *educationFamily
+	stamp      *stampFamily
+	vlive      *vliveFamily
+	inventory  *inventoryFamily
+	music      *musicFamily
+	score      *scoreFamily
+	alias      *aliasFamily
+	misc       *miscFamily
+	moderation *moderationFamily
 }
 
 // svc returns the runtime's shared request services, or the unconfigured

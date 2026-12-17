@@ -186,33 +186,34 @@ func TestModerationParsingHandlersAndExecutionGuards(t *testing.T) {
 	}
 	{
 
-		_, err := executeGlobalModeration(nil)
+		_, err := newModerationFamily(moderationDeps{}).executeGlobalModeration(nil)
 		testutil.RequireArgs(t, !(err == nil), "nil moderation runtime unexpectedly succeeded")
 	}
 
 	service := &accountdata.BanService{}
 	service.SetAdminQQIDs([]string{"bad", "10001", "0"})
-	rc := &RequestContext{Ctx: context.Background(), App: &renderapp.App{BanChecker: service}, Cmd: &CommandRequest{Mode: modeGlobalBack, Params: json.RawMessage(`{`)}}
+	moderation := newModerationFamily(moderationDeps{moderator: service, hasModerator: true})
+	rc := &RequestContext{Ctx: context.Background(), Cmd: &CommandRequest{Mode: modeGlobalBack, Params: json.RawMessage(`{`)}}
 	{
-		_, err := executeGlobalModeration(rc)
+		_, err := moderation.executeGlobalModeration(rc)
 		testutil.RequireArgs(t, !(err == nil), "malformed back params unexpectedly succeeded")
 	}
 
 	rc.Cmd.Params = json.RawMessage(`{"platform":"qq","platform_user_id":"not-admin","qq_id":"12"}`)
 	{
-		_, err := executeGlobalModeration(rc)
+		_, err := moderation.executeGlobalModeration(rc)
 		testutil.RequireArgs(t, !(err == nil), "non-admin back unexpectedly succeeded")
 	}
 
 	rc.Cmd.Params = json.RawMessage(`{"platform":"qq","platform_user_id":"10001","qq_id":"12"}`)
 	{
-		_, err := executeGlobalModeration(rc)
+		_, err := moderation.executeGlobalModeration(rc)
 		testutil.RequireArgs(t, !(err == nil), "unconfigured admin back unexpectedly succeeded")
 	}
 
 	rc.Cmd = &CommandRequest{Mode: "wrong"}
 	{
-		_, err := executeGlobalModeration(rc)
+		_, err := moderation.executeGlobalModeration(rc)
 		testutil.RequireArgs(t, !(err == nil), "invalid moderation mode unexpectedly succeeded")
 	}
 
@@ -366,9 +367,9 @@ func TestEducationAndMiscPureHelpersAndGuards(t *testing.T) {
 		testutil.Require(t, !(request.Mode != "misc-birthday"), "birthday request = %+v, %v", request, err)
 	}
 
-	miscRC := withAppServices(&RequestContext{Ctx: context.Background(), App: &renderapp.App{Misc: rendermisc.NewController(nil)}, Cmd: &CommandRequest{Mode: "wrong"}})
+	miscRC := newTestRequestContext(context.Background(), &CommandRequest{Mode: "wrong"})
 	{
-		_, err := executeMisc(miscRC)
+		_, err := newMiscFamily(miscDeps{misc: rendermisc.NewController(nil)}).executeMisc(miscRC)
 		testutil.RequireArgs(t, !(err == nil), "invalid misc mode unexpectedly succeeded")
 	}
 	{

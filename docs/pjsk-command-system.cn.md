@@ -463,17 +463,17 @@ func (rt *Runtime) Execute(ctx context.Context, resolved *CommandRequest) (messa
 当前别名链路按下面顺序工作：
 
 ```text
-internal/pjsk/handler/alias.go
+internal/pjsk/handler/alias_family.go
   -> makeCommandRequestWithParams(..., ModuleAlias, mode, params)
-  -> executeAlias(...)
+  -> (*aliasFamily).executeAlias(...)
   -> alias.ExecuteCommand(...)
   -> alias.Service
 ```
 
 也就是说：
 
-1. `alias.go` 中的 handler 只负责命令格式检查和参数提取
-2. `executeAlias(...)` 把 `ModuleAlias` 交给 `alias.ExecuteCommand(...)` 文本执行器（别名查询在可渲染时改为图片）
+1. `alias_family.go` 中的 handler 只负责命令格式检查和参数提取
+2. `executeAlias(...)`（`aliasFamily` 的方法，持有具体的 `*alias.Service`）把 `ModuleAlias` 交给 `alias.ExecuteCommand(...)` 文本执行器（别名查询在可渲染时改为图片）
 3. `alias.Service` 负责歌曲/角色解析、冲突检查、审核权限和数据库写入
 
 全进程只有一个 `alias.Service`：`internal/server/init_services.go` 先建好 identity resolver，再构造带 resolver 的实例，通过 `renderapp.Config.Aliases` 传入 `renderapp.New`。handler 的别名命令与角色解析、music controller 的歌曲解析用的都是这一个实例。每次已提交的批准或删除都会依次通知它的变更监听器：一个清理公开接口的 `hdb:pjsk:alias` 缓存，另一个重新加载已审核角色别名并替换卡面检索的角色昵称（默认昵称优先），所以新批准的角色别名不用重启就能用于卡面检索，删除后也会立即失效。不处理别名命令的节点（例如只读节点）会在每次 masterdata 缓存重置时重新加载。

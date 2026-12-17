@@ -217,6 +217,7 @@ and fails on any of these edges (each path covers its whole subtree):
 | `internal/**`                                        | `api/**`                                                 |
 | `internal/pjsk/render/**`                            | `internal/pjsk/handler/**`, `api/**`, `internal/server/**` |
 | `internal/pjsk/handler/**`, `internal/pjsk/requestbuilder/**` | `database/**`                                    |
+| `internal/pjsk/requestbuilder/**`                    | `internal/pjsk/render/app`                               |
 | `database/**` (generated)                            | `internal/pjsk/**`                                       |
 | `internal/core/**`                                   | `internal/pjsk/**`, `api/**`                             |
 

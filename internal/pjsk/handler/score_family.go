@@ -33,7 +33,7 @@ type musicMetaQueriesParams struct {
 }
 
 func (sekaiHandlers) ScoreControlHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "score",
 		Commands: []string{
 			"/分数", "/查分数", "/pjsk score", "/score control",
@@ -48,7 +48,7 @@ func (sekaiHandlers) ScoreControlHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleScore, "score-control", params), nil
 		},
-	}, executeScore)
+	}, func(fs *commandFamilies) *scoreFamily { return fs.score }, (*scoreFamily).executeScore)
 }
 
 func buildScoreControlParams(ctx HarrukiSekaiHandlerContext) (scoreControlParams, error) {
@@ -74,7 +74,7 @@ func buildScoreControlParams(ctx HarrukiSekaiHandlerContext) (scoreControlParams
 }
 
 func (sekaiHandlers) CustomRoomScoreControlHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "score/custom-room",
 		Commands: []string{
 			"/pjsk custom room score", "/custom room score",
@@ -92,11 +92,11 @@ func (sekaiHandlers) CustomRoomScoreControlHandle() HarukiSekaiCommandHandler {
 				TargetPoint: targetPT,
 			}), nil
 		},
-	}, executeScore)
+	}, func(fs *commandFamilies) *scoreFamily { return fs.score }, (*scoreFamily).executeScore)
 }
 
 func (sekaiHandlers) MusicMetaHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "score/music-meta",
 		Commands: []string{
 			"/pjsk music meta", "/music meta",
@@ -114,7 +114,7 @@ func (sekaiHandlers) MusicMetaHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleScore, "score-music-meta", musicMetaQueriesParams{Queries: clean}), nil
 		},
-	}, executeScore)
+	}, func(fs *commandFamilies) *scoreFamily { return fs.score }, (*scoreFamily).executeScore)
 }
 
 func splitMusicMetaQueries(args string) []string {
@@ -122,7 +122,7 @@ func splitMusicMetaQueries(args string) []string {
 }
 
 func (sekaiHandlers) MusicBoardHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "score/music-board",
 		Commands: []string{
 			"/pjsk music board", "/music board",
@@ -137,11 +137,28 @@ func (sekaiHandlers) MusicBoardHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleScore, "score-music-board", params), nil
 		},
-	}, executeScore)
+	}, func(fs *commandFamilies) *scoreFamily { return fs.score }, (*scoreFamily).executeScore)
 }
 
-func executeScore(rc *RequestContext) (message onebot11.Message, err error) {
-	scoreCtrl, musicCtrl := scoreControllers(rc)
+// scoreDeps are the dependencies of the score family; the music controller
+// is the request-bound one (RequestContext.Music).
+type scoreDeps struct {
+	// score renders the score control, custom room, music meta and music
+	// board images.
+	score *renderscore.Controller
+}
+
+// scoreFamily executes the score commands.
+type scoreFamily struct {
+	score *renderscore.Controller
+}
+
+func newScoreFamily(deps scoreDeps) *scoreFamily {
+	return &scoreFamily{score: deps.score}
+}
+
+func (f *scoreFamily) executeScore(rc *RequestContext) (message onebot11.Message, err error) {
+	scoreCtrl, musicCtrl := f.controllers(rc)
 	data, err := executeScoreMode(rc, scoreCtrl, musicCtrl)
 	if err != nil {
 		return nil, err
@@ -149,14 +166,14 @@ func executeScore(rc *RequestContext) (message onebot11.Message, err error) {
 	return rc.RenderedImageMessage(data)
 }
 
-func scoreControllers(rc *RequestContext) (*renderscore.Controller, *rendermusic.Controller) {
-	scoreCtrl := rc.App.Score
+func (f *scoreFamily) controllers(rc *RequestContext) (*renderscore.Controller, *rendermusic.Controller) {
+	scoreCtrl := f.score
 	if scoreCtrl != nil {
 		scoreCtrl = scoreCtrl.WithContext(rc.Ctx)
 	}
 	var musicCtrl *rendermusic.Controller
-	if rc.App != nil && rc.App.Music != nil {
-		musicCtrl = rc.App.Music.WithContext(rc.Ctx)
+	if rc.Music() != nil {
+		musicCtrl = rc.Music().WithContext(rc.Ctx)
 	}
 	return scoreCtrl, musicCtrl
 }
@@ -182,7 +199,7 @@ func executeScoreControl(rc *RequestContext, scoreCtrl *renderscore.Controller) 
 	req := drawing.ScoreControlRequest{}
 	mergeParams(rc.Cmd.Params, &req)
 	if req.MusicID <= 0 || req.TargetPoint <= 0 || len(req.ValidScores) == 0 {
-		reqPtr, err := requestbuilder.BuildScoreControlRequest(rc.Ctx, toRequestBuilderCommandInput(rc.Cmd), rc.App)
+		reqPtr, err := requestbuilder.BuildScoreControlRequest(rc.Ctx, toRequestBuilderCommandInput(rc.Cmd), rc.Music())
 		if err != nil {
 			return drawing.ImageResult{}, err
 		}
@@ -198,7 +215,7 @@ func executeScoreCustomRoom(rc *RequestContext, scoreCtrl *renderscore.Controlle
 	req := drawing.CustomRoomScoreRequest{}
 	mergeParams(rc.Cmd.Params, &req)
 	if req.TargetPoint <= 0 || len(req.CandidatePairs) == 0 {
-		reqPtr, err := requestbuilder.BuildCustomRoomScoreRequest(toRequestBuilderCommandInput(rc.Cmd), rc.App)
+		reqPtr, err := requestbuilder.BuildCustomRoomScoreRequest(toRequestBuilderCommandInput(rc.Cmd), rc.Music())
 		if err != nil {
 			return drawing.ImageResult{}, err
 		}
@@ -247,7 +264,7 @@ func executeScoreMusicBoard(rc *RequestContext, scoreCtrl *renderscore.Controlle
 }
 
 func resolveScoreMusicBoardRequest(rc *RequestContext, musicCtrl *rendermusic.Controller) (*drawing.MusicBoardRequest, error) {
-	if rc.App == nil || rc.App.Music == nil {
+	if musicCtrl == nil {
 		return nil, usererror.Misconfigured(errors.New("music board service unavailable: music controller is not configured"))
 	}
 	boardQuery := rendermusic.BoardQuery{}

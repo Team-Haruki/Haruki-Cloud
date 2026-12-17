@@ -708,7 +708,8 @@ func TestExecuteMusicCoverAndNoteCount(t *testing.T) {
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	message, err := executeMusic(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.music.executeMusic(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMusic,
 		Mode:   "music-cover",
 		Query:  "Song A",
@@ -725,7 +726,8 @@ func TestExecuteMusicCoverAndNoteCount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal params: %v", err)
 	}
-	message, err = executeMusic(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
+	rt = NewRuntime(app)
+	message, err = rt.families.music.executeMusic(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMusic,
 		Mode:   "music-note-count",
 		Region: "jp",
@@ -768,7 +770,8 @@ func TestExecuteMusicChartUsesBriefListForAmbiguousAlias(t *testing.T) {
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	message, err := executeMusic(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.music.executeMusic(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMusic,
 		Mode:   "music-chart",
 		Query:  "Shared Alias",
@@ -847,7 +850,8 @@ func TestExecuteMusicBPMUsesSingleMusicListImageForMixedDifficulties(t *testing.
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeMusic(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.music.executeMusic(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMusic,
 		Mode:   "music-bpm",
 		Region: "jp",
@@ -907,7 +911,8 @@ func TestExecuteMusicBPMUsesListImageForSingleMatch(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeMusic(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.music.executeMusic(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMusic,
 		Mode:   "music-bpm",
 		Region: "jp",
@@ -952,7 +957,8 @@ func TestExecuteMusicDetailUsesBriefListForAmbiguousAlias(t *testing.T) {
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	message, err := executeMusic(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.music.executeMusic(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMusic,
 		Mode:   "music-detail",
 		Query:  "Shared Alias",
@@ -1004,7 +1010,8 @@ func TestExecuteMusicNoteCountUsesSingleMusicListImageWithoutSummaryText(t *test
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeMusic(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.music.executeMusic(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMusic,
 		Mode:   "music-note-count",
 		Region: "jp",
@@ -1073,7 +1080,8 @@ func TestExecuteMusicListRequiresSuiteSnapshotWhenBindingVisible(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	_, err = executeMusic(NewRuntime(app).NewRequestContext(ctx, &CommandRequest{
+	rt := NewRuntime(app)
+	_, err = rt.families.music.executeMusic(rt.NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleMusic,
 		Mode:              "music-list",
 		Region:            "jp",
@@ -1135,7 +1143,8 @@ func TestExecuteMusicListFullSkipsSuiteSnapshotAndProfile(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeMusic(NewRuntime(app).NewRequestContext(ctx, &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.music.executeMusic(rt.NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleMusic,
 		Mode:              "music-list",
 		Region:            "jp",
@@ -1197,7 +1206,8 @@ func TestExecuteMusicListKeepsFallbackWhenSuiteHidden(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeMusic(NewRuntime(app).NewRequestContext(ctx, &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.music.executeMusic(rt.NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleMusic,
 		Mode:              "music-list",
 		Region:            "jp",
@@ -1279,7 +1289,8 @@ func TestExecuteMusicListUsesSuiteSnapshotResults(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeMusic(NewRuntime(app).NewRequestContext(ctx, &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.music.executeMusic(rt.NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleMusic,
 		Mode:              "music-list",
 		Region:            "jp",
@@ -1411,7 +1422,8 @@ func TestExecuteMusicListPrefersAPIProfileOverSuiteSnapshotProfile(t *testing.T)
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeMusic(NewRuntime(app).NewRequestContext(ctx, &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.music.executeMusic(rt.NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleMusic,
 		Mode:              "music-list",
 		Region:            "jp",
@@ -1748,7 +1760,8 @@ func TestExecuteMusicProgressRequiresSuiteData(t *testing.T) {
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	_, err := executeMusic(NewRuntime(app).NewRequestContext(ctx, &CommandRequest{
+	rt := NewRuntime(app)
+	_, err := rt.families.music.executeMusic(rt.NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleMusic,
 		Mode:              "music-progress",
 		Region:            "jp",
@@ -1776,7 +1789,8 @@ func TestExecuteMusicProgressRequiresResolvableSuiteSnapshot(t *testing.T) {
 		Music:    music.NewController(&bridgeMusicSource{}, nil, assets.NewAssetHelper("", nil), nil, nil),
 	}
 
-	_, err := executeMusic(NewRuntime(app).NewRequestContext(ctx, &CommandRequest{
+	rt := NewRuntime(app)
+	_, err := rt.families.music.executeMusic(rt.NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleMusic,
 		Mode:              "music-progress",
 		Region:            "jp",
@@ -1802,7 +1816,8 @@ func TestExecuteMusicRewardsReturnsNoBindingError(t *testing.T) {
 		Music:    music.NewController(&bridgeMusicSource{}, nil, assets.NewAssetHelper("", nil), nil, nil),
 	}
 
-	_, err := executeMusic(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	_, err := rt.families.music.executeMusic(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleMusic,
 		Mode:              "music-rewards",
 		Region:            "jp",
@@ -1826,7 +1841,8 @@ func TestExecuteMusicRewardsRequiresSuiteSnapshot(t *testing.T) {
 		Music:    music.NewController(&bridgeMusicSource{}, nil, assets.NewAssetHelper("", nil), nil, nil),
 	}
 
-	_, err := executeMusic(NewRuntime(app).NewRequestContext(ctx, &CommandRequest{
+	rt := NewRuntime(app)
+	_, err := rt.families.music.executeMusic(rt.NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleMusic,
 		Mode:              "music-rewards",
 		Region:            "jp",
@@ -2002,7 +2018,8 @@ func TestExecuteScoreMusicMetaBuildsRequestsFromQueries(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeScore(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.score.executeScore(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleScore,
 		Mode:   "score-music-meta",
 		Region: "jp",
@@ -2086,7 +2103,8 @@ func TestExecuteScoreControlBuildsRequestFromParams(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeScore(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.score.executeScore(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleScore,
 		Mode:   "score-control",
 		Region: "jp",
@@ -2170,7 +2188,8 @@ func TestExecuteCustomRoomScoreBuildsRequestFromParams(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeScore(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.score.executeScore(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleScore,
 		Mode:   "score-custom-room",
 		Region: "jp",
@@ -2262,7 +2281,8 @@ func TestExecuteScoreMusicBoardBuildsRequestFromParams(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeScore(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.score.executeScore(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleScore,
 		Mode:   "score-music-board",
 		Region: "jp",
@@ -2350,7 +2370,8 @@ func TestExecuteScoreMusicBoardDoesNotTreatModeArgsAsSpecQueries(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeScore(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.score.executeScore(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleScore,
 		Mode:   "score-music-board",
 		Region: "jp",
@@ -5196,7 +5217,7 @@ func TestExecuteMusicChartRendersThroughRenderPath(t *testing.T) {
 
 	app := &renderapp.App{ImageCache: imagecache.New("https://image-cache.test", t.TempDir())}
 	rc := chartCommandFixture(t, drawing.NewHarukiDrawingClient(drawingServer.URL), app)
-	message, err := executeMusic(rc)
+	message, err := newMusicFamily(musicDeps{}).executeMusic(rc)
 	if err != nil {
 		t.Fatalf("executeMusic chart: %v", err)
 	}
@@ -5228,7 +5249,7 @@ func TestExecuteMusicChartServesRenderIndexHit(t *testing.T) {
 
 	app := &renderapp.App{ImageHosts: urlhost.Single("https://ic.example")}
 	rc := chartCommandFixture(t, client, app)
-	message, err := executeMusic(rc)
+	message, err := newMusicFamily(musicDeps{}).executeMusic(rc)
 	if err != nil {
 		t.Fatalf("executeMusic chart: %v", err)
 	}

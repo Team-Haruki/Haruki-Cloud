@@ -168,6 +168,7 @@ Haruki-Cloud/
 | `internal/**` 不依赖传输层 | `api/**` |
 | `internal/pjsk/render/**` 不依赖上层 | `internal/pjsk/handler/**`、`api/**`、`internal/server/**` |
 | `internal/pjsk/handler/**`、`internal/pjsk/requestbuilder/**` 经 App 上的服务与 `render/provider` 读数据，不直接用生成的数据库客户端 | `database/**` |
+| `internal/pjsk/requestbuilder/**` 只接收显式依赖（`provider.RegionSet`、具体的控制器与服务），不依赖 render 组合根 | `internal/pjsk/render/app` |
 | 生成的 `database/**` 不依赖 PJSK 领域 | `internal/pjsk/**` |
 | `internal/core/**` 是通用基础层 | `internal/pjsk/**`、`api/**` |
 
@@ -811,12 +812,12 @@ internal/pjsk/handler/            # PJSK 功能命令（已扁平化，无子包
 ├── wire.go                       # NewRuntime：由 *renderapp.App 装配 Runtime 的共享请求服务与命令族
 ├── command_runtime.go            # Runtime / requestServices / commandFamilies 与 bindFamily
 ├── services_*.go                 # 共享请求服务（images 出图、help 帮助、mysekai_gate 国服烤森策略、targets 绑定/目标/默认区服、preferences 时区/谱面样式/SK 样式/难度、sekai_profiles SekaiAPI 个人信息抓取、snapshots 请求快照链与头像框、public_profiles 公开个人信息名片、characters 角色/World Link/角色名解析）
-├── *_family.go                   # 命令族（card、costume、education、gacha、inventory、stamp、vlive）：xFamily + xDeps + newXFamily，执行器为方法
+├── *_family.go                   # 命令族（alias、card、costume、education、gacha、inventory、misc、moderation、music（含 chart.go 谱面预览）、score、stamp、vlive）：xFamily + xDeps + newXFamily，执行器为方法
 ├── context.go                    # Event, Context 接口, HandlerContext
 ├── runtime.go                    # 运行时装配
 ├── messages.go                   # 消息构建辅助
 ├── helpers.go                    # 工具函数
-├── alias.go ... vlive.go         # 各功能命令（解析 + 执行一体化）
+├── deck.go ... sk.go             # 其余功能命令，尚未拆成命令族（解析 + 执行一体化）
 ├── deck_*.go                     # 组卡相关（builder, config, extractor, helpers, types 等）
 ├── sk_*.go                       # 冲榜相关（params, parse）
 ├── score_*.go                    # 分数相关（board_params 等）
@@ -830,7 +831,7 @@ internal/pjsk/handler/            # PJSK 功能命令（已扁平化，无子包
 
 **区服前缀：** `/<区服>` 前缀（如 `/jpsk`、`/CN查卡`）只由 `region.CutCommandPrefix` 解析，不区分大小写，按 rune 用 `unicode.ToLower` 比较（与命令 trie 一致）。Bot API 的显式区服（`explicitRegionFromCommandText`）、命令 handler 的前缀剥离（`resolveSekaiTrigger`，只认该 handler 支持的区服）和生日监听的解析（`ParseBirthdayMonitorCommand`）都调用它，所以 API 认作显式区服的前缀，handler 一定会剥掉。
 
-**设计说明：** 原有的 `bridge_*.go` 分发层和 `sekai/` 子包已在 2026-04-18 的 handler 重构中合并。每个命令文件（如 `card_family.go`、`music.go`）现在同时包含解析逻辑和执行逻辑，不再需要中间桥梁层。`execute_prelude.go` 提供统一的执行前置处理（封禁检查、区服默认值、时区设置），各命令执行器直接返回 `onebot11.Message`。
+**设计说明：** 原有的 `bridge_*.go` 分发层和 `sekai/` 子包已在 2026-04-18 的 handler 重构中合并。每个命令文件（如 `card_family.go`、`music_family.go`）现在同时包含解析逻辑和执行逻辑，不再需要中间桥梁层。`execute_prelude.go` 提供统一的执行前置处理（封禁检查、区服默认值、时区设置），各命令执行器直接返回 `onebot11.Message`。
 
 **活动主数据路径：** handler 中与活动相关的代码（组卡活动选择 `deck_resolve_event.go`、冲榜 World Link 选择 `resolver_worldbloom.go`/`sk.go`、活动记录 `event_record_builder.go`）不再直接查询 ent，也不 import `database/sekai`；全部经区服 provider（`provider.RegionSet.ForRegion(region)`，组卡与冲榜经 `characterResolver.eventSelector`）的 `MasterDataProvider`（`Events()`、`Education()`）读取，类型统一为 `render/masterdata`。区服没有 provider 时，组卡活动选择的数据查询全部失败，冲榜 World Link 选择与活动记录返回 Misconfigured。逻辑分工：
 - `render/deck/event_selection.go`：`EventSelector` 负责组卡活动选择的数据部分，即自动选当前/下一期活动、未发布活动的锁定判断（JP 看活动卡是否已发布，其他区服看 `GetPublishedEventIDs`）、World Link 第 N 期（按角色、按团体、终章）与期数计算，以及 `EventLockedError`、`FutureWorldBloomTurnError`、`FutureWorldBloomFinaleTurnError`。handler 只保留角色/曲名查询解析和 `AutoQuery` 的规范化。

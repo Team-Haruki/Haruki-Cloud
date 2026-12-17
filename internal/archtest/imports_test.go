@@ -57,6 +57,11 @@ var layerRules = []layerRule{
 		To:   []string{"database"},
 	},
 	{
+		Name: "requestbuilder takes explicit dependencies, never the render composition root",
+		From: []string{"internal/pjsk/requestbuilder"},
+		To:   []string{"internal/pjsk/render/app"},
+	},
+	{
 		Name: "generated database clients must not import the PJSK domain",
 		From: []string{"database"},
 		To:   []string{"internal/pjsk"},

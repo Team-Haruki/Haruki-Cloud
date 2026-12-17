@@ -10,7 +10,7 @@ import (
 	"haruki-cloud/internal/i18n"
 	json "haruki-cloud/internal/jsonutil"
 	"haruki-cloud/internal/pjsk/drawing"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
+	rendermusic "haruki-cloud/internal/pjsk/render/music"
 	"haruki-cloud/utils/usererror"
 )
 
@@ -42,14 +42,16 @@ type scoreControlSelection struct {
 	WL          bool   `json:"wl,omitempty"`
 }
 
-func BuildScoreControlRequest(ctx context.Context, r *CommandInput, app *renderapp.App) (*drawing.ScoreControlRequest, error) {
-	if app == nil || app.Music == nil {
+// BuildScoreControlRequest builds the score control request; music is the
+// music controller, bound to ctx here.
+func BuildScoreControlRequest(ctx context.Context, r *CommandInput, music *rendermusic.Controller) (*drawing.ScoreControlRequest, error) {
+	if music == nil {
 		return nil, usererror.Misconfigured(errors.New("score music service unavailable: music controller is not configured"))
 	}
 	if ctx == nil {
 		ctx = context.TODO()
 	}
-	musicCtrl := app.Music.WithContext(ctx)
+	musicCtrl := music.WithContext(ctx)
 
 	params, err := resolveScoreControlSelection(r)
 	if err != nil {

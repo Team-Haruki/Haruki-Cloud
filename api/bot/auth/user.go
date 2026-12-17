@@ -3,7 +3,6 @@ package auth
 import (
 	ent "haruki-cloud/database/bot"
 	"haruki-cloud/internal/core/authban"
-	"haruki-cloud/internal/core/crypto"
 	"haruki-cloud/internal/middleware/secure"
 
 	"github.com/gofiber/fiber/v3"
@@ -31,13 +30,13 @@ func registerUserRoutes(app *fiber.App, dbClient *ent.Client, redisClient *redis
 		WithBuildPolicy(opts.BuildPolicy).
 		WithSecurityReporter(opts.Security).
 		WithReadOnly(opts.ReadOnly)
-	registerAuthV3Routes(app, NewUserHandler(svc), opts.NoiseKeys, opts.IPBan)
+	registerAuthV3Routes(app, NewUserHandler(svc), secure.Config{KeyRing: opts.NoiseKeys, LogPanicStack: opts.LogPanicStack}, opts.IPBan)
 }
 
 // registerAuthV3Routes mounts the AuthV3 login route behind the Noise NK
 // middleware and the header-authenticated logout route next to it.
-func registerAuthV3Routes(app *fiber.App, h *UserHandler, noiseKeys *crypto.KeyRing, ipBan *authban.Guard) {
+func registerAuthV3Routes(app *fiber.App, h *UserHandler, noise secure.Config, ipBan *authban.Guard) {
 	public := app.Group(AuthV3RouteBase)
-	public.Post("/:bot_id/auth", ipBan.LoginMiddleware("bot_id"), secure.New(secure.Config{KeyRing: noiseKeys}), h.AuthV3)
+	public.Post("/:bot_id/auth", ipBan.LoginMiddleware("bot_id"), secure.New(noise), h.AuthV3)
 	public.Delete("/:bot_id/logout", h.Logout)
 }

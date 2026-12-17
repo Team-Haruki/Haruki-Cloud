@@ -39,7 +39,7 @@ func newGenerationTestRig(t *testing.T) (*miniredis.Miniredis, *redis.Client, *R
 	base := time.Now().Truncate(time.Second)
 	server.SetTime(base)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-	coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Millisecond)
+	coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Millisecond, true)
 	t.Cleanup(func() {
 		coordinator.Close()
 		_ = client.Close()
@@ -146,7 +146,7 @@ func TestResponseElectionAdoptsFollowerEventTime(t *testing.T) {
 	base := time.Now().Truncate(time.Second)
 	server.SetTime(base)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-	coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second)
+	coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second, true)
 	t.Cleanup(func() {
 		coordinator.Close()
 		_ = client.Close()

@@ -85,7 +85,7 @@ func TestCommandTraceSummaryCarriesErrorMessage(t *testing.T) {
 
 	app := fiber.New()
 	app.Use(requestid.New())
-	app.Post("/api/v2/bot/:botId/pjsk/test", commandTraceMiddleware, func(c fiber.Ctx) error {
+	app.Post("/api/v2/bot/:botId/pjsk/test", newCommandTraceMiddleware(true), func(c fiber.Ctx) error {
 		applySharedBotCommandMetadata(c, sharedCommandMetadata{
 			Command:      "/组卡",
 			CommandPath:  "deck/event",
@@ -130,4 +130,30 @@ func TestSharedCommandMetadataErrorMessageIsWireCompatible(t *testing.T) {
 	var decoded sharedCommandMetadata
 	testutil.Require(t, msgpack.Unmarshal(encoded, &decoded) == nil, "current decode failed")
 	testutil.Require(t, decoded.CommandPath == "card/box" && decoded.ErrorMessage == "", "decoded = %+v", decoded)
+}
+
+func TestCommandPanicStackIsLoggedOnlyWhenEnabled(t *testing.T) {
+	for _, logStack := range []bool{false, true} {
+		var output bytes.Buffer
+		logger.SetGlobalFileWriter(&output)
+		app := fiber.New()
+		app.Post("/api/v2/bot/:botId/pjsk/test", newCommandTraceMiddleware(logStack), func(fiber.Ctx) error { panic("boom") })
+		_, err := app.Test(httptest.NewRequest("POST", "/api/v2/bot/66666666/pjsk/test", strings.NewReader("{}")))
+		testutil.Require(t, err == nil, "request failed: %v", err)
+		result := executeSharedCommandSafely(context.Background(), func(context.Context) sharedCommandResult { panic("boom") }, logStack)
+		logger.SetGlobalFileWriter(os.Stdout)
+		testutil.Require(t, result.Metadata.ErrorType == "panic", "shared panic result = %+v", result)
+
+		logged := output.String()
+		for _, msg := range []string{"bot command panic recovered", "shared command execution panicked"} {
+			line := ""
+			for _, candidate := range strings.Split(logged, "\n") {
+				if strings.Contains(candidate, msg) {
+					line = candidate
+				}
+			}
+			testutil.Require(t, line != "", "logStack=%v: %q not logged: %s", logStack, msg, logged)
+			testutil.Require(t, strings.Contains(line, "stack=") == logStack, "logStack=%v: %q stack mismatch: %s", logStack, msg, line)
+		}
+	}
 }

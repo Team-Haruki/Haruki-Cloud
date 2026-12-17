@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -89,6 +90,28 @@ func TestSecureMiddlewareEncryptsDownstreamErrorsAndPanics(t *testing.T) {
 				t.Fatalf("secure %s response = status %d, type %q, body %q", name, status, contentType, body)
 			}
 		})
+	}
+}
+
+func TestSecureMiddlewareLogsPanicStackOnlyWhenEnabled(t *testing.T) {
+	keyPair := secureTestKeyPair(t)
+	previous := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	for _, logStack := range []bool{false, true} {
+		var output bytes.Buffer
+		slog.SetDefault(slog.New(slog.NewTextHandler(&output, nil)))
+		app := fiber.New()
+		app.Post("/secure", New(Config{ServerPrivateKey: keyPair, LogPanicStack: logStack}), func(fiber.Ctx) error { panic("boom") })
+		if status, _, _ := secureTestRequest(t, app, keyPair, []byte("request")); status != fiber.StatusInternalServerError {
+			t.Fatalf("LogPanicStack=%v: status = %d", logStack, status)
+		}
+		logged := output.String()
+		if !strings.Contains(logged, "secure command panic recovered") {
+			t.Fatalf("LogPanicStack=%v: panic not logged: %s", logStack, logged)
+		}
+		if got := strings.Contains(logged, "stack="); got != logStack {
+			t.Fatalf("LogPanicStack=%v: stack logged = %v: %s", logStack, got, logged)
+		}
 	}
 }
 

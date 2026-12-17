@@ -297,7 +297,7 @@ func TestResponseElectionJoinIsIdempotentAfterAmbiguousRedisReply(t *testing.T) 
 func TestResponseElectionAdmitsOnlyOneRequestPerBot(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-	coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second)
+	coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second, true)
 	t.Cleanup(func() {
 		coordinator.Close()
 		_ = client.Close()
@@ -326,7 +326,7 @@ func TestResponseElectionInteroperatesWithLegacyRequestGuard(t *testing.T) {
 	t.Run("legacy owner excludes election", func(t *testing.T) {
 		server := miniredis.RunT(t)
 		client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-		coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second)
+		coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second, true)
 		t.Cleanup(func() {
 			coordinator.Close()
 			_ = client.Close()
@@ -357,7 +357,7 @@ func TestResponseElectionInteroperatesWithLegacyRequestGuard(t *testing.T) {
 		baseTime := time.Date(2026, time.July, 15, 17, 0, 0, 0, time.UTC)
 		server.SetTime(baseTime)
 		client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-		coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second)
+		coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second, true)
 		legacyGuard := NewRequestGuard(client)
 		t.Cleanup(func() {
 			coordinator.Close()
@@ -424,7 +424,7 @@ func TestResponseElectionPublishAndConsumeAreIdempotent(t *testing.T) {
 	baseTime := time.Date(2026, time.July, 15, 15, 0, 0, 0, time.UTC)
 	server.SetTime(baseTime)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-	coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second)
+	coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second, true)
 	t.Cleanup(func() {
 		coordinator.Close()
 		_ = client.Close()
@@ -476,7 +476,7 @@ func TestResponseElectionPublishAndConsumeAreIdempotent(t *testing.T) {
 func TestResponseElectionFailedPublishAbortsFollowers(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-	coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second)
+	coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second, true)
 	t.Cleanup(func() {
 		coordinator.Close()
 		_ = client.Close()
@@ -527,7 +527,7 @@ func TestResponseElectionFailedPublishAbortsFollowers(t *testing.T) {
 func TestResponseElectionOnlyFailsOpenAfterConfirmedAbort(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-	coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second)
+	coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second, true)
 	t.Cleanup(func() {
 		coordinator.Close()
 		_ = client.Close()
@@ -558,7 +558,7 @@ func TestResponseElectionTTLAlwaysOutlivesConfiguredWindow(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
 	window := 2 * responseElectionResultTTL
-	coordinator := NewResponseElectionCoordinator(context.Background(), client, window)
+	coordinator := NewResponseElectionCoordinator(context.Background(), client, window, true)
 	t.Cleanup(func() {
 		coordinator.Close()
 		_ = client.Close()
@@ -596,7 +596,7 @@ func TestResponseElectionReelectsWhenSelectedCandidateDisappears(t *testing.T) {
 	baseTime := time.Date(2026, time.July, 15, 16, 0, 0, 0, time.UTC)
 	server.SetTime(baseTime)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-	coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second)
+	coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second, true)
 	t.Cleanup(func() {
 		coordinator.Close()
 		_ = client.Close()
@@ -683,7 +683,7 @@ func newResponseElectionTestRig(t *testing.T, coordinatorCount int, window time.
 	}
 	for range coordinatorCount {
 		client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-		coordinator := NewResponseElectionCoordinator(context.Background(), client, window)
+		coordinator := NewResponseElectionCoordinator(context.Background(), client, window, true)
 		coordinator.now = func() time.Time { return baseTime }
 		coordinator.after = func(time.Duration) <-chan time.Time { return rig.windowReady }
 		coordinator.pollInterval = time.Millisecond

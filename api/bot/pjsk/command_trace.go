@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	harukiConfig "haruki-cloud/config"
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/utils/logger"
 
@@ -31,7 +30,16 @@ const (
 
 var commandTelemetryLogger = logger.NewLoggerWithCommandWriter("Command", "INFO")
 
-func commandTraceMiddleware(c fiber.Ctx) (err error) {
+// newCommandTraceMiddleware returns the per-request command trace and panic
+// recovery middleware of the bot routes. logPanicStack adds the goroutine
+// stack to the log line of a recovered panic (off in production).
+func newCommandTraceMiddleware(logPanicStack bool) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		return traceCommandRequest(c, logPanicStack)
+	}
+}
+
+func traceCommandRequest(c fiber.Ctx, logPanicStack bool) (err error) {
 	startedAt := time.Now()
 	requestBytes := len(c.Request().Body())
 	var observedErr error
@@ -57,7 +65,7 @@ func commandTraceMiddleware(c fiber.Ctx) (err error) {
 			c.Locals(traceErrorTypeKey, "panic")
 			commandtrace.SetErrorType(ctx, "panic")
 			attrs := []any{"panic_type", fmt.Sprintf("%T", recovered)}
-			if !harukiConfig.Cfg.Profile.IsProduction() {
+			if logPanicStack {
 				attrs = append(attrs, "stack", string(debug.Stack()))
 			}
 			logger.ErrorContext(ctx, "bot command panic recovered", attrs...)

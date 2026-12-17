@@ -14,6 +14,7 @@ import (
 	"haruki-cloud/internal/core/crypto"
 	"haruki-cloud/internal/core/secevent"
 	json "haruki-cloud/internal/jsonutil"
+	"haruki-cloud/internal/middleware/secure"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gofiber/fiber/v3"
@@ -30,7 +31,7 @@ func (e *authV3TestEnv) proxiedAuthV3App() *fiber.App {
 		TrustProxy:         true,
 		TrustProxyConfig:   fiber.TrustProxyConfig{Proxies: []string{"0.0.0.0"}},
 	})
-	registerAuthV3Routes(app, NewUserHandler(e.svc), e.ring, nil)
+	registerAuthV3Routes(app, NewUserHandler(e.svc), secure.Config{KeyRing: e.ring}, nil)
 	return app
 }
 

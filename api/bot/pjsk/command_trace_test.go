@@ -32,7 +32,7 @@ func TestCommandTraceMiddlewareEmitsOneStructuredSummary(t *testing.T) {
 
 	app := fiber.New()
 	app.Use(requestid.New())
-	app.Post("/api/v2/bot/:botId/pjsk/test", commandTraceMiddleware, func(c fiber.Ctx) error {
+	app.Post("/api/v2/bot/:botId/pjsk/test", newCommandTraceMiddleware(true), func(c fiber.Ctx) error {
 		c.Request().SetBody([]byte("decrypted-request-body"))
 		setCommandTraceMetadata(c, "/test", "test")
 		setResolvedCommandTraceMetadata(c, "card", "box", "jp")
@@ -82,7 +82,7 @@ func TestCommandTraceMiddlewareEmitsSummaryAfterPanicRecovery(t *testing.T) {
 	app := fiber.New()
 	app.Use(requestid.New())
 	app.Use(recover.New())
-	app.Post("/api/v2/bot/:botId/pjsk/test", commandTraceMiddleware, func(c fiber.Ctx) error {
+	app.Post("/api/v2/bot/:botId/pjsk/test", newCommandTraceMiddleware(true), func(c fiber.Ctx) error {
 		panic("boom")
 	})
 
@@ -109,7 +109,7 @@ func TestCommandTraceMiddlewareClassifiesReturned4xxAsRejected(t *testing.T) {
 	defer logger.SetGlobalFileWriter(os.Stdout)
 
 	app := fiber.New()
-	app.Post("/api/v2/bot/:botId/pjsk/test", commandTraceMiddleware, func(c fiber.Ctx) error {
+	app.Post("/api/v2/bot/:botId/pjsk/test", newCommandTraceMiddleware(true), func(c fiber.Ctx) error {
 		return fiber.ErrBadRequest
 	})
 
@@ -179,7 +179,7 @@ func TestCommandTraceMiddlewareEncryptsSecureFailuresBeforeSummary(t *testing.T)
 			app.Use(recover.New())
 			app.Post(
 				"/api/v2/bot/:botId/pjsk/test",
-				commandTraceMiddleware,
+				newCommandTraceMiddleware(true),
 				secure.New(secure.Config{ServerPrivateKey: serverKey}),
 				test.handler,
 			)
@@ -221,7 +221,7 @@ func TestCommandTraceMiddlewareUsesFinalHTTPStatusForOutcome(t *testing.T) {
 	defer logger.SetGlobalFileWriter(os.Stdout)
 
 	app := fiber.New()
-	app.Post("/api/v2/bot/:botId/pjsk/test", commandTraceMiddleware, func(c fiber.Ctx) error {
+	app.Post("/api/v2/bot/:botId/pjsk/test", newCommandTraceMiddleware(true), func(c fiber.Ctx) error {
 		setCommandTraceOutcome(c, "ok", nil)
 		return c.Status(fiber.StatusUnprocessableEntity).SendString("invalid")
 	})

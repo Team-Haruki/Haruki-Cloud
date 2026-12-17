@@ -49,7 +49,7 @@ func TestBotCommandElectionUsesRouteOptions(t *testing.T) {
 	guard := NewRequestGuard(client)
 	t.Cleanup(guard.Close)
 
-	election, command := newBotCommandElection(context.Background(), client, guard, 250*time.Millisecond, true)
+	election, command := newBotCommandElection(context.Background(), client, guard, 250*time.Millisecond, true, true)
 	if election == nil || command == nil {
 		t.Fatal("a positive window must enable the election despite the global config")
 	}
@@ -57,12 +57,19 @@ func TestBotCommandElectionUsesRouteOptions(t *testing.T) {
 	if election.window != 250*time.Millisecond || election.roster == nil {
 		t.Fatalf("election window=%s roster=%v, want 250ms with a roster", election.window, election.roster != nil)
 	}
+	if !election.logPanicStack {
+		t.Fatal("the election must carry the route's panic stack setting")
+	}
 
-	election, command = newBotCommandElection(context.Background(), client, guard, -1, false)
+	election, command = newBotCommandElection(context.Background(), client, guard, -1, false, true)
 	if election != nil {
 		t.Fatal("a negative window must disable the election")
 	}
-	if _, ok := command.(*requestGuardResponseElection); !ok {
+	fallback, ok := command.(*requestGuardResponseElection)
+	if !ok {
 		t.Fatalf("disabled election fallback = %T, want the request guard", command)
+	}
+	if !fallback.logPanicStack {
+		t.Fatal("the request guard fallback must carry the route's panic stack setting")
 	}
 }

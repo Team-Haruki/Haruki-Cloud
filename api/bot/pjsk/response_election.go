@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"haruki-cloud/api"
-	harukiConfig "haruki-cloud/config"
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/utils/logger"
 
@@ -402,6 +401,9 @@ type commandResponseElection interface {
 // event deduplication and the post-response cooldown in that mode.
 type requestGuardResponseElection struct {
 	guard commandRequestGuard
+	// logPanicStack adds the goroutine stack to the log line of a recovered
+	// command panic (off in production).
+	logPanicStack bool
 }
 
 func (e *requestGuardResponseElection) Coordinate(
@@ -419,7 +421,7 @@ func (e *requestGuardResponseElection) Coordinate(
 	defer markRequestGuardComplete(ctx, e.guard, request.Request, lease)
 	return responseElectionDecision{
 		visible: true,
-		result:  executeSharedCommandWithTrace(ctx, execute, time.Now),
+		result:  executeSharedCommandWithTrace(ctx, execute, time.Now, e.logPanicStack),
 		reason:  "guard_selected",
 	}
 }
@@ -442,9 +444,16 @@ type ResponseElectionCoordinator struct {
 	now          func() time.Time
 	after        func(time.Duration) <-chan time.Time
 	pollInterval time.Duration
+	// logPanicStack adds the goroutine stack to the log line of a recovered
+	// command panic (off in production).
+	logPanicStack bool
 }
 
-func NewResponseElectionCoordinator(parent context.Context, client *redis.Client, window time.Duration) *ResponseElectionCoordinator {
+// NewResponseElectionCoordinator returns the Redis-backed response election,
+// or nil when client is nil or window < 0 (election disabled). logPanicStack
+// adds the goroutine stack to the log line of a recovered command panic; the
+// composition root enables it outside the production profile.
+func NewResponseElectionCoordinator(parent context.Context, client *redis.Client, window time.Duration, logPanicStack bool) *ResponseElectionCoordinator {
 	if client == nil || window < 0 {
 		return nil
 	}
@@ -459,14 +468,15 @@ func NewResponseElectionCoordinator(parent context.Context, client *redis.Client
 	}
 	worker, cancel := context.WithCancel(parent)
 	return &ResponseElectionCoordinator{
-		redis:        client,
-		window:       window,
-		worker:       worker,
-		cancel:       cancel,
-		shutdownDone: make(chan struct{}),
-		now:          time.Now,
-		after:        time.After,
-		pollInterval: responseElectionPollInterval,
+		redis:         client,
+		window:        window,
+		worker:        worker,
+		cancel:        cancel,
+		shutdownDone:  make(chan struct{}),
+		now:           time.Now,
+		after:         time.After,
+		pollInterval:  responseElectionPollInterval,
+		logPanicStack: logPanicStack,
 	}
 }
 
@@ -490,9 +500,11 @@ func coordinateCommandResponse(
 		return responseElectionDecision{reason: "missing_executor"}
 	}
 	if coordinator == nil {
+		// Without Redis there is no election and no guard (unit tests); the
+		// panic log then omits the stack.
 		return responseElectionDecision{
 			visible: true,
-			result:  executeSharedCommandWithTrace(ctx, execute, time.Now),
+			result:  executeSharedCommandWithTrace(ctx, execute, time.Now, false),
 			reason:  "direct",
 		}
 	}
@@ -513,7 +525,7 @@ func (c *ResponseElectionCoordinator) Coordinate(
 	if c == nil || c.redis == nil {
 		return responseElectionDecision{
 			visible: true,
-			result:  executeSharedCommandWithTrace(ctx, execute, time.Now),
+			result:  executeSharedCommandWithTrace(ctx, execute, time.Now, c != nil && c.logPanicStack),
 			reason:  "direct",
 		}
 	}
@@ -533,7 +545,7 @@ func (c *ResponseElectionCoordinator) Coordinate(
 		)
 		return responseElectionDecision{
 			visible: true,
-			result:  executeSharedCommandWithTrace(ctx, execute, c.now),
+			result:  executeSharedCommandWithTrace(ctx, execute, c.now, c.logPanicStack),
 			reason:  "admission_fail_open",
 		}
 	}
@@ -543,7 +555,7 @@ func (c *ResponseElectionCoordinator) Coordinate(
 	if lease.role == responseElectionDirect {
 		return responseElectionDecision{
 			visible: true,
-			result:  executeSharedCommandWithTrace(ctx, execute, c.now),
+			result:  executeSharedCommandWithTrace(ctx, execute, c.now, c.logPanicStack),
 			reason:  "direct",
 		}
 	}
@@ -609,7 +621,7 @@ func (c *ResponseElectionCoordinator) startExecutor(
 			stopWorkerCancel()
 			cancel()
 		}()
-		result := executeSharedCommandWithTrace(executionCtx, execute, c.now)
+		result := executeSharedCommandWithTrace(executionCtx, execute, c.now, c.logPanicStack)
 		publishCtx, cancelPublish := context.WithTimeout(detached, responseElectionPublishBudget)
 		stopPublishOnShutdown := context.AfterFunc(c.worker, cancelPublish)
 		err := c.publish(publishCtx, lease, result)
@@ -629,13 +641,14 @@ func executeSharedCommandWithTrace(
 	ctx context.Context,
 	execute func(context.Context) sharedCommandResult,
 	now func() time.Time,
+	logPanicStack bool,
 ) sharedCommandResult {
 	if now == nil {
 		now = time.Now
 	}
 	startedAt := now()
 	executionCtx, trace := commandtrace.WithNewTrace(ctx)
-	result := executeSharedCommandSafely(executionCtx, execute)
+	result := executeSharedCommandSafely(executionCtx, execute, logPanicStack)
 	result.Operations = append(result.Operations, sharedCommandTraceOperations(trace.Snapshot())...)
 	total := now().Sub(startedAt)
 	result.Operations = append(result.Operations, sharedCommandOperation{
@@ -647,7 +660,7 @@ func executeSharedCommandWithTrace(
 	return result
 }
 
-func executeSharedCommandSafely(ctx context.Context, execute func(context.Context) sharedCommandResult) (result sharedCommandResult) {
+func executeSharedCommandSafely(ctx context.Context, execute func(context.Context) sharedCommandResult, logPanicStack bool) (result sharedCommandResult) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			commandtrace.SetErrorType(ctx, "panic")
@@ -656,7 +669,7 @@ func executeSharedCommandSafely(ctx context.Context, execute func(context.Contex
 				"outcome", "panic",
 				"panic_type", fmt.Sprintf("%T", recovered),
 			}
-			if !harukiConfig.Cfg.Profile.IsProduction() {
+			if logPanicStack {
 				attrs = append(attrs, "stack", string(debug.Stack()))
 			}
 			logger.ErrorContext(ctx, "shared command execution panicked", attrs...)

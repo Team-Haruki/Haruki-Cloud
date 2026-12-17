@@ -179,15 +179,21 @@ Redis client, and runtime config.
   request context).
 - Handlers receive an `*App` (typically as `rc.App`) and must access shared
   dependencies via fields on it. **Do not introduce package-level singletons.**
-- Only the bootstrap (`internal/server`) and the `api/` transport layer read
-  `config.Cfg`. Everything else under `internal/` and `utils/` receives its
-  settings: render and handler settings through `renderapp.Config` (read back
-  as `App.Config`, e.g. `DrawingForceCooldown`, `AllowCNMySekai`, `HMES`,
-  `MySekaiFixtureFriendcodes`, `SKForecast`), public API cache TTLs through the
-  route registration options, and the rest through constructor arguments. The
-  one exception is the deployment-profile check `config.Cfg.Profile`
-  (`internal/pjsk/handler/messages.go`, `internal/middleware/secure`). State
-  that used to be package-level is App-owned: `App.SekaiProfiles`
+- Only the bootstrap (`internal/server`) and the `api/` auth/secret helpers
+  (session and credential signing tokens, AuthV3 session TTL, internal API
+  authorization in `api/helper.go`, plus that file's default public cache
+  TTL fallback) read `config.Cfg`. Everything else under `internal/`,
+  `utils/` and `api/` receives its settings: render and handler settings
+  through `renderapp.Config` (read back as `App.Config`, e.g.
+  `DrawingForceCooldown`, `AllowCNMySekai`, `HMES`,
+  `MySekaiFixtureFriendcodes`, `SKForecast`, `TempProfile` for the
+  temporary-environment binding notice), public API cache TTLs through the
+  route registration options, and the rest through constructor arguments.
+  The deployment profile is injected too: panic stack logging is
+  `secure.Config.LogPanicStack`, `BotAuthOptions.LogPanicStack` and
+  `BotRouteOptions.Profile` (which feeds the command trace middleware and
+  the response election). State that used to be package-level is
+  App-owned: `App.SekaiProfiles`
   (`sekaiapi.ProfileCache`, `backend.api_cache_ttl`; nil fetches directly),
   `App.HMES` (`subscription.HMESClient`), the MySekai fixture friend-code
   source and the SK forecast source URLs.

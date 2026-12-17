@@ -109,7 +109,7 @@ func TestSharedResponseStageTimersUseExecutionContext(t *testing.T) {
 					envelope.Data = func() {}
 				}
 				return encodeSharedCommandResult(executionCtx, envelope, sharedCommandMetadata{}, false)
-			}, nil)
+			}, nil, false)
 			if len(result.Response.JSONBody) == 0 || len(result.Response.MsgPackBody) == 0 {
 				t.Fatal("shared response must retain both wire formats")
 			}

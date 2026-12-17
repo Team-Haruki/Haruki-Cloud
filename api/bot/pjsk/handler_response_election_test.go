@@ -132,7 +132,7 @@ func TestSynchronousResponseElectionPathsIsolateCommandPhases(t *testing.T) {
 			WriteTimeout: 10 * time.Millisecond,
 			MaxRetries:   -1,
 		})
-		coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second)
+		coordinator := NewResponseElectionCoordinator(context.Background(), client, time.Second, true)
 		t.Cleanup(func() {
 			coordinator.Close()
 			_ = client.Close()

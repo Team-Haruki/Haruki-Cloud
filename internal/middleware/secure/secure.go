@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"runtime/debug"
 
-	harukiConfig "haruki-cloud/config"
 	"haruki-cloud/internal/core/crypto"
 	"haruki-cloud/internal/observability/commandtrace"
 
@@ -37,6 +36,10 @@ type Config struct {
 	// KeyRing lists every static key the server currently accepts, primary
 	// first. Configure two keys to rotate without an outage.
 	KeyRing *crypto.KeyRing
+	// LogPanicStack adds the goroutine stack to the log line of a recovered
+	// downstream panic. The composition root enables it outside the
+	// production profile; production logs only the panic type.
+	LogPanicStack bool
 }
 
 // New creates a new Secure middleware with Noise NK transport encryption.
@@ -56,6 +59,8 @@ func New(config Config) fiber.Handler {
 		}
 		ring = single
 	}
+
+	logPanicStack := config.LogPanicStack
 
 	return func(c fiber.Ctx) error {
 		sendJSON := func(status int, payload fiber.Map) error {
@@ -99,7 +104,7 @@ func New(config Config) fiber.Handler {
 		case recovered != nil:
 			commandtrace.SetErrorType(c.Context(), "panic")
 			attrs := []any{"panic_type", fmt.Sprintf("%T", recovered)}
-			if !harukiConfig.Cfg.Profile.IsProduction() {
+			if logPanicStack {
 				attrs = append(attrs, "stack", string(panicStack))
 			}
 			slog.ErrorContext(c.Context(), "secure command panic recovered", attrs...)

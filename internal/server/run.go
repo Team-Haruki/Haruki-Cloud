@@ -90,6 +90,8 @@ func Run(ctx context.Context) {
 		Security:    securityMonitor,
 		IPBan:       authIPBan,
 		ReadOnly:    nodeReadOnly(),
+		// Production logs a recovered panic without its stack.
+		LogPanicStack: !harukiConfig.Cfg.Profile.IsProduction(),
 	})
 	timer.phase("bot_db")
 	botRouteDispatchers := botPJSK.RegisterPJSKBotRoutesWithOptions(ctx, app, renderRuntime, redisClient, botDBClient, botPJSK.BotRouteOptions{

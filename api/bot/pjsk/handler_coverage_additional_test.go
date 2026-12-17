@@ -402,7 +402,7 @@ func TestBotRouteDispatchersCloseAllComponents(t *testing.T) {
 	botClient := newBotCommandTestClient(t, "dispatcher_close_coverage")
 	dispatchers := &BotRouteDispatchers{
 		guard:     NewRequestGuard(client),
-		election:  NewResponseElectionCoordinator(context.Background(), client, time.Millisecond),
+		election:  NewResponseElectionCoordinator(context.Background(), client, time.Millisecond, true),
 		telemetry: botauth.NewCommandTelemetryDispatcher(botClient),
 	}
 	dispatchers.Close()

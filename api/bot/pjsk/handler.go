@@ -93,7 +93,8 @@ type BotRouteOptions struct {
 	ResponseElectionWindow time.Duration
 	ResponseElectionRoster bool
 	// LatestHarukiClientVersion (backend.latest_haruki_client_version) and
-	// Profile are echoed in the command manifest.
+	// Profile are echoed in the command manifest. Outside the production
+	// profile a recovered panic is also logged with its goroutine stack.
 	LatestHarukiClientVersion string
 	Profile                   harukiConfig.Profile
 }
@@ -151,7 +152,8 @@ func RegisterPJSKBotRoutesWithOptions(initCtx context.Context, app *fiber.App, r
 	_ = pjskhandler.Commands()
 	readOnly := renderApp.Config.ReadOnly
 	seedBotCommandManifests(initCtx, botDBClient, readOnly)
-	bot := app.Group(botRouteBase+"/:botId", commandTraceMiddleware)
+	logPanicStack := !opts.Profile.IsProduction()
+	bot := app.Group(botRouteBase+"/:botId", newCommandTraceMiddleware(logPanicStack))
 	ownerGuard := botOwnerGuardMiddleware(renderApp, botDBClient)
 
 	preview3DEnabled := renderApp.Config.Preview3D.Enabled
@@ -164,7 +166,7 @@ func RegisterPJSKBotRoutesWithOptions(initCtx context.Context, app *fiber.App, r
 
 	guard := NewRequestGuard(redisClient)
 	replay := newBotReplayGuard(redisClient, opts)
-	election, commandElection := newBotCommandElection(initCtx, redisClient, guard, opts.ResponseElectionWindow, opts.ResponseElectionRoster)
+	election, commandElection := newBotCommandElection(initCtx, redisClient, guard, opts.ResponseElectionWindow, opts.ResponseElectionRoster, logPanicStack)
 	// A read-only node writes no command telemetry: a nil dispatcher drops it.
 	var telemetry *botauth.CommandTelemetryDispatcher
 	if !readOnly {
@@ -173,7 +175,7 @@ func RegisterPJSKBotRoutesWithOptions(initCtx context.Context, app *fiber.App, r
 
 	pjsk := bot.Group("/pjsk")
 	if opts.NoiseKeys != nil {
-		pjsk.Use(secure.New(secure.Config{KeyRing: opts.NoiseKeys}))
+		pjsk.Use(secure.New(secure.Config{KeyRing: opts.NoiseKeys, LogPanicStack: logPanicStack}))
 	}
 	// Session and owner checks run after Noise so the token is read from the
 	// decrypted body and rejections are encrypted on the way out.
@@ -228,11 +230,12 @@ func newBotReplayGuard(redisClient *redis.Client, opts BotRouteOptions) *replayG
 	return newReplayGuard(redisClient, opts.RequestNonceWindow, !opts.AllowRequestsWithoutNonce, opts.Security)
 }
 
-func newBotCommandElection(initCtx context.Context, redisClient *redis.Client, guard *RequestGuard, window time.Duration, roster bool) (*ResponseElectionCoordinator, commandResponseElection) {
+func newBotCommandElection(initCtx context.Context, redisClient *redis.Client, guard *RequestGuard, window time.Duration, roster, logPanicStack bool) (*ResponseElectionCoordinator, commandResponseElection) {
 	election := NewResponseElectionCoordinator(
 		logger.DetachedContext(initCtx),
 		redisClient,
 		window,
+		logPanicStack,
 	)
 	if roster {
 		election = election.WithRoster(newResponseElectionRoster(redisClient))
@@ -241,7 +244,7 @@ func newBotCommandElection(initCtx context.Context, redisClient *redis.Client, g
 		return election, election
 	}
 	if guard != nil {
-		return nil, &requestGuardResponseElection{guard: guard}
+		return nil, &requestGuardResponseElection{guard: guard, logPanicStack: logPanicStack}
 	}
 	return nil, nil
 }

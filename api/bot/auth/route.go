@@ -31,6 +31,9 @@ type BotAuthOptions struct {
 	// ReadOnly is node.read_only: login bookkeeping and statistics writes
 	// are skipped.
 	ReadOnly bool
+	// LogPanicStack adds the goroutine stack to the log line of a panic the
+	// Noise middleware recovers on the login route (off in production).
+	LogPanicStack bool
 }
 
 // RegisterBotRoutesWithBanChecker registers every bot auth route. The public

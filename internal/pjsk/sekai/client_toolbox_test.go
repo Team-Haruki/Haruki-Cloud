@@ -83,7 +83,7 @@ func TestToolboxPrivateDataValuesAcceptsAndDecodesZstd(t *testing.T) {
 
 	data, err := client.GetPrivateDataValuesContext(t.Context(), "jp", ToolboxDataTypeSuite, 123456789, "qq", "10001", "upload_time", "version")
 	if err != nil {
-		t.Fatalf("GetPrivateDataValues() error = %v", err)
+		t.Fatalf("GetPrivateDataValuesContext() error = %v", err)
 	}
 	if got := string(data); got != `{"upload_time":1774339266,"version":"1"}` {
 		t.Fatalf("unexpected decoded body: %s", got)

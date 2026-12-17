@@ -393,12 +393,11 @@ func (c *HarukiSekaiAPIClient) send(method, path string, body any) ([]byte, erro
 		// rechecks the target as soon as it obtains the released slot.
 		ctxErr := c.requestContext().Err()
 		noRoute := err != nil && ctxErr == nil && c.health != nil && isNoRouteFailure(resp, err)
-		if err == nil {
-			c.health.MarkUp(target.Name)
-		} else if noRoute {
-			c.health.MarkDown(target.Name)
+		if err == nil || noRoute {
+			lease.ReleaseWithHealth(c.health, noRoute)
+		} else {
+			lease.Release()
 		}
-		lease.Release()
 
 		if err == nil {
 			return handleSekaiAPIResponse(resp)

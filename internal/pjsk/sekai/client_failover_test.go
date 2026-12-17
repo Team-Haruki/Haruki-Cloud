@@ -406,7 +406,7 @@ func TestIsNoRouteFailure(t *testing.T) {
 }
 
 // A queued caller rechecks health as soon as the slot becomes available.
-// Probe the slot at the health transition without relying on goroutine timing.
+// A slow notification must not hold that slot once health has changed.
 func TestSekaiAPIMarksDownBeforeReleasingSlot(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		client := NewSekaiAPIClient(&config.SekaiAPIConfig{Targets: []upstream.TargetConfig{
@@ -422,16 +422,16 @@ func TestSekaiAPIMarksDownBeforeReleasingSlot(t *testing.T) {
 				return
 			}
 			marked = true
-			// AcquireFunc ignores health. With the slot held it must time out
-			// on the virtual clock, even though the primary is now down.
+			// AcquireFunc ignores health and probes only slot availability.
+			// Bound a regression with the virtual clock.
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 			defer cancel()
 			lease, err := client.pool.AcquireFunc(ctx, func(target upstream.TargetConfig) bool {
 				return target.Name == name
 			})
 			lease.Release()
-			if !errors.Is(err, context.DeadlineExceeded) {
-				t.Errorf("primary slot released before health update completed: %v", err)
+			if err != nil {
+				t.Errorf("primary slot still held during notification: %v", err)
 			}
 		})
 		_, err := client.GetSystem("jp")

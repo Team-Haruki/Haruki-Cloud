@@ -20,13 +20,13 @@ concurrency:
 jobs:
   go:
     name: Go
-    uses: seiunx-dev/ci-templates/.github/workflows/go-ci.yml@v1
+    uses: seiunx-dev/ci-templates/.github/workflows/go-ci.yml@9ce637dab44626a8009b99fbca3b6ed34a23b6eb
     with:
       staticcheck-command: go run -modfile=.github/tools/go.mod honnef.co/go/tools/cmd/staticcheck
       # Fails the lint job on any known vulnerability reachable from our code, in a dependency
       # or in the Go toolchain from go.mod's toolchain line (bump that line to pick up fixes).
       govulncheck: true
-      postgres-image: postgres:17-alpine
+      postgres-image: docker.io/library/postgres:17-alpine
       # Spelled out instead of ${CI_POSTGRES_URL} (host "localhost"): the imagecache lifecycle
       # tests refuse any DSN whose host is not literally 127.0.0.1 or ::1.
       env: HARUKI_IMAGECACHE_TEST_DSN=postgres://postgres:postgres@127.0.0.1:5432/test?sslmode=disable
@@ -36,6 +36,8 @@ jobs:
       coverage: true
       coverpkg-exclude: ^haruki-cloud/(database|ent)(/|$)
       coverage-threshold: "90"
+    secrets:
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
 
   sonar:
     name: Sonar
@@ -50,7 +52,7 @@ jobs:
       contents: read
       packages: write
       pull-requests: read
-    uses: seiunx-dev/ci-templates/.github/workflows/docker.yml@v1
+    uses: seiunx-dev/ci-templates/.github/workflows/docker.yml@9ce637dab44626a8009b99fbca3b6ed34a23b6eb
     with:
       defer-moving-tags: true # push :sha-* right away; :main moves after CI OK (docker-tags)
       version-build-arg: VERSION # main-<sha7> on main; the release build passes the tag
@@ -73,6 +75,8 @@ jobs:
         Dockerfile
         .dockerignore
         .github/workflows/**
+    secrets:
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
 
   workflows:
     name: Workflow lint

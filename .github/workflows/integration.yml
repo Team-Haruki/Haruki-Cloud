@@ -18,14 +18,14 @@ concurrency:
 jobs:
   integration:
     name: Integration
-    uses: seiunx-dev/ci-templates/.github/workflows/go-ci.yml@v1
+    uses: seiunx-dev/ci-templates/.github/workflows/go-ci.yml@9ce637dab44626a8009b99fbca3b6ed34a23b6eb
     with:
       staticcheck: "off"
       tidy-check: false
       test-packages: ./integration/...
       test-args: -count=1 -timeout=10m
-      postgres-image: postgres:18.3
-      redis-image: redis:7
+      postgres-image: docker.io/library/postgres:18.3
+      redis-image: docker.io/library/redis:7
       # The integration tests have no built-in DSNs. HARUKI_TEST_USERS_DSN /
       # HARUKI_TEST_PJSK_DSN are deliberately left unset: the job's throwaway Postgres has no
       # users/alias_admins schema, and secrets cannot reach a reusable workflow's `with:`
@@ -34,3 +34,5 @@ jobs:
       env: |
         HARUKI_RUN_INTEGRATION=1
         HARUKI_IMAGECACHE_TEST_DSN=postgres://postgres:postgres@127.0.0.1:5432/test?sslmode=disable
+    secrets:
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}

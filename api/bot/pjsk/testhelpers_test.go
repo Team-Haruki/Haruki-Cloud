@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"haruki-cloud/internal/pjsk/drawing"
+	pjskhandler "haruki-cloud/internal/pjsk/handler"
 	"haruki-cloud/internal/pjsk/notfound"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
@@ -13,6 +14,7 @@ import (
 	rendercard "haruki-cloud/internal/pjsk/render/card"
 	renderevent "haruki-cloud/internal/pjsk/render/event"
 	"haruki-cloud/internal/pjsk/render/masterdata"
+	"haruki-cloud/internal/pjsk/subscription"
 	"haruki-cloud/utils/imagecache"
 )
 
@@ -128,6 +130,39 @@ func testRenderApp(t *testing.T, drawingClient *drawing.HarukiDrawingClient) *re
 		Cards:      cardController,
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
+}
+
+// newTestBotRouteDeps builds the bot route dependencies from renderApp the way
+// internal/server does: one command Runtime, the shared Toolbox-backed and
+// DB-only birthday services, and the owner guard only for a configured ban
+// checker. A nil renderApp yields zero deps (no routes are registered).
+func newTestBotRouteDeps(t *testing.T, renderApp *renderapp.App) BotRouteDeps {
+	t.Helper()
+	if renderApp == nil {
+		return BotRouteDeps{}
+	}
+	rt := pjskhandler.NewRuntime(renderApp)
+	subscriptions := subscription.NewServiceWithToolbox(renderApp.PJSK, renderApp.Bindings, renderApp.Toolbox)
+	subscriptions.SetReadOnly(renderApp.Config.ReadOnly)
+	subscriptions.SetEventStreams(renderApp.EventStreams)
+	subscriptions.SetHMESClient(renderApp.HMES)
+	subscriptions.SetRegionPolicy(rt.MySekaiRegionPolicy())
+	events := subscription.NewService(renderApp.PJSK, renderApp.Bindings)
+	events.SetReadOnly(renderApp.Config.ReadOnly)
+	deps := BotRouteDeps{
+		Commands:         rt,
+		ReadOnly:         renderApp.Config.ReadOnly,
+		Preview3DEnabled: renderApp.Config.Preview3D.Enabled,
+		Birthday: BirthdayDeps{
+			Subscriptions: subscriptions,
+			Events:        events,
+			PublicBaseURL: renderApp.Config.HMES.PublicBaseURL,
+		},
+	}
+	if renderApp.BanChecker != nil {
+		deps.OwnerBans = renderApp.BanChecker
+	}
+	return deps
 }
 
 // Ensure botCardSource implements rendercard.DataSource.

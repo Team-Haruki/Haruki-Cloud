@@ -169,6 +169,7 @@ Haruki-Cloud/
 | `internal/pjsk/render/**` 不依赖上层 | `internal/pjsk/handler/**`、`api/**`、`internal/server/**` |
 | `internal/pjsk/handler/**`、`internal/pjsk/requestbuilder/**` 经注入的服务与 `render/provider` 读数据，不直接用生成的数据库客户端 | `database/**` |
 | `internal/pjsk/requestbuilder/**` 只接收显式依赖（`provider.RegionSet`、具体的控制器与服务），不依赖 render 组合根 | `internal/pjsk/render/app` |
+| `api/**` 只接收注入的依赖（`BotRouteDeps` 等），不依赖 render 组合根 | `internal/pjsk/render/app` |
 | 生成的 `database/**` 不依赖 PJSK 领域 | `internal/pjsk/**` |
 | `internal/core/**` 是通用基础层 | `internal/pjsk/**`、`api/**` |
 
@@ -178,8 +179,9 @@ Haruki-Cloud/
 - `internal/pjsk/handler`、`internal/pjsk/requestbuilder` → `database/sekai/**`（仅 test）：测试用 `enttest` 建内存主数据库，作为 DB provider 的数据源。
 - `internal/pjsk/handler`、`internal/pjsk/requestbuilder` → `database/pjsk/enttest`（仅 test）：测试建内存 pjsk 库，供绑定服务、用户设置与别名服务使用。
 - `internal/pjsk/handler` → `database/users/enttest`（仅 test）：测试建内存 users 库，供身份解析与封禁服务使用。
+- `api/bot/pjsk` → `internal/pjsk/render/app`（仅 test）：路由测试构造 `App` 字面量，并按 `internal/server` 的方式转成 `BotRouteDeps`。
 
-这两个包的非测试代码不 import 任何 `database/*` 包。
+`internal/pjsk/handler` 与 `internal/pjsk/requestbuilder` 的非测试代码不 import 任何 `database/*` 包。
 
 不再被任何导入使用的例外也会让测试失败，需要同步删除。`ent/` schema 与 `database/` 不得 import 应用包的更严格约束由 `ent/persistence_layering_test.go` 检查。
 
@@ -592,7 +594,7 @@ Bot 客户端
        ▼ handler.Handle(...)
        │  → CommandRequest{Module:Card, Mode:"card-detail", Query:"1001"}
        │
-       ▼ rt.Execute(ctx, resolved)  [command_executor.go；rt = handler.NewRuntime(renderApp)，注册路由时构建一次]
+       ▼ rt.Execute(ctx, resolved)  [command_executor.go；rt = BotRouteDeps.Commands，由 internal/server 以 handler.NewRuntime(renderApp) 构建一次]
        │  → 返回 onebot11.Message
        │
        └─ 200 OK, JSON 包装的 OneBot11 message segments
@@ -994,7 +996,8 @@ go test ./internal/pjsk/render/...          # 渲染子系统
 | `bot_response_envelope.go` | 响应封装 | — |
 | `command_trace.go` | 命令执行追踪接入 | — |
 | `error_reply.go` / `param_guidance.go` | 错误回复（带类型错误、上游分类、按路由的参数引导、按 `enableParamEcho` 决定是否回显用户输入、最终脱敏） | — |
-| `birthday_monitor.go` | MySekai 生日订阅推送 | — |
+| `route_deps.go` | `BotRouteDeps`：路由注入的依赖（handler `Runtime`、只读与 3D 预览开关、bot 主人封禁检查、共享的生日订阅服务与 HMES 公开地址），由 `internal/server/bot_route_deps.go` 每进程构建一次 | — |
+| `birthday_monitor.go` | MySekai 生日订阅推送（使用 `BotRouteDeps.Birthday` 中共享的订阅服务，地图渲染走 `Runtime.RenderMySekaiMap`） | — |
 | `seed.go` | 从 handler registry 同步 command manifest 到 bot DB | — |
 | `struct.go` | `BotCommandRequest`、`ManifestEntry`、`ManifestResponse` | — |
 

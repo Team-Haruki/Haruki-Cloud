@@ -94,7 +94,7 @@ func Run(ctx context.Context) {
 		LogPanicStack: !harukiConfig.Cfg.Profile.IsProduction(),
 	})
 	timer.phase("bot_db")
-	botRouteDispatchers := botPJSK.RegisterPJSKBotRoutesWithOptions(ctx, app, renderRuntime, redisClient, botDBClient, botPJSK.BotRouteOptions{
+	botRouteDispatchers := botPJSK.RegisterPJSKBotRoutesWithOptions(ctx, app, newBotRouteDeps(renderRuntime), redisClient, botDBClient, botPJSK.BotRouteOptions{
 		NoiseKeys:      noiseKeys,
 		ManifestSigner: manifestSigner,
 		SessionPolicy:  sessionPolicyFor(buildPolicy),

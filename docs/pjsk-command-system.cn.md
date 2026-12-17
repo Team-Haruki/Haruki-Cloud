@@ -9,7 +9,7 @@
 > 1. 主协议为 `POST /api/v2/bot/:botId/pjsk/<path>`；`/internal/pjsk/*` 兼容路由已移除。
 > 2. 命令注册表是 `internal/commandregistry` 的 `*Registry` 值（前缀 Trie + 精确查找表 + Bot route 表）。PJSK 的全部命令由 `pjskhandler.NewCommandRegistry()` 构建（`internal/pjsk/handler/sekai_registry.go`，反射收集 `sekaiHandlers` 上返回 `HarukiSekaiCommandHandler` 的方法）；进程内共用的那一份通过 `pjskhandler.Commands()`（`sync.OnceValue` 惰性构建一次，之后只读）取得。测试可以调用 `NewCommandRegistry()` 或 `commandregistry.New()` 自建独立的注册表。
 > 3. handler 解析结果是 `pjskhandler.CommandRequest`（`internal/pjsk/handler/command_request.go`），由 `makeCommandRequest(...)` / `makeCommandRequestWithParams(...)` 构造；handler 拿到的上下文类型是 `HarrukiSekaiHandlerContext`。
-> 4. 统一执行入口是 `(*pjskhandler.Runtime).Execute(...)`（`internal/pjsk/handler/command_executor.go`），按 handler 绑定的执行函数分发；`Runtime` 由 `pjskhandler.NewRuntime(app)`（`internal/pjsk/handler/wire.go`）在注册 Bot 路由时构建一次，之后只读。
+> 4. 统一执行入口是 `(*pjskhandler.Runtime).Execute(...)`（`internal/pjsk/handler/command_executor.go`），按 handler 绑定的执行函数分发；`Runtime` 由 `internal/server` 以 `pjskhandler.NewRuntime(app)`（`internal/pjsk/handler/wire.go`）每进程构建一次，放进 `BotRouteDeps.Commands` 交给 Bot 路由，之后只读。
 > 5. `/<区服>` 指令前缀（如 `/jpsk`、`/CN查卡`）统一由 `region.CutCommandPrefix`（`internal/pjsk/region/region.go`）解析，Bot API、命令 handler 与生日提醒解析共用同一个实现。
 
 ## 1. 核心结论
@@ -145,7 +145,7 @@ Bot 端点不应该再把“请求发到哪个端点”这个问题重新交给�
 
 1. `HarukiSekaiCommandHandler.Handle` 在构造 `HarrukiSekaiHandlerContext` 前调用它，命中时写入 `Region()` 并标记 `HasExplicitRegion()`，同时从触发词中去掉区服代码（`/jpsk` -> `/sk`）
 2. `allowed` 为该 handler 的 `Regions`；未命中时取 `Regions[0]` 作为默认区服
-3. Bot API（`api/bot/pjsk/handler.go` 的 `explicitRegionFromCommandText`）对 `matched_command` 与消息原文用同一个函数判断是否显式指定了区服，所以两边认定的“显式区服前缀”一致
+3. Bot API（`api/bot/pjsk/handler.go` 的 `explicitRegionFromCommandText`）对 `matched_command` 与消息原文用同一个函数判断是否显式指定了区服，所以两边认定的“显式区服前缀”一致；命中后（或请求体 `server` 非空且命令本身未显式指定区服时）调用 `CommandRequest.ApplyExplicitRegion`，由 handler 负责把区服同步进绑定 / 资料设置命令的参数
 
 ### 3.4 参数解析层
 

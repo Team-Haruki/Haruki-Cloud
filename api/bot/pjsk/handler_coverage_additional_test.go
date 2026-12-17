@@ -29,7 +29,6 @@ import (
 
 func TestHandlerEncodingAndPureHelperBranches(t *testing.T) {
 	testSharedCommandEncodingAndValidation(t)
-	testExplicitProfileRegionSynchronization(t)
 	testBotCommandTextAndCompatibilityHelpers(t)
 }
 
@@ -63,60 +62,6 @@ func testSharedCommandEncodingAndValidation(t *testing.T) {
 	}
 	if isExpectedCommandError(nil) || isExpectedCommandError(errors.New("unexpected")) {
 		t.Fatal("nil and generic errors must not be expected command errors")
-	}
-}
-
-func testExplicitProfileRegionSynchronization(t *testing.T) {
-	t.Helper()
-	syncExplicitRegionToProfileParams(nil, "jp")
-	invalidRegion := &pjskhandler.CommandRequest{Mode: accountdata.ProfileModeBindList, Params: []byte(`{"platform":"qq","platform_user_id":"1"}`)}
-	syncExplicitRegionToProfileParams(invalidRegion, "invalid")
-	unknownMode := &pjskhandler.CommandRequest{Mode: "other", Params: []byte(`{"unchanged":true}`)}
-	syncExplicitRegionToProfileParams(unknownMode, "jp")
-	if string(unknownMode.Params) != `{"unchanged":true}` {
-		t.Fatalf("unknown mode params changed: %s", unknownMode.Params)
-	}
-
-	badBinding := &pjskhandler.CommandRequest{Mode: accountdata.ProfileModeBindList, Params: []byte(`{`)}
-	syncExplicitRegionToProfileParams(badBinding, "en")
-	if string(badBinding.Params) != "{" {
-		t.Fatalf("invalid binding params changed: %s", badBinding.Params)
-	}
-	bindingRaw, err := json.Marshal(accountdata.ProfileBindingCommandParams{
-		Platform: "qq", PlatformUserID: "1", Server: "jp",
-	})
-	if err != nil {
-		t.Fatalf("marshal binding params: %v", err)
-	}
-	binding := &pjskhandler.CommandRequest{Mode: accountdata.ProfileModeDefaultSet, Params: bindingRaw}
-	syncExplicitRegionToProfileParams(binding, "en")
-	decodedBinding, err := accountdata.DecodeProfileBindingParams(binding.Params)
-	if err != nil {
-		t.Fatalf("decode synchronized binding params: %v", err)
-	}
-	if decodedBinding.Server != "en" || decodedBinding.Scope != "en" {
-		t.Fatalf("synchronized binding params = %+v", decodedBinding)
-	}
-
-	badSettings := &pjskhandler.CommandRequest{Mode: accountdata.ProfileModeHideID, Params: []byte(`{`)}
-	syncExplicitRegionToProfileParams(badSettings, "tw")
-	if string(badSettings.Params) != "{" {
-		t.Fatalf("invalid settings params changed: %s", badSettings.Params)
-	}
-	settingsRaw, err := json.Marshal(accountdata.ProfileSettingsCommandParams{
-		Platform: "qq", PlatformUserID: "1", Server: "jp",
-	})
-	if err != nil {
-		t.Fatalf("marshal settings params: %v", err)
-	}
-	settings := &pjskhandler.CommandRequest{Mode: accountdata.ProfileModeShowID, Params: settingsRaw}
-	syncExplicitRegionToProfileParams(settings, "cn")
-	decodedSettings, err := accountdata.DecodeProfileSettingsParams(settings.Params)
-	if err != nil {
-		t.Fatalf("decode synchronized settings params: %v", err)
-	}
-	if decodedSettings.Server != "cn" || !decodedSettings.RegionExplicit {
-		t.Fatalf("synchronized settings params = %+v", decodedSettings)
 	}
 }
 

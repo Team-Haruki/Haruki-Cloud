@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"haruki-cloud/internal/onebot11"
-	pjskhandler "haruki-cloud/internal/pjsk/handler"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/subscription"
 
@@ -50,7 +49,7 @@ func TestBirthdayMonitorCommandTextSupportsRegionPrefixedMatchedCommand(t *testi
 
 func TestBirthdayMonitorHandlerDropsWhenGuardRejects(t *testing.T) {
 	guard := &birthdayMonitorTestGuard{allow: false}
-	app := birthdayMonitorTestApp(guard)
+	app := birthdayMonitorTestApp(t, guard)
 
 	resp, err := app.Test(newBotPOSTRequest(botPJSKPath(birthdayMonitorCommandPath), BotCommandRequest{
 		Platform:        "qq",
@@ -86,7 +85,7 @@ func TestBirthdayMonitorHandlerDropsWhenGuardRejects(t *testing.T) {
 
 func TestBirthdayMonitorHandlerMarksGuardCompleteAfterVisibleResponse(t *testing.T) {
 	guard := &birthdayMonitorTestGuard{allow: true}
-	app := birthdayMonitorTestApp(guard)
+	app := birthdayMonitorTestApp(t, guard)
 
 	resp, err := app.Test(newBotPOSTRequest(botPJSKPath(birthdayMonitorCommandPath), BotCommandRequest{
 		Platform:        "qq",
@@ -114,12 +113,13 @@ func TestBirthdayMonitorHandlerMarksGuardCompleteAfterVisibleResponse(t *testing
 	}
 }
 
-func birthdayMonitorTestApp(guard commandRequestGuard) *fiber.App {
+func birthdayMonitorTestApp(t *testing.T, guard commandRequestGuard) *fiber.App {
+	t.Helper()
 	app := fiber.New()
 	bot := app.Group(botRouteBase + "/:botId")
 	pjsk := bot.Group("/pjsk")
 	renderApp := &renderapp.App{}
-	pjsk.Post("/"+birthdayMonitorCommandPath, makeBirthdayMonitorHandler(renderApp, pjskhandler.NewRuntime(renderApp), guard, nil))
+	pjsk.Post("/"+birthdayMonitorCommandPath, makeBirthdayMonitorHandler(newTestBotRouteDeps(t, renderApp), guard, nil))
 	return app
 }
 
@@ -142,7 +142,7 @@ func (g *birthdayMonitorTestGuard) MarkComplete(_ context.Context, _ BotCommandR
 
 func birthdayMonitorTestReply(t *testing.T, text string) []byte {
 	t.Helper()
-	app := birthdayMonitorTestApp(&birthdayMonitorTestGuard{allow: true})
+	app := birthdayMonitorTestApp(t, &birthdayMonitorTestGuard{allow: true})
 	resp, err := app.Test(newBotPOSTRequest(botPJSKPath(birthdayMonitorCommandPath), BotCommandRequest{
 		Platform:        "qq",
 		PlatformUserID:  "12345",

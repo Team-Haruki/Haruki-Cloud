@@ -27,10 +27,8 @@ import (
 	"haruki-cloud/internal/middleware/secure"
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/onebot11"
-	"haruki-cloud/internal/pjsk/accountdata"
 	pjskhandler "haruki-cloud/internal/pjsk/handler"
 	renderregion "haruki-cloud/internal/pjsk/region"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/utils/logger"
 	"haruki-cloud/utils/usererror"
 	"haruki-cloud/version"
@@ -131,16 +129,19 @@ type BotRouteOptions struct {
 // registered command manifest routes on startup and the manifest endpoint returns
 // live data from the database.
 // Pass nil to keep the placeholder response (e.g. in unit tests).
-func RegisterPJSKBotRoutes(app *fiber.App, renderApp *renderapp.App, redisClient *redis.Client, botDBClient *botDB.Client, noiseKeys *crypto.KeyRing) *BotRouteDispatchers {
-	return RegisterPJSKBotRoutesWithOptions(context.Background(), app, renderApp, redisClient, botDBClient, BotRouteOptions{NoiseKeys: noiseKeys})
+func RegisterPJSKBotRoutes(app *fiber.App, deps BotRouteDeps, redisClient *redis.Client, botDBClient *botDB.Client, noiseKeys *crypto.KeyRing) *BotRouteDispatchers {
+	return RegisterPJSKBotRoutesWithOptions(context.Background(), app, deps, redisClient, botDBClient, BotRouteOptions{NoiseKeys: noiseKeys})
 }
 
-func RegisterPJSKBotRoutesWithContext(initCtx context.Context, app *fiber.App, renderApp *renderapp.App, redisClient *redis.Client, botDBClient *botDB.Client, noiseKeys *crypto.KeyRing) *BotRouteDispatchers {
-	return RegisterPJSKBotRoutesWithOptions(initCtx, app, renderApp, redisClient, botDBClient, BotRouteOptions{NoiseKeys: noiseKeys})
+func RegisterPJSKBotRoutesWithContext(initCtx context.Context, app *fiber.App, deps BotRouteDeps, redisClient *redis.Client, botDBClient *botDB.Client, noiseKeys *crypto.KeyRing) *BotRouteDispatchers {
+	return RegisterPJSKBotRoutesWithOptions(initCtx, app, deps, redisClient, botDBClient, BotRouteOptions{NoiseKeys: noiseKeys})
 }
 
-func RegisterPJSKBotRoutesWithOptions(initCtx context.Context, app *fiber.App, renderApp *renderapp.App, redisClient *redis.Client, botDBClient *botDB.Client, opts BotRouteOptions) *BotRouteDispatchers {
-	if renderApp == nil {
+// RegisterPJSKBotRoutesWithOptions registers the bot routes (see
+// RegisterPJSKBotRoutes). It registers nothing and returns nil when
+// deps.Commands is nil (PJSK render disabled).
+func RegisterPJSKBotRoutesWithOptions(initCtx context.Context, app *fiber.App, deps BotRouteDeps, redisClient *redis.Client, botDBClient *botDB.Client, opts BotRouteOptions) *BotRouteDispatchers {
+	if deps.Commands == nil {
 		return nil
 	}
 	if initCtx == nil {
@@ -150,15 +151,15 @@ func RegisterPJSKBotRoutesWithOptions(initCtx context.Context, app *fiber.App, r
 	// Build the command table now, so a handler without an executor fails
 	// startup instead of the first request.
 	_ = pjskhandler.Commands()
-	// One command runtime per route registration, shared by every handler.
-	rt := pjskhandler.NewRuntime(renderApp)
-	readOnly := renderApp.Config.ReadOnly
+	// One command runtime per process, shared by every handler.
+	rt := deps.Commands
+	readOnly := deps.ReadOnly
 	seedBotCommandManifests(initCtx, botDBClient, readOnly)
 	logPanicStack := !opts.Profile.IsProduction()
 	bot := app.Group(botRouteBase+"/:botId", newCommandTraceMiddleware(logPanicStack))
-	ownerGuard := botOwnerGuardMiddleware(renderApp, botDBClient)
+	ownerGuard := botOwnerGuardMiddleware(deps.OwnerBans, botDBClient)
 
-	preview3DEnabled := renderApp.Config.Preview3D.Enabled
+	preview3DEnabled := deps.Preview3DEnabled
 	manifestChain := append(ownerGuard, buildManifestHandler(botDBClient, manifestSettings{
 		Preview3DEnabled:          preview3DEnabled,
 		LatestHarukiClientVersion: opts.LatestHarukiClientVersion,
@@ -185,7 +186,7 @@ func RegisterPJSKBotRoutesWithOptions(initCtx context.Context, app *fiber.App, r
 	for _, guard := range ownerGuard {
 		pjsk.Use(guard)
 	}
-	registerBirthdayMonitorRoutes(pjsk, app, renderApp, rt, guard, replay)
+	registerBirthdayMonitorRoutes(pjsk, app, deps, guard, replay)
 	if !registerBotCommandRoutes(pjsk, rt, commandElection, telemetry, replay, preview3DEnabled) {
 		// Keep the retired endpoint alive so older manifests can continue posting
 		// /msb until they refresh to the canonical mysekai/talk-list path.
@@ -220,11 +221,11 @@ func headerSessionMiddleware(redisClient *redis.Client, policy api.SessionPolicy
 
 // botOwnerGuardMiddleware rejects bots whose owner is globally banned. It is
 // empty when the bot database or ban checker is unavailable (unit tests).
-func botOwnerGuardMiddleware(renderApp *renderapp.App, botDBClient *botDB.Client) []any {
-	if botDBClient == nil || renderApp.BanChecker == nil {
+func botOwnerGuardMiddleware(bans ownerBanChecker, botDBClient *botDB.Client) []any {
+	if botDBClient == nil || bans == nil {
 		return nil
 	}
-	return []any{verifyBotOwnerNotBanned(botDBClient, renderApp.BanChecker)}
+	return []any{verifyBotOwnerNotBanned(botDBClient, bans)}
 }
 
 // newBotReplayGuard builds the request replay guard from the route options.
@@ -270,7 +271,7 @@ func registerBotCommandRoutes(
 	return hasMysekaiBlueprintRoute
 }
 
-func verifyBotOwnerNotBanned(botDBClient *botDB.Client, checker *accountdata.BanService) fiber.Handler {
+func verifyBotOwnerNotBanned(botDBClient *botDB.Client, checker ownerBanChecker) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		finish := commandtrace.MeasureOperation(c.Context(), "request.owner_check")
 		defer finish()
@@ -503,7 +504,7 @@ func executeSharedBotCommand(
 
 	responseData, err := rt.Execute(ctx, resolved)
 	metadata.Region = resolved.Region
-	forceExecutor := commandResponseDependsOnExecutor(resolved)
+	forceExecutor := resolved.ResponseDependsOnExecutor()
 	if err != nil {
 		return failedSharedBotCommand(ctx, err, resolved.CommandPath, resolved.TriggerCommand, resolved.TriggerCommand, metadata, forceExecutor, "execution")
 	}
@@ -565,9 +566,7 @@ func resolveBotCommandWithCompat(
 
 func applyBotRequestRegion(resolved *pjskhandler.CommandRequest, req BotCommandRequest) {
 	if region, ok := explicitRegionFromBotRequest(req); ok {
-		resolved.Region = region
-		resolved.RegionExplicit = true
-		syncExplicitRegionToProfileParams(resolved, region)
+		resolved.ApplyExplicitRegion(region)
 		return
 	}
 	if strings.TrimSpace(req.Server) == "" || resolved.RegionExplicit {
@@ -579,9 +578,7 @@ func applyBotRequestRegion(resolved *pjskhandler.CommandRequest, req BotCommandR
 	if err != nil {
 		return
 	}
-	resolved.Region = parsed.String()
-	resolved.RegionExplicit = true
-	syncExplicitRegionToProfileParams(resolved, parsed.String())
+	resolved.ApplyExplicitRegion(parsed.String())
 }
 
 func failedSharedBotCommand(
@@ -641,15 +638,6 @@ func commandErrorEnvelope(ctx context.Context, err error, expectedPath, matchedC
 		[]onebot11.Segment{onebot11.Text(commandErrorText(ctx, err, expectedPath, matchedCommand))})
 }
 
-func commandResponseDependsOnExecutor(resolved *pjskhandler.CommandRequest) bool {
-	if resolved == nil || !strings.EqualFold(strings.TrimSpace(resolved.Region), "cn") {
-		return false
-	}
-	mode := strings.ToLower(strings.TrimSpace(resolved.Mode))
-	return mode == "mysekai" ||
-		strings.HasPrefix(mode, "mysekai-") && mode != "mysekai-housing-sk"
-}
-
 func allowedCommandTraceLabel(candidate string, allowed []string) string {
 	candidate = strings.TrimSpace(candidate)
 	for _, command := range allowed {
@@ -671,75 +659,6 @@ func isExpectedCommandError(err error) bool {
 	// user's input, not a failure of Cloud or its upstreams; typed errors
 	// decide by their code.
 	return usererror.IsExpected(err)
-}
-
-func syncExplicitRegionToProfileParams(resolved *pjskhandler.CommandRequest, region string) {
-	if resolved == nil {
-		return
-	}
-	normalized := renderregion.Normalize(region)
-	if normalized.IsZero() {
-		return
-	}
-	switch resolved.Mode {
-	case accountdata.ProfileModeBindList,
-		accountdata.ProfileModeBindSwap,
-		accountdata.ProfileModeUnbind,
-		accountdata.ProfileModeDefaultSet,
-		accountdata.ProfileModeDefaultClear,
-		accountdata.ProfileModeQueryUID:
-		syncExplicitRegionToProfileBindingParams(resolved, normalized)
-	case accountdata.ProfileModeHideID,
-		accountdata.ProfileModeShowID,
-		accountdata.ProfileModeHideSK,
-		accountdata.ProfileModeShowSK,
-		accountdata.ProfileModeHideInfo,
-		accountdata.ProfileModeShowInfo,
-		accountdata.ProfileModeHideArrest,
-		accountdata.ProfileModeShowArrest,
-		accountdata.ProfileModeHideAll,
-		accountdata.ProfileModeShowAll,
-		accountdata.ProfileModeVisibility,
-		accountdata.ProfileModeHideSuite,
-		accountdata.ProfileModeShowSuite,
-		accountdata.ProfileModeHideMySekai,
-		accountdata.ProfileModeShowMySekai,
-		accountdata.ProfileModeVerify,
-		accountdata.ProfileModeVerifyList,
-		accountdata.ProfileModeBGUpload,
-		accountdata.ProfileModeBGClear,
-		accountdata.ProfileModeBGAdjust:
-		syncExplicitRegionToProfileSettingsParams(resolved, normalized)
-	default:
-		return
-	}
-}
-
-func syncExplicitRegionToProfileBindingParams(resolved *pjskhandler.CommandRequest, normalized renderregion.Value) {
-	params, err := accountdata.DecodeProfileBindingParams(resolved.Params)
-	if err != nil {
-		return
-	}
-	params.Server = normalized.String()
-	switch resolved.Mode {
-	case accountdata.ProfileModeDefaultSet, accountdata.ProfileModeDefaultClear:
-		params.Scope = normalized.String()
-	}
-	if data, err := json.Marshal(params); err == nil {
-		resolved.Params = data
-	}
-}
-
-func syncExplicitRegionToProfileSettingsParams(resolved *pjskhandler.CommandRequest, normalized renderregion.Value) {
-	params, err := accountdata.DecodeProfileSettingsParams(resolved.Params)
-	if err != nil {
-		return
-	}
-	params.Server = normalized.String()
-	params.RegionExplicit = true
-	if data, err := json.Marshal(params); err == nil {
-		resolved.Params = data
-	}
 }
 
 // parseBotRequest binds BotCommandRequest from the POST body.

@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"haruki-cloud/internal/observability/commandtrace"
-	pjskhandler "haruki-cloud/internal/pjsk/handler"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
@@ -54,53 +53,6 @@ func TestDisabledResponseElectionFallsBackToRequestGuard(t *testing.T) {
 			t.Fatalf("executions/acquired/completed = %d/%d/%d, want 0/1/0", executions, guard.acquired, guard.completed)
 		}
 	})
-}
-
-func TestCommandResponseDependsOnExecutor(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		resolved *pjskhandler.CommandRequest
-		want     bool
-	}{
-		{name: "nil request"},
-		{
-			name:     "non CN MySekai",
-			resolved: &pjskhandler.CommandRequest{Region: "jp", Mode: "mysekai-resource"},
-		},
-		{
-			name:     "CN profile MySekai lookup",
-			resolved: &pjskhandler.CommandRequest{Region: "cn", Mode: "mysekai"},
-			want:     true,
-		},
-		{
-			name:     "CN MySekai render",
-			resolved: &pjskhandler.CommandRequest{Region: "CN", Mode: "mysekai-resource"},
-			want:     true,
-		},
-		{
-			name:     "CN housing ranking exception",
-			resolved: &pjskhandler.CommandRequest{Region: "cn", Mode: "mysekai-housing-sk"},
-		},
-		{
-			name:     "CN MySekai deck exception",
-			resolved: &pjskhandler.CommandRequest{Region: "cn", Mode: "deck-mysekai"},
-		},
-		{
-			name:     "unrelated CN command",
-			resolved: &pjskhandler.CommandRequest{Region: "cn", Mode: "card-list"},
-		},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-			if got := commandResponseDependsOnExecutor(test.resolved); got != test.want {
-				t.Fatalf("commandResponseDependsOnExecutor() = %v, want %v", got, test.want)
-			}
-		})
-	}
 }
 
 func TestSynchronousResponseElectionPathsIsolateCommandPhases(t *testing.T) {

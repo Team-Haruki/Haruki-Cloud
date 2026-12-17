@@ -19,7 +19,6 @@ import (
 	"haruki-cloud/internal/identity"
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/accountdata"
-	pjskhandler "haruki-cloud/internal/pjsk/handler"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/internal/pjsk/subscription"
@@ -89,7 +88,7 @@ func newBirthdayGuardFixture(t *testing.T, region string) *birthdayGuardFixture 
 func (f *birthdayGuardFixture) monitor(t *testing.T, replay *replayGuard, req BotCommandRequest) []byte {
 	t.Helper()
 	app := fiber.New()
-	app.Post("/bots/:botId/monitor", makeBirthdayMonitorHandler(f.app, pjskhandler.NewRuntime(f.app), &birthdayMonitorTestGuard{allow: true}, replay))
+	app.Post("/bots/:botId/monitor", makeBirthdayMonitorHandler(newTestBotRouteDeps(t, f.app), &birthdayMonitorTestGuard{allow: true}, replay))
 	resp, body := birthdayHandlerRequest(t, app, http.MethodPost, "/bots/bot-1/monitor", req, fiber.MIMEApplicationJSON)
 	testutil.Require(t, resp.StatusCode == fiber.StatusOK, "monitor status=%d body=%s", resp.StatusCode, body)
 	return body
@@ -113,7 +112,7 @@ func TestBirthdayMonitorHandlerDropsReplayedRequest(t *testing.T) {
 	now := time.Now()
 	replay := newTestReplayGuard(&fakeNonceStore{}, true, now)
 	guard := &birthdayMonitorTestGuard{allow: true}
-	app := birthdayMonitorTestAppWithReplay(guard, replay)
+	app := birthdayMonitorTestAppWithReplay(t, guard, replay)
 	request := BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", PlatformGroupID: "67890", SelfID: "self",
 		MatchedCommand: "/烤森生日监听", Message: onebot11.Message{onebot11.Text("/烤森生日监听 钻石")},
@@ -152,11 +151,12 @@ func TestBirthdayMonitorHandlerDropsReplayedRequest(t *testing.T) {
 	testutil.Require(t, guard.acquired == 1, "dropped requests reached the dedup guard: acquired = %d", guard.acquired)
 }
 
-func birthdayMonitorTestAppWithReplay(guard commandRequestGuard, replay *replayGuard) *fiber.App {
+func birthdayMonitorTestAppWithReplay(t *testing.T, guard commandRequestGuard, replay *replayGuard) *fiber.App {
+	t.Helper()
 	app := fiber.New()
 	pjsk := app.Group(botRouteBase + "/:botId").Group("/pjsk")
 	renderApp := &renderapp.App{}
-	pjsk.Post("/"+birthdayMonitorCommandPath, makeBirthdayMonitorHandler(renderApp, pjskhandler.NewRuntime(renderApp), guard, replay))
+	pjsk.Post("/"+birthdayMonitorCommandPath, makeBirthdayMonitorHandler(newTestBotRouteDeps(t, renderApp), guard, replay))
 	return app
 }
 
@@ -171,8 +171,9 @@ func TestBirthdayMonitorRenderAndAckApplyReplayGuardWhenFieldsArePresent(t *test
 	replay := newTestReplayGuard(&fakeNonceStore{}, true, now)
 	renderApp := &renderapp.App{PJSK: client}
 	app := fiber.New()
-	app.Post("/bots/:botId/render", makeBirthdayMonitorRenderHandler(renderApp, pjskhandler.NewRuntime(renderApp), replay))
-	app.Post("/bots/:botId/ack", makeBirthdayMonitorAckHandler(renderApp, pjskhandler.NewRuntime(renderApp), replay))
+	deps := newTestBotRouteDeps(t, renderApp)
+	app.Post("/bots/:botId/render", makeBirthdayMonitorRenderHandler(deps, replay))
+	app.Post("/bots/:botId/ack", makeBirthdayMonitorAckHandler(deps, replay))
 	request := birthdayRenderRequest{
 		Platform: "qq", PlatformUserID: sub.PlatformUserID, PlatformGroupID: sub.PlatformGroupID,
 		SelfID: sub.SelfID, SubscriptionID: fmt.Sprint(sub.ID), Token: sub.Token, EventID: empty.EventID,
@@ -232,7 +233,7 @@ func TestBirthdayMonitorRenderDropsBannedRequester(t *testing.T) {
 
 	renderApp := &renderapp.App{PJSK: client, BanChecker: accountdata.NewBanService(usersClient)}
 	app := fiber.New()
-	app.Post("/bots/:botId/render", makeBirthdayMonitorRenderHandler(renderApp, pjskhandler.NewRuntime(renderApp), nil))
+	app.Post("/bots/:botId/render", makeBirthdayMonitorRenderHandler(newTestBotRouteDeps(t, renderApp), nil))
 	request := birthdayRenderRequest{
 		Platform: "qq", PlatformUserID: sub.PlatformUserID, PlatformGroupID: sub.PlatformGroupID,
 		SelfID: sub.SelfID, SubscriptionID: fmt.Sprint(sub.ID), Token: sub.Token, EventID: empty.EventID,
@@ -277,7 +278,7 @@ func TestBirthdayMonitorRenderAppliesCNMySekaiPolicy(t *testing.T) {
 	// The runtime reads the App once, when the route is registered.
 	register := func(renderApp *renderapp.App) *fiber.App {
 		app := fiber.New()
-		app.Post("/bots/:botId/render", makeBirthdayMonitorRenderHandler(renderApp, pjskhandler.NewRuntime(renderApp), nil))
+		app.Post("/bots/:botId/render", makeBirthdayMonitorRenderHandler(newTestBotRouteDeps(t, renderApp), nil))
 		return app
 	}
 	renderApp := &renderapp.App{PJSK: client}

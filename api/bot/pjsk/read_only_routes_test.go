@@ -12,7 +12,7 @@ func TestReadOnlyAppSkipsManifestSeedAndTelemetry(t *testing.T) {
 	runtime := testRenderApp(t, nil)
 	runtime.Config.ReadOnly = true
 
-	dispatcher := RegisterPJSKBotRoutesWithOptions(context.Background(), fiber.New(), runtime, nil, botClient, BotRouteOptions{})
+	dispatcher := RegisterPJSKBotRoutesWithOptions(context.Background(), fiber.New(), newTestBotRouteDeps(t, runtime), nil, botClient, BotRouteOptions{})
 	if dispatcher == nil {
 		t.Fatal("no dispatchers")
 	}
@@ -25,7 +25,7 @@ func TestReadOnlyAppSkipsManifestSeedAndTelemetry(t *testing.T) {
 	}
 
 	writable := testRenderApp(t, nil)
-	writableDispatcher := RegisterPJSKBotRoutesWithOptions(context.Background(), fiber.New(), writable, nil, botClient, BotRouteOptions{})
+	writableDispatcher := RegisterPJSKBotRoutesWithOptions(context.Background(), fiber.New(), newTestBotRouteDeps(t, writable), nil, botClient, BotRouteOptions{})
 	t.Cleanup(writableDispatcher.Close)
 	if writableDispatcher.telemetry == nil {
 		t.Fatal("writable node has no command telemetry dispatcher")

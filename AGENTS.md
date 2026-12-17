@@ -182,6 +182,14 @@ Redis client, and runtime config.
   Runtime's request services and command families, and request code reaches
   them through `rc.svc()`, `rc.Assets()` / `rc.Music()` and its family's
   fields. **Do not introduce package-level singletons.**
+- The bot routes never see the `App` either: `internal/server`
+  (`bot_route_deps.go`) builds one `botPJSK.BotRouteDeps` per process (the
+  handler `Runtime`, the read-only and 3D preview flags, the owner ban
+  checker only when one is configured, and the shared birthday monitor
+  services) and passes it to `RegisterPJSKBotRoutesWithOptions`.
+  `api/bot/pjsk` only decodes and forwards; command-level rules such as the
+  explicit region rewrite (`CommandRequest.ApplyExplicitRegion`) live in the
+  handler.
 - Only the bootstrap (`internal/server`) and the `api/` auth/secret helpers
   (session and credential signing tokens, AuthV3 session TTL, internal API
   authorization in `api/helper.go`, plus that file's default public cache
@@ -221,6 +229,7 @@ and fails on any of these edges (each path covers its whole subtree):
 | `internal/pjsk/render/**`                            | `internal/pjsk/handler/**`, `api/**`, `internal/server/**` |
 | `internal/pjsk/handler/**`, `internal/pjsk/requestbuilder/**` | `database/**`                                    |
 | `internal/pjsk/requestbuilder/**`                    | `internal/pjsk/render/app`                               |
+| `api/**`                                             | `internal/pjsk/render/app`                               |
 | `database/**` (generated)                            | `internal/pjsk/**`                                       |
 | `internal/core/**`                                   | `internal/pjsk/**`, `api/**`                             |
 
@@ -233,7 +242,10 @@ fixture edges: `internal/pjsk/handler`, `internal/pjsk/requestbuilder` ->
 `database/pjsk/enttest` (in-memory pjsk DB behind the binding service, the
 user settings store and the alias service), plus `internal/pjsk/handler` ->
 `database/users/enttest` (in-memory users DB behind the identity resolver and
-the ban service). Non-test code in those two packages imports no
+the ban service). `api/bot/pjsk` -> `internal/pjsk/render/app` is also
+test-only: route tests build an `App` literal and turn it into
+`BotRouteDeps` the way `internal/server` does. Non-test code in
+`internal/pjsk/handler` and `internal/pjsk/requestbuilder` imports no
 `database/*` package. Fix a new violation by moving the code to the right
 layer, not by widening the allowlist.
 

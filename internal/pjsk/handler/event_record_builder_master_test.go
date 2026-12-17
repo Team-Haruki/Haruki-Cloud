@@ -39,11 +39,11 @@ func eventRecordMasterTestApp() *renderapp.App {
 }
 
 func eventRecordMasterTestRequest(ctx context.Context, app *renderapp.App) *RequestContext {
-	return NewRequestContext(ctx, &CommandRequest{
+	return NewRuntime(app).NewRequestContext(ctx, &CommandRequest{
 		Module: parser.ModuleEvent,
 		Mode:   "event-record",
 		Region: "jp",
-	}, app)
+	})
 }
 
 func TestBuildEventRecordWithoutProviderReturnsMisconfigured(t *testing.T) {

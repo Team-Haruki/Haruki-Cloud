@@ -332,10 +332,10 @@ func TestInfoPanelAllRequiresVisibleSuite(t *testing.T) {
 
 func TestInfoPanelAllFollowsTheMySekaiCNGate(t *testing.T) {
 	run := func(mode string) onebot11.Message {
-		message, err := executeInfoPanel(NewRequestContext(context.Background(), &CommandRequest{
-			Module: parser.ModuleMysekai, Mode: mode, Region: "cn",
-		}, &renderapp.App{
+		message, err := executeInfoPanel(NewRuntime(&renderapp.App{
 			MySekai: rendermysekai.NewController(nil, nil, renderregion.JP, nil, rendermysekai.MasterdataOptions{AllowFallback: true}),
+		}).NewRequestContext(context.Background(), &CommandRequest{
+			Module: parser.ModuleMysekai, Mode: mode, Region: "cn",
 		}))
 		if err != nil {
 			t.Fatalf("%s: error = %v", mode, err)

@@ -42,9 +42,9 @@ func TestCommandHelpFlagShortCircuitsValidation(t *testing.T) {
 	}
 
 	app := &renderapp.App{Drawing: drawing.NewHarukiDrawingClient(server.URL)}
-	message, err := ExecuteCommandRequest(context.Background(), resolved, app)
+	message, err := NewRuntime(app).Execute(context.Background(), resolved)
 	if err != nil {
-		t.Fatalf("ExecuteCommandRequest() help error = %v", err)
+		t.Fatalf("Execute() help error = %v", err)
 	}
 	if len(message) != 1 || message[0].Type != onebot11.TypeImage {
 		t.Fatalf("expected single image help message, got %+v", message)
@@ -133,9 +133,9 @@ func TestCommandHelpFallsBackToTextWhenDrawingUnavailable(t *testing.T) {
 		TriggerCommand: "/解绑",
 	}
 
-	message, err := ExecuteCommandRequest(context.Background(), resolved, &renderapp.App{})
+	message, err := NewRuntime(&renderapp.App{}).Execute(context.Background(), resolved)
 	if err != nil {
-		t.Fatalf("ExecuteCommandRequest() error = %v", err)
+		t.Fatalf("Execute() error = %v", err)
 	}
 	if len(message) != 1 || message[0].Type != onebot11.TypeText {
 		t.Fatalf("expected single text help message, got %+v", message)
@@ -162,9 +162,9 @@ func TestCommandHelpFallsBackToTextWhenDrawingFails(t *testing.T) {
 	}
 
 	app := &renderapp.App{Drawing: drawing.NewHarukiDrawingClient(server.URL)}
-	message, err := ExecuteCommandRequest(context.Background(), resolved, app)
+	message, err := NewRuntime(app).Execute(context.Background(), resolved)
 	if err != nil {
-		t.Fatalf("ExecuteCommandRequest() error = %v", err)
+		t.Fatalf("Execute() error = %v", err)
 	}
 	if len(message) != 1 || message[0].Type != onebot11.TypeText {
 		t.Fatalf("expected single text help message, got %+v", message)

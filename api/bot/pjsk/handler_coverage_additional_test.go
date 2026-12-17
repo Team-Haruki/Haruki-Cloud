@@ -335,7 +335,7 @@ func postBotHandlerStatus(t *testing.T, handler fiber.Handler, body []byte) int 
 
 func testBotHandlerDecodeError(t *testing.T) {
 	t.Helper()
-	handler := makeBotHandler(&renderapp.App{}, nil, nil, nil, "event/detail", []string{"/ok"})
+	handler := makeBotHandler(pjskhandler.NewRuntime(&renderapp.App{}), nil, nil, nil, "event/detail", []string{"/ok"})
 	if got := postBotHandlerStatus(t, handler, []byte(`{`)); got != fiber.StatusBadRequest {
 		t.Fatalf("decode error status = %d", got)
 	}
@@ -348,7 +348,7 @@ func testBotHandlerCommandNotAllowed(t *testing.T, request BotCommandRequest) {
 	if err != nil {
 		t.Fatalf("marshal bad command: %v", err)
 	}
-	handler := makeBotHandler(&renderapp.App{}, nil, nil, nil, "event/detail", []string{"/ok"})
+	handler := makeBotHandler(pjskhandler.NewRuntime(&renderapp.App{}), nil, nil, nil, "event/detail", []string{"/ok"})
 	if got := postBotHandlerStatus(t, handler, body); got != fiber.StatusBadRequest {
 		t.Fatalf("disallowed command status = %d", got)
 	}
@@ -358,7 +358,7 @@ func testBotHandlerReplayRejected(t *testing.T, requestBody []byte) {
 	t.Helper()
 	election := &responseElectionCoverageStub{}
 	replay := newTestReplayGuard(&fakeNonceStore{}, true, time.Now())
-	handler := makeBotHandler(&renderapp.App{}, election, nil, replay, "event/detail", []string{"/ok"})
+	handler := makeBotHandler(pjskhandler.NewRuntime(&renderapp.App{}), election, nil, replay, "event/detail", []string{"/ok"})
 	if got := postBotHandlerStatus(t, handler, requestBody); got != fiber.StatusOK || election.called != 0 {
 		t.Fatalf("replay status/election calls = %d/%d", got, election.called)
 	}
@@ -367,7 +367,7 @@ func testBotHandlerReplayRejected(t *testing.T, requestBody []byte) {
 func testBotHandlerInvisibleDecision(t *testing.T, requestBody []byte, reason string) {
 	t.Helper()
 	election := &responseElectionCoverageStub{decision: responseElectionDecision{reason: reason}}
-	handler := makeBotHandler(&renderapp.App{}, election, nil, nil, "event/detail", []string{"/ok"})
+	handler := makeBotHandler(pjskhandler.NewRuntime(&renderapp.App{}), election, nil, nil, "event/detail", []string{"/ok"})
 	if got := postBotHandlerStatus(t, handler, requestBody); got != fiber.StatusOK || election.called != 1 {
 		t.Fatalf("invisible status/election calls = %d/%d", got, election.called)
 	}
@@ -389,7 +389,7 @@ func testBotHandlerClosedTelemetry(t *testing.T, requestBody []byte) {
 			Metadata: sharedCommandMetadata{Command: "/ok", CommandPath: "event/detail", Outcome: "ok"},
 		},
 	}}
-	handler := makeBotHandler(&renderapp.App{}, election, telemetry, nil, "event/detail", []string{"/ok"})
+	handler := makeBotHandler(pjskhandler.NewRuntime(&renderapp.App{}), election, telemetry, nil, "event/detail", []string{"/ok"})
 	if got := postBotHandlerStatus(t, handler, requestBody); got != fiber.StatusOK {
 		t.Fatalf("visible response status = %d", got)
 	}

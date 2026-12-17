@@ -175,8 +175,8 @@ Redis client, and runtime config.
   through `renderapp.Config`; `New` wires them into every consumer (music
   alias resolver, Toolbox snapshot providers, card nicknames). Do not assign
   `App` fields or call setters on its controllers after `New` returns, and do
-  not rebind dependencies per request (`NewRequestContext` only rebinds the
-  request context).
+  not rebind dependencies per request (`Runtime.NewRequestContext` only
+  rebinds the asset helper and music controller to the request context).
 - Handlers receive an `*App` (typically as `rc.App`) and must access shared
   dependencies via fields on it. **Do not introduce package-level singletons.**
 - Only the bootstrap (`internal/server`) and the `api/` auth/secret helpers
@@ -324,10 +324,10 @@ event name).
   (`mysekai/birthday-monitor`, `/render`, `/ack`) sit outside the command
   registry, so their handlers apply the registry guards themselves: the
   replay guard (render/ack only check `timestamp`/`nonce` when present,
-  because the Client does not stamp pushes), `handler.RequesterBanReply`
+  because the Client does not stamp pushes), `Runtime.RequesterBanReply`
   (subscribe/cancel/render) and the CN MySekai policy
-  `handler.MySekaiRegionAllowedFor` (subscribe via
-  `subscription.Service.SetRegionPolicy(handler.MySekaiRegionPolicy(app))`,
+  `Runtime.MySekaiRegionAllowed` (subscribe via
+  `subscription.Service.SetRegionPolicy(rt.MySekaiRegionPolicy())`,
   and render). Keep them in step when the command guard chain changes. The
   policy reads `App.Config.AllowCNMySekai`, not `config.Cfg`; the bot route
   replay, response election and manifest version/profile settings arrive

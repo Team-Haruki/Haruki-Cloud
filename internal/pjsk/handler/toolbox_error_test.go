@@ -176,11 +176,7 @@ func TestRequireVisibleSuiteSnapshotPropagatesToolboxTypedError(t *testing.T) {
 		t.Fatalf("bind: %v", err)
 	}
 
-	rc := NewRequestContext(ctx, &CommandRequest{
-		Region:            "jp",
-		RequesterPlatform: "qq",
-		RequesterUserID:   "42",
-	}, &renderapp.App{
+	rc := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -188,6 +184,10 @@ func TestRequireVisibleSuiteSnapshotPropagatesToolboxTypedError(t *testing.T) {
 		Snapshots: &runtimeSnapshotProviderStub{
 			err: sekaiapi.ErrInvalidPlatformUser,
 		},
+	}).NewRequestContext(ctx, &CommandRequest{
+		Region:            "jp",
+		RequesterPlatform: "qq",
+		RequesterUserID:   "42",
 	})
 
 	_, _, err := rc.requireVisibleSuiteSnapshot()
@@ -229,11 +229,7 @@ func TestRequireCardCatalogDetailedProfilePropagatesToolboxFailure(t *testing.T)
 		t.Fatalf("bind: %v", err)
 	}
 
-	rc := NewRequestContext(ctx, &CommandRequest{
-		Region:            "jp",
-		RequesterPlatform: "qq",
-		RequesterUserID:   "42",
-	}, &renderapp.App{
+	rc := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -241,6 +237,10 @@ func TestRequireCardCatalogDetailedProfilePropagatesToolboxFailure(t *testing.T)
 		Snapshots: &runtimeSnapshotProviderStub{
 			err: upstreamerr.Transport(upstreamerr.ServiceToolbox, "toolbox: request failed after retries", context.DeadlineExceeded),
 		},
+	}).NewRequestContext(ctx, &CommandRequest{
+		Region:            "jp",
+		RequesterPlatform: "qq",
+		RequesterUserID:   "42",
 	})
 
 	_, err := requireCardCatalogDetailedProfile(rc)

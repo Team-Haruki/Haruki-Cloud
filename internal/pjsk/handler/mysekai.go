@@ -766,7 +766,7 @@ func executeMysekai(rc *RequestContext) (message onebot11.Message, err error) {
 		return nil, usererror.Misconfigured(errors.New("mysekai service unavailable: mysekai controller is not configured"))
 	}
 
-	if !isMySekaiRegionAllowedForMode(rc.App, rc.Cmd, regionWithDefault(rc.Cmd.Region)) {
+	if !isMySekaiModeRegionAllowed(rc.App, rc.Cmd, regionWithDefault(rc.Cmd.Region)) {
 		return rejectCNMySekai(rc)
 	}
 
@@ -976,7 +976,7 @@ func mysekaiFixtureDetailController(rc *RequestContext, region string) *rendermy
 	if rc == nil || rc.App == nil || rc.App.MySekai == nil || rc.Cmd == nil {
 		return nil
 	}
-	if !isMySekaiRegionAllowedForMode(rc.App, rc.Cmd, region) {
+	if !isMySekaiModeRegionAllowed(rc.App, rc.Cmd, region) {
 		return nil
 	}
 	renderCtx, err := resolveMySekaiRenderContextWithOptions(rc.Ctx, rc.App, mysekaiUserQueryParams(rc), region, rc.Cmd.RegionExplicit, mySekaiRenderContextOptions{

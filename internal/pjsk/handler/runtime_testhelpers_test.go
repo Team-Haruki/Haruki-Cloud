@@ -1,0 +1,83 @@
+package handler
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	renderregion "haruki-cloud/internal/pjsk/region"
+	renderassets "haruki-cloud/internal/pjsk/render/assets"
+	rendermusic "haruki-cloud/internal/pjsk/render/music"
+)
+
+// testRequestOption customizes a RequestContext built by
+// newTestRequestContext.
+type testRequestOption func(*RequestContext)
+
+// withTestServices sets the request services (default: unconfigured).
+func withTestServices(services *requestServices) testRequestOption {
+	return func(rc *RequestContext) { rc.services = services }
+}
+
+// withTestAssets sets the request-bound asset helper.
+func withTestAssets(assets *renderassets.AssetHelper) testRequestOption {
+	return func(rc *RequestContext) { rc.assets = assets }
+}
+
+// withTestMusic sets the request-bound music controller.
+func withTestMusic(music *rendermusic.Controller) testRequestOption {
+	return func(rc *RequestContext) { rc.music = music }
+}
+
+// withTestRequester sets the requester platform and user ID.
+func withTestRequester(platform, userID string) testRequestOption {
+	return func(rc *RequestContext) {
+		rc.Platform = strings.TrimSpace(platform)
+		rc.PlatformUserID = strings.TrimSpace(userID)
+		if rc.Cmd != nil {
+			rc.Cmd.RequesterPlatform = platform
+			rc.Cmd.RequesterUserID = userID
+		}
+	}
+}
+
+// newTestRequestContext builds a RequestContext for family and service unit
+// tests without an App: region and requester come from cmd as in
+// Runtime.NewRequestContext, services default to the unconfigured ones and
+// opts inject fakes.
+func newTestRequestContext(ctx context.Context, cmd *CommandRequest, opts ...testRequestOption) *RequestContext {
+	if cmd == nil {
+		cmd = &CommandRequest{}
+	}
+	regionStr := regionWithDefault(cmd.Region)
+	rc := &RequestContext{
+		Ctx:            ctx,
+		Cmd:            cmd,
+		RegionStr:      regionStr,
+		Region:         renderregion.Normalize(regionStr),
+		Platform:       strings.TrimSpace(cmd.RequesterPlatform),
+		PlatformUserID: strings.TrimSpace(cmd.RequesterUserID),
+		services:       unconfiguredRequestServices(),
+	}
+	for _, opt := range opts {
+		opt(rc)
+	}
+	return rc
+}
+
+func TestNewTestRequestContextOptions(t *testing.T) {
+	services := &requestServices{}
+	assets := &renderassets.AssetHelper{}
+	music := &rendermusic.Controller{}
+	rc := newTestRequestContext(t.Context(), &CommandRequest{Region: "en"},
+		withTestServices(services), withTestAssets(assets), withTestMusic(music), withTestRequester("qq", " 42 "))
+	if rc.svc() != services || rc.Assets() != assets || rc.Music() != music {
+		t.Fatal("options were not applied")
+	}
+	if rc.RegionStr != "en" || rc.Platform != "qq" || rc.PlatformUserID != "42" || rc.Cmd.RequesterUserID != " 42 " {
+		t.Fatalf("request context = %+v", rc)
+	}
+	if plain := newTestRequestContext(t.Context(), nil); plain.svc() == nil || plain.Cmd == nil || plain.RegionStr != DefaultRegionStr {
+		t.Fatalf("default request context = %+v", plain)
+	}
+}

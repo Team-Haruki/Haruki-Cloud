@@ -22,6 +22,7 @@ import (
 	"haruki-cloud/internal/identity"
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/accountdata"
+	pjskhandler "haruki-cloud/internal/pjsk/handler"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/render/assets"
@@ -111,8 +112,8 @@ func TestBirthdayMonitorInternalHandlersLifecycle(t *testing.T) {
 	renderApp := &renderapp.App{PJSK: client}
 
 	app := fiber.New()
-	app.Get("/active", makeBirthdayMonitorActiveHandler(renderApp))
-	app.Get("/validate", makeBirthdayMonitorTokenValidateHandler(renderApp))
+	app.Get("/active", makeBirthdayMonitorActiveHandler(renderApp, pjskhandler.NewRuntime(renderApp)))
+	app.Get("/validate", makeBirthdayMonitorTokenValidateHandler(renderApp, pjskhandler.NewRuntime(renderApp)))
 	app.Post("/events", makeBirthdayMonitorEventWriteHandler(renderApp))
 
 	resp, body := birthdayHandlerRequest(t, app, http.MethodGet, "/active?region=jp&uid="+sub.UID, nil, "")
@@ -183,8 +184,10 @@ func TestBirthdayMonitorInternalHandlersLifecycle(t *testing.T) {
 	}
 
 	broken := fiber.New()
-	broken.Get("/active", makeBirthdayMonitorActiveHandler(&renderapp.App{}))
-	broken.Get("/validate", makeBirthdayMonitorTokenValidateHandler(&renderapp.App{}))
+	brokenApp := &renderapp.App{}
+	brokenRuntime := pjskhandler.NewRuntime(brokenApp)
+	broken.Get("/active", makeBirthdayMonitorActiveHandler(brokenApp, brokenRuntime))
+	broken.Get("/validate", makeBirthdayMonitorTokenValidateHandler(brokenApp, brokenRuntime))
 	broken.Post("/events", makeBirthdayMonitorEventWriteHandler(&renderapp.App{}))
 	for _, check := range []struct{ method, target string }{
 		{http.MethodGet, "/active?region=jp&uid=x"},
@@ -208,8 +211,8 @@ func TestBirthdayMonitorRenderAndAckHandlerBranches(t *testing.T) {
 
 	renderApp := &renderapp.App{PJSK: client}
 	app := fiber.New()
-	app.Post("/bots/:botId/render", makeBirthdayMonitorRenderHandler(renderApp, nil))
-	app.Post("/bots/:botId/ack", makeBirthdayMonitorAckHandler(renderApp, nil))
+	app.Post("/bots/:botId/render", makeBirthdayMonitorRenderHandler(renderApp, pjskhandler.NewRuntime(renderApp), nil))
+	app.Post("/bots/:botId/ack", makeBirthdayMonitorAckHandler(renderApp, pjskhandler.NewRuntime(renderApp), nil))
 	requestFor := func(eventID string) birthdayRenderRequest {
 		return birthdayRenderRequest{
 			Platform: "qq", PlatformUserID: sub.PlatformUserID, PlatformGroupID: sub.PlatformGroupID,
@@ -285,14 +288,14 @@ func TestBirthdayMonitorRenderAndAckHandlerBranches(t *testing.T) {
 
 func TestBirthdayMonitorPureHelpersAndResponseEncoding(t *testing.T) {
 	{
-		testutil.RequireArgs(t, !(newBirthdayMonitorService(nil) != nil), "nil render app produced a birthday service")
+		testutil.RequireArgs(t, !(newBirthdayMonitorService(nil, nil) != nil), "nil render app produced a birthday service")
 		testutil.RequireArgs(t, !(newBirthdayMonitorDBService(nil) != nil), "nil render app produced a birthday service")
 	}
 
 	client := newAPIBirthdayDB(t)
 	renderApp := &renderapp.App{PJSK: client, Config: renderapp.Config{ReadOnly: true}}
 	{
-		service := newBirthdayMonitorService(renderApp)
+		service := newBirthdayMonitorService(renderApp, pjskhandler.NewRuntime(renderApp))
 		testutil.RequireArgs(t, !(service == nil), "birthday monitor service is nil")
 	}
 	{
@@ -465,7 +468,7 @@ func TestBirthdayMonitorCommandHandlerCreateAndCancelSuccess(t *testing.T) {
 	}
 	guard := &birthdayMonitorTestGuard{allow: true}
 	app := fiber.New()
-	app.Post("/bots/:botId/monitor", makeBirthdayMonitorHandler(renderApp, guard, nil))
+	app.Post("/bots/:botId/monitor", makeBirthdayMonitorHandler(renderApp, pjskhandler.NewRuntime(renderApp), guard, nil))
 
 	request := BotCommandRequest{
 		Platform: "qq", PlatformUserID: "user-1", PlatformGroupID: "group-1", SelfID: "self-1", Server: "jp",

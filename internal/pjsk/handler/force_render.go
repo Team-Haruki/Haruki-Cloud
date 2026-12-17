@@ -30,8 +30,6 @@ func newForceRenderLimiter() *forceRenderLimiter {
 	return &forceRenderLimiter{next: map[string]time.Time{}, now: time.Now}
 }
 
-var commandForceLimiter = newForceRenderLimiter()
-
 func (l *forceRenderLimiter) allow(key string, cooldown time.Duration) bool {
 	if cooldown < 0 {
 		return false

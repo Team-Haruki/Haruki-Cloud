@@ -60,8 +60,8 @@ const BirthdayMonitorHelpPath = "mysekai/birthday-monitor"
 
 // RouteHelpMessage answers "-help" for a route served outside the command
 // registry: the route's help document, like commandHelpMessage.
-func RouteHelpMessage(ctx context.Context, path string, app *renderapp.App) (onebot11.Message, error) {
-	return commandHelpMessage(ctx, &CommandRequest{CommandPath: path}, app)
+func (rt *Runtime) RouteHelpMessage(ctx context.Context, path string) (onebot11.Message, error) {
+	return commandHelpMessage(ctx, &CommandRequest{CommandPath: path}, rt.renderApp())
 }
 
 // commandHelpTextMessage is the text fallback of a help image: the same

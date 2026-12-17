@@ -116,7 +116,7 @@ func TestExecuteMysekaiConvertRecipesWithoutUserData(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			message, err := ExecuteCommandRequest(context.Background(), cmd, app)
+			message, err := NewRuntime(app).Execute(context.Background(), cmd)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -138,7 +138,7 @@ func TestExecuteMysekaiConvertRecipesWithoutUserData(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				filteredMessage, err := ExecuteCommandRequest(context.Background(), filtered, app)
+				filteredMessage, err := NewRuntime(app).Execute(context.Background(), filtered)
 				if err != nil || len(filteredMessage) == 0 || !strings.Contains(filteredMessage[0].Data.(onebot11.TextData).Text, "1000") {
 					t.Fatalf("product name filter failed: message=%+v error=%v", filteredMessage, err)
 				}
@@ -147,7 +147,7 @@ func TestExecuteMysekaiConvertRecipesWithoutUserData(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					_, err = ExecuteCommandRequest(context.Background(), invalid, app)
+					_, err = NewRuntime(app).Execute(context.Background(), invalid)
 					if _, ok := usererror.As(err); !ok {
 						t.Fatalf("%q should return user-facing query error, got %v", args, err)
 					}

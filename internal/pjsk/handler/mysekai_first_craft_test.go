@@ -196,14 +196,14 @@ func TestExecuteMySekaiFirstCraftRepliesWithSummaryAndImage(t *testing.T) {
 		ImageCache:      imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	message, err := executeMysekai(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeMysekai(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleMysekai,
 		Mode:              mySekaiFirstCraftCommand,
 		Region:            "jp",
 		Params:            []byte(`{"show_all":true}`),
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMysekai first craft: %v", err)
 	}
@@ -260,14 +260,14 @@ func TestExecuteMySekaiFixtureDetailTagsTheFirstCraftForABoundUser(t *testing.T)
 	detail := func(platformUserID, id string) []string {
 		t.Helper()
 		basicInfo = nil
-		message, err := executeMysekai(NewRequestContext(context.Background(), &CommandRequest{
+		message, err := executeMysekai(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 			Module:            parser.ModuleMysekai,
 			Mode:              mySekaiFixtureDetailCommand,
 			Region:            "jp",
 			Query:             id,
 			RequesterPlatform: "qq",
 			RequesterUserID:   platformUserID,
-		}, app))
+		}))
 		if err != nil || len(message) != 1 || message[0].Type != onebot11.TypeImage {
 			t.Fatalf("fixture detail %s: %v %+v", id, err, message)
 		}

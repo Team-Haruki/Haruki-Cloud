@@ -62,7 +62,7 @@ func TestCNMySekaiWarningsAreSharedAcrossCommandsAndGroups(t *testing.T) {
 	for i := range 10 {
 		request := requests[i%len(requests)]
 		cmd := &CommandRequest{Module: request.module, Mode: request.mode, Region: "cn", RegionExplicit: true, RequesterPlatform: "qq", RequesterUserID: "20001", RequesterGroupID: fmt.Sprint(i), Params: []byte(request.params), executor: wrapRequestExecutor(request.execute)}
-		msg, err := ExecuteCommandRequest(context.Background(), cmd, app)
+		msg, err := NewRuntime(app).Execute(context.Background(), cmd)
 		if err != nil {
 			t.Fatalf("request %d: %v", i+1, err)
 		}
@@ -97,7 +97,7 @@ func TestRequesterBanReplyRefusesBannedRequesterOnly(t *testing.T) {
 	}
 	app := &renderapp.App{BanChecker: accountdata.NewBanService(usersClient)}
 
-	reply, banned := RequesterBanReply(ctx, app, "qq", " banned ", parser.ModuleMysekai)
+	reply, banned := NewRuntime(app).RequesterBanReply(ctx, "qq", " banned ", parser.ModuleMysekai)
 	if !banned || !strings.Contains(rejectionText(t, reply), "shared ban reason") {
 		t.Fatalf("banned requester reply = %+v, banned=%t", reply, banned)
 	}
@@ -113,7 +113,7 @@ func TestRequesterBanReplyRefusesBannedRequesterOnly(t *testing.T) {
 		{nil, "qq", "banned", parser.ModuleMysekai},
 		{&renderapp.App{}, "qq", "banned", parser.ModuleMysekai},
 	} {
-		if reply, banned := RequesterBanReply(ctx, tt.app, tt.platform, tt.user, tt.module); banned || reply != nil {
+		if reply, banned := NewRuntime(tt.app).RequesterBanReply(ctx, tt.platform, tt.user, tt.module); banned || reply != nil {
 			t.Errorf("RequesterBanReply(%q, %q, %v) = %+v, %t; want not banned", tt.platform, tt.user, tt.module, reply, banned)
 		}
 	}
@@ -134,7 +134,7 @@ func TestRejectCNMySekaiTrackingFailureLogsErrorTypeOnly(t *testing.T) {
 	})
 
 	const qq = "1234567890123"
-	msg := RejectCNMySekaiReply(context.Background(), &renderapp.App{BanChecker: accountdata.NewBanService(client)}, "qq", qq)
+	msg := NewRuntime(&renderapp.App{BanChecker: accountdata.NewBanService(client)}).RejectCNMySekaiReply(context.Background(), "qq", qq)
 	if rejectionText(t, msg) != cnMySekaiNotice() {
 		t.Fatalf("message = %+v", msg)
 	}

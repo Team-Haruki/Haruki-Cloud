@@ -244,7 +244,7 @@ func TestEventPlannerHandleBindingSelectors(t *testing.T) {
 			if params.Selector != tc.selector || params.TargetPoint != 10_000_000 {
 				t.Fatalf("unexpected params: %+v", params)
 			}
-			rc := NewRequestContext(context.Background(), cmd, nil)
+			rc := NewRuntime(nil).NewRequestContext(context.Background(), cmd)
 			if got := rc.requestScopedSelfQuery().Selector; got != tc.selector {
 				t.Fatalf("runtime selector = %q, want %q", got, tc.selector)
 			}

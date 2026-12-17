@@ -150,15 +150,15 @@ func TestRequestContextCachesBasicSnapshotAndUsesSnapshotProfiles(t *testing.T) 
 		},
 	}
 
-	rc := NewRequestContext(context.Background(), &CommandRequest{
-		Region:            "jp",
-		RequesterPlatform: "qq",
-		RequesterUserID:   "42",
-	}, &renderapp.App{
+	rc := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
 		Snapshots: provider,
+	}).NewRequestContext(context.Background(), &CommandRequest{
+		Region:            "jp",
+		RequesterPlatform: "qq",
+		RequesterUserID:   "42",
 	})
 
 	first := rc.ResolveSnapshot(false)
@@ -216,16 +216,16 @@ func TestRequestContextSnapshotProfileFallbackRespectsVisibleIDSetting(t *testin
 		},
 	}
 
-	rc := NewRequestContext(ctx, &CommandRequest{
-		Region:            "jp",
-		RequesterPlatform: "qq",
-		RequesterUserID:   "42",
-	}, &renderapp.App{
+	rc := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
 		Bindings:  service,
 		Snapshots: provider,
+	}).NewRequestContext(ctx, &CommandRequest{
+		Region:            "jp",
+		RequesterPlatform: "qq",
+		RequesterUserID:   "42",
 	})
 
 	detail := rc.GetDetailedProfile()
@@ -243,15 +243,15 @@ func TestRequestContextCachesMySekaiSnapshotSeparately(t *testing.T) {
 		snapshot: &runtimeSnapshotStub{},
 	}
 
-	rc := NewRequestContext(context.Background(), &CommandRequest{
-		Region:            "jp",
-		RequesterPlatform: "qq",
-		RequesterUserID:   "42",
-	}, &renderapp.App{
+	rc := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
 		Snapshots: provider,
+	}).NewRequestContext(context.Background(), &CommandRequest{
+		Region:            "jp",
+		RequesterPlatform: "qq",
+		RequesterUserID:   "42",
 	})
 
 	_ = rc.ResolveSnapshot(true)
@@ -283,15 +283,15 @@ func TestRequestContextUsesConfiguredSnapshotProviderFactory(t *testing.T) {
 		snapshotProviderFactory = originalFactory
 	}()
 
-	rc := NewRequestContext(context.Background(), &CommandRequest{
-		Region:            "jp",
-		RequesterPlatform: "qq",
-		RequesterUserID:   "42",
-	}, &renderapp.App{
+	rc := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{Provider: "internal_cloud"},
 		},
 		Snapshots: fallbackProvider,
+	}).NewRequestContext(context.Background(), &CommandRequest{
+		Region:            "jp",
+		RequesterPlatform: "qq",
+		RequesterUserID:   "42",
 	})
 
 	if snapshot := rc.ResolveSnapshot(false); snapshot == nil {
@@ -340,17 +340,17 @@ func TestRequestContextResolveSnapshotUsesSelectedBindingFromParams(t *testing.T
 		snapshot: &runtimeSnapshotStub{},
 	}
 
-	rc := NewRequestContext(ctx, &CommandRequest{
-		Region:            "jp",
-		Params:            params,
-		RequesterPlatform: "qq",
-		RequesterUserID:   "42",
-	}, &renderapp.App{
+	rc := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
 		Bindings:  service,
 		Snapshots: provider,
+	}).NewRequestContext(ctx, &CommandRequest{
+		Region:            "jp",
+		Params:            params,
+		RequesterPlatform: "qq",
+		RequesterUserID:   "42",
 	})
 
 	binding, _ := rc.GetBinding()
@@ -381,12 +381,12 @@ func TestResolveCardBoxDetailedProfileDoesNotFallbackToProfileControllerSnapshot
 		},
 	})
 
-	rc := NewRequestContext(context.Background(), &CommandRequest{
+	rc := NewRuntime(&renderapp.App{
+		Profiles: profileController,
+	}).NewRequestContext(context.Background(), &CommandRequest{
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, &renderapp.App{
-		Profiles: profileController,
 	})
 
 	if detail := resolveCardBoxDetailedProfile(rc); detail != nil {
@@ -404,11 +404,7 @@ func TestResolveCardBoxDetailedProfileRespectsVisibleIDSetting(t *testing.T) {
 		t.Fatalf("show id: %v", err)
 	}
 
-	rc := NewRequestContext(ctx, &CommandRequest{
-		Region:            "jp",
-		RequesterPlatform: "qq",
-		RequesterUserID:   "42",
-	}, &renderapp.App{
+	rc := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -422,6 +418,10 @@ func TestResolveCardBoxDetailedProfileRespectsVisibleIDSetting(t *testing.T) {
 				},
 			},
 		},
+	}).NewRequestContext(ctx, &CommandRequest{
+		Region:            "jp",
+		RequesterPlatform: "qq",
+		RequesterUserID:   "42",
 	})
 
 	detail := resolveCardBoxDetailedProfile(rc)
@@ -433,12 +433,12 @@ func TestResolveCardBoxDetailedProfileRespectsVisibleIDSetting(t *testing.T) {
 func TestRequireVisibleSuiteSnapshotReturnsNoBindingSentinel(t *testing.T) {
 	service := newHandlerTestBindingServiceWithValidator(t, handlerTestBindingValidator{})
 
-	rc := NewRequestContext(context.Background(), &CommandRequest{
+	rc := NewRuntime(&renderapp.App{
+		Bindings: service,
+	}).NewRequestContext(context.Background(), &CommandRequest{
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, &renderapp.App{
-		Bindings: service,
 	})
 
 	binding, snapshot, err := rc.requireVisibleSuiteSnapshot()
@@ -512,15 +512,15 @@ func TestBuildPublicMusicProfilesUsesSelectorFromRequestParams(t *testing.T) {
 	profileController := renderprofile.NewController(runtimeProfileDataSourceStub{region: renderregion.JP}, nil, nil, nil)
 	profileController.RegisterSource(runtimeProfileDataSourceStub{region: renderregion.CN})
 
-	rc := NewRequestContext(ctx, &CommandRequest{
+	rc := NewRuntime(&renderapp.App{
+		Bindings: service,
+		Profiles: profileController,
+		SekaiAPI: sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI),
+	}).NewRequestContext(ctx, &CommandRequest{
 		Region:            "jp",
 		Params:            params,
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, &renderapp.App{
-		Bindings: service,
-		Profiles: profileController,
-		SekaiAPI: sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI),
 	})
 
 	detail, card := buildPublicMusicProfiles(rc)
@@ -610,11 +610,7 @@ func testRequestContextPrefersAPIPublicProfile(t *testing.T, defaultImage string
 		},
 	}, nil, nil, nil)
 
-	rc := NewRequestContext(ctx, &CommandRequest{
-		Region:            "jp",
-		RequesterPlatform: "qq",
-		RequesterUserID:   "42",
-	}, &renderapp.App{
+	rc := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -635,6 +631,10 @@ func testRequestContextPrefersAPIPublicProfile(t *testing.T, defaultImage string
 				},
 			},
 		},
+	}).NewRequestContext(ctx, &CommandRequest{
+		Region:            "jp",
+		RequesterPlatform: "qq",
+		RequesterUserID:   "42",
 	})
 
 	detail := rc.GetDetailedProfile()

@@ -22,49 +22,51 @@ type ExecutionRuntime struct {
 	Resolved *CommandRequest
 	App      *renderapp.App
 	Request  *RequestContext
+
+	families *commandFamilies
 }
 
-// PrepareExecutionRuntime centralizes the request-level preflight shared by the
-// current command execution pipeline. Future direct command execution can
-// reuse the same requester-ban, region, timezone, and RequestContext
-// preparation logic.
+// prepare is the request-level preflight of Execute: requester time zone,
+// requester ban, region, request snapshot cache, forced render and the
+// RequestContext.
 //
 // When a short-circuit response should be returned immediately (for example the
 // requester is banned), shortCircuit is non-nil and runtime is nil.
-func PrepareExecutionRuntime(ctx context.Context, resolved *CommandRequest, app *renderapp.App) (runtime *ExecutionRuntime, shortCircuit onebot11.Message, err error) {
+func (rt *Runtime) prepare(ctx context.Context, resolved *CommandRequest) (runtime *ExecutionRuntime, shortCircuit onebot11.Message, err error) {
 	if resolved == nil {
 		return nil, nil, fmt.Errorf("bridge: nil resolved command")
 	}
-	if app == nil {
+	if rt == nil || !rt.configured {
 		return nil, nil, fmt.Errorf("bridge: nil render app")
 	}
 
 	// The time zone is resolved first so a ban reply shows the expiry in the
 	// requester's time zone.
-	ctx = WithRequesterTimeZone(ctx, app, resolved.RequesterPlatform, resolved.RequesterUserID)
-	if reply, banned := RequesterBanReply(ctx, app, resolved.RequesterPlatform, resolved.RequesterUserID, resolved.Module); banned {
+	ctx = rt.WithRequesterTimeZone(ctx, resolved.RequesterPlatform, resolved.RequesterUserID)
+	if reply, banned := rt.RequesterBanReply(ctx, resolved.RequesterPlatform, resolved.RequesterUserID, resolved.Module); banned {
 		return nil, reply, nil
 	}
 
 	finishRegion := commandtrace.MeasureOperation(ctx, "runtime.region_resolve")
-	resolved.Region = resolveRegionFromDefaultBinding(ctx, resolved, app)
+	resolved.Region = resolveRegionFromDefaultBinding(ctx, resolved, rt.app)
 	finishRegion()
 	ctx = rendersnapshot.WithRequestCache(ctx)
-	ctx = applyForceRender(ctx, resolved, commandForceLimiter, app.Config.DrawingForceCooldown)
+	ctx = applyForceRender(ctx, resolved, rt.forceLimiter, rt.forceCooldown)
 
 	return &ExecutionRuntime{
 		Context:  ctx,
 		Resolved: resolved,
-		App:      app,
-		Request:  NewRequestContext(ctx, resolved, app),
+		App:      rt.app,
+		Request:  rt.NewRequestContext(ctx, resolved),
+		families: rt.families,
 	}, nil, nil
 }
 
 // WithRequesterTimeZone returns ctx carrying the requester's display time
 // zone, so replies (for example a ban expiry) are shown in it.
-func WithRequesterTimeZone(ctx context.Context, app *renderapp.App, platform, userID string) context.Context {
+func (rt *Runtime) WithRequesterTimeZone(ctx context.Context, platform, userID string) context.Context {
 	finishTimeZone := commandtrace.MeasureOperation(ctx, "runtime.timezone_resolve")
-	timeZone := resolveRequesterHarukiUserTimeZone(ctx, app, platform, userID)
+	timeZone := resolveRequesterHarukiUserTimeZone(ctx, rt.renderApp(), platform, userID)
 	finishTimeZone()
 	return displaytime.WithRequestTimeZone(ctx, timeZone)
 }
@@ -74,7 +76,8 @@ func WithRequesterTimeZone(ctx context.Context, app *renderapp.App, platform, us
 // monitor). banned is true when the requester may not use module; reply is
 // then the refusal to send. A requester without a platform or user ID is not
 // checked. ctx should carry the requester's time zone (WithRequesterTimeZone).
-func RequesterBanReply(ctx context.Context, app *renderapp.App, platform, userID string, module parser.TargetModule) (reply onebot11.Message, banned bool) {
+func (rt *Runtime) RequesterBanReply(ctx context.Context, platform, userID string, module parser.TargetModule) (reply onebot11.Message, banned bool) {
+	app := rt.renderApp()
 	platform = strings.TrimSpace(platform)
 	userID = strings.TrimSpace(userID)
 	if app == nil || platform == "" || userID == "" {

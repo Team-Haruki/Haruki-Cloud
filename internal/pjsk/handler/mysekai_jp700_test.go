@@ -64,12 +64,12 @@ func newMysekaiJP700App(t *testing.T, drawingURL string) *renderapp.App {
 }
 
 func executeMysekaiJP700(app *renderapp.App, mode, region string) error {
-	_, err := executeMysekai(NewRequestContext(context.Background(), &CommandRequest{
+	_, err := executeMysekai(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMysekai,
 		Mode:   mode,
 		Region: region,
 		Params: []byte(`{}`),
-	}, app))
+	}))
 	return err
 }
 
@@ -89,9 +89,9 @@ func TestExecuteMysekaiShopRendersJPShop(t *testing.T) {
 	app.MySekai = app.MySekai.WithMySekaiData([]byte(`{"userMysekaiShops":[],"userMysekaiColorfulPass":{"expiredAt":4102444800000},"userMysekaiGamedata":{"mysekaiMaterialPossessionLevel":1},"userMysekaiMaterialPossession":{"quantity":0}}`))
 
 	// Drawing without the endpoint yet: a clear message instead of a raw 404.
-	_, err := executeMysekai(NewRequestContext(context.Background(), &CommandRequest{
+	_, err := executeMysekai(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMysekai, Mode: mySekaiShopCommand, Region: "jp", Params: []byte(`{"shop_type":"material"}`),
-	}, app))
+	}))
 	testutil.RequireUserError(t, err, usererror.CodeMisconfigured, "common.misconfigured")
 	if len(got.Shops) != 1 || got.Shops[0].ShopType != "material" || len(got.Shops[0].Items) != 1 || got.Shops[0].Items[0].Costs[0].Quantity != 100 {
 		t.Fatalf("shop request = %+v", got)
@@ -176,7 +176,7 @@ func TestMysekaiShopResolvesMergedSnapshot(t *testing.T) {
 	app.Bindings = service
 	app.Config.UserSnapshot.AllowFallback = true
 	app.Snapshots = source
-	rc := NewRequestContext(context.Background(), &CommandRequest{Module: parser.ModuleMysekai, Mode: mySekaiShopCommand, Region: "jp", Params: []byte(`{"mode":"self","platform":"qq","platform_user_id":"42"}`)}, app)
+	rc := NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{Module: parser.ModuleMysekai, Mode: mySekaiShopCommand, Region: "jp", Params: []byte(`{"mode":"self","platform":"qq","platform_user_id":"42"}`)})
 	message, err := executeMysekai(rc)
 	if err != nil {
 		t.Fatal(err)

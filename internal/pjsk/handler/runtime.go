@@ -12,6 +12,7 @@ import (
 	renderregion "haruki-cloud/internal/pjsk/region"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	renderassets "haruki-cloud/internal/pjsk/render/assets"
+	rendermusic "haruki-cloud/internal/pjsk/render/music"
 	"haruki-cloud/internal/pjsk/render/snapshot"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 
@@ -28,6 +29,13 @@ type RequestContext struct {
 	RegionStr      string
 	Platform       string
 	PlatformUserID string
+
+	// assets and music are the request-bound asset helper and music
+	// controller (see Assets and Music); services are the runtime's shared
+	// request services (see svc).
+	assets   *renderassets.AssetHelper
+	music    *rendermusic.Controller
+	services *requestServices
 
 	// Lazy binding resolution
 	bindingOnce  sync.Once
@@ -56,27 +64,70 @@ type RequestContext struct {
 }
 
 // NewRequestContext creates a RequestContext from a resolved command.
-// Region is already resolved (resolveRegionFromDefaultBinding was called in Execute).
-func NewRequestContext(ctx context.Context, r *CommandRequest, app *renderapp.App) *RequestContext {
+// Region is already resolved (resolveRegionFromDefaultBinding was called in
+// prepare). It binds the asset helper and the music controller to the
+// request once, under one store-probe budget.
+func (rt *Runtime) NewRequestContext(ctx context.Context, r *CommandRequest) *RequestContext {
 	regionStr := regionWithDefault(r.Region)
 	// One store-probe budget for every asset lookup of this command.
 	ctx = renderassets.WithProbeBudget(ctx)
-	requestApp := app
-	if app != nil {
-		requestScoped := *app
-		requestScoped.Assets = app.Assets.WithContext(ctx)
-		requestScoped.Music = app.Music.WithContext(ctx)
-		requestApp = &requestScoped
-	}
-	return &RequestContext{
+	rc := &RequestContext{
 		Ctx:            ctx,
 		Cmd:            r,
-		App:            requestApp,
 		RegionStr:      regionStr,
 		Region:         renderregion.Normalize(regionStr),
 		Platform:       strings.TrimSpace(r.RequesterPlatform),
 		PlatformUserID: strings.TrimSpace(r.RequesterUserID),
 	}
+	if rt == nil {
+		return rc
+	}
+	rc.services = rt.services
+	if app := rt.app; app != nil {
+		rc.assets = rt.assets.WithContext(ctx)
+		rc.music = rt.music.WithContext(ctx)
+		// Transitional per-request App copy: it shares the request-bound
+		// assets and music above, so they are rebound exactly once.
+		requestScoped := *app
+		requestScoped.Assets = rc.assets
+		requestScoped.Music = rc.music
+		rc.App = &requestScoped
+	}
+	return rc
+}
+
+// Assets is the asset helper bound to this request (nil when unconfigured).
+func (rc *RequestContext) Assets() *renderassets.AssetHelper {
+	if rc == nil {
+		return nil
+	}
+	return rc.assets
+}
+
+// Music is the music controller bound to this request (nil when
+// unconfigured).
+func (rc *RequestContext) Music() *rendermusic.Controller {
+	if rc == nil {
+		return nil
+	}
+	return rc.music
+}
+
+// svc returns the shared request services. Request code must always reach
+// them through svc(), never rc.services: a RequestContext built as a literal
+// (tests) has no services and then gets the unconfigured ones, which keep
+// the nil-App behaviour.
+func (rc *RequestContext) svc() *requestServices {
+	if rc == nil || rc.services == nil {
+		return unconfiguredRequestServices()
+	}
+	return rc.services
+}
+
+// unconfiguredRequestServices builds, fresh on every call, the services of
+// an unconfigured runtime (NewRuntime(nil)).
+func unconfiguredRequestServices() *requestServices {
+	return NewRuntime(nil).services
 }
 
 func (rc *RequestContext) requestScopedSelfQuery() userQueryParams {

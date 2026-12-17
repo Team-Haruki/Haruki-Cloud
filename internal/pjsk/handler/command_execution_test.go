@@ -160,12 +160,12 @@ func TestExecuteCheckDataMySekaiRequiresVisibleMySekaiSnapshot(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	_, err = executeCheckData(NewRequestContext(ctx, &CommandRequest{
+	_, err = executeCheckData(NewRuntime(&renderapp.App{Bindings: service}).NewRequestContext(ctx, &CommandRequest{
 		Module: parser.ModuleCheckData,
 		Mode:   "mysekai",
 		Region: "jp",
 		Params: params,
-	}, &renderapp.App{Bindings: service}))
+	}))
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -188,7 +188,7 @@ func TestExecuteCheckDataMySekaiWarnsOnCNWhenNotAllowed(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeCheckData(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeCheckData(NewRuntime(&renderapp.App{}).NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleCheckData,
 		Mode:              "mysekai",
 		Region:            "cn",
@@ -198,7 +198,7 @@ func TestExecuteCheckDataMySekaiWarnsOnCNWhenNotAllowed(t *testing.T) {
 		RequesterGroupID:  "123456",
 		RequesterBotID:    "11451419",
 		Params:            params,
-	}, &renderapp.App{}))
+	}))
 	if err != nil {
 		t.Fatalf("executeCheckData() error = %v", err)
 	}
@@ -708,12 +708,12 @@ func TestExecuteMusicCoverAndNoteCount(t *testing.T) {
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	message, err := executeMusic(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeMusic(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMusic,
 		Mode:   "music-cover",
 		Query:  "Song A",
 		Region: "jp",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMusic cover: %v", err)
 	}
@@ -725,12 +725,12 @@ func TestExecuteMusicCoverAndNoteCount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal params: %v", err)
 	}
-	message, err = executeMusic(NewRequestContext(context.Background(), &CommandRequest{
+	message, err = executeMusic(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMusic,
 		Mode:   "music-note-count",
 		Region: "jp",
 		Params: params,
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMusic note-count: %v", err)
 	}
@@ -768,12 +768,12 @@ func TestExecuteMusicChartUsesBriefListForAmbiguousAlias(t *testing.T) {
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	message, err := executeMusic(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeMusic(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMusic,
 		Mode:   "music-chart",
 		Query:  "Shared Alias",
 		Region: "jp",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMusic chart: %v", err)
 	}
@@ -847,12 +847,12 @@ func TestExecuteMusicBPMUsesSingleMusicListImageForMixedDifficulties(t *testing.
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeMusic(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeMusic(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMusic,
 		Mode:   "music-bpm",
 		Region: "jp",
 		Params: params,
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMusic bpm: %v", err)
 	}
@@ -907,12 +907,12 @@ func TestExecuteMusicBPMUsesListImageForSingleMatch(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeMusic(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeMusic(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMusic,
 		Mode:   "music-bpm",
 		Region: "jp",
 		Params: params,
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMusic bpm: %v", err)
 	}
@@ -952,12 +952,12 @@ func TestExecuteMusicDetailUsesBriefListForAmbiguousAlias(t *testing.T) {
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	message, err := executeMusic(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeMusic(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMusic,
 		Mode:   "music-detail",
 		Query:  "Shared Alias",
 		Region: "jp",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMusic detail: %v", err)
 	}
@@ -1004,12 +1004,12 @@ func TestExecuteMusicNoteCountUsesSingleMusicListImageWithoutSummaryText(t *test
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeMusic(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeMusic(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMusic,
 		Mode:   "music-note-count",
 		Region: "jp",
 		Params: params,
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMusic note-count: %v", err)
 	}
@@ -1036,9 +1036,9 @@ func TestExecuteMusicListRejectsSongSearchBeforeDataAccess(t *testing.T) {
 			}
 			// No controller or data clients: invalid text must fail before any search,
 			// snapshot access or drawing request, even on the public full-list path.
-			message, err := executeMusicListMessage(NewRequestContext(t.Context(), &CommandRequest{
+			message, err := executeMusicListMessage(NewRuntime(&renderapp.App{}).NewRequestContext(t.Context(), &CommandRequest{
 				Module: parser.ModuleMusic, Mode: "music-list", Region: "jp", Query: tc.query, Params: params,
-			}, &renderapp.App{}), nil)
+			}), nil)
 			if usererror.CodeOf(err) != usererror.CodeUsage || message != nil {
 				t.Fatalf("expected parameter error, message=%+v err=%v", message, err)
 			}
@@ -1073,14 +1073,14 @@ func TestExecuteMusicListRequiresSuiteSnapshotWhenBindingVisible(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	_, err = executeMusic(NewRequestContext(ctx, &CommandRequest{
+	_, err = executeMusic(NewRuntime(app).NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleMusic,
 		Mode:              "music-list",
 		Region:            "jp",
 		Params:            params,
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err == nil {
 		t.Fatal("expected missing suite snapshot to fail")
 	}
@@ -1135,14 +1135,14 @@ func TestExecuteMusicListFullSkipsSuiteSnapshotAndProfile(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeMusic(NewRequestContext(ctx, &CommandRequest{
+	message, err := executeMusic(NewRuntime(app).NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleMusic,
 		Mode:              "music-list",
 		Region:            "jp",
 		Params:            params,
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMusic full list: %v", err)
 	}
@@ -1197,14 +1197,14 @@ func TestExecuteMusicListKeepsFallbackWhenSuiteHidden(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeMusic(NewRequestContext(ctx, &CommandRequest{
+	message, err := executeMusic(NewRuntime(app).NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleMusic,
 		Mode:              "music-list",
 		Region:            "jp",
 		Params:            params,
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMusic list with hidden suite: %v", err)
 	}
@@ -1279,14 +1279,14 @@ func TestExecuteMusicListUsesSuiteSnapshotResults(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeMusic(NewRequestContext(ctx, &CommandRequest{
+	message, err := executeMusic(NewRuntime(app).NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleMusic,
 		Mode:              "music-list",
 		Region:            "jp",
 		Params:            params,
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMusic list: %v", err)
 	}
@@ -1411,14 +1411,14 @@ func TestExecuteMusicListPrefersAPIProfileOverSuiteSnapshotProfile(t *testing.T)
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeMusic(NewRequestContext(ctx, &CommandRequest{
+	message, err := executeMusic(NewRuntime(app).NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleMusic,
 		Mode:              "music-list",
 		Region:            "jp",
 		Params:            params,
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMusic list: %v", err)
 	}
@@ -1549,15 +1549,7 @@ func TestExecuteProfileBGAdjustReturnsPreviewImage(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeProfile(NewRequestContext(ctx, &CommandRequest{
-		Module:            parser.ModuleProfile,
-		Mode:              accountdata.ProfileModeBGAdjust,
-		Region:            "jp",
-		RegionExplicit:    true,
-		Params:            params,
-		RequesterPlatform: "qq",
-		RequesterUserID:   "42",
-	}, &renderapp.App{
+	message, err := executeProfile(NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -1565,6 +1557,14 @@ func TestExecuteProfileBGAdjustReturnsPreviewImage(t *testing.T) {
 		Profiles:   profileController,
 		SekaiAPI:   sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI),
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
+	}).NewRequestContext(ctx, &CommandRequest{
+		Module:            parser.ModuleProfile,
+		Mode:              accountdata.ProfileModeBGAdjust,
+		Region:            "jp",
+		RegionExplicit:    true,
+		Params:            params,
+		RequesterPlatform: "qq",
+		RequesterUserID:   "42",
 	}))
 	if err != nil {
 		t.Fatalf("executeProfile bg-adjust: %v", err)
@@ -1701,18 +1701,18 @@ func TestExecuteProfileUsesSupportedRenderer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal params: %v", err)
 	}
-	message, err := executeProfile(NewRequestContext(ctx, &CommandRequest{
+	message, err := executeProfile(NewRuntime(&renderapp.App{
+		Bindings:   service,
+		Profiles:   profileController,
+		SekaiAPI:   sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI),
+		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
+	}).NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleProfile,
 		Mode:              accountdata.ProfileModeRender,
 		Region:            "cn",
 		Params:            params,
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, &renderapp.App{
-		Bindings:   service,
-		Profiles:   profileController,
-		SekaiAPI:   sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI),
-		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}))
 	if err != nil {
 		t.Fatalf("executeProfile: %v", err)
@@ -1748,13 +1748,13 @@ func TestExecuteMusicProgressRequiresSuiteData(t *testing.T) {
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	_, err := executeMusic(NewRequestContext(ctx, &CommandRequest{
+	_, err := executeMusic(NewRuntime(app).NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleMusic,
 		Mode:              "music-progress",
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("expected hidden suite to keep fallback, got %v", err)
 	}
@@ -1776,13 +1776,13 @@ func TestExecuteMusicProgressRequiresResolvableSuiteSnapshot(t *testing.T) {
 		Music:    music.NewController(&bridgeMusicSource{}, nil, assets.NewAssetHelper("", nil), nil, nil),
 	}
 
-	_, err := executeMusic(NewRequestContext(ctx, &CommandRequest{
+	_, err := executeMusic(NewRuntime(app).NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleMusic,
 		Mode:              "music-progress",
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err == nil {
 		t.Fatal("expected snapshot error, got nil")
 	}
@@ -1802,13 +1802,13 @@ func TestExecuteMusicRewardsReturnsNoBindingError(t *testing.T) {
 		Music:    music.NewController(&bridgeMusicSource{}, nil, assets.NewAssetHelper("", nil), nil, nil),
 	}
 
-	_, err := executeMusic(NewRequestContext(context.Background(), &CommandRequest{
+	_, err := executeMusic(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleMusic,
 		Mode:              "music-rewards",
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if !errors.Is(err, accountdata.ErrNoBinding) {
 		t.Fatalf("expected ErrNoBinding, got %v", err)
 	}
@@ -1826,13 +1826,13 @@ func TestExecuteMusicRewardsRequiresSuiteSnapshot(t *testing.T) {
 		Music:    music.NewController(&bridgeMusicSource{}, nil, assets.NewAssetHelper("", nil), nil, nil),
 	}
 
-	_, err := executeMusic(NewRequestContext(ctx, &CommandRequest{
+	_, err := executeMusic(NewRuntime(app).NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleMusic,
 		Mode:              "music-rewards",
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err == nil {
 		t.Fatal("expected missing suite snapshot to fail")
 	}
@@ -2002,12 +2002,12 @@ func TestExecuteScoreMusicMetaBuildsRequestsFromQueries(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeScore(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeScore(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleScore,
 		Mode:   "score-music-meta",
 		Region: "jp",
 		Params: params,
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeScore music-meta: %v", err)
 	}
@@ -2086,12 +2086,12 @@ func TestExecuteScoreControlBuildsRequestFromParams(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeScore(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeScore(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleScore,
 		Mode:   "score-control",
 		Region: "jp",
 		Params: params,
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeScore score-control: %v", err)
 	}
@@ -2170,12 +2170,12 @@ func TestExecuteCustomRoomScoreBuildsRequestFromParams(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeScore(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeScore(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleScore,
 		Mode:   "score-custom-room",
 		Region: "jp",
 		Params: params,
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeScore custom-room: %v", err)
 	}
@@ -2262,12 +2262,12 @@ func TestExecuteScoreMusicBoardBuildsRequestFromParams(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeScore(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeScore(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleScore,
 		Mode:   "score-music-board",
 		Region: "jp",
 		Params: params,
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeScore music-board: %v", err)
 	}
@@ -2350,13 +2350,13 @@ func TestExecuteScoreMusicBoardDoesNotTreatModeArgsAsSpecQueries(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeScore(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeScore(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleScore,
 		Mode:   "score-music-board",
 		Region: "jp",
 		Query:  "多人 火效率",
 		Params: params,
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeScore music-board without spec queries: %v", err)
 	}
@@ -4207,12 +4207,12 @@ func TestExecuteMysekaiPhoto(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal params: %v", err)
 	}
-	message, err := executeMysekai(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeMysekai(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMysekai,
 		Mode:   "mysekai-photo",
 		Region: "jp",
 		Params: params,
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMysekai photo: %v", err)
 	}
@@ -4291,14 +4291,14 @@ func TestExecuteProfileCustomProfileCard(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeProfile(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeProfile(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleProfile,
 		Mode:              profileModeCustomProfileCard,
 		Region:            "jp",
 		Params:            params,
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeProfile custom profile: %v", err)
 	}
@@ -4369,14 +4369,14 @@ func TestExecuteProfileCustomProfileCardSelectsSeq(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeProfile(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeProfile(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleProfile,
 		Mode:              profileModeCustomProfileCard,
 		Region:            "jp",
 		Params:            params,
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeProfile custom profile seq: %v", err)
 	}
@@ -4458,12 +4458,12 @@ func TestExecuteVLiveReturnsImage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal params: %v", err)
 	}
-	message, err := executeVLive(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeVLive(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleVLive,
 		Mode:   "vlive-list",
 		Region: "jp",
 		Params: params,
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeVLive: %v", err)
 	}
@@ -4641,12 +4641,12 @@ func TestExecuteCardImageReturnsAllOriginalArts(t *testing.T) {
 		Cards:      rendercard.NewController(&bridgeCardSource{}, &bridgeCardEventSource{}, nil, helper),
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
-	message, err := executeCard(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeCard(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleCard,
 		Mode:   "card-image",
 		Query:  "1001",
 		Region: "jp",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeCard image: %v", err)
 	}
@@ -4669,12 +4669,12 @@ func TestExecuteCardImageReportsRegionSpecificMissingCard(t *testing.T) {
 			nil,
 		),
 	}
-	_, err := executeCard(NewRequestContext(context.Background(), &CommandRequest{
+	_, err := executeCard(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleCard,
 		Mode:   "card-image",
 		Query:  "662",
 		Region: "cn",
-	}, app))
+	}))
 	testutil.RequireUserError(t, err, usererror.CodeNotFound, "card.not_found_in_region")
 }
 
@@ -4693,12 +4693,12 @@ func TestExecuteCardDetailOmitsSummaryText(t *testing.T) {
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	message, err := executeCard(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeCard(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleCard,
 		Mode:   "card-detail",
 		Query:  "1001",
 		Region: "jp",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeCard detail: %v", err)
 	}
@@ -4735,13 +4735,13 @@ func TestExecuteCardBoxPassesDisplayFlagsToDrawing(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeCard(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeCard(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleCard,
 		Mode:   "card-box",
 		Query:  "1001",
 		Region: "jp",
 		Params: params,
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeCard box: %v", err)
 	}
@@ -4783,14 +4783,14 @@ func TestExecuteCardBoxAllowsNoBindingFallbackWithQuery(t *testing.T) {
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	message, err := executeCard(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeCard(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleCard,
 		Mode:              "card-box",
 		Query:             "1001",
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("expected no-binding fallback, got %v", err)
 	}
@@ -4816,13 +4816,13 @@ func TestExecuteCardBoxWithoutQueryReturnsNoBindingError(t *testing.T) {
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	_, err := executeCard(NewRequestContext(context.Background(), &CommandRequest{
+	_, err := executeCard(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleCard,
 		Mode:              "card-box",
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if !errors.Is(err, accountdata.ErrNoBinding) {
 		t.Fatalf("expected ErrNoBinding, got %v", err)
 	}
@@ -4854,14 +4854,14 @@ func TestExecuteCardBoxAddsNoSuiteTitleToDrawing(t *testing.T) {
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	message, err := executeCard(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeCard(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleCard,
 		Mode:              "card-box",
 		Query:             "1001",
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeCard box: %v", err)
 	}
@@ -4892,13 +4892,13 @@ func TestExecuteCardBoxWithoutQueryRequiresSuiteData(t *testing.T) {
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	_, err := executeCard(NewRequestContext(context.Background(), &CommandRequest{
+	_, err := executeCard(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleCard,
 		Mode:              "card-box",
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err == nil {
 		t.Fatal("expected missing suite data to fail")
 	}
@@ -4939,14 +4939,14 @@ func TestExecuteCardListAllowsNoBindingFallback(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeCard(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeCard(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleCard,
 		Mode:              "card-list",
 		Region:            "jp",
 		Params:            params,
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("expected no-binding fallback, got %v", err)
 	}
@@ -5025,14 +5025,14 @@ func TestExecuteCardListAutoFallbackToCardBoxOmitsUserInfo(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeCard(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeCard(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleCard,
 		Mode:              "card-list",
 		Region:            "jp",
 		Params:            params,
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeCard list: %v", err)
 	}
@@ -5065,7 +5065,7 @@ func TestExecuteCardBoxRequiresOwnedCardDataWhenShowBoxEnabled(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	_, err = executeCard(NewRequestContext(context.Background(), &CommandRequest{
+	_, err = executeCard(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleCard,
 		Mode:              "card-box",
 		Query:             "1001",
@@ -5073,7 +5073,7 @@ func TestExecuteCardBoxRequiresOwnedCardDataWhenShowBoxEnabled(t *testing.T) {
 		Params:            params,
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err == nil {
 		t.Fatal("expected missing owned-card data to fail")
 	}
@@ -5129,12 +5129,12 @@ func TestExecuteCardListKeepsResolvedRegionInsteadOfStaleParamRegion(t *testing.
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeCard(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeCard(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleCard,
 		Mode:   "card-list",
 		Region: "cn",
 		Params: params,
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeCard list: %v", err)
 	}
@@ -5167,7 +5167,7 @@ func chartCommandFixture(t *testing.T, drawingClient *drawing.HarukiDrawingClien
 		t.Fatalf("marshal params: %v", err)
 	}
 	request := &CommandRequest{Module: parser.ModuleMusic, Mode: "music-chart", Query: "Song A", Region: "jp", Params: params}
-	return NewRequestContext(context.Background(), request, app)
+	return NewRuntime(app).NewRequestContext(context.Background(), request)
 }
 
 func TestExecuteMusicChartRendersThroughRenderPath(t *testing.T) {

@@ -139,14 +139,14 @@ func newWarmTestRequestContext(t *testing.T, uid string, suiteVisible bool) *Req
 			t.Fatalf("hide suite: %v", err)
 		}
 	}
-	return NewRequestContext(ctx, &CommandRequest{
-		Region:            "jp",
-		RequesterPlatform: "qq",
-		RequesterUserID:   "warm-" + uid,
-	}, &renderapp.App{
+	return NewRuntime(&renderapp.App{
 		Config:   renderapp.Config{UserSnapshot: renderapp.UserSnapshotConfig{Provider: "toolbox"}},
 		Bindings: service,
 		SekaiAPI: sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI),
+	}).NewRequestContext(ctx, &CommandRequest{
+		Region:            "jp",
+		RequesterPlatform: "qq",
+		RequesterUserID:   "warm-" + uid,
 	})
 }
 
@@ -231,9 +231,9 @@ func TestWarmSuiteAndPublicProfileSkipsWhenNothingWouldBeFetched(t *testing.T) {
 		t.Fatalf("hidden suite = %v, %v, %v", binding, snap, err)
 	}
 
-	unbound := NewRequestContext(context.Background(), &CommandRequest{
+	unbound := NewRuntime(hidden.App).NewRequestContext(context.Background(), &CommandRequest{
 		Region: "jp", RequesterPlatform: "qq", RequesterUserID: "warm-unbound",
-	}, hidden.App)
+	})
 	unbound.warmSuiteAndPublicProfile(false)
 	if _, _, err := unbound.requireVisibleSuiteSnapshot(); !errors.Is(err, accountdata.ErrNoBinding) {
 		t.Fatalf("unbound error = %v", err)

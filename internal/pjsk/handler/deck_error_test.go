@@ -97,14 +97,14 @@ func (e errString) Error() string {
 }
 
 func TestExecuteDeckReturnsStandardBindingReplayError(t *testing.T) {
-	_, err := executeDeck(NewRequestContext(context.Background(), &CommandRequest{
+	_, err := executeDeck(NewRuntime(&renderapp.App{
+		Bindings: newHandlerTestBindingService(t),
+	}).NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleDeck,
 		Mode:              "deck-event",
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, &renderapp.App{
-		Bindings: newHandlerTestBindingService(t),
 	}))
 	testutil.RequireUserError(t, err, usererror.CodeSetup, "binding.required")
 }
@@ -116,14 +116,14 @@ func TestExecuteDeckReturnsStandardSuiteReplayError(t *testing.T) {
 		t.Fatalf("bind: %v", err)
 	}
 
-	_, err := executeDeck(NewRequestContext(ctx, &CommandRequest{
+	_, err := executeDeck(NewRuntime(&renderapp.App{
+		Bindings: service,
+	}).NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleDeck,
 		Mode:              "deck-event",
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, &renderapp.App{
-		Bindings: service,
 	}))
 	typed := testutil.RequireUserError(t, err, usererror.CodeSetup, "binding.data.not_found_account")
 	if typed.Message.String() != privateDataNotFoundMessage("suite", &accountdata.ResolvedBinding{

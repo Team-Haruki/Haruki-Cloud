@@ -339,14 +339,14 @@ func testTrackerCharacterAndTargetResolution(t *testing.T) {
 func TestExecutionRuntimeAndCommandDispatch(t *testing.T) {
 	ctx := context.Background()
 	app := &renderapp.App{}
-	if _, _, err := PrepareExecutionRuntime(ctx, nil, app); err == nil {
+	if _, _, err := NewRuntime(app).prepare(ctx, nil); err == nil {
 		t.Fatal("expected nil command preflight error")
 	}
-	if _, _, err := PrepareExecutionRuntime(ctx, &CommandRequest{}, nil); err == nil {
+	if _, _, err := NewRuntime(nil).prepare(ctx, &CommandRequest{}); err == nil {
 		t.Fatal("expected nil app preflight error")
 	}
 	resolved := &CommandRequest{Module: parser.ModuleMusic, Mode: "test", Region: "jp"}
-	runtime, shortCircuit, err := PrepareExecutionRuntime(ctx, resolved, app)
+	runtime, shortCircuit, err := NewRuntime(app).prepare(ctx, resolved)
 	if err != nil || shortCircuit != nil || runtime == nil || runtime.Request == nil || runtime.Resolved != resolved {
 		t.Fatalf("runtime = %+v, shortCircuit = %+v, err = %v", runtime, shortCircuit, err)
 	}
@@ -362,28 +362,28 @@ func TestExecutionRuntimeAndCommandDispatch(t *testing.T) {
 		t.Fatalf("wrapped executor = %+v, %v", message, err)
 	}
 
-	if _, err := ExecuteCommandRequest(ctx, nil, app); err == nil {
+	if _, err := NewRuntime(app).Execute(ctx, nil); err == nil {
 		t.Fatal("expected nil command dispatch error")
 	}
 	help := &CommandRequest{IsHelp: true, CommandPath: "generic"}
-	message, err = ExecuteCommandRequest(ctx, help, nil)
+	message, err = NewRuntime(nil).Execute(ctx, help)
 	if err != nil || len(message) != 1 || message[0].Type != onebot11.TypeText {
 		t.Fatalf("help dispatch = %+v, %v", message, err)
 	}
-	if _, err := ExecuteCommandRequest(ctx, resolved, app); err == nil || !strings.Contains(testutil.ErrorDetail(err), "not bound") {
+	if _, err := NewRuntime(app).Execute(ctx, resolved); err == nil || !strings.Contains(testutil.ErrorDetail(err), "not bound") {
 		t.Fatalf("unbound dispatch error = %v", err)
 	}
 	resolved.executor = func(*ExecutionRuntime) (onebot11.Message, error) {
 		return onebot11.Message{onebot11.Text("ok")}, nil
 	}
-	message, err = ExecuteCommandRequest(ctx, resolved, app)
+	message, err = NewRuntime(app).Execute(ctx, resolved)
 	if err != nil || len(message) != 1 {
 		t.Fatalf("successful dispatch = %+v, %v", message, err)
 	}
 	resolved.executor = func(*ExecutionRuntime) (onebot11.Message, error) {
 		return nil, accountdata.ErrNoBinding
 	}
-	if _, err := ExecuteCommandRequest(ctx, resolved, app); err == nil {
+	if _, err := NewRuntime(app).Execute(ctx, resolved); err == nil {
 		t.Fatal("expected normalized domain error")
 	} else {
 		testutil.RequireUserError(t, err, usererror.CodeSetup, "binding.required")

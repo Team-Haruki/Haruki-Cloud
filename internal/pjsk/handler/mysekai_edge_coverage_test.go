@@ -152,13 +152,13 @@ func TestMysekaiExecutionHelperErrorBranches(t *testing.T) {
 		mySekaiPhotoCommand,
 		mySekaiTalkListCommand,
 	} {
-		rc := NewRequestContext(context.Background(), &CommandRequest{Module: parser.ModuleMysekai, Mode: mode, Region: "jp"}, app)
+		rc := NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{Module: parser.ModuleMysekai, Mode: mode, Region: "jp"})
 		if _, err := executeResolvedMysekaiMode(rc, renderCtx); err == nil {
 			t.Errorf("executeResolvedMysekaiMode(%q) unexpectedly succeeded", mode)
 		}
 	}
 
-	rc := NewRequestContext(context.Background(), &CommandRequest{Module: parser.ModuleMysekai, Mode: "other", Region: "jp"}, app)
+	rc := NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{Module: parser.ModuleMysekai, Mode: "other", Region: "jp"})
 	if _, err := executeResolvedMysekaiMode(rc, renderCtx); err == nil {
 		t.Fatal("unsupported MySekai mode unexpectedly succeeded")
 	}

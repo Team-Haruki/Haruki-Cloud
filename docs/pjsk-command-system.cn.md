@@ -9,7 +9,7 @@
 > 1. 主协议为 `POST /api/v2/bot/:botId/pjsk/<path>`；`/internal/pjsk/*` 兼容路由已移除。
 > 2. 命令注册表是 `internal/commandregistry` 的 `*Registry` 值（前缀 Trie + 精确查找表 + Bot route 表）。PJSK 的全部命令由 `pjskhandler.NewCommandRegistry()` 构建（`internal/pjsk/handler/sekai_registry.go`，反射收集 `sekaiHandlers` 上返回 `HarukiSekaiCommandHandler` 的方法）；进程内共用的那一份通过 `pjskhandler.Commands()`（`sync.OnceValue` 惰性构建一次，之后只读）取得。测试可以调用 `NewCommandRegistry()` 或 `commandregistry.New()` 自建独立的注册表。
 > 3. handler 解析结果是 `pjskhandler.CommandRequest`（`internal/pjsk/handler/command_request.go`），由 `makeCommandRequest(...)` / `makeCommandRequestWithParams(...)` 构造；handler 拿到的上下文类型是 `HarrukiSekaiHandlerContext`。
-> 4. 统一执行入口是 `pjskhandler.ExecuteCommandRequest(...)`（`internal/pjsk/handler/command_executor.go`），按 handler 绑定的执行函数分发。
+> 4. 统一执行入口是 `(*pjskhandler.Runtime).Execute(...)`（`internal/pjsk/handler/command_executor.go`），按 handler 绑定的执行函数分发；`Runtime` 由 `pjskhandler.NewRuntime(app)`（`internal/pjsk/handler/wire.go`）在注册 Bot 路由时构建一次，之后只读。
 > 5. `/<区服>` 指令前缀（如 `/jpsk`、`/CN查卡`）统一由 `region.CutCommandPrefix`（`internal/pjsk/region/region.go`）解析，Bot API、命令 handler 与生日提醒解析共用同一个实现。
 
 ## 1. 核心结论
@@ -190,7 +190,7 @@ Bot 端点不应该再把“请求发到哪个端点”这个问题重新交给�
 
 1. `internal/pjsk/handler` 中各 handler 的解析函数（`HarukiSekaiCommandHandler` 的 `handleFunc`，签名 `func(HarrukiSekaiHandlerContext) (*CommandRequest, error)`）只负责解析原文并产出 `makeCommandRequest(...)` 或 `makeCommandRequestWithParams(...)`
 2. handler 不应在自身内部直接完成绑定、解绑、默认绑定切换等业务执行
-3. 文本型结果与图片型结果都必须经过 `pjskhandler.ExecuteCommandRequest(...)`
+3. 文本型结果与图片型结果都必须经过 `Runtime.Execute(...)`
 
 ## 4. 不存在全局选路器
 
@@ -355,7 +355,7 @@ Bot 端点
   -> handler 校验 matched_command 是否属于当前 path
   -> handler 解析原文
   -> handler 返回 *CommandRequest
-  -> pjskhandler.ExecuteCommandRequest(...)
+  -> Runtime.Execute(...)
   -> profile 执行分发
   -> 返回 onebot11.Message
   -> Bot API 直接输出 OneBot11 JSON 响应
@@ -364,7 +364,7 @@ Bot 端点
 也就是说：
 
 1. handler 负责“命令解释”
-2. `ExecuteCommandRequest` 负责“命令执行”
+2. `Runtime.Execute` 负责“命令执行”
 3. Bot API 负责“HTTP 出站”
 
 三者不能混在一起。
@@ -384,12 +384,12 @@ Bot 端点
 1. 原始输入中的 UID、`uN`、是否显式指定区服等信息，应由 handler 解析后写入 `Params`
 2. `Query` 仍可保留原始剩余参数，但不能把真正的业务执行放在 handler 内完成
 
-### 11.4 `ExecuteCommandRequest` 返回值
+### 11.4 `Runtime.Execute` 返回值
 
 当前代码状态是：
 
 ```go
-func ExecuteCommandRequest(ctx context.Context, resolved *CommandRequest, app *renderapp.App) (message onebot11.Message, err error)
+func (rt *Runtime) Execute(ctx context.Context, resolved *CommandRequest) (message onebot11.Message, err error)
 ```
 
 当前约定如下：
@@ -404,8 +404,8 @@ func ExecuteCommandRequest(ctx context.Context, resolved *CommandRequest, app *r
 `api/bot/pjsk/handler.go`（`resolveBotCommand` 与 `makeBotHandler`）当前的做法是：
 
 1. 调用 handler，拿到 `*pjskhandler.CommandRequest`
-2. 调用 `pjskhandler.ExecuteCommandRequest(...)`
-3. 直接输出 `ExecuteCommandRequest(...)` 返回的 `onebot11.Message`
+2. 调用 `Runtime.Execute(...)`
+3. 直接输出 `Runtime.Execute(...)` 返回的 `onebot11.Message`
 
 当前实现还补充了几个关键约束：
 
@@ -428,8 +428,8 @@ func ExecuteCommandRequest(ctx context.Context, resolved *CommandRequest, app *r
 
 1. binding 相关 handler 与其他 handler 一样，只返回 `*CommandRequest`，并使用稳定的 `CommandRequest.Mode`
 2. Bot API 不根据 handler 返回 `string` 做特殊分支
-3. `pjskhandler.ExecuteCommandRequest(...)` 是图片命令和文本命令的统一执行入口，并直接返回 `onebot11.Message`
-4. Bot API 直接输出 `ExecuteCommandRequest(...)` 结果，不以结果类型字段为外部协议
+3. `Runtime.Execute(...)` 是图片命令和文本命令的统一执行入口，并直接返回 `onebot11.Message`
+4. Bot API 直接输出 `Runtime.Execute(...)` 结果，不以结果类型字段为外部协议
 
 ## 12. Alias 模块命令
 

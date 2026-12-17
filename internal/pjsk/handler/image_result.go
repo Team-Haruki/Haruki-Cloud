@@ -21,6 +21,12 @@ func (rc *RequestContext) RenderedImageMessage(image drawing.ImageResult) (onebo
 	return renderedImageMessage(rc.Ctx, image, rc.App)
 }
 
+// RenderedImageMessage is RequestContext.RenderedImageMessage for a route
+// outside the command registry (the birthday monitor push).
+func (rt *Runtime) RenderedImageMessage(ctx context.Context, image drawing.ImageResult) (onebot11.Message, error) {
+	return renderedImageMessage(ctx, image, rt.renderApp())
+}
+
 func renderedImageMessage(ctx context.Context, image drawing.ImageResult, app *renderapp.App) (onebot11.Message, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

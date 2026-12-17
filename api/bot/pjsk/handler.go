@@ -150,6 +150,8 @@ func RegisterPJSKBotRoutesWithOptions(initCtx context.Context, app *fiber.App, r
 	// Build the command table now, so a handler without an executor fails
 	// startup instead of the first request.
 	_ = pjskhandler.Commands()
+	// One command runtime per route registration, shared by every handler.
+	rt := pjskhandler.NewRuntime(renderApp)
 	readOnly := renderApp.Config.ReadOnly
 	seedBotCommandManifests(initCtx, botDBClient, readOnly)
 	logPanicStack := !opts.Profile.IsProduction()
@@ -183,11 +185,11 @@ func RegisterPJSKBotRoutesWithOptions(initCtx context.Context, app *fiber.App, r
 	for _, guard := range ownerGuard {
 		pjsk.Use(guard)
 	}
-	registerBirthdayMonitorRoutes(pjsk, app, renderApp, guard, replay)
-	if !registerBotCommandRoutes(pjsk, renderApp, commandElection, telemetry, replay, preview3DEnabled) {
+	registerBirthdayMonitorRoutes(pjsk, app, renderApp, rt, guard, replay)
+	if !registerBotCommandRoutes(pjsk, rt, commandElection, telemetry, replay, preview3DEnabled) {
 		// Keep the retired endpoint alive so older manifests can continue posting
 		// /msb until they refresh to the canonical mysekai/talk-list path.
-		pjsk.Post("/mysekai/blueprint", makeBotHandler(renderApp, commandElection, telemetry, replay, "mysekai/blueprint", nil))
+		pjsk.Post("/mysekai/blueprint", makeBotHandler(rt, commandElection, telemetry, replay, "mysekai/blueprint", nil))
 	}
 	return &BotRouteDispatchers{guard: guard, election: election, telemetry: telemetry}
 }
@@ -251,7 +253,7 @@ func newBotCommandElection(initCtx context.Context, redisClient *redis.Client, g
 
 func registerBotCommandRoutes(
 	router fiber.Router,
-	renderApp *renderapp.App,
+	rt *pjskhandler.Runtime,
 	election commandResponseElection,
 	telemetry *botauth.CommandTelemetryDispatcher,
 	replay *replayGuard,
@@ -262,7 +264,7 @@ func registerBotCommandRoutes(
 		if !botRouteEnabled(route.Path, preview3DEnabled) {
 			continue
 		}
-		router.Post("/"+route.Path, makeBotHandler(renderApp, election, telemetry, replay, route.Path, route.Commands))
+		router.Post("/"+route.Path, makeBotHandler(rt, election, telemetry, replay, route.Path, route.Commands))
 		hasMysekaiBlueprintRoute = hasMysekaiBlueprintRoute || route.Path == "mysekai/blueprint"
 	}
 	return hasMysekaiBlueprintRoute
@@ -308,7 +310,7 @@ func botRouteEnabled(path string, preview3DEnabled bool) bool {
 // makeBotHandler returns a POST-only fiber.Handler that validates the matched
 // command field belongs to the current endpoint path, then lets the registered
 // handler parse the OneBot message segments and produce a resolved render command.
-func makeBotHandler(renderApp *renderapp.App, election commandResponseElection, telemetry *botauth.CommandTelemetryDispatcher, replay *replayGuard, expectedPath string, commands []string) fiber.Handler {
+func makeBotHandler(rt *pjskhandler.Runtime, election commandResponseElection, telemetry *botauth.CommandTelemetryDispatcher, replay *replayGuard, expectedPath string, commands []string) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		req, traceCommand, allowCompatReroute, rejection := validateBotHandlerRequest(c, expectedPath, commands)
 		if rejection != nil {
@@ -320,7 +322,7 @@ func makeBotHandler(renderApp *renderapp.App, election commandResponseElection, 
 			return writeReplayedBotDrop(c)
 		}
 		botID := strings.Clone(strings.TrimSpace(c.Params("botId")))
-		decision := runBotResponseElection(requestCtx, renderApp, election, expectedPath, traceCommand, allowCompatReroute, req, botID)
+		decision := runBotResponseElection(requestCtx, rt, election, expectedPath, traceCommand, allowCompatReroute, req, botID)
 		if !decision.visible {
 			return writeInvisibleBotDecision(c, decision)
 		}
@@ -379,7 +381,7 @@ func validateBotHandlerRequest(c fiber.Ctx, expectedPath string, commands []stri
 
 func runBotResponseElection(
 	ctx context.Context,
-	renderApp *renderapp.App,
+	rt *pjskhandler.Runtime,
 	election commandResponseElection,
 	expectedPath, traceCommand string,
 	allowCompatReroute bool,
@@ -389,7 +391,7 @@ func runBotResponseElection(
 	electionRequest := responseElectionRequest{Request: req, BotID: botID}
 	finishElection := commandtrace.MeasurePhase(ctx, "response_election")
 	decision := coordinateCommandResponse(ctx, election, electionRequest, func(executionCtx context.Context) sharedCommandResult {
-		return executeSharedBotCommand(executionCtx, renderApp, expectedPath, traceCommand, allowCompatReroute, req, botID)
+		return executeSharedBotCommand(executionCtx, rt, expectedPath, traceCommand, allowCompatReroute, req, botID)
 	})
 	finishElection()
 	logResponseElectionDecision(ctx, electionRequest, decision)
@@ -472,7 +474,7 @@ func enqueueBotCommandTelemetry(c fiber.Ctx, telemetry *botauth.CommandTelemetry
 
 func executeSharedBotCommand(
 	ctx context.Context,
-	renderApp *renderapp.App,
+	rt *pjskhandler.Runtime,
 	expectedPath string,
 	traceCommand string,
 	allowCompatReroute bool,
@@ -499,7 +501,7 @@ func executeSharedBotCommand(
 	metadata.Region = resolved.Region
 	applyBotRequestRegion(resolved, req)
 
-	responseData, err := pjskhandler.ExecuteCommandRequest(ctx, resolved, renderApp)
+	responseData, err := rt.Execute(ctx, resolved)
 	metadata.Region = resolved.Region
 	forceExecutor := commandResponseDependsOnExecutor(resolved)
 	if err != nil {

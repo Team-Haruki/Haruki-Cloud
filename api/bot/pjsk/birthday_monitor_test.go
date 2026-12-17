@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"haruki-cloud/internal/onebot11"
+	pjskhandler "haruki-cloud/internal/pjsk/handler"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/subscription"
 
@@ -117,7 +118,8 @@ func birthdayMonitorTestApp(guard commandRequestGuard) *fiber.App {
 	app := fiber.New()
 	bot := app.Group(botRouteBase + "/:botId")
 	pjsk := bot.Group("/pjsk")
-	pjsk.Post("/"+birthdayMonitorCommandPath, makeBirthdayMonitorHandler(&renderapp.App{}, guard, nil))
+	renderApp := &renderapp.App{}
+	pjsk.Post("/"+birthdayMonitorCommandPath, makeBirthdayMonitorHandler(renderApp, pjskhandler.NewRuntime(renderApp), guard, nil))
 	return app
 }
 

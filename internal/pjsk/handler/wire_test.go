@@ -1,0 +1,212 @@
+package handler
+
+import (
+	"context"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"haruki-cloud/internal/onebot11"
+	"haruki-cloud/internal/pjsk/drawing"
+	"haruki-cloud/internal/pjsk/parser"
+	renderapp "haruki-cloud/internal/pjsk/render/app"
+	renderassets "haruki-cloud/internal/pjsk/render/assets"
+	rendermusic "haruki-cloud/internal/pjsk/render/music"
+)
+
+// handlerPkgPath is the import path of this package, used to decide which
+// struct types the wiring walk recurses into.
+var handlerPkgPath = reflect.TypeFor[Runtime]().PkgPath()
+
+// wiringField is one field reached by walkRuntimeWiring.
+type wiringField struct {
+	path  string
+	value reflect.Value
+}
+
+// walkRuntimeWiring lists every field of rt, recursing through pointers to
+// structs (and embedded structs) declared in package handler.
+func walkRuntimeWiring(rt *Runtime) []wiringField {
+	var fields []wiringField
+	seen := map[uintptr]bool{}
+	var walk func(path string, v reflect.Value)
+	walk = func(path string, v reflect.Value) {
+		if v.Kind() == reflect.Pointer {
+			if v.IsNil() || v.Type().Elem().Kind() != reflect.Struct || v.Type().Elem().PkgPath() != handlerPkgPath {
+				return
+			}
+			if seen[v.Pointer()] {
+				return
+			}
+			seen[v.Pointer()] = true
+			v = v.Elem()
+		}
+		if v.Kind() != reflect.Struct || v.Type().PkgPath() != handlerPkgPath {
+			return
+		}
+		for i := range v.NumField() {
+			field := v.Type().Field(i)
+			value := v.Field(i)
+			fieldPath := path + "." + field.Name
+			fields = append(fields, wiringField{path: fieldPath, value: value})
+			walk(fieldPath, value)
+		}
+	}
+	walk("Runtime", reflect.ValueOf(rt))
+	return fields
+}
+
+// requireRuntimeWiring checks the nil convention of wire.go: no interface
+// field is an untyped nil (a typed nil keeps the nil-receiver behaviour,
+// an untyped one panics), and every has* flag is false for an App that
+// leaves the dependency unset.
+func requireRuntimeWiring(t *testing.T, name string, rt *Runtime, wantHas map[string]bool) {
+	t.Helper()
+	if rt == nil {
+		t.Fatalf("%s: NewRuntime returned nil", name)
+	}
+	for _, field := range walkRuntimeWiring(rt) {
+		switch {
+		case field.value.Kind() == reflect.Interface && field.value.IsNil():
+			t.Errorf("%s: %s is an untyped nil interface", name, field.path)
+		case field.value.Kind() == reflect.Bool && strings.HasPrefix(field.path[strings.LastIndex(field.path, ".")+1:], "has"):
+			if got := field.value.Bool(); got != wantHas[field.path] {
+				t.Errorf("%s: %s = %t, want %t", name, field.path, got, wantHas[field.path])
+			}
+		}
+	}
+}
+
+func TestNewRuntimeWiringNilConvention(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		app  *renderapp.App
+	}{
+		{name: "nil app", app: nil},
+		{name: "empty app", app: &renderapp.App{}},
+	} {
+		rt := NewRuntime(tt.app)
+		requireRuntimeWiring(t, tt.name, rt, nil)
+		if rt.configured != (tt.app != nil) {
+			t.Errorf("%s: configured = %t", tt.name, rt.configured)
+		}
+		if rt.services == nil || rt.families == nil || rt.forceLimiter == nil {
+			t.Errorf("%s: runtime is missing its services, families or limiter", tt.name)
+		}
+	}
+}
+
+func TestNewRuntimeCopiesAppSettings(t *testing.T) {
+	assets := &renderassets.AssetHelper{}
+	music := &rendermusic.Controller{}
+	app := &renderapp.App{
+		Assets: assets,
+		Music:  music,
+		Config: renderapp.Config{DrawingForceCooldown: 3 * time.Second, TempProfile: true},
+	}
+	rt := NewRuntime(app)
+	if rt.app != app || rt.assets != assets || rt.music != music {
+		t.Fatal("NewRuntime did not keep the App's assets and music")
+	}
+	if rt.forceCooldown != 3*time.Second || !rt.tempNotice {
+		t.Fatalf("forceCooldown = %v, tempNotice = %t", rt.forceCooldown, rt.tempNotice)
+	}
+}
+
+// NewRequestContext rebinds assets and music once per request; the
+// transitional App copy shares those same values.
+func TestRuntimeNewRequestContextRebindsAssetsAndMusicOnce(t *testing.T) {
+	app := &renderapp.App{Assets: &renderassets.AssetHelper{}, Music: &rendermusic.Controller{}}
+	rt := NewRuntime(app)
+	rc := rt.NewRequestContext(t.Context(), &CommandRequest{Region: "jp"})
+	if rc.Assets() == nil || rc.Assets() == app.Assets || rc.Music() == nil || rc.Music() == app.Music {
+		t.Fatal("request context must hold request-bound assets and music")
+	}
+	if rc.App == app || rc.App.Assets != rc.Assets() || rc.App.Music != rc.Music() {
+		t.Fatal("the request App copy must share the request-bound assets and music")
+	}
+	if rc.svc() != rt.services {
+		t.Fatal("request context must use the runtime services")
+	}
+
+	unconfigured := NewRuntime(nil).NewRequestContext(t.Context(), &CommandRequest{})
+	if unconfigured.App != nil || unconfigured.Assets() != nil || unconfigured.Music() != nil {
+		t.Fatal("an unconfigured runtime must not build an App copy")
+	}
+	var nilRC *RequestContext
+	if nilRC.Assets() != nil || nilRC.Music() != nil {
+		t.Fatal("nil request context accessors must return nil")
+	}
+	if nilRC.svc() == nil || (&RequestContext{}).svc() == nil {
+		t.Fatal("svc must fall back to unconfigured services")
+	}
+}
+
+// A nil *Runtime behaves like an unconfigured one.
+func TestNilRuntimeBehavesUnconfigured(t *testing.T) {
+	var rt *Runtime
+	ctx := context.Background()
+	if _, _, err := rt.prepare(ctx, &CommandRequest{}); err == nil || !strings.Contains(err.Error(), "nil render app") {
+		t.Fatalf("nil runtime prepare error = %v", err)
+	}
+	message, err := rt.Execute(ctx, &CommandRequest{IsHelp: true, CommandPath: "generic"})
+	if err != nil || len(message) != 1 || message[0].Type != onebot11.TypeText {
+		t.Fatalf("nil runtime help = %+v, %v", message, err)
+	}
+	if reply, banned := rt.RequesterBanReply(ctx, "qq", "1", parser.ModuleMysekai); banned || reply != nil {
+		t.Fatal("nil runtime must not ban")
+	}
+	if rt.MySekaiRegionAllowed("qq", "1", "1", "cn") || !rt.MySekaiRegionPolicy()("qq", "1", "1", "jp") {
+		t.Fatal("nil runtime must refuse CN only")
+	}
+	if msg := rt.RejectCNMySekaiReply(ctx, "qq", "1"); len(msg) != 1 {
+		t.Fatalf("nil runtime CN reply = %+v", msg)
+	}
+	if rc := rt.NewRequestContext(ctx, &CommandRequest{}); rc == nil || rc.App != nil {
+		t.Fatalf("nil runtime request context = %+v", rc)
+	}
+}
+
+// The force limiter belongs to the runtime: requests through one runtime
+// share the cooldown, another runtime has its own.
+func TestRuntimeForceLimiterIsPerRuntime(t *testing.T) {
+	forced := func() *CommandRequest {
+		return &CommandRequest{IsForce: true, RequesterPlatform: "qq", RequesterUserID: "1", CommandPath: "music/detail", Region: "jp", RegionExplicit: true}
+	}
+	rt := NewRuntime(&renderapp.App{Config: renderapp.Config{DrawingForceCooldown: time.Hour}})
+	first, _, err := rt.prepare(t.Context(), forced())
+	if err != nil || !drawing.ForceRenderFrom(first.Context) {
+		t.Fatalf("first forced request: err = %v", err)
+	}
+	second, _, err := rt.prepare(t.Context(), forced())
+	if err != nil || drawing.ForceRenderFrom(second.Context) {
+		t.Fatalf("second forced request within the cooldown: err = %v", err)
+	}
+	other, _, err := NewRuntime(&renderapp.App{}).prepare(t.Context(), forced())
+	if err != nil || !drawing.ForceRenderFrom(other.Context) {
+		t.Fatalf("another runtime shares the limiter: err = %v", err)
+	}
+}
+
+func TestBindFamilyRejectsMissingRuntime(t *testing.T) {
+	type family struct{ name string }
+	bound := bindFamily(HarukiSekaiCommandHandler{}, func(*commandFamilies) *family { return &family{name: "f"} },
+		func(f *family, rc *RequestContext) (onebot11.Message, error) {
+			return onebot11.Message{onebot11.Text(f.name + rc.Cmd.Mode)}, nil
+		})
+	for _, runtime := range []*ExecutionRuntime{nil, {}, {Request: &RequestContext{}}} {
+		if _, err := bound.executor(runtime); err == nil || err.Error() != "nil execution runtime" {
+			t.Fatalf("executor(%+v) error = %v", runtime, err)
+		}
+	}
+	rt := NewRuntime(&renderapp.App{})
+	runtime, _, err := rt.prepare(t.Context(), &CommandRequest{Mode: "x", Region: "jp", RegionExplicit: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	message, err := bound.executor(runtime)
+	if err != nil || len(message) != 1 {
+		t.Fatalf("bound executor = %+v, %v", message, err)
+	}
+}

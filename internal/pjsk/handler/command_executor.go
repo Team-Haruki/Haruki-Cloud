@@ -6,7 +6,6 @@ import (
 
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/onebot11"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 )
 
 func wrapRequestExecutor(fn func(*RequestContext) (onebot11.Message, error)) commandExecutor {
@@ -23,14 +22,17 @@ func bindRequestExecutor(handler HarukiSekaiCommandHandler, fn func(*RequestCont
 	return handler
 }
 
-func ExecuteCommandRequest(ctx context.Context, resolved *CommandRequest, app *renderapp.App) (message onebot11.Message, err error) {
+// Execute runs a resolved command: "-help" first (answered even without a
+// configured App), then the request preflight (prepare), then the bound
+// executor. Executor errors are normalized by WrapDomainError.
+func (rt *Runtime) Execute(ctx context.Context, resolved *CommandRequest) (message onebot11.Message, err error) {
 	if resolved == nil {
 		return nil, fmt.Errorf("bridge: nil resolved command")
 	}
 	if resolved.IsHelp {
 		finish := commandtrace.MeasurePhase(ctx, "command_execute")
 		defer finish()
-		return commandHelpMessage(ctx, resolved, app)
+		return commandHelpMessage(ctx, resolved, rt.renderApp())
 	}
 
 	var runtime *ExecutionRuntime
@@ -38,7 +40,7 @@ func ExecuteCommandRequest(ctx context.Context, resolved *CommandRequest, app *r
 	func() {
 		finishPrepare := commandtrace.MeasurePhase(ctx, "runtime_prepare")
 		defer finishPrepare()
-		runtime, shortCircuit, err = PrepareExecutionRuntime(ctx, resolved, app)
+		runtime, shortCircuit, err = rt.prepare(ctx, resolved)
 	}()
 	if err != nil {
 		return nil, err
@@ -57,7 +59,7 @@ func ExecuteCommandRequest(ctx context.Context, resolved *CommandRequest, app *r
 		message, err = resolved.executor(runtime)
 	}()
 	if err != nil {
-		return nil, WrapDomainError(err, tempBindingNotice(app))
+		return nil, WrapDomainError(err, rt.tempNotice)
 	}
 	return message, nil
 }

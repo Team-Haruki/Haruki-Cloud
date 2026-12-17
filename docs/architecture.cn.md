@@ -470,13 +470,13 @@ domain ∈ { "haruki-cloud/keyset/v1", "haruki-cloud/manifest/v1", "haruki-cloud
    - 重放保护：订阅/取消与普通指令一致（`replayGuard.allow`，受
      `allow_requests_without_nonce` 控制）；render / ack 由 Client 推送时发出，目前不带
      `timestamp`/`nonce`，只在带了时校验（`allowIfPresent`）。被拒的请求与去重一样返回空 OK
-   - 用户封禁：订阅/取消按 MySekai 功能检查（`handler.RequesterBanReply`，与
+   - 用户封禁：订阅/取消按 MySekai 功能检查（`Runtime.RequesterBanReply`，与
      `execute_prelude.go` 共用），帮助不受限；render 对被封禁用户返回空消息（不推送、不确认，
      事件重投后作废）；ack 不检查
    - 国服烤森策略：订阅时按解析出的账号区服套用 `pjsk.allow_cn_mysekai`
      （由 internal/server 读取后注入 `renderapp.Config.AllowCNMySekai`，
-     `handler.MySekaiRegionAllowedFor` / `MySekaiRegionPolicy` 只读 App 配置），未放行的国服账号不建订阅，回复与其他烤森指令共用
-     三次提醒（`handler.RejectCNMySekaiReply`）；render 遇到未放行的国服事件返回空消息；
+     `Runtime.MySekaiRegionAllowed` / `MySekaiRegionPolicy` 只读 App 配置），未放行的国服账号不建订阅，回复与其他烤森指令共用
+     三次提醒（`Runtime.RejectCNMySekaiReply`）；render 遇到未放行的国服事件返回空消息；
      取消与 ack 不受限，旧的国服订阅仍可取消
 
 代表性端点包括：
@@ -589,7 +589,7 @@ Bot 客户端
        ▼ handler.Handle(...)
        │  → CommandRequest{Module:Card, Mode:"card-detail", Query:"1001"}
        │
-       ▼ handler.ExecuteCommandRequest(ctx, resolved, renderApp)  [command_executor.go]
+       ▼ rt.Execute(ctx, resolved)  [command_executor.go；rt = handler.NewRuntime(renderApp)，注册路由时构建一次]
        │  → 返回 onebot11.Message
        │
        └─ 200 OK, JSON 包装的 OneBot11 message segments

@@ -59,16 +59,16 @@ func TestResolveDeckRenderProfileAndSnapshotUsesSelectedBinding(t *testing.T) {
 			detail: &drawing.DetailedProfileCardRequest{Nickname: "selector-snapshot"},
 		},
 	}
-	rc := NewRequestContext(ctx, &CommandRequest{
-		Region:            "jp",
-		RequesterPlatform: "qq",
-		RequesterUserID:   "42",
-	}, &renderapp.App{
+	rc := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
 		Bindings:  service,
 		Snapshots: provider,
+	}).NewRequestContext(ctx, &CommandRequest{
+		Region:            "jp",
+		RequesterPlatform: "qq",
+		RequesterUserID:   "42",
 	})
 
 	detail, snapshot, region, err := resolveDeckRenderProfileAndSnapshot(rc, "u1")
@@ -167,17 +167,17 @@ func TestResolveDeckRenderProfileSnapshotAndPublicReturnsSelectedPublicProfile(t
 		harukiConfig.Cfg.SekaiAPI.Token = oldToken
 	})
 
-	rc := NewRequestContext(ctx, &CommandRequest{
-		Region:            "jp",
-		RequesterPlatform: "qq",
-		RequesterUserID:   "42",
-	}, &renderapp.App{
+	rc := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
 		Bindings:  service,
 		Snapshots: provider,
 		SekaiAPI:  sekaiapi.NewSekaiAPIClient(&harukiConfig.Cfg.SekaiAPI),
+	}).NewRequestContext(ctx, &CommandRequest{
+		Region:            "jp",
+		RequesterPlatform: "qq",
+		RequesterUserID:   "42",
 	})
 
 	detail, snap, region, resp, err := resolveDeckRenderProfileSnapshotAndPublic(rc, "u1")
@@ -224,17 +224,17 @@ func TestExecuteDeckMySekaiAllowsCNRegion(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeDeck(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeDeck(NewRuntime(&renderapp.App{
+		Decks:      newHandlerTestDeckControllerForRegion(t, renderregion.CN, 640, "CN Deck Event"),
+		Music:      newHandlerTestMusicControllerForRegion(t, renderregion.CN),
+		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
+	}).NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleDeck,
 		Mode:              "deck-mysekai",
 		Region:            "cn",
 		Params:            params,
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, &renderapp.App{
-		Decks:      newHandlerTestDeckControllerForRegion(t, renderregion.CN, 640, "CN Deck Event"),
-		Music:      newHandlerTestMusicControllerForRegion(t, renderregion.CN),
-		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}))
 	if err != nil {
 		t.Fatalf("executeDeck() error = %v", err)
@@ -268,17 +268,17 @@ func TestExecuteDeckMySekaiMaxProfileDoesNotRequireBinding(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeDeck(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeDeck(NewRuntime(&renderapp.App{
+		Decks:      deckController,
+		Music:      newHandlerTestMusicController(t),
+		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
+	}).NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleDeck,
 		Mode:              "deck-mysekai",
 		Region:            "jp",
 		Params:            params,
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, &renderapp.App{
-		Decks:      deckController,
-		Music:      newHandlerTestMusicController(t),
-		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}))
 	if err != nil {
 		t.Fatalf("executeDeck() error = %v", err)
@@ -347,14 +347,7 @@ func TestExecuteDeckMySekaiResolvesSuiteSnapshot(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeDeck(NewRequestContext(ctx, &CommandRequest{
-		Module:            parser.ModuleDeck,
-		Mode:              "deck-mysekai",
-		Region:            "jp",
-		Params:            params,
-		RequesterPlatform: "qq",
-		RequesterUserID:   "42",
-	}, &renderapp.App{
+	message, err := executeDeck(NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -366,6 +359,13 @@ func TestExecuteDeckMySekaiResolvesSuiteSnapshot(t *testing.T) {
 			"https://image-cache.test",
 			t.TempDir(),
 		),
+	}).NewRequestContext(ctx, &CommandRequest{
+		Module:            parser.ModuleDeck,
+		Mode:              "deck-mysekai",
+		Region:            "jp",
+		Params:            params,
+		RequesterPlatform: "qq",
+		RequesterUserID:   "42",
 	}))
 	if err != nil {
 		t.Fatalf("executeDeck() error = %v", err)
@@ -399,20 +399,20 @@ func TestExecuteDeckMySekaiRequiresVisibleSuiteSnapshot(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	_, err = executeDeck(NewRequestContext(ctx, &CommandRequest{
-		Module:            parser.ModuleDeck,
-		Mode:              "deck-mysekai",
-		Region:            "jp",
-		Params:            params,
-		RequesterPlatform: "qq",
-		RequesterUserID:   "42",
-	}, &renderapp.App{
+	_, err = executeDeck(NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
 		Bindings: service,
 		Decks:    newHandlerTestDeckController(t),
 		Music:    newHandlerTestMusicController(t),
+	}).NewRequestContext(ctx, &CommandRequest{
+		Module:            parser.ModuleDeck,
+		Mode:              "deck-mysekai",
+		Region:            "jp",
+		Params:            params,
+		RequesterPlatform: "qq",
+		RequesterUserID:   "42",
 	}))
 	if err == nil || err.Error() != privateDataHiddenMessage("suite", &accountdata.ResolvedBinding{
 		Server:     "jp",
@@ -435,17 +435,17 @@ func TestExecuteDeckEventMaxProfileDoesNotRequireBinding(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeDeck(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeDeck(NewRuntime(&renderapp.App{
+		Decks:      deckController,
+		Music:      newHandlerTestMusicController(t),
+		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
+	}).NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleDeck,
 		Mode:              "deck-event",
 		Region:            "jp",
 		Params:            params,
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, &renderapp.App{
-		Decks:      deckController,
-		Music:      newHandlerTestMusicController(t),
-		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}))
 	if err != nil {
 		t.Fatalf("executeDeck() error = %v", err)
@@ -527,14 +527,7 @@ func TestExecuteDeckUsesSelectedBindingRegionBeforeResolvingCurrentEvent(t *test
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeDeck(NewRequestContext(context.Background(), &CommandRequest{
-		Module:            parser.ModuleDeck,
-		Mode:              "deck-event",
-		Region:            "jp",
-		Params:            params,
-		RequesterPlatform: "qq",
-		RequesterUserID:   "42",
-	}, &renderapp.App{
+	message, err := executeDeck(NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -550,6 +543,13 @@ func TestExecuteDeckUsesSelectedBindingRegionBeforeResolvingCurrentEvent(t *test
 		Decks:      newHandlerTestDeckControllerForRegion(t, renderregion.CN, 640, "CN Deck Event"),
 		Music:      newHandlerTestMusicControllerForRegion(t, renderregion.CN),
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
+	}).NewRequestContext(context.Background(), &CommandRequest{
+		Module:            parser.ModuleDeck,
+		Mode:              "deck-event",
+		Region:            "jp",
+		Params:            params,
+		RequesterPlatform: "qq",
+		RequesterUserID:   "42",
 	}))
 	if err != nil {
 		t.Fatalf("executeDeck() error = %v", err)

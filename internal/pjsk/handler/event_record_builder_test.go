@@ -77,11 +77,7 @@ func TestBuildEventRecordFromSnapshotSeparatesWorldBloomTotalAndSingleRank(t *te
 		testutil.Require(t, !(err != nil), "create event: %v", err)
 	}
 
-	rc := NewRequestContext(ctx, &CommandRequest{
-		Module: parser.ModuleEvent,
-		Mode:   "event-record",
-		Region: "jp",
-	}, &renderapp.App{
+	rc := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -109,6 +105,10 @@ func TestBuildEventRecordFromSnapshotSeparatesWorldBloomTotalAndSingleRank(t *te
 				},
 			},
 		}),
+	}).NewRequestContext(ctx, &CommandRequest{
+		Module: parser.ModuleEvent,
+		Mode:   "event-record",
+		Region: "jp",
 	})
 
 	req, err := buildEventRecordFromSnapshot(rc, renderregion.JP)
@@ -170,11 +170,7 @@ func TestBuildEventRecordFromSnapshotLeavesRegularEventRankEmptyWithoutSuiteRank
 		testutil.Require(t, !(err != nil), "create event: %v", err)
 	}
 
-	rc := NewRequestContext(ctx, &CommandRequest{
-		Module: parser.ModuleEvent,
-		Mode:   "event-record",
-		Region: "jp",
-	}, &renderapp.App{
+	rc := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -196,6 +192,10 @@ func TestBuildEventRecordFromSnapshotLeavesRegularEventRankEmptyWithoutSuiteRank
 				},
 			},
 		}),
+	}).NewRequestContext(ctx, &CommandRequest{
+		Module: parser.ModuleEvent,
+		Mode:   "event-record",
+		Region: "jp",
 	})
 
 	req, err := buildEventRecordFromSnapshot(rc, renderregion.JP)
@@ -260,11 +260,7 @@ func TestBuildEventRecordFromSnapshotBackfillsClosedEventRankDisplayFromHonor(t 
 		testutil.Require(t, !(err != nil), "create event 9202: %v", err)
 	}
 
-	rc := NewRequestContext(ctx, &CommandRequest{
-		Module: parser.ModuleEvent,
-		Mode:   "event-record",
-		Region: "cn",
-	}, &renderapp.App{
+	rc := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -293,6 +289,10 @@ func TestBuildEventRecordFromSnapshotBackfillsClosedEventRankDisplayFromHonor(t 
 				},
 			},
 		}),
+	}).NewRequestContext(ctx, &CommandRequest{
+		Module: parser.ModuleEvent,
+		Mode:   "event-record",
+		Region: "cn",
 	})
 
 	req, err := buildEventRecordFromSnapshot(rc, renderregion.CN)
@@ -347,11 +347,7 @@ func TestBuildEventRecordFromSnapshotOverlaysSuiteRankAfterHonorScan(t *testing.
 		testutil.Require(t, !(err != nil), "create event 9301: %v", err)
 	}
 
-	rc := NewRequestContext(ctx, &CommandRequest{
-		Module: parser.ModuleEvent,
-		Mode:   "event-record",
-		Region: "jp",
-	}, &renderapp.App{
+	rc := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -379,6 +375,10 @@ func TestBuildEventRecordFromSnapshotOverlaysSuiteRankAfterHonorScan(t *testing.
 				},
 			},
 		}),
+	}).NewRequestContext(ctx, &CommandRequest{
+		Module: parser.ModuleEvent,
+		Mode:   "event-record",
+		Region: "jp",
 	})
 
 	req, err := buildEventRecordFromSnapshot(rc, renderregion.JP)
@@ -444,11 +444,7 @@ func TestBuildEventRecordFromSnapshotBackfillsClosedEventRankDisplayFromResource
 		testutil.Require(t, !(err != nil), "create resource box 4926: %v", err)
 	}
 
-	rc := NewRequestContext(ctx, &CommandRequest{
-		Module: parser.ModuleEvent,
-		Mode:   "event-record",
-		Region: "cn",
-	}, &renderapp.App{
+	rc := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -473,6 +469,10 @@ func TestBuildEventRecordFromSnapshotBackfillsClosedEventRankDisplayFromResource
 				},
 			},
 		}),
+	}).NewRequestContext(ctx, &CommandRequest{
+		Module: parser.ModuleEvent,
+		Mode:   "event-record",
+		Region: "cn",
 	})
 
 	req, err := buildEventRecordFromSnapshot(rc, renderregion.CN)
@@ -521,11 +521,7 @@ func TestBuildEventRecordFromSnapshotAddsBadgeOnlyEventRankDisplayFromHonor(t *t
 		testutil.Require(t, !(err != nil), "create event 9204: %v", err)
 	}
 
-	rc := NewRequestContext(ctx, &CommandRequest{
-		Module: parser.ModuleEvent,
-		Mode:   "event-record",
-		Region: "cn",
-	}, &renderapp.App{
+	rc := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -547,6 +543,10 @@ func TestBuildEventRecordFromSnapshotAddsBadgeOnlyEventRankDisplayFromHonor(t *t
 				},
 			},
 		}),
+	}).NewRequestContext(ctx, &CommandRequest{
+		Module: parser.ModuleEvent,
+		Mode:   "event-record",
+		Region: "cn",
 	})
 
 	req, err := buildEventRecordFromSnapshot(rc, renderregion.CN)
@@ -658,11 +658,7 @@ func TestBuildEventRecordFromSnapshotBackfillsClosedWorldBloomChapterRankDisplay
 
 	provider := renderprovider.NewDatabaseProvider(sekaiClient, renderregion.CN)
 	provider.SetLocalMasterdataDir(root, false)
-	rc := NewRequestContext(ctx, &CommandRequest{
-		Module: parser.ModuleEvent,
-		Mode:   "event-record",
-		Region: "cn",
-	}, &renderapp.App{
+	rc := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -688,6 +684,10 @@ func TestBuildEventRecordFromSnapshotBackfillsClosedWorldBloomChapterRankDisplay
 				},
 			},
 		}),
+	}).NewRequestContext(ctx, &CommandRequest{
+		Module: parser.ModuleEvent,
+		Mode:   "event-record",
+		Region: "cn",
 	})
 
 	req, err := buildEventRecordFromSnapshot(rc, renderregion.CN)
@@ -785,11 +785,7 @@ func TestBuildEventRecordFromSnapshotAddsBadgeOnlyWorldBloomChapterRankDisplayFr
 
 	provider := renderprovider.NewDatabaseProvider(sekaiClient, renderregion.CN)
 	provider.SetLocalMasterdataDir(root, false)
-	rc := NewRequestContext(ctx, &CommandRequest{
-		Module: parser.ModuleEvent,
-		Mode:   "event-record",
-		Region: "cn",
-	}, &renderapp.App{
+	rc := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -811,6 +807,10 @@ func TestBuildEventRecordFromSnapshotAddsBadgeOnlyWorldBloomChapterRankDisplayFr
 				},
 			},
 		}),
+	}).NewRequestContext(ctx, &CommandRequest{
+		Module: parser.ModuleEvent,
+		Mode:   "event-record",
+		Region: "cn",
 	})
 
 	req, err := buildEventRecordFromSnapshot(rc, renderregion.CN)
@@ -892,11 +892,7 @@ func TestBuildEventRecordFromSnapshotOverlaysWorldBloomChapterSuiteRankAfterHono
 
 	provider := renderprovider.NewDatabaseProvider(sekaiClient, renderregion.CN)
 	provider.SetLocalMasterdataDir(root, false)
-	rc := NewRequestContext(ctx, &CommandRequest{
-		Module: parser.ModuleEvent,
-		Mode:   "event-record",
-		Region: "cn",
-	}, &renderapp.App{
+	rc := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -921,6 +917,10 @@ func TestBuildEventRecordFromSnapshotOverlaysWorldBloomChapterSuiteRankAfterHono
 				},
 			},
 		}),
+	}).NewRequestContext(ctx, &CommandRequest{
+		Module: parser.ModuleEvent,
+		Mode:   "event-record",
+		Region: "cn",
 	})
 
 	req, err := buildEventRecordFromSnapshot(rc, renderregion.CN)
@@ -968,11 +968,7 @@ func TestBuildEventRecordFromSnapshotDoesNotBackfillHonorRankBeforeRankingAnnoun
 		testutil.Require(t, !(err != nil), "create event: %v", err)
 	}
 
-	rc := NewRequestContext(ctx, &CommandRequest{
-		Module: parser.ModuleEvent,
-		Mode:   "event-record",
-		Region: "cn",
-	}, &renderapp.App{
+	rc := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -997,6 +993,10 @@ func TestBuildEventRecordFromSnapshotDoesNotBackfillHonorRankBeforeRankingAnnoun
 				},
 			},
 		}),
+	}).NewRequestContext(ctx, &CommandRequest{
+		Module: parser.ModuleEvent,
+		Mode:   "event-record",
+		Region: "cn",
 	})
 
 	req, err := buildEventRecordFromSnapshot(rc, renderregion.CN)
@@ -1040,11 +1040,7 @@ func TestBuildEventRecordFromSnapshotBackfillsHonorRankAfterRankingAnnounceBefor
 		testutil.Require(t, !(err != nil), "create event: %v", err)
 	}
 
-	rc := NewRequestContext(ctx, &CommandRequest{
-		Module: parser.ModuleEvent,
-		Mode:   "event-record",
-		Region: "cn",
-	}, &renderapp.App{
+	rc := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -1069,6 +1065,10 @@ func TestBuildEventRecordFromSnapshotBackfillsHonorRankAfterRankingAnnounceBefor
 				},
 			},
 		}),
+	}).NewRequestContext(ctx, &CommandRequest{
+		Module: parser.ModuleEvent,
+		Mode:   "event-record",
+		Region: "cn",
 	})
 
 	req, err := buildEventRecordFromSnapshot(rc, renderregion.CN)
@@ -1115,11 +1115,7 @@ func TestBuildEventRecordFromSnapshotBackfillsHonorRankAfterAggregateWhenRanking
 		testutil.Require(t, !(err != nil), "create event: %v", err)
 	}
 
-	rc := NewRequestContext(ctx, &CommandRequest{
-		Module: parser.ModuleEvent,
-		Mode:   "event-record",
-		Region: "cn",
-	}, &renderapp.App{
+	rc := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -1144,6 +1140,10 @@ func TestBuildEventRecordFromSnapshotBackfillsHonorRankAfterAggregateWhenRanking
 				},
 			},
 		}),
+	}).NewRequestContext(ctx, &CommandRequest{
+		Module: parser.ModuleEvent,
+		Mode:   "event-record",
+		Region: "cn",
 	})
 
 	req, err := buildEventRecordFromSnapshot(rc, renderregion.CN)
@@ -1188,11 +1188,7 @@ func TestBuildEventRecordFromSnapshotDropsNonJPRankingBoundaryRank(t *testing.T)
 		testutil.Require(t, !(err != nil), "create event: %v", err)
 	}
 
-	rc := NewRequestContext(ctx, &CommandRequest{
-		Module: parser.ModuleEvent,
-		Mode:   "event-record",
-		Region: "tw",
-	}, &renderapp.App{
+	rc := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -1217,6 +1213,10 @@ func TestBuildEventRecordFromSnapshotDropsNonJPRankingBoundaryRank(t *testing.T)
 				},
 			},
 		}),
+	}).NewRequestContext(ctx, &CommandRequest{
+		Module: parser.ModuleEvent,
+		Mode:   "event-record",
+		Region: "tw",
 	})
 
 	req, err := buildEventRecordFromSnapshot(rc, renderregion.TW)
@@ -1247,11 +1247,7 @@ func TestBuildEventRecordFromSnapshotUsesEmbeddedRegularEventRank(t *testing.T) 
 		testutil.Require(t, !(err != nil), "create event: %v", err)
 	}
 
-	rc := NewRequestContext(ctx, &CommandRequest{
-		Module: parser.ModuleEvent,
-		Mode:   "event-record",
-		Region: "jp",
-	}, &renderapp.App{
+	rc := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -1278,6 +1274,10 @@ func TestBuildEventRecordFromSnapshotUsesEmbeddedRegularEventRank(t *testing.T) 
 				},
 			},
 		}),
+	}).NewRequestContext(ctx, &CommandRequest{
+		Module: parser.ModuleEvent,
+		Mode:   "event-record",
+		Region: "jp",
 	})
 
 	req, err := buildEventRecordFromSnapshot(rc, renderregion.JP)
@@ -1311,11 +1311,7 @@ func TestBuildEventRecordFromSnapshotUsesUserEventResultRank(t *testing.T) {
 		testutil.Require(t, !(err != nil), "create event: %v", err)
 	}
 
-	rc := NewRequestContext(ctx, &CommandRequest{
-		Module: parser.ModuleEvent,
-		Mode:   "event-record",
-		Region: "jp",
-	}, &renderapp.App{
+	rc := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -1340,6 +1336,10 @@ func TestBuildEventRecordFromSnapshotUsesUserEventResultRank(t *testing.T) {
 				},
 			},
 		}),
+	}).NewRequestContext(ctx, &CommandRequest{
+		Module: parser.ModuleEvent,
+		Mode:   "event-record",
+		Region: "jp",
 	})
 
 	req, err := buildEventRecordFromSnapshot(rc, renderregion.JP)
@@ -1388,11 +1388,7 @@ func TestBuildEventRecordFromSnapshotLeavesWorldBloomAndRegularRanksEmptyWithout
 		testutil.Require(t, !(err != nil), "create regular event: %v", err)
 	}
 
-	rc := NewRequestContext(ctx, &CommandRequest{
-		Module: parser.ModuleEvent,
-		Mode:   "event-record",
-		Region: "jp",
-	}, &renderapp.App{
+	rc := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -1415,6 +1411,10 @@ func TestBuildEventRecordFromSnapshotLeavesWorldBloomAndRegularRanksEmptyWithout
 				},
 			},
 		}),
+	}).NewRequestContext(ctx, &CommandRequest{
+		Module: parser.ModuleEvent,
+		Mode:   "event-record",
+		Region: "jp",
 	})
 
 	req, err := buildEventRecordFromSnapshot(rc, renderregion.JP)

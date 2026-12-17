@@ -52,10 +52,10 @@ func TestImageResultStageTimersDistinguishURLAndBytes(t *testing.T) {
 	}
 }
 
-func TestPrepareExecutionRuntimeStageTimers(t *testing.T) {
+func TestRuntimePrepareStageTimers(t *testing.T) {
 	ctx, trace := commandtrace.WithTrace(t.Context())
 	resolved := &CommandRequest{RequesterPlatform: "qq", RequesterUserID: "123", Region: "jp", RegionExplicit: true}
-	runtime, short, err := PrepareExecutionRuntime(ctx, resolved, &renderapp.App{})
+	runtime, short, err := NewRuntime(&renderapp.App{}).prepare(ctx, resolved)
 	if err != nil || short != nil || runtime == nil {
 		t.Fatalf("runtime=%+v short=%v err=%v", runtime, short, err)
 	}

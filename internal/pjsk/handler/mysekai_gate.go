@@ -23,19 +23,20 @@ func isMySekaiRegionAllowed(app *renderapp.App, cmd *CommandRequest, region stri
 	if cmd == nil {
 		return !isCNRegion(region)
 	}
-	return MySekaiRegionAllowedFor(app, cmd.RequesterPlatform, cmd.RequesterGroupID, cmd.RequesterBotID, region)
+	return mysekaiRegionAllowed(app, cmd.RequesterPlatform, cmd.RequesterGroupID, cmd.RequesterBotID, region)
 }
 
 func isCNRegion(region string) bool {
 	return strings.EqualFold(strings.TrimSpace(region), "cn")
 }
 
-// MySekaiRegionAllowedFor is the CN MySekai policy: every region except CN is
+// mysekaiRegionAllowed is the CN MySekai policy: every region except CN is
 // open; CN is open only to the groups in app.Config.AllowCNMySekai
 // (pjsk.allow_cn_mysekai, optionally pinned to one cloud bot). A nil app
-// allows no CN group. It is shared by the MySekai commands and the birthday
-// monitor routes, which run outside the command registry.
-func MySekaiRegionAllowedFor(app *renderapp.App, platform, groupID, cloudBotID, region string) bool {
+// allows no CN group. It is shared by the MySekai commands and, through
+// Runtime.MySekaiRegionAllowed, the birthday monitor routes, which run
+// outside the command registry.
+func mysekaiRegionAllowed(app *renderapp.App, platform, groupID, cloudBotID, region string) bool {
 	if !isCNRegion(region) {
 		return true
 	}
@@ -52,11 +53,17 @@ func MySekaiRegionAllowedFor(app *renderapp.App, platform, groupID, cloudBotID, 
 	return false
 }
 
-// MySekaiRegionPolicy is MySekaiRegionAllowedFor bound to app, in the shape
-// the birthday subscription service takes.
-func MySekaiRegionPolicy(app *renderapp.App) func(platform, groupID, cloudBotID, region string) bool {
+// MySekaiRegionAllowed reports whether the CN MySekai policy lets the
+// requester (platform, group, cloud bot) use region.
+func (rt *Runtime) MySekaiRegionAllowed(platform, groupID, cloudBotID, region string) bool {
+	return mysekaiRegionAllowed(rt.renderApp(), platform, groupID, cloudBotID, region)
+}
+
+// MySekaiRegionPolicy is MySekaiRegionAllowed in the shape the birthday
+// subscription service takes.
+func (rt *Runtime) MySekaiRegionPolicy() func(platform, groupID, cloudBotID, region string) bool {
 	return func(platform, groupID, cloudBotID, region string) bool {
-		return MySekaiRegionAllowedFor(app, platform, groupID, cloudBotID, region)
+		return rt.MySekaiRegionAllowed(platform, groupID, cloudBotID, region)
 	}
 }
 
@@ -71,7 +78,7 @@ func isMySekaiDeckRegionAllowed(app *renderapp.App, cmd *CommandRequest, region 
 	return isMySekaiRegionAllowed(app, cmd, region)
 }
 
-func isMySekaiRegionAllowedForMode(app *renderapp.App, cmd *CommandRequest, region string) bool {
+func isMySekaiModeRegionAllowed(app *renderapp.App, cmd *CommandRequest, region string) bool {
 	region = strings.ToLower(strings.TrimSpace(region))
 	if region != "cn" {
 		return true
@@ -88,14 +95,18 @@ func rejectCNMySekai(rc *RequestContext) (onebot11.Message, error) {
 	if rc == nil || rc.Cmd == nil {
 		return onebot11.Message{onebot11.Text(cnMySekaiNotice())}, nil
 	}
-	return RejectCNMySekaiReply(rc.Ctx, rc.App, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID), nil
+	return rejectCNMySekaiReply(rc.Ctx, rc.App, rc.Cmd.RequesterPlatform, rc.Cmd.RequesterUserID), nil
 }
 
 // RejectCNMySekaiReply is the reply to a request refused by
-// MySekaiRegionAllowedFor: a counted notice for the first three blocked
+// MySekaiRegionAllowed: a counted notice for the first three blocked
 // requests of the requester, then an empty message. Tracking failures still
 // return the notice.
-func RejectCNMySekaiReply(ctx context.Context, app *renderapp.App, platform, userID string) onebot11.Message {
+func (rt *Runtime) RejectCNMySekaiReply(ctx context.Context, platform, userID string) onebot11.Message {
+	return rejectCNMySekaiReply(ctx, rt.renderApp(), platform, userID)
+}
+
+func rejectCNMySekaiReply(ctx context.Context, app *renderapp.App, platform, userID string) onebot11.Message {
 	if app == nil {
 		return onebot11.Message{onebot11.Text(cnMySekaiNotice())}
 	}

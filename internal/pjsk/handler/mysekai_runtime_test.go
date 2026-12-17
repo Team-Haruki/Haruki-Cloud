@@ -365,11 +365,11 @@ func TestResolveMySekaiRenderContextUsesSelectedBindingRegion(t *testing.T) {
 }
 
 func TestExecuteMySekaiRequiresController(t *testing.T) {
-	_, err := executeMysekai(NewRequestContext(context.Background(), &CommandRequest{
+	_, err := executeMysekai(NewRuntime(&renderapp.App{}).NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMysekai,
 		Mode:   "mysekai-photo",
 		Region: "jp",
-	}, &renderapp.App{}))
+	}))
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -388,16 +388,16 @@ func TestExecuteMySekaiMissingSnapshotUsesStandardReplayError(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	_, err = executeMysekai(NewRequestContext(ctx, &CommandRequest{
+	_, err = executeMysekai(NewRuntime(&renderapp.App{
+		Bindings: service,
+		MySekai:  rendermysekai.NewController(nil, nil, renderregion.JP, nil, rendermysekai.MasterdataOptions{AllowFallback: true}),
+	}).NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleMysekai,
 		Mode:              "mysekai-photo",
 		Region:            "jp",
 		Params:            params,
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, &renderapp.App{
-		Bindings: service,
-		MySekai:  rendermysekai.NewController(nil, nil, renderregion.JP, nil, rendermysekai.MasterdataOptions{AllowFallback: true}),
 	}))
 
 	replyErr := testutil.RequireUserError(t, WrapDomainError(err, false), usererror.CodeSetup, "binding.data.not_found_account")
@@ -429,33 +429,33 @@ func TestExecuteMySekaiPayloadProfileFetchFailureReturnsSekaiAPIError(t *testing
 		},
 	}
 
-	_, err := executeMysekai(NewRequestContext(ctx, &CommandRequest{
-		Module:            parser.ModuleMysekai,
-		Mode:              "mysekai-resource-map",
-		Region:            "jp",
-		RequesterPlatform: "qq",
-		RequesterUserID:   "42",
-	}, &renderapp.App{
+	_, err := executeMysekai(NewRuntime(&renderapp.App{
 		Bindings:        service,
 		MySekai:         rendermysekai.NewController(nil, nil, renderregion.JP, nil, rendermysekai.MasterdataOptions{AllowFallback: true}),
 		MySekaiPayloads: fixedMySekaiPayloadProvider{payload: []byte(`{"updatedResources":{"userMysekaiHarvestMaps":[]}}`)},
 		Profiles:        renderprofile.NewController(profileSource, nil, assets.NewAssetHelper("", nil), nil),
 		SekaiAPI:        sekaiapi.NewSekaiAPIClient(&harukiConfig.SekaiAPIConfig{BaseURL: sekaiServer.URL}),
+	}).NewRequestContext(ctx, &CommandRequest{
+		Module:            parser.ModuleMysekai,
+		Mode:              "mysekai-resource-map",
+		Region:            "jp",
+		RequesterPlatform: "qq",
+		RequesterUserID:   "42",
 	}))
 
 	testutil.RequireUserError(t, err, usererror.CodeNotFound, "upstream.game_data.player_not_found")
 }
 
 func TestExecuteMySekaiReturnsBindingErrorBeforeDataMessage(t *testing.T) {
-	_, err := executeMysekai(NewRequestContext(context.Background(), &CommandRequest{
+	_, err := executeMysekai(NewRuntime(&renderapp.App{
+		Bindings: newHandlerTestBindingService(t),
+		MySekai:  rendermysekai.NewController(nil, nil, renderregion.JP, nil, rendermysekai.MasterdataOptions{AllowFallback: true}),
+	}).NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleMysekai,
 		Mode:              "mysekai-photo",
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, &renderapp.App{
-		Bindings: newHandlerTestBindingService(t),
-		MySekai:  rendermysekai.NewController(nil, nil, renderregion.JP, nil, rendermysekai.MasterdataOptions{AllowFallback: true}),
 	}))
 	if err == nil {
 		t.Fatal("expected error")
@@ -464,12 +464,12 @@ func TestExecuteMySekaiReturnsBindingErrorBeforeDataMessage(t *testing.T) {
 }
 
 func TestExecuteMySekaiWarnsOnBlockedCNRegion(t *testing.T) {
-	message, err := executeMysekai(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeMysekai(NewRuntime(&renderapp.App{
+		MySekai: rendermysekai.NewController(nil, nil, renderregion.JP, nil, rendermysekai.MasterdataOptions{AllowFallback: true}),
+	}).NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMysekai,
 		Mode:   "mysekai-photo",
 		Region: "cn",
-	}, &renderapp.App{
-		MySekai: rendermysekai.NewController(nil, nil, renderregion.JP, nil, rendermysekai.MasterdataOptions{AllowFallback: true}),
 	}))
 	if err != nil {
 		t.Fatalf("executeMysekai() error = %v", err)
@@ -570,10 +570,10 @@ func newExpiredMysekaiMapDrawingServer(t *testing.T) *httptest.Server {
 
 func assertExpiredMysekaiMapRejected(t *testing.T, app *renderapp.App, staleUploadTime int64) {
 	t.Helper()
-	message, err := executeMysekai(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeMysekai(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMysekai, Mode: "mysekai-map", Region: "jp",
 		RequesterPlatform: "qq", RequesterUserID: "42",
-	}, app))
+	}))
 	if err == nil {
 		t.Fatal("expected expired mysekai error, got nil")
 	}
@@ -596,10 +596,10 @@ func assertForcedMysekaiMapRenders(t *testing.T, app *renderapp.App) {
 	if err != nil {
 		t.Fatalf("marshal params: %v", err)
 	}
-	message, err := executeMysekai(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeMysekai(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMysekai, Mode: "mysekai-map", Region: "jp", Params: params,
 		RequesterPlatform: "qq", RequesterUserID: "42",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMysekai map force: %v", err)
 	}
@@ -692,14 +692,14 @@ func TestExecuteMySekaiMapUsesPayloadProviderWithoutSnapshot(t *testing.T) {
 		ImageCache:      imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	message, err := executeMysekai(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeMysekai(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleMysekai,
 		Mode:              "mysekai-map",
 		Region:            "jp",
 		Params:            []byte(`{"show_harvested":true}`),
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMysekai map: %v", err)
 	}
@@ -925,14 +925,14 @@ func TestExecuteMySekaiResourceUsesPayloadProviderWithoutSnapshot(t *testing.T) 
 		ImageCache:      imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	message, err := executeMysekai(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeMysekai(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleMysekai,
 		Mode:              "mysekai-resource",
 		Region:            "jp",
 		Params:            []byte(`{"show_harvested":true}`),
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMysekai resource: %v", err)
 	}
@@ -986,13 +986,13 @@ func TestExecuteMySekaiMaterialViewsReturnTextWhenNoRemainingMaterials(t *testin
 
 	for _, mode := range []string{"mysekai-resource", "mysekai-resource-map", "mysekai-map"} {
 		t.Run(mode, func(t *testing.T) {
-			message, err := executeMysekai(NewRequestContext(ctx, &CommandRequest{
+			message, err := executeMysekai(NewRuntime(app).NewRequestContext(ctx, &CommandRequest{
 				Module:            parser.ModuleMysekai,
 				Mode:              mode,
 				Region:            "jp",
 				RequesterPlatform: "qq",
 				RequesterUserID:   "42",
-			}, app))
+			}))
 			if err != nil {
 				t.Fatalf("executeMysekai() error = %v", err)
 			}
@@ -1099,12 +1099,12 @@ func TestExecuteMySekaiFixtureListStaticSkipsBindingAndSnapshot(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeMysekai(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeMysekai(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMysekai,
 		Mode:   "mysekai-fixture-list",
 		Region: "jp",
 		Params: params,
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMysekai fixture list: %v", err)
 	}
@@ -1179,12 +1179,12 @@ func TestExecuteMySekaiFixtureDetailSkipsBindingAndSnapshot(t *testing.T) {
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	message, err := executeMysekai(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeMysekai(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMysekai,
 		Mode:   "mysekai-fixture-detail",
 		Region: "jp",
 		Query:  "2001",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMysekai fixture detail: %v", err)
 	}
@@ -1258,12 +1258,12 @@ func TestExecuteMySekaiDoorUpgradeFullSkipsBindingAndSnapshot(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeMysekai(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := executeMysekai(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMysekai,
 		Mode:   "mysekai-door-upgrade",
 		Region: "jp",
 		Params: params,
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMysekai door upgrade full: %v", err)
 	}

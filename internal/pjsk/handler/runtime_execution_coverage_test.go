@@ -90,7 +90,7 @@ func executionCoverageContext(t *testing.T, app *renderapp.App, mode string, par
 	if params != nil {
 		cmd.Params = executionCoverageParams(t, params)
 	}
-	return NewRequestContext(context.Background(), cmd, app)
+	return NewRuntime(app).NewRequestContext(context.Background(), cmd)
 }
 
 func assertExecutionCoverageOutcome(t *testing.T, message any, err error) {

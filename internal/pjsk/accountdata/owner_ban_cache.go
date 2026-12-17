@@ -1,0 +1,188 @@
+package accountdata
+
+import (
+	"context"
+	"strconv"
+	"sync"
+	"time"
+
+	"golang.org/x/sync/singleflight"
+
+	"haruki-cloud/internal/observability/commandtrace"
+)
+
+const (
+	// ownerBanCacheTTL bounds how long the bot owner guard may act on a
+	// stale owner ban. Kill and Back on this process drop the entry at once;
+	// another node sees the change after at most this long.
+	ownerBanCacheTTL = 30 * time.Second
+	// ownerBanCacheMaxEntries bounds the cache (one entry per active bot).
+	ownerBanCacheMaxEntries = 2048
+	// ownerBanLoadTimeout bounds one shared owner and ban lookup.
+	ownerBanLoadTimeout = 5 * time.Second
+)
+
+// BotOwnerLookup returns the IM identity that owns botID (platform "qq" and
+// the owner's QQ ID). Its error passes through BotOwnerBanned unchanged, so
+// the caller can tell an unknown bot from a failed read.
+type BotOwnerLookup = func(ctx context.Context, botID int) (platform, userID string, err error)
+
+// ownerBanCache maps a bot ID to its owner and the owner's global ban, so the
+// bot owner guard reads the bot and users databases once per bot and TTL
+// instead of once per request. Lookups of one bot share a single flight.
+// The ban expiry is evaluated at read time, so a timed ban never outlives
+// its expiry in the cache.
+type ownerBanCache struct {
+	ttl time.Duration
+	max int
+	now func() time.Time
+
+	mu         sync.Mutex
+	entries    map[int]ownerBanEntry
+	generation uint64
+	flight     singleflight.Group
+}
+
+type ownerBanEntry struct {
+	platform  string
+	userID    string
+	status    GlobalBanStatus
+	fetchedAt time.Time
+}
+
+func newOwnerBanCache(ttl time.Duration, maxEntries int) *ownerBanCache {
+	return &ownerBanCache{ttl: ttl, max: maxEntries, now: time.Now, entries: make(map[int]ownerBanEntry)}
+}
+
+// BotOwnerBanned reports whether the owner of botID is globally banned. The
+// owner and ban are cached for up to 30 seconds; Kill and Back on this
+// process drop the owner's entries. An error from owner is returned as is
+// and nothing is cached for it.
+func (s *BanService) BotOwnerBanned(ctx context.Context, botID int, owner BotOwnerLookup) (bool, error) {
+	if s == nil || s.owners == nil {
+		platform, userID, err := owner(ctx, botID)
+		if err != nil {
+			return false, err
+		}
+		return s.IsGloballyBanned(ctx, platform, userID)
+	}
+	status, err := s.owners.status(ctx, botID, func(loadCtx context.Context) (ownerBanEntry, error) {
+		platform, userID, err := owner(loadCtx, botID)
+		if err != nil {
+			return ownerBanEntry{}, err
+		}
+		status, err := s.GlobalBanStatus(loadCtx, platform, userID)
+		if err != nil {
+			return ownerBanEntry{}, err
+		}
+		return ownerBanEntry{platform: platform, userID: userID, status: status}, nil
+	})
+	return status.Active, err
+}
+
+// globalBanChanged runs after a global ban write for (platform, userID): the
+// request account scope and the cached owner bans of that identity are
+// dropped.
+func (s *BanService) globalBanChanged(ctx context.Context, platform, userID string) {
+	invalidateRequestAccounts(ctx)
+	if s != nil && s.owners != nil {
+		s.owners.dropOwner(platform, userID)
+	}
+}
+
+func (c *ownerBanCache) status(ctx context.Context, botID int, load func(context.Context) (ownerBanEntry, error)) (GlobalBanStatus, error) {
+	now := c.now()
+	c.mu.Lock()
+	entry, ok := c.entries[botID]
+	generation := c.generation
+	c.mu.Unlock()
+	if ok && now.Sub(entry.fetchedAt) < c.ttl {
+		commandtrace.RecordOperation(ctx, "owner_ban.cache_hit", 0)
+		return entry.statusAt(now), nil
+	}
+
+	finish := commandtrace.MeasureOperation(ctx, "owner_ban.cache_load")
+	defer finish()
+	// The generation is part of the key: a lookup that starts after a ban
+	// write never joins a flight that read before it.
+	key := strconv.Itoa(botID) + "/" + strconv.FormatUint(generation, 10)
+	value, err, _ := c.flight.Do(key, func() (any, error) {
+		// Shared by every waiting request: one request's cancellation must
+		// not fail the others.
+		loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ownerBanLoadTimeout)
+		defer cancel()
+		loaded, err := load(loadCtx)
+		if err != nil {
+			return ownerBanEntry{}, err
+		}
+		loaded.fetchedAt = c.now()
+		c.put(botID, loaded, generation)
+		return loaded, nil
+	})
+	if err != nil {
+		return GlobalBanStatus{}, err
+	}
+	return value.(ownerBanEntry).statusAt(c.now()), nil
+}
+
+// put stores an entry unless a ban write invalidated the cache since the
+// lookup started.
+func (c *ownerBanCache) put(botID int, entry ownerBanEntry, generation uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.generation != generation {
+		return
+	}
+	if _, exists := c.entries[botID]; !exists && len(c.entries) >= c.max {
+		c.evictLocked(entry.fetchedAt)
+	}
+	c.entries[botID] = entry
+}
+
+// evictLocked frees room for one entry: the expired entries first, else an
+// arbitrary one.
+func (c *ownerBanCache) evictLocked(now time.Time) {
+	for id, entry := range c.entries {
+		if now.Sub(entry.fetchedAt) >= c.ttl {
+			delete(c.entries, id)
+		}
+	}
+	if len(c.entries) < c.max {
+		return
+	}
+	for id := range c.entries {
+		delete(c.entries, id)
+		return
+	}
+}
+
+// dropOwner removes the entries of every bot owned by (platform, userID) and
+// starts a new generation, so lookups in flight do not store what they read
+// before the write.
+func (c *ownerBanCache) dropOwner(platform, userID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.generation++
+	for id, entry := range c.entries {
+		if entry.platform == platform && entry.userID == userID {
+			delete(c.entries, id)
+		}
+	}
+}
+
+// statusAt is the cached ban as of now: a timed ban past its expiry is
+// inactive. ExpiresAt is the caller's own copy.
+func (e ownerBanEntry) statusAt(now time.Time) GlobalBanStatus {
+	status := e.status
+	if !status.Active {
+		return GlobalBanStatus{}
+	}
+	if status.ExpiresAt != nil {
+		if !status.ExpiresAt.After(now) {
+			return GlobalBanStatus{}
+		}
+		expiresAt := *status.ExpiresAt
+		status.ExpiresAt = &expiresAt
+	}
+	return status
+}

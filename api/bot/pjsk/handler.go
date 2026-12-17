@@ -295,17 +295,19 @@ func verifyBotOwnerNotBanned(botDBClient *botDB.Client, checker ownerBanChecker)
 		if err != nil {
 			return botResponse(c, fiber.StatusUnauthorized, i18n.T("account.api.bot_session_invalid"))
 		}
-		owner, err := botDBClient.User.Query().
-			Where(botuser.BotIDEQ(botID)).
-			Only(c.Context())
+		banned, err := checker.BotOwnerBanned(c.Context(), botID, func(ctx context.Context, botID int) (string, string, error) {
+			owner, err := botDBClient.User.Query().
+				Where(botuser.BotIDEQ(botID)).
+				Only(ctx)
+			if err != nil {
+				return "", "", err
+			}
+			return "qq", strconv.FormatInt(owner.OwnerUserID, 10), nil
+		})
 		if err != nil {
 			if botDB.IsNotFound(err) {
 				return botResponse(c, fiber.StatusUnauthorized, i18n.T("account.api.bot_session_invalid"))
 			}
-			return api.InternalError(c)
-		}
-		banned, err := checker.IsGloballyBanned(c.Context(), "qq", strconv.FormatInt(owner.OwnerUserID, 10))
-		if err != nil {
 			return api.InternalError(c)
 		}
 		if banned {

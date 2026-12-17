@@ -104,6 +104,8 @@ func ensureBindingDisplayOrdersTx(ctx context.Context, tx *pjskdb.Tx, harukiUser
 }
 
 func (s *BindingService) Swap(ctx context.Context, platform, platformUserID, leftSelector, rightSelector, server string) ([]BindingListItem, error) {
+	ctx, done := beginAccountWrite(ctx)
+	defer done()
 	if err := s.requireReady(platform, platformUserID); err != nil {
 		return nil, err
 	}

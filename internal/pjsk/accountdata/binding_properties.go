@@ -211,6 +211,8 @@ func (s *BindingService) adjustBindingProfileBG(ctx context.Context, platform, p
 // SetBindingVisible shows or hides every exposure (UID, ranking, profile,
 // arrest) of the current binding at once, like /显示全部 and /隐藏全部.
 func (s *BindingService) SetBindingVisible(ctx context.Context, platform, platformUserID, server string, visible bool) (*BindingListItem, error) {
+	ctx, done := beginAccountWrite(ctx)
+	defer done()
 	if err := s.requireWritable(); err != nil {
 		return nil, err
 	}
@@ -227,6 +229,8 @@ func (s *BindingService) SetBindingVisible(ctx context.Context, platform, platfo
 
 // SetBindingSuiteVisible sets the suite visibility flag for the current binding.
 func (s *BindingService) SetBindingSuiteVisible(ctx context.Context, platform, platformUserID, server string, suiteVisible bool) (*BindingListItem, error) {
+	ctx, done := beginAccountWrite(ctx)
+	defer done()
 	if err := s.requireWritable(); err != nil {
 		return nil, err
 	}
@@ -244,6 +248,8 @@ func (s *BindingService) SetBindingSuiteVisible(ctx context.Context, platform, p
 
 // SetBindingMySekaiVisible sets the MySekai visibility flag for the current binding.
 func (s *BindingService) SetBindingMySekaiVisible(ctx context.Context, platform, platformUserID, server string, mySekaiVisible bool) (*BindingListItem, error) {
+	ctx, done := beginAccountWrite(ctx)
+	defer done()
 	if err := s.requireWritable(); err != nil {
 		return nil, err
 	}
@@ -301,6 +307,8 @@ func (s *BindingService) verifyBindingEntity(ctx context.Context, platform, plat
 
 // VerifyCurrentBinding verifies the current binding using fast verification.
 func (s *BindingService) VerifyCurrentBinding(ctx context.Context, platform, platformUserID, server string) (*BindingListItem, bool, error) {
+	ctx, done := beginAccountWrite(ctx)
+	defer done()
 	if s == nil || s.fastVerifier == nil {
 		return nil, false, usererror.Misconfigured(errors.New("pjsk: fast verification provider is not configured"))
 	}
@@ -336,6 +344,8 @@ func (s *BindingService) ListVerifiedBindings(ctx context.Context, platform, pla
 
 // SetCurrentBindingProfileBG sets the profile background for the current binding.
 func (s *BindingService) SetCurrentBindingProfileBG(ctx context.Context, platform, platformUserID, server, imageURL string) (*BindingListItem, error) {
+	ctx, done := beginAccountWrite(ctx)
+	defer done()
 	binding, err := s.currentBindingEntity(ctx, platform, platformUserID, server)
 	if err != nil {
 		return nil, err
@@ -345,6 +355,8 @@ func (s *BindingService) SetCurrentBindingProfileBG(ctx context.Context, platfor
 
 // ClearCurrentBindingProfileBG clears the profile background for the current binding.
 func (s *BindingService) ClearCurrentBindingProfileBG(ctx context.Context, platform, platformUserID, server string) (*BindingListItem, error) {
+	ctx, done := beginAccountWrite(ctx)
+	defer done()
 	binding, err := s.currentBindingEntity(ctx, platform, platformUserID, server)
 	if err != nil {
 		return nil, err
@@ -354,6 +366,8 @@ func (s *BindingService) ClearCurrentBindingProfileBG(ctx context.Context, platf
 
 // AdjustCurrentBindingProfileBG adjusts the profile background settings for the current binding.
 func (s *BindingService) AdjustCurrentBindingProfileBG(ctx context.Context, platform, platformUserID, server string, blur, alpha *int, vertical *bool) (*BindingListItem, error) {
+	ctx, done := beginAccountWrite(ctx)
+	defer done()
 	binding, err := s.currentBindingEntity(ctx, platform, platformUserID, server)
 	if err != nil {
 		return nil, err

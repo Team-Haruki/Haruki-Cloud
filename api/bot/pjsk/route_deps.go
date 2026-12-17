@@ -40,7 +40,10 @@ type BirthdayDeps struct {
 	PublicBaseURL string
 }
 
-// ownerBanChecker reports whether a bot owner is globally banned.
+// ownerBanChecker reports whether the owner of a bot is globally banned
+// (accountdata.BanService, which caches the answer per bot for up to 30
+// seconds). owner reads the bot's owner identity; its error is returned as
+// is.
 type ownerBanChecker interface {
-	IsGloballyBanned(ctx context.Context, platform, userID string) (bool, error)
+	BotOwnerBanned(ctx context.Context, botID int, owner func(ctx context.Context, botID int) (platform, userID string, err error)) (bool, error)
 }

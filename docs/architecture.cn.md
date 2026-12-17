@@ -616,7 +616,7 @@ Bot 客户端
        │  → CommandRequest.ApplyExplicitRegion(region)  （显式区服改写，含 ProfileMode 参数）
        │
        ▼ rt.Execute(ctx, resolved)  [command_executor.go；rt = BotRouteDeps.Commands，由 internal/server 以 handler.NewRuntime(renderApp) 构建一次]
-       │  → rt.prepare：请求者时区 → 封禁检查 → 默认区服 → 快照请求缓存 → 强制渲染 → RequestContext
+       │  → rt.prepare：请求账号作用域 → 请求者时区 → 封禁检查 → 默认区服 → 快照请求缓存 → 强制渲染 → RequestContext
        │  → 注册表条目经 bindFamily 选出命令族，调用 (*xFamily).executeY(rc)
        │  → 返回 onebot11.Message
        │
@@ -624,6 +624,10 @@ Bot 客户端
        │
        └─ 200 OK, JSON 包装的 OneBot11 message segments
 ```
+
+**请求账号作用域。** `rt.prepare` 一开始（`WithRequesterTimeZone` 内，生日订阅路由同样经过它）以 `accountdata.WithRequestAccounts` 在 ctx 上开一个请求级账号作用域。作用域内每个 IM 身份的 `AccountView`（users 行含封禁字段、全部绑定及其游戏账号、默认绑定）只读一次，user_preferences 每个 Haruki 用户只读一次；时区、封禁检查（`BanService.CheckBan` 直接用作用域里的 users 行）、默认区服、目标解析、`RequestContext.GetBinding` 与快照绑定解析（`ResolveUserBinding` / `ResolveUserBindingBySelector` / `List` / `UserSettingsStore.Get`）共用它，解析规则不变（先取该范围的默认绑定，否则按 `buildBindingList` 顺序取该区服第一个绑定；限时封禁在读取时判断是否过期；首次使用的身份照常 `ResolveOrCreate` 建行）。每次读取都构造新值（`Bg` 等指针是调用方自己的副本）。`accountdata` 内的写入（绑定、解绑、默认绑定、交换、可见性、验证、背景、用户设置、`Kill` / `Back`）在写入期间绕过作用域直接读库，结束后清空作用域，同一请求后续读取会看到写入结果；`pjsk_cn_mysekai_attempts` 的 CAS 路径不经作用域。没有作用域时（公开 API、后台任务）每次调用照旧读库。命令 trace 中 `account.view_load` / `account.view_hit` 与 `account.settings_load` / `account.settings_hit` 记录加载与命中。
+
+**Bot 主人封禁缓存。** `/pjsk/*` 与 `/command/manifests` 前的主人守卫调用 `BanService.BotOwnerBanned(ctx, botID, owner)`：按 bot_id 缓存（主人平台 / QQ、全局封禁状态含到期时间），TTL 30 秒，同一 bot 的并发查询经 singleflight 合并，最多约 2k 条；限时封禁在读取时判断到期；本进程的 `Kill` / `Back` 立即丢弃该主人的条目（并以代次防止进行中的查询写回旧值），其它节点最多滞后 30 秒。bot 不存在或查询失败不缓存。登录与 `/internal/bot/verify-session` 本身要读 bot 行，仍用不缓存的 `IsGloballyBanned`。trace 记录 `owner_ban.cache_hit` / `owner_ban.cache_load`。
 
 `api/bot/pjsk` 只做会话校验、解码、命令匹配与 replay 校验，然后转发：响应选举、请求守卫与共享结果编码在 `internal/bot/election`，命令级规则（显式区服改写 `ApplyExplicitRegion`、回复是否依赖执行者 `ResponseDependsOnExecutor`）是 handler 中 `CommandRequest` 的方法。生日订阅路由使用 `BotRouteDeps.Birthday` 中由 `internal/server` 每进程构建一次的订阅服务（Toolbox 版与纯 DB 版）与 HMES 公开地址。
 
@@ -843,7 +847,7 @@ internal/pjsk/handler/            # PJSK 功能命令（已扁平化，无子包
 ├── command_executor.go           # 执行器绑定（bindRequestExecutor）与 Runtime.Execute（帮助 → prepare → 执行器）
 ├── command_request.go            # 类型化命令输入
 ├── command_request_region.go     # CommandRequest.ApplyExplicitRegion（显式区服改写）与 ResponseDependsOnExecutor（回复是否依赖执行者）
-├── execute_prelude.go            # Runtime.prepare：统一执行前置（时区、封禁检查、区服默认值、快照请求缓存、强制渲染、构建 RequestContext）
+├── execute_prelude.go            # Runtime.prepare：统一执行前置（请求账号作用域、时区、封禁检查、区服默认值、快照请求缓存、强制渲染、构建 RequestContext）
 ├── execution_helpers.go          # 执行辅助函数（mergeParams）
 ├── wire.go                       # NewRuntime：由 *renderapp.App 装配 Runtime 的共享请求服务与命令族；handler 与 requestbuilder 中唯一 import render/app 的非测试文件
 ├── command_runtime.go            # Runtime / requestServices / commandFamilies 与 bindFamily

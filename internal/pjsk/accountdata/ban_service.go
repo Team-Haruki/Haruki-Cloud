@@ -27,6 +27,8 @@ type BanService struct {
 	identity *identity.Resolver
 	readOnly bool
 	admins   map[string]struct{}
+	// owners caches the global ban of bot owners for the bot owner guard.
+	owners *ownerBanCache
 }
 
 // SetAdminQQIDs replaces the explicit roster authorized to run global
@@ -60,7 +62,7 @@ func NewBanService(db *usersdb.Client) *BanService {
 	if db == nil {
 		return nil
 	}
-	return &BanService{db: db, identity: identity.NewResolver(db)}
+	return &BanService{db: db, identity: identity.NewResolver(db), owners: newOwnerBanCache(ownerBanCacheTTL, ownerBanCacheMaxEntries)}
 }
 
 // SetReadOnly disables moderation mutations while preserving ban checks.
@@ -139,7 +141,9 @@ func (s *BanService) Kill(ctx context.Context, qqID, reason string, expiresAt *t
 	} else {
 		update = update.SetBanExpiresAt(*expiresAt)
 	}
-	if _, err := update.Save(ctx); err != nil {
+	_, err := update.Save(ctx)
+	s.globalBanChanged(ctx, "qq", qqID)
+	if err != nil {
 		return GlobalBanStatus{}, err
 	}
 	return GlobalBanStatus{Active: true, Reason: reason, ExpiresAt: expiresAt}, nil
@@ -194,6 +198,7 @@ func (s *BanService) RecordCNMySekaiAttempt(ctx context.Context, platform, userI
 			return result, err
 		}
 		if updated > 0 {
+			invalidateRequestAccounts(ctx)
 			result.Attempts = u.PjskCnMysekaiAttempts + 1
 			return result, nil
 		}
@@ -218,6 +223,7 @@ func (s *BanService) Back(ctx context.Context, qqID string) error {
 		ClearBanReason().
 		ClearBanExpiresAt().
 		Save(ctx)
+	s.globalBanChanged(ctx, "qq", qqID)
 	if err != nil {
 		return err
 	}
@@ -236,11 +242,17 @@ func (s *BanService) CheckBan(ctx context.Context, platform, userID string, modu
 		return nil
 	}
 
-	u, err := s.db.User.Query().
-		Where(user.Platform(platform), user.UserID(userID)).
-		Only(ctx)
-	if err != nil {
-		return nil // Missing record or DB error: fail open (don't block users).
+	// The request account scope already holds the requester's users row
+	// when the time zone was resolved first (the command prelude).
+	u := requestUserRow(ctx, platform, userID)
+	if u == nil {
+		var err error
+		u, err = s.db.User.Query().
+			Where(user.Platform(platform), user.UserID(userID)).
+			Only(ctx)
+		if err != nil {
+			return nil // Missing record or DB error: fail open (don't block users).
+		}
 	}
 	if status := globalBanStatusForUser(u); status.Active {
 		return globalBanError(status, displaytime.RequestLocation(ctx))

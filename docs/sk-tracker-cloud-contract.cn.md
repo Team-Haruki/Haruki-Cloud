@@ -452,6 +452,8 @@ Cloud 当前会把 Tracker 返回的周回字段视为权威结果。若 Tracker
 
 Cloud 不需要 `previous` / `next` 带完整周回指标。相邻项用于定位和展示档位关系，返回 latest rank、name、score、timestamp 即可。
 
+查房（`sk/check-room`）直接使用响应里的 `previous` / `next`：它们和目标来自同一次快照，分差不会混入更新的快照。只有两者都缺失时（例如用户匹配失败后改走单用户查询），Cloud 才单独用 `sk/query` 读取 rank ±1；该行自带 userId，不会再为解析 uid 重复查询同一 rank。
+
 ### 7. cache key 必须包含语义维度
 
 Tracker 的 cache key 至少需要区分：

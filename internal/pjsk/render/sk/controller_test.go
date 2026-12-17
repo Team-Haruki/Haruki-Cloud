@@ -271,12 +271,20 @@ func (s testCloudV2TrackerSource) GetCloudSKCheckRoom(server string, eventID int
 	if len(ranksOut) == 0 {
 		return nil, sekaiapi.ErrRankingNotFound
 	}
-	return &sekaiapi.CloudCheckRoomResponse{
-		Rank:     ranksOut[0],
-		Ranks:    ranksOut,
-		Previous: resp.Previous,
-		Next:     resp.Next,
-	}, nil
+	// Like the tracker, check-room neighbours are the rows directly above and
+	// below the target, from the same read.
+	out := &sekaiapi.CloudCheckRoomResponse{Rank: ranksOut[0], Ranks: ranksOut}
+	if target := ranksOut[0].Rank; target > 0 {
+		if target > 1 {
+			if prev, err := s.cloudRankInfoByRank(server, eventID, characterID, target-1); err == nil {
+				out.Previous = &prev
+			}
+		}
+		if next, err := s.cloudRankInfoByRank(server, eventID, characterID, target+1); err == nil {
+			out.Next = &next
+		}
+	}
+	return out, nil
 }
 
 func (s testCloudV2TrackerSource) GetCloudSKLine(server string, eventID int, characterID *int, ranks []int, userID *int64, skipMissing bool, intervalSeconds int64) (*sekaiapi.CloudLineResponse, error) {
@@ -2764,7 +2772,7 @@ func TestBuildCheckRoomRequestFromTrackerKeepsPlayerNameAndUsesWindowMetrics(t *
 	}
 }
 
-func TestBuildCheckRoomRequestFromTrackerUsesLatestOnlyForAdjacentRanks(t *testing.T) {
+func TestBuildCheckRoomRequestFromTrackerReusesRoomNeighbours(t *testing.T) {
 	eventInfo := &masterdata.Event{
 		ID:          101,
 		Name:        "Tracker Event",
@@ -2790,8 +2798,13 @@ func TestBuildCheckRoomRequestFromTrackerUsesLatestOnlyForAdjacentRanks(t *testi
 	if len(payload.Ranks) != 1 {
 		t.Fatalf("unexpected ranks len: %d", len(payload.Ranks))
 	}
-	if tracker.latestRankCalls.Load() != 4 {
-		t.Fatalf("expected cloud v2 check-room query and adjacent reads, got %d", tracker.latestRankCalls.Load())
+	// All three reads come from the one check-room call (target and next
+	// row); Cloud must not fetch the neighbours again.
+	if tracker.latestRankCalls.Load() != 3 {
+		t.Fatalf("expected only the check-room reads, got %d", tracker.latestRankCalls.Load())
+	}
+	if payload.NextRank == nil || payload.NextRank.Rank != 2 {
+		t.Fatalf("expected the room's next row, got %+v", payload.NextRank)
 	}
 	if tracker.traceUserCalls.Load() != 1 {
 		t.Fatalf("expected only current rank user trace call, got %d", tracker.traceUserCalls.Load())

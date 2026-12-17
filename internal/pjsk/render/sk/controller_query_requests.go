@@ -3,6 +3,7 @@ package sk
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 
@@ -214,11 +215,10 @@ func (c *Controller) BuildCheckRoomRequestFromTracker(req TrackerRankQuery) (*dr
 }
 
 type checkRoomRankSelection struct {
-	infos               []drawing.RankInfo
-	target              int
-	previous            *drawing.RankInfo
-	next                *drawing.RankInfo
-	alwaysFetchAdjacent bool
+	infos    []drawing.RankInfo
+	target   int
+	previous *drawing.RankInfo
+	next     *drawing.RankInfo
 	// enrich adds trace metrics to infos[0] when the check-room answer left
 	// them to the caller.
 	enrich func(*drawing.RankInfo)
@@ -273,11 +273,10 @@ func newCheckRoomRankSelection(info drawing.RankInfo, previous, next *drawing.Ra
 		return checkRoomRankSelection{}, err
 	}
 	return checkRoomRankSelection{
-		infos:               []drawing.RankInfo{info},
-		target:              info.Rank,
-		previous:            previous,
-		next:                next,
-		alwaysFetchAdjacent: true,
+		infos:    []drawing.RankInfo{info},
+		target:   info.Rank,
+		previous: previous,
+		next:     next,
 	}, nil
 }
 
@@ -304,7 +303,9 @@ func (c *Controller) populateCheckRoomAdjacentRanks(payload *drawing.CFRequest, 
 	if selection.target <= 0 {
 		return
 	}
-	if !selection.alwaysFetchAdjacent && (selection.previous != nil || selection.next != nil) {
+	// The check-room answer carries the neighbours from the same tracker cut
+	// as the target; only fetch them separately when it carried neither.
+	if selection.previous != nil || selection.next != nil {
 		payload.PrevRank = selection.previous
 		payload.NextRank = selection.next
 		return
@@ -408,14 +409,15 @@ func (c *Controller) resolveCSBRankTrace(query TrackerRankQuery) ([]drawing.Rank
 	if len(query.Ranks) == 0 {
 		return nil, usererror.Misuse(i18n.M("sk.arrest.single_only"))
 	}
-	info, userID, hasUserID, err := c.buildSingleRankBaseFromTracker(query.Region, query.EventID, query.Ranks[0], query.WlCharacterID)
+	info, err := c.buildSingleRankLatestFromTracker(query.Region, query.EventID, query.Ranks[0], query.WlCharacterID)
 	if err != nil {
 		return nil, err
 	}
 	if err := validateSKCheckRoomSupportedRank(info.Rank); err != nil {
 		return nil, err
 	}
-	if !hasUserID {
+	userID, parseErr := strconv.ParseInt(info.TrackerUserID, 10, 64)
+	if parseErr != nil || userID <= 0 {
 		userID, err = c.resolveTrackerUserIDByRank(query.Region, query.EventID, query.Ranks[0], query.WlCharacterID)
 		if err != nil {
 			return nil, err

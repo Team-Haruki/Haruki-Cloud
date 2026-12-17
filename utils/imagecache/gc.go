@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"expvar"
 	"fmt"
 	"sync"
 	"time"
@@ -17,11 +18,19 @@ const (
 	DefaultGCInterval            = time.Hour
 	DefaultGCBatch               = 500
 	DefaultGCObjectRetentionDays = 30
-	gcSampleKeys                 = 10
+	// DefaultGCSizeCapMinAge protects recently referenced rows from the size
+	// cap: their URLs were just sent and bots may still be fetching them.
+	DefaultGCSizeCapMinAge = 24 * time.Hour
+	minGCSizeCapMinAge     = time.Hour
+	gcSampleKeys           = 10
 )
 
-// GCConfig is the image_cache.gc_* block. Zero Interval, Batch and
-// ObjectRetentionDays select the defaults.
+// gcMetrics is the expvar "image_cache_gc" map (diagnostics /debug/vars):
+// cumulative counters across cycles plus last-cycle gauges.
+var gcMetrics = expvar.NewMap("image_cache_gc")
+
+// GCConfig is the image_cache.gc_* block. Zero Interval, Batch,
+// ObjectRetentionDays and SizeCapMinAge select the defaults.
 type GCConfig struct {
 	Enabled bool
 	DryRun  bool
@@ -30,6 +39,13 @@ type GCConfig struct {
 	Interval            time.Duration
 	Batch               int
 	ObjectRetentionDays int
+	// MaxTotalBytes caps the summed size_bytes of garage rows; <= 0 disables
+	// the cap. Over the cap, unreferenced rows still inside the retention
+	// window but last referenced before SizeCapMinAge are retired
+	// oldest-first until the excess is covered (at most Batch per cycle).
+	// Rows referenced by render_cache_index are never candidates.
+	MaxTotalBytes int64
+	SizeCapMinAge time.Duration
 }
 
 func (c GCConfig) normalized() GCConfig {
@@ -43,6 +59,13 @@ func (c GCConfig) normalized() GCConfig {
 		c.ObjectRetentionDays = DefaultGCObjectRetentionDays
 	}
 	c.Batch = min(c.Batch, 1000)
+	if c.MaxTotalBytes < 0 {
+		c.MaxTotalBytes = 0
+	}
+	if c.SizeCapMinAge <= 0 {
+		c.SizeCapMinAge = DefaultGCSizeCapMinAge
+	}
+	c.SizeCapMinAge = max(c.SizeCapMinAge, minGCSizeCapMinAge)
 	return c
 }
 
@@ -59,7 +82,21 @@ type GCReport struct {
 	// SkippedLiveObjectDeletes counts object deletes dropped because a live
 	// row records the same cdn_path again (the bytes were re-stored).
 	SkippedLiveObjectDeletes int
-	DryRun                   bool
+	// OrphanBytes sums size_bytes of the retention-window candidates.
+	OrphanBytes int64
+	// RetiredBytes sums size_bytes of rows retired this cycle (both passes);
+	// their objects are deleted now or owed in the durable outbox.
+	RetiredBytes int64
+	// TotalBytes is the summed size_bytes of garage rows measured after the
+	// retention pass; only measured when MaxTotalBytes is set.
+	TotalBytes int64
+	// SizeCapExcessBytes is how far TotalBytes exceeded the cap (after the
+	// dry-run retention estimate); SizeCapEntries/SizeCapBytes describe the
+	// oldest-first candidates chosen to cover it.
+	SizeCapExcessBytes int64
+	SizeCapEntries     int
+	SizeCapBytes       int64
+	DryRun             bool
 }
 
 // GC collects the render index and its garage objects. It deletes index rows
@@ -107,7 +144,8 @@ func (g *GC) Start(ctx context.Context) {
 	g.log.InfoContext(ctx, "image cache gc started",
 		"interval", g.cfg.Interval.String(), "dry_run", g.cfg.DryRun,
 		"object_delete_enabled", g.cfg.ObjectDeleteEnabled,
-		"batch", g.cfg.Batch, "object_retention_days", g.cfg.ObjectRetentionDays)
+		"batch", g.cfg.Batch, "object_retention_days", g.cfg.ObjectRetentionDays,
+		"max_total_bytes", g.cfg.MaxTotalBytes, "size_cap_min_age", g.cfg.SizeCapMinAge.String())
 	go func() {
 		defer ticker.Stop()
 		g.loop(ctx, ticker.C)
@@ -142,10 +180,12 @@ func (g *GC) RunOnce(ctx context.Context) (GCReport, error) {
 	defer cancel()
 	report := GCReport{DryRun: g.cfg.DryRun}
 	now := g.now()
+	seen := make(map[string]struct{})
 	err := errors.Join(
 		g.retryPending(ctx, &report),
 		g.collectRenderRows(ctx, now, &report),
-		g.collectEntries(ctx, now, &report),
+		g.collectEntries(ctx, now, &report, seen),
+		g.collectSizeCap(ctx, now, &report, seen),
 	)
 	if g.cfg.ObjectDeleteEnabled && !g.cfg.DryRun {
 		var pending int
@@ -160,7 +200,14 @@ func (g *GC) RunOnce(ctx context.Context) (GCReport, error) {
 		"deleted_objects", report.DeletedObjects, "object_leaks", report.ObjectLeaks,
 		"retried_object_deletes", report.RetriedObjectDeletes, "pending_object_deletes", report.PendingObjectDeletes,
 		"skipped_live_object_deletes", report.SkippedLiveObjectDeletes,
+		"orphan_bytes", report.OrphanBytes, "retired_bytes", report.RetiredBytes,
 	}
+	if g.cfg.MaxTotalBytes > 0 {
+		args = append(args, "max_total_bytes", g.cfg.MaxTotalBytes, "total_bytes", report.TotalBytes,
+			"size_cap_excess_bytes", report.SizeCapExcessBytes, "size_cap_entries", report.SizeCapEntries,
+			"size_cap_bytes", report.SizeCapBytes)
+	}
+	recordGCMetrics(report, err, now)
 	if err != nil {
 		g.log.ErrorContext(ctx, "image cache gc cycle failed", append(args, "error", err)...)
 		return report, err
@@ -258,22 +305,93 @@ func (g *GC) collectRenderRows(ctx context.Context, now time.Time, report *GCRep
 	return err
 }
 
-func (g *GC) collectEntries(ctx context.Context, now time.Time, report *GCReport) error {
+func (g *GC) collectEntries(ctx context.Context, now time.Time, report *GCReport, seen map[string]struct{}) error {
 	cutoff := now.Add(-time.Duration(g.cfg.ObjectRetentionDays) * 24 * time.Hour)
 	entries, err := g.index.OrphanGarageEntries(ctx, cutoff, g.cfg.Batch)
 	if err != nil {
 		return err
 	}
 	report.OrphanEntries = len(entries)
-	if g.cfg.DryRun || !g.cfg.ObjectDeleteEnabled {
-		sample := make([]string, 0, min(len(entries), gcSampleKeys))
-		for _, entry := range entries[:min(len(entries), gcSampleKeys)] {
-			sample = append(sample, entry.CDNPath)
-		}
+	for _, entry := range entries {
+		seen[entry.Hash] = struct{}{}
+		report.OrphanBytes += entry.SizeBytes
+	}
+	if !g.deleting() {
 		g.log.InfoContext(ctx, "image cache gc dry run: orphan garage entries",
-			"count", len(entries), "retention_cutoff", cutoff, "sample", sample, "object_delete_enabled", g.cfg.ObjectDeleteEnabled)
+			"count", len(entries), "bytes", report.OrphanBytes, "retention_cutoff", cutoff,
+			"sample", sampleEntryPaths(entries), "object_delete_enabled", g.cfg.ObjectDeleteEnabled)
 		return nil
 	}
+	return g.retireEntries(ctx, entries, cutoff, report)
+}
+
+// collectSizeCap enforces MaxTotalBytes after the retention pass. It only
+// retires rows the retention pass would retire with a later cutoff: garage,
+// unreferenced by render_cache_index and last referenced before
+// now-SizeCapMinAge. retireObjectSQL re-applies that predicate under the
+// content lock, so a row re-referenced since the SELECT survives.
+func (g *GC) collectSizeCap(ctx context.Context, now time.Time, report *GCReport, seen map[string]struct{}) error {
+	if g.cfg.MaxTotalBytes <= 0 {
+		return nil
+	}
+	total, err := g.index.GarageTotalBytes(ctx)
+	if err != nil {
+		return err
+	}
+	report.TotalBytes = total
+	excess := total - g.cfg.MaxTotalBytes
+	if !g.deleting() {
+		// Nothing was retired; assume the retention pass would have been.
+		excess -= report.OrphanBytes
+	}
+	if excess <= 0 {
+		return nil
+	}
+	report.SizeCapExcessBytes = excess
+	cutoff := now.Add(-g.cfg.SizeCapMinAge)
+	entries, err := g.index.OrphanGarageEntries(ctx, cutoff, g.cfg.Batch)
+	if err != nil {
+		return err
+	}
+	candidates := make([]ImageEntry, 0, len(entries))
+	for _, entry := range entries {
+		if report.SizeCapBytes >= excess {
+			break
+		}
+		if _, dup := seen[entry.Hash]; dup {
+			continue
+		}
+		candidates = append(candidates, entry)
+		report.SizeCapBytes += entry.SizeBytes
+	}
+	report.SizeCapEntries = len(candidates)
+	if report.SizeCapBytes < excess && len(entries) < g.cfg.Batch {
+		// Every eligible row is already a candidate: the rest of the excess
+		// is referenced by the render index or younger than min_age.
+		g.log.WarnContext(ctx, "image cache gc size cap not reachable",
+			"total_bytes", total, "max_total_bytes", g.cfg.MaxTotalBytes, "excess_bytes", excess,
+			"candidate_bytes", report.SizeCapBytes, "min_age", g.cfg.SizeCapMinAge.String(), "batch", g.cfg.Batch)
+	}
+	if !g.deleting() {
+		g.log.InfoContext(ctx, "image cache gc dry run: size cap entries",
+			"count", len(candidates), "bytes", report.SizeCapBytes, "excess_bytes", excess,
+			"min_age_cutoff", cutoff, "sample", sampleEntryPaths(candidates), "object_delete_enabled", g.cfg.ObjectDeleteEnabled)
+		return nil
+	}
+	if len(candidates) == 0 {
+		return nil
+	}
+	return g.retireEntries(ctx, candidates, cutoff, report)
+}
+
+// deleting reports whether this collector performs physical deletes.
+func (g *GC) deleting() bool {
+	return !g.cfg.DryRun && g.cfg.ObjectDeleteEnabled
+}
+
+// retireEntries retires each entry under its content lock with the given
+// cutoff, then deletes (or queues) its object.
+func (g *GC) retireEntries(ctx context.Context, entries []ImageEntry, cutoff time.Time, report *GCReport) error {
 	if g.objects == storage.Disabled() {
 		return storage.ErrNotConfigured
 	}
@@ -311,6 +429,7 @@ func (g *GC) collectEntry(ctx context.Context, entry ImageEntry, cutoff time.Tim
 		return err
 	}
 	report.DeletedEntries += int(deleted)
+	report.RetiredBytes += entry.SizeBytes
 	owed := pendingObjectDelete{Hash: entry.Hash, Key: storage.Key(entry.CDNPath)}
 	if err := g.deletePending(ctx, owed, report, false); err != nil {
 		return fmt.Errorf("imagecache: durable object delete: %w", err)
@@ -320,4 +439,39 @@ func (g *GC) collectEntry(ctx context.Context, entry ImageEntry, cutoff time.Tim
 
 func sampleStrings(values []string) []string {
 	return values[:min(len(values), gcSampleKeys)]
+}
+
+func sampleEntryPaths(entries []ImageEntry) []string {
+	sample := make([]string, 0, min(len(entries), gcSampleKeys))
+	for _, entry := range entries[:min(len(entries), gcSampleKeys)] {
+		sample = append(sample, entry.CDNPath)
+	}
+	return sample
+}
+
+// recordGCMetrics folds one cycle into the expvar map. Counters accumulate;
+// last_* entries are gauges of the latest cycle.
+func recordGCMetrics(report GCReport, err error, now time.Time) {
+	gcMetrics.Add("cycles", 1)
+	if err != nil {
+		gcMetrics.Add("failed_cycles", 1)
+	}
+	gcMetrics.Add("deleted_render_rows", int64(report.DeletedRenderRows))
+	gcMetrics.Add("deleted_entries", int64(report.DeletedEntries))
+	gcMetrics.Add("deleted_objects", int64(report.DeletedObjects))
+	gcMetrics.Add("retried_object_deletes", int64(report.RetriedObjectDeletes))
+	gcMetrics.Add("object_leaks", int64(report.ObjectLeaks))
+	gcMetrics.Add("retired_bytes", report.RetiredBytes)
+	setGCGauge("last_cycle_unix", now.Unix())
+	setGCGauge("last_orphan_entries", int64(report.OrphanEntries))
+	setGCGauge("last_orphan_bytes", report.OrphanBytes)
+	setGCGauge("last_pending_object_deletes", int64(report.PendingObjectDeletes))
+	setGCGauge("last_total_bytes", report.TotalBytes)
+	setGCGauge("last_size_cap_excess_bytes", report.SizeCapExcessBytes)
+}
+
+func setGCGauge(name string, value int64) {
+	gauge := new(expvar.Int)
+	gauge.Set(value)
+	gcMetrics.Set(name, gauge)
 }

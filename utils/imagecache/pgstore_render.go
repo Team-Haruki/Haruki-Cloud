@@ -81,6 +81,10 @@ ON CONFLICT (request_key) DO UPDATE
    AND e.last_referenced_at < $2
    AND NOT EXISTS (SELECT 1 FROM render_cache_index r WHERE r.content_hash = e.hash)`
 
+	// garageTotalBytesSQL measures the size cap input. It scans the garage
+	// rows once per GC cycle and only runs when gc_max_total_bytes is set.
+	garageTotalBytesSQL = `SELECT COALESCE(sum(size_bytes), 0)::BIGINT FROM image_cache_entries WHERE storage_backend = 'garage'`
+
 	// liveEntryPathsSQL finds rows that were re-inserted for a hash GC already
 	// collected. Object keys are content-addressed, so a re-insert of the same
 	// bytes records the same cdn_path; the lookup stays on the primary key.
@@ -198,6 +202,18 @@ func (s *PGStore) DeleteOrphanEntry(ctx context.Context, hash string, retentionC
 		return 0, fmt.Errorf("imagecache pgstore: delete orphan entry rows: %w", err)
 	}
 	return n, nil
+}
+
+// GarageTotalBytes returns the summed size_bytes of every garage row.
+func (s *PGStore) GarageTotalBytes(ctx context.Context) (int64, error) {
+	if s == nil {
+		return 0, nil
+	}
+	var total int64
+	if err := s.executor().QueryRowContext(ctx, garageTotalBytesSQL).Scan(&total); err != nil {
+		return 0, fmt.Errorf("imagecache pgstore: garage total bytes: %w", err)
+	}
+	return total, nil
 }
 
 // LiveEntryPaths returns the cdn_path of every image_cache_entries row whose

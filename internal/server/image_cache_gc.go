@@ -27,6 +27,8 @@ func startImageCacheGC(ctx context.Context, cfg harukiConfig.ImageCacheConfig, r
 		Interval:            cfg.GC.Interval,
 		Batch:               cfg.GC.Batch,
 		ObjectRetentionDays: cfg.GC.ObjectRetentionDays,
+		MaxTotalBytes:       cfg.GC.MaxTotalBytes,
+		SizeCapMinAge:       cfg.GC.SizeCapMinAge,
 	}, harukiLogger.NewLoggerFromGlobal("ImageCacheGC"))
 	gc.Start(ctx)
 	return gc

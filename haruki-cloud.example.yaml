@@ -505,6 +505,11 @@ pjsk_render:
     gc_interval: "1h"             # (env HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_INTERVAL)
     gc_batch: 500                 # rows per phase per cycle (env HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_BATCH)
     gc_object_retention_days: 30  # keeps already-sent image links alive (env HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_OBJECT_RETENTION_DAYS)
+    # Optional size cap: when garage rows sum above it, the oldest unreferenced rows (still never one a
+    # render_cache_index row points at, never one referenced within gc_size_cap_min_age) are collected
+    # ahead of the retention window, at most gc_batch per cycle. Breaks older already-sent links. 0 = no cap.
+    gc_max_total_bytes: 0         # (env HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_MAX_TOTAL_BYTES)
+    gc_size_cap_min_age: "24h"    # minimum 1h (env HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_SIZE_CAP_MIN_AGE)
     legacy_redirect:
       # true: /ic/* answers 301 to image_cache.hosts (or uri) instead of serving image_cache.dir.
       # Keep it on for at least 30 days after the cutover (env HARUKI_PJSK_RENDER_IMAGE_CACHE_LEGACY_REDIRECT_ENABLED)

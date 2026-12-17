@@ -82,6 +82,15 @@ func envInt(name string, dst *int) {
 	}
 }
 
+// envInt64 overrides dst with the 64-bit integer value of the named env var if set and valid.
+func envInt64(name string, dst *int64) {
+	if v := os.Getenv(name); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+			*dst = n
+		}
+	}
+}
+
 // envFloat overrides dst with the float value of the named env var if set and valid.
 func envFloat(name string, dst *float64) {
 	if v := os.Getenv(name); v != "" {
@@ -593,6 +602,8 @@ func ApplyEnvOverrides(cfg *Config) error {
 	envDuration("HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_INTERVAL", &cfg.PJSKRender.ImageCache.GC.Interval)
 	envInt("HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_BATCH", &cfg.PJSKRender.ImageCache.GC.Batch)
 	envInt("HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_OBJECT_RETENTION_DAYS", &cfg.PJSKRender.ImageCache.GC.ObjectRetentionDays)
+	envInt64("HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_MAX_TOTAL_BYTES", &cfg.PJSKRender.ImageCache.GC.MaxTotalBytes)
+	envDuration("HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_SIZE_CAP_MIN_AGE", &cfg.PJSKRender.ImageCache.GC.SizeCapMinAge)
 	envBool("HARUKI_PJSK_RENDER_IMAGE_CACHE_LEGACY_REDIRECT_ENABLED", &cfg.PJSKRender.ImageCache.LegacyRedirect.Enabled)
 	envStr("HARUKI_PJSK_RENDER_ASSETS_BASE_URL", &cfg.PJSKRender.AssetDirs.AssetsBaseURL)
 	if err := envStringSlice("HARUKI_PJSK_RENDER_ASSETS_BASE_URLS", &cfg.PJSKRender.AssetDirs.AssetsBaseURLs); err != nil {
@@ -906,7 +917,9 @@ type ImageCacheConfig struct {
 
 // ImageCacheGCConfig is pjsk_render.image_cache.gc_*. Collection deletes
 // expired render_cache_index rows, then unreferenced garage
-// image_cache_entries rows past the retention window, then their objects.
+// image_cache_entries rows past the retention window (and, with
+// gc_max_total_bytes, the oldest unreferenced rows over the size cap), then
+// their objects.
 type ImageCacheGCConfig struct {
 	// Enable physical deletes only after every Cloud/Drawing writer uses the shared lifecycle protocol.
 	ObjectDeleteEnabled bool `yaml:"gc_object_delete_enabled"`
@@ -916,6 +929,12 @@ type ImageCacheGCConfig struct {
 	Interval            time.Duration `yaml:"gc_interval"`              // 0 = default (1h)
 	Batch               int           `yaml:"gc_batch"`                 // 0 = default (500)
 	ObjectRetentionDays int           `yaml:"gc_object_retention_days"` // 0 = default (30)
+	// MaxTotalBytes caps the summed size_bytes of garage rows; 0 = no cap.
+	// Above it, unreferenced rows still inside the retention window are
+	// retired oldest-first, never one used within SizeCapMinAge and never one
+	// a render_cache_index row references.
+	MaxTotalBytes int64         `yaml:"gc_max_total_bytes"`
+	SizeCapMinAge time.Duration `yaml:"gc_size_cap_min_age"` // 0 = default (24h), floor 1h
 }
 
 // DryRunEnabled reports gc_dry_run, defaulting to true.

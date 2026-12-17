@@ -68,7 +68,7 @@ Haruki-Cloud/
 │   └── trust/              # GET /api/v3/trust/keyset (serves the offline-signed keyset)
 │
 ├── internal/
-│   ├── archtest/           # layering guard test over the `go list` import graph + pinned import aliases + handler wiring + election placement + config.Cfg readers (§3 Layering rules)
+│   ├── archtest/           # layering guard test over the `go list` import graph + pinned import aliases + handler wiring + election placement + config.Cfg readers + context roots (§3 Layering rules)
 │   ├── bot/election/       # bot response election + request guard (Redis scripts, keys, roster); frozen dual-run contract, see ContractParts
 │   ├── cachepersist/       # bounded background writer for rebuildable cache snapshots
 │   ├── cluster/            # read-only write guard (EnsureWritable/ErrReadOnly); node.read_only is read once in internal/server and injected
@@ -179,20 +179,58 @@ Redis client, and runtime config.
   not rebind dependencies per request (`Runtime.NewRequestContext` only
   rebinds the asset helper and music controller to the request context).
 - Handlers never see the `App`: `handler.NewRuntime(app)`
-  (`internal/pjsk/handler/wire.go`) copies its dependencies once into the
-  Runtime's request services and command families, and request code reaches
-  them through `rc.svc()`, `rc.Assets()` / `rc.Music()` and its family's
-  fields. **Do not introduce package-level singletons.**
+  (`internal/pjsk/handler/wire.go`) is the only handler code that touches
+  `renderapp.App`. It copies the App's dependencies once into an immutable
+  `*handler.Runtime` (built once per process by `internal/server`), first
+  into the shared request services, then into the command families in
+  dependency order. **Do not introduce package-level singletons.**
+- Command families are values. Each lives in `<family>_family.go` as
+  `xFamily` + `xDeps` + `newXFamily(xDeps) *xFamily`, and its executors are
+  methods `(f *xFamily) executeY(rc *RequestContext)`. Deps hold unexported
+  consumer-side interfaces (only the methods called) for I/O services
+  (bans, censor, user settings, image store, Toolbox, moderation, MySekai
+  payloads, character aliases) and concrete types for render controllers,
+  `*assets.AssetHelper` / `*assets.AssetReader`, `*urlhost.Set`,
+  `provider.RegionSet`, config values, clients used through
+  `WithContext` (Drawing, sekaiapi clients, `ProfileCache`) and services
+  handed to a domain entry point that takes a concrete pointer. A family
+  that dispatches into another holds a pointer to it (event ->
+  eventPlanner; MySekai and the info panel are one family). The command
+  registry (`Commands()`) stays static and dependency-free: entries bind
+  with `bindFamily(h, func(fs *commandFamilies) *xFamily { return fs.x },
+  (*xFamily).executeY)` and the selector resolves against the Runtime at
+  execution time; dependency-free executors keep `bindRequestExecutor`.
+- Shared request services (images, help, MySekai gate, bans, targets,
+  preferences, Sekai profiles, snapshots, public profiles, characters) are
+  reached through `rc.svc()`. `Runtime.NewRequestContext` applies the probe
+  budget once and rebinds the asset helper and music controller to the
+  request context, exposed as `rc.Assets()` / `rc.Music()`.
+- Nil convention: `wire.go` assigns App pointers to interface fields as
+  they are, so a nil pointer becomes a typed-nil interface that keeps the
+  concrete nil-receiver behaviour; it never collapses one to a nil
+  interface. An explicit "is X configured" branch reads a `hasX bool` dep
+  set as `app != nil && app.X != nil` (an App field that is itself an
+  interface, such as `MySekaiPayloads`, stays untyped nil when unset and is
+  always guarded by its flag). `wire_test.go` walks the Runtime by
+  reflection and fails on an untyped-nil interface field outside its small
+  guarded / pass-through lists (stale entries fail too) or a `has*` flag
+  that is not false for `NewRuntime(nil)` / `NewRuntime(&renderapp.App{})`
+  and true when the dependency is set.
 - The bot routes never see the `App` either: `internal/server`
   (`bot_route_deps.go`) builds one `botPJSK.BotRouteDeps` per process (the
   handler `Runtime`, the read-only and 3D preview flags, the owner ban
   checker only when one is configured, and the shared birthday monitor
   services) and passes it to `RegisterPJSKBotRoutesWithOptions`.
   `api/bot/pjsk` only decodes and forwards; command-level rules such as the
-  explicit region rewrite (`CommandRequest.ApplyExplicitRegion`) live in the
-  handler.
+  explicit region rewrite (`CommandRequest.ApplyExplicitRegion`) and
+  whether the reply depends on the executing bot
+  (`CommandRequest.ResponseDependsOnExecutor`) live in the handler, and the
+  response election, request guard and shared result encoding live in
+  `internal/bot/election` (the transport maps `BotCommandRequest` onto
+  `election.Request`).
 - Only `internal/server`, `config` and `cmd/` read `config.Cfg` (production
-  and test files; `internal/archtest` enforces it). Everything else under
+  and test files; `internal/archtest` enforces it); tests elsewhere build
+  local config structs. Everything else under
   `internal/`, `utils/` and `api/` receives its settings: the internal API
   authorization as one `api.InternalAuth` built by `internal/server`
   (`newInternalAuth`) and handed to every internal route group and to the
@@ -217,12 +255,20 @@ Redis client, and runtime config.
   source and the SK forecast source URLs.
 - `internal/pjsk/handler/` and `internal/pjsk/requestbuilder/` non-test code
   imports no `database/*` package: masterdata reads go through
-  `App.ProviderForRegion` / `App.RegionProvider` (strict, never another
-  region) / `App.OrderedProviders` (in request services, the matching
-  `provider.RegionSet` methods) and the `render/provider` interfaces, and
-  rendering goes through the family's controller (`.WithContext(ctx)`).
-- Tests can construct `&renderapp.App{...}` literals and only set the fields
-  they need; the unset clients are nil-safe.
+  `provider.RegionSet` (`ForRegion`, strict `Region` that never substitutes
+  another region, `Ordered`; built by `App.ProviderSet` in `wire.go`) and
+  the `render/provider` interfaces, and rendering goes through the family's
+  controller (`.WithContext(ctx)`). `requestbuilder` takes its
+  dependencies as arguments or deps structs with concrete types
+  (`*music.Controller`, `*pjskalias.Service`, `provider.RegionSet`, e.g.
+  `MiscBirthdayDeps`), never the App.
+- Handler tests: family and service unit tests use fakes plus
+  `newTestRequestContext(ctx, cmd, opts...)`
+  (`runtime_testhelpers_test.go`); dispatch tests build
+  `NewRuntime(&renderapp.App{...})` (only the fields under test set; unset
+  clients are nil-safe) and call `Execute`, or
+  `rt.families.x.executeY(rt.NewRequestContext(...))`. Build the Runtime
+  after the last change to the App literal.
 
 ### Layering rules
 
@@ -283,6 +329,27 @@ selector on the file's import of `haruki-cloud/config` may appear only under
 alike. There is no allowlist; pass the value in through a constructor,
 options struct or route config instead.
 
+`context_roots_test.go` guards context roots in the non-test, hand-written
+files under `api/**` and `internal/**` (except `internal/server/**`, which
+owns process startup and shutdown, and `internal/archtest/**`).
+`context.TODO` always fails. `context.Background`, called or used as a
+function value, passes only as a structural nil normalization (`x =
+context.Background()` or `return context.Background()` inside an `if` whose
+condition contains an `<expr> == nil` comparison, or the final top-level
+`return context.Background()` of a function whose only result is a
+`context.Context`), in an allowlisted test-helper package
+(`internal/storage/storagetest`, `internal/testutil`), or in a
+(file, function) entry of `contextRootAllowlist` with a reason and an exact
+count. The entries are lifecycle roots (owned by a process-lived component
+or its `Close`), shared work (singleflight or batched work serving several
+requests: asset probes, 3D preview capture and registry, deck readiness,
+SK forecast refresh, DB bulk index), election and request guard cleanup,
+ctx-less interface adapters (`PjskDeckRecommender.Recommend`,
+`provider.MySekai.LoadList` / `LoadMapByID`,
+`accountdata.FastVerificationProvider`) and the realtime legacy forward.
+A count mismatch, a stale entry and a vacuous scan fail; the matcher is
+pinned by inline source fixtures.
+
 ### Sekai / Toolbox / Tracker clients
 
 - Constructors:
@@ -315,7 +382,8 @@ options struct or route config instead.
   `ErrClientNotConfigured` (defined in `internal/pjsk/sekai/errors.go`).
 - When writing tests that exercise a real Sekai HTTP server, build a local
   `sekaiCfg := &config.SekaiAPIConfig{BaseURL: srv.URL, ...}` and populate
-  `SekaiAPI: sekaiapi.NewSekaiAPIClient(sekaiCfg)` in the App literal (the
+  `SekaiAPI: sekaiapi.NewSekaiAPIClient(sekaiCfg)` in the App literal handed
+  to `handler.NewRuntime` (the
   client keeps the pointer, so later tweaks go through `sekaiCfg`, never
   `config.Cfg`) — see `TestExecuteMysekaiPhoto` and
   `TestBuildPublicMusicProfilesUsesSelectorFromRequestParams` for reference.
@@ -331,8 +399,13 @@ options struct or route config instead.
 
 ### Context plumbing
 
-- The main render chain has been freed of `context.Background()`. Always pass
-  `ctx` (typically `rc.Ctx`) through. New code must follow the same rule.
+- Request paths pass the caller's `ctx` (typically `rc.Ctx`) through; there
+  is no `context.TODO`. Work detached from cancellation that still belongs
+  to one request uses `context.WithoutCancel(ctx)` plus its own timeout.
+  Shared, lifecycle, cleanup and ctx-less adapter roots keep
+  `context.Background()` with a one-line comment and a
+  `contextRootAllowlist` entry (see Layering rules); nil normalizations use
+  `context.Background()`.
 - DB providers in `render/provider/db_*.go` already support per-request source
   cloning. Keep the pattern when adding new providers.
 
@@ -489,8 +562,13 @@ staticcheck ./...
   they only run when `HARUKI_RUN_INTEGRATION=1` is set. They have no built-in
   DSNs: the database-backed checks need `HARUKI_TEST_USERS_DSN` /
   `HARUKI_TEST_PJSK_DSN` and skip without them.
-- Render-layer tests prefer constructing minimal `&renderapp.App{...}` literals
-  with only the dependencies under test populated (the rest are nil-safe).
+- Render-layer tests construct the controller under test directly
+  (`render/app` tests use minimal `&App{...}` literals); handler
+  tests follow §3 (fakes plus `newTestRequestContext` for family and service
+  unit tests, `NewRuntime(&renderapp.App{...})` for dispatch tests). Tests
+  outside `internal/server`, `config` and `cmd` never set `config.Cfg`; they
+  build local config structs (e.g. a local `config.SekaiAPIConfig` for
+  Sekai clients).
 - When adding or extending an interface, all test mock implementations of that
   interface must be updated to implement the new methods.
 - The layering guard `internal/archtest` (see §3 Layering rules) runs as an

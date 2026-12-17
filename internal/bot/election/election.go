@@ -1150,7 +1150,9 @@ func (c *Coordinator) leave(lease responseElectionLease) {
 	).Int64()
 	cancel()
 	if err == nil && left == 1 {
-		// A departing claimed winner frees the claim for re-election.
+		// Any removed candidate wakes local waiters. Only a departing claimed
+		// winner changes the outcome (its claim is freed for re-election); for
+		// other candidates the extra decide is a harmless no-op.
 		c.wakeups.notify(lease.stateKey)
 	}
 	if err != nil {

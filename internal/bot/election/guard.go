@@ -170,6 +170,7 @@ func (g *Guard) MarkComplete(_ context.Context, _ Request, lease Lease) {
 		)
 		return
 	}
+	// Guard cleanup (frozen contract): detached so it still runs after the request is cancelled.
 	fallbackCtx, cancel := context.WithTimeout(context.Background(), requestGuardCleanupFallbackTimeout)
 	ownerMatched, err := complete(fallbackCtx, job)
 	cancel()

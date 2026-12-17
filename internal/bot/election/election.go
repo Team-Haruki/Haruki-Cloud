@@ -847,6 +847,7 @@ publishAttempts:
 }
 
 func (c *Coordinator) reconcileFailedPublish(lease responseElectionLease, publishErr error) error {
+	// Election cleanup (frozen contract): detached so it still runs after the request is cancelled.
 	ctx, cancel := context.WithTimeout(context.Background(), responseElectionRedisTimeout)
 	status, err := abortResponseElectionScript.Run(
 		ctx,
@@ -1064,6 +1065,7 @@ func (c *Coordinator) leave(lease responseElectionLease) {
 	if c == nil || c.redis == nil || lease.token == "" || lease.botID == "" {
 		return
 	}
+	// Election cleanup (frozen contract): detached so it still runs after the request is cancelled.
 	ctx, cancel := context.WithTimeout(context.Background(), responseElectionRedisTimeout)
 	_, err := leaveResponseElectionScript.Run(
 		ctx,

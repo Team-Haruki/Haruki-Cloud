@@ -1979,7 +1979,7 @@ func TestExecuteScoreMusicMetaBuildsRequestsFromQueries(t *testing.T) {
 			1: {ID: 1, Title: "Song A", AssetBundleName: "jacket_test"},
 		},
 	}
-	snap := snapshot.NewLocalFileService(nil, assets.NewAssetHelper(root, nil), snapshot.LocalFileConfig{
+	snap := snapshot.NewLocalFileServiceWithContext(t.Context(), nil, assets.NewAssetHelper(root, nil), snapshot.LocalFileConfig{
 		DefaultRegion: renderregion.JP,
 		UserJSON:      userPath,
 		MusicMetaJSON: metaPath,
@@ -2058,7 +2058,7 @@ func TestExecuteScoreControlBuildsRequestFromParams(t *testing.T) {
 			1: {ID: 1, Title: "Song A", AssetBundleName: "jacket_test"},
 		},
 	}
-	snap := snapshot.NewLocalFileService(nil, assets.NewAssetHelper(root, nil), snapshot.LocalFileConfig{
+	snap := snapshot.NewLocalFileServiceWithContext(t.Context(), nil, assets.NewAssetHelper(root, nil), snapshot.LocalFileConfig{
 		DefaultRegion: renderregion.JP,
 		UserJSON:      userPath,
 		MusicMetaJSON: metaPath,
@@ -2149,7 +2149,7 @@ func TestExecuteCustomRoomScoreBuildsRequestFromParams(t *testing.T) {
 			1: {ID: 1, Title: "Song A", AssetBundleName: "jacket_test"},
 		},
 	}
-	snap := snapshot.NewLocalFileService(nil, assets.NewAssetHelper(root, nil), snapshot.LocalFileConfig{
+	snap := snapshot.NewLocalFileServiceWithContext(t.Context(), nil, assets.NewAssetHelper(root, nil), snapshot.LocalFileConfig{
 		DefaultRegion: renderregion.JP,
 		UserJSON:      userPath,
 		MusicMetaJSON: metaPath,
@@ -2242,7 +2242,7 @@ func TestExecuteScoreMusicBoardBuildsRequestFromParams(t *testing.T) {
 			},
 		},
 	}
-	snap := snapshot.NewLocalFileService(nil, assets.NewAssetHelper(root, nil), snapshot.LocalFileConfig{
+	snap := snapshot.NewLocalFileServiceWithContext(t.Context(), nil, assets.NewAssetHelper(root, nil), snapshot.LocalFileConfig{
 		DefaultRegion: renderregion.JP,
 		UserJSON:      userPath,
 		MusicMetaJSON: metaPath,
@@ -2330,7 +2330,7 @@ func TestExecuteScoreMusicBoardDoesNotTreatModeArgsAsSpecQueries(t *testing.T) {
 			},
 		},
 	}
-	snap := snapshot.NewLocalFileService(nil, assets.NewAssetHelper(root, nil), snapshot.LocalFileConfig{
+	snap := snapshot.NewLocalFileServiceWithContext(t.Context(), nil, assets.NewAssetHelper(root, nil), snapshot.LocalFileConfig{
 		DefaultRegion: renderregion.JP,
 		UserJSON:      userPath,
 		MusicMetaJSON: metaPath,
@@ -4185,7 +4185,7 @@ func TestExecuteMysekaiPhoto(t *testing.T) {
 		t.Fatalf("write mysekai snapshot: %v", err)
 	}
 
-	snap := snapshot.NewLocalFileService(nil, nil, snapshot.LocalFileConfig{
+	snap := snapshot.NewLocalFileServiceWithContext(t.Context(), nil, nil, snapshot.LocalFileConfig{
 		DefaultRegion: renderregion.JP,
 		UserJSON:      userPath,
 		MySekaiJSON:   mysekaiPath,

@@ -66,7 +66,7 @@ func TestRenderInfoPanelImageReportsBuildErrors(t *testing.T) {
 }
 
 func TestBuildInfoPanelRequestIncludeSuiteKeepsBothSources(t *testing.T) {
-	snap, err := snapshot.NewFromBytes(nil, nil, renderregion.JP, []byte(`{"upload_time":1790841600,"source":"toolbox","userGamedata":{"userId":1},"userMysekaiGamedata":{"mysekaiRank":42}}`), nil, nil)
+	snap, err := snapshot.NewFromBytesWithContext(t.Context(), nil, nil, renderregion.JP, []byte(`{"upload_time":1790841600,"source":"toolbox","userGamedata":{"userId":1},"userMysekaiGamedata":{"mysekaiRank":42}}`), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

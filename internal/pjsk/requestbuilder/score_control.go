@@ -49,7 +49,7 @@ func BuildScoreControlRequest(ctx context.Context, r *CommandInput, music *rende
 		return nil, usererror.Misconfigured(errors.New("score music service unavailable: music controller is not configured"))
 	}
 	if ctx == nil {
-		ctx = context.TODO()
+		ctx = context.Background()
 	}
 	musicCtrl := music.WithContext(ctx)
 

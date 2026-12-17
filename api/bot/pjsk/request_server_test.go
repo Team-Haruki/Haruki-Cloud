@@ -32,7 +32,7 @@ func TestValidateBotRequestServer(t *testing.T) {
 func TestBotEndpointRejectsServerThatIsNotARegion(t *testing.T) {
 	app := fiber.New()
 	runtime := testRenderApp(t, drawing.NewHarukiDrawingClient("http://drawing.invalid"))
-	RegisterPJSKBotRoutes(app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 	for _, server := range invalidRequestServers {
 		req := newBotPOSTRequest(botPJSKPath("sk/query"), BotCommandRequest{
 			Platform: "qq", PlatformUserID: "12345", Server: server, MatchedCommand: "/sk",

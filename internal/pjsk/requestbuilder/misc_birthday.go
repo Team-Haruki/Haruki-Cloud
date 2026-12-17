@@ -129,7 +129,7 @@ func BuildMiscBirthdayRequest(ctx context.Context, r *CommandInput, deps MiscBir
 		return nil, usererror.Misconfigured(errors.New("misc birthday service unavailable: masterdata provider not configured"))
 	}
 	if ctx == nil {
-		ctx = context.TODO()
+		ctx = context.Background()
 	}
 
 	region := renderregion.WithDefault(renderregion.Normalize(r.Region))
@@ -314,7 +314,7 @@ func lookupBirthdayCharacterIDs(ctx context.Context, providers renderprovider.Re
 		return nil, usererror.Misconfigured(errors.New("misc birthday service unavailable: masterdata provider not configured"))
 	}
 	if ctx == nil {
-		ctx = context.TODO()
+		ctx = context.Background()
 	}
 	ids, err := renderprovider.LookupCharacterIDs(ctx, providers.Region(region), providers.Ordered(), query)
 	if err != nil {

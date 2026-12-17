@@ -143,7 +143,7 @@ func TestBuildCustomRoomScoreRequestSuccess(t *testing.T) {
 	}
 
 	helper := assets.NewAssetHelper(root, nil)
-	snapshot := rendersnapshot.NewLocalFileService(nil, helper, rendersnapshot.LocalFileConfig{
+	snapshot := rendersnapshot.NewLocalFileServiceWithContext(t.Context(), nil, helper, rendersnapshot.LocalFileConfig{
 		DefaultRegion: renderregion.JP,
 		UserJSON:      userJSON,
 		MusicMetaJSON: metaJSON,

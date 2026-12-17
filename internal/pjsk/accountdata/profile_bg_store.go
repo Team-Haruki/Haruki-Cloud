@@ -94,13 +94,10 @@ func encodeJPEGCompressedContext(ctx context.Context, img image.Image) ([]byte, 
 	return nil, usererror.Invalid(i18n.M("profile.bg.image_too_large", i18n.Data{"MaxMB": 1}))
 }
 
-// decodeBoundedImage decodes raw image bytes, rejecting "pixel bombs": it first
-// reads only the header via image.DecodeConfig and refuses to allocate the pixel
-// buffer when width*height exceeds maxPixels. maxPixels <= 0 disables the check.
-func decodeBoundedImage(raw []byte, maxPixels int64) (image.Image, error) {
-	return decodeBoundedImageContext(context.Background(), raw, maxPixels)
-}
-
+// decodeBoundedImageContext decodes raw image bytes, rejecting "pixel bombs":
+// it first reads only the header via image.DecodeConfig and refuses to
+// allocate the pixel buffer when width*height exceeds maxPixels.
+// maxPixels <= 0 disables the check.
 func decodeBoundedImageContext(ctx context.Context, raw []byte, maxPixels int64) (image.Image, error) {
 	ctx = profileBGContext(ctx)
 	if err := ctx.Err(); err != nil {

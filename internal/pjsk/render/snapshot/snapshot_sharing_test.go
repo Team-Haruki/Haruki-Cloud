@@ -260,7 +260,7 @@ func TestPrivatePayloadSharingKeepsOwnedBoundariesAndVersions(t *testing.T) {
 	cache := NewPrivateDataCache()
 	source := []byte(`{"upload_time":100,"data":"original"}`)
 	expected := bytes.Clone(source)
-	first, _, err := cache.fetchPayload(suiteKey(), func(int64) ([]byte, bool, error) { return source, false, nil })
+	first, _, err := cache.fetchPayloadContext(t.Context(), suiteKey(), func(int64) ([]byte, bool, error) { return source, false, nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +268,7 @@ func TestPrivatePayloadSharingKeepsOwnedBoundariesAndVersions(t *testing.T) {
 	if &first.data[0] != &source[0] || !bytes.Equal(first.data, expected) || first.uploadTime != 100 {
 		t.Fatal("ingestion did not take ownership of upstream bytes and retain the version")
 	}
-	warm, hit, err := cache.fetchPayload(suiteKey(), func(known int64) ([]byte, bool, error) {
+	warm, hit, err := cache.fetchPayloadContext(t.Context(), suiteKey(), func(known int64) ([]byte, bool, error) {
 		if known != 100 {
 			t.Fatalf("known version = %d", known)
 		}
@@ -282,7 +282,7 @@ func TestPrivatePayloadSharingKeepsOwnedBoundariesAndVersions(t *testing.T) {
 	if !bytes.Equal(first.data, expected) {
 		t.Fatal("owned bytes mutated the shared payload")
 	}
-	_, _, err = cache.fetchPayload(suiteKey(), func(int64) ([]byte, bool, error) {
+	_, _, err = cache.fetchPayloadContext(t.Context(), suiteKey(), func(int64) ([]byte, bool, error) {
 		return []byte(`{"upload_time":101}`), false, nil
 	})
 	if err != nil || !bytes.Equal(first.data, expected) || first.uploadTime != 100 {

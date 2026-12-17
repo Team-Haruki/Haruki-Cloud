@@ -146,7 +146,7 @@ func TestBuildMusicDetailRequestIncludesMetadataFields(t *testing.T) {
 	}
 
 	assetHelper := assets.NewAssetHelper(root, nil)
-	snap := snapshot.NewLocalFileService(nil, assetHelper, snapshot.LocalFileConfig{
+	snap := snapshot.NewLocalFileServiceWithContext(t.Context(), nil, assetHelper, snapshot.LocalFileConfig{
 		DefaultRegion: renderregion.JP,
 		UserJSON:      userPath,
 		MusicMetaJSON: metaPath,

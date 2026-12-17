@@ -137,11 +137,9 @@ type BotRouteOptions struct {
 // registered command manifest routes on startup and the manifest endpoint returns
 // live data from the database.
 // Pass nil to keep the placeholder response (e.g. in unit tests).
-func RegisterPJSKBotRoutes(app *fiber.App, deps BotRouteDeps, redisClient *redis.Client, botDBClient *botDB.Client, noiseKeys *crypto.KeyRing) *BotRouteDispatchers {
-	return RegisterPJSKBotRoutesWithOptions(context.Background(), app, deps, redisClient, botDBClient, BotRouteOptions{NoiseKeys: noiseKeys})
-}
-
-func RegisterPJSKBotRoutesWithContext(initCtx context.Context, app *fiber.App, deps BotRouteDeps, redisClient *redis.Client, botDBClient *botDB.Client, noiseKeys *crypto.KeyRing) *BotRouteDispatchers {
+//
+// initCtx is the startup context, used as in RegisterPJSKBotRoutesWithOptions.
+func RegisterPJSKBotRoutes(initCtx context.Context, app *fiber.App, deps BotRouteDeps, redisClient *redis.Client, botDBClient *botDB.Client, noiseKeys *crypto.KeyRing) *BotRouteDispatchers {
 	return RegisterPJSKBotRoutesWithOptions(initCtx, app, deps, redisClient, botDBClient, BotRouteOptions{NoiseKeys: noiseKeys})
 }
 

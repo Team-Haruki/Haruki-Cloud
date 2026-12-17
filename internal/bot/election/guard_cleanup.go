@@ -58,6 +58,7 @@ func newRequestGuardCleanupDispatcher(capacity, workers int, complete requestGua
 	if workers <= 0 {
 		workers = 1
 	}
+	// Lifecycle root: the cleanup workers live until CloseContext cancels them.
 	worker, cancel := context.WithCancel(context.Background())
 	dispatcher := &requestGuardCleanupDispatcher{
 		complete: complete,
@@ -198,6 +199,7 @@ func (g *Guard) Close() {
 	if g == nil || g.cleanup == nil {
 		return
 	}
+	// Lifecycle: Close has no caller context; the flush is bounded by its own timeout.
 	ctx, cancel := context.WithTimeout(context.Background(), requestGuardCleanupFlushTimeout)
 	err := g.cleanup.CloseContext(ctx)
 	cancel()

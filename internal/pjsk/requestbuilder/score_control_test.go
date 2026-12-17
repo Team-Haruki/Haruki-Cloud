@@ -125,7 +125,7 @@ func TestBuildScoreControlRequestPreservesControllerAliasResolver(t *testing.T) 
 			1: {ID: 1, Title: "Song A", AssetBundleName: "jacket_test"},
 		},
 	}
-	snapshot := rendersnapshot.NewLocalFileService(nil, assets.NewAssetHelper(root, nil), rendersnapshot.LocalFileConfig{
+	snapshot := rendersnapshot.NewLocalFileServiceWithContext(t.Context(), nil, assets.NewAssetHelper(root, nil), rendersnapshot.LocalFileConfig{
 		DefaultRegion: renderregion.JP,
 		UserJSON:      userJSON,
 		MusicMetaJSON: metaJSON,

@@ -9,25 +9,15 @@ import (
 	"haruki-cloud/internal/pjsk/render/assets"
 )
 
-// NewFromBytes constructs a Service from raw JSON bytes obtained from live API calls,
-// rather than from local files. This is the live-data path used in production.
+// NewFromBytesWithContext constructs a Service from raw JSON bytes obtained
+// from live API calls, rather than from local files. This is the live-data
+// path used in production.
 //
-//   - suiteJSON:      required; raw bytes from GetSuiteData() (equivalent to user.json)
-//   - mysekaiJSON:    optional (nil = skip); raw bytes from GetMySekaiData() (equivalent to mysekai.json)
+//   - suiteJSON:      required; raw bytes from GetSuiteDataContext() (equivalent to user.json)
+//   - mysekaiJSON:    optional (nil = skip); raw bytes from GetMySekaiDataContext() (equivalent to mysekai.json)
 //   - musicMetaBytes: optional (nil = skip); raw bytes from the music-meta cache
 //
 // sekaiClient and assetHelper are used to resolve the leader card image path for rendering.
-func NewFromBytes(
-	sekaiClient *sekaiDB.Client,
-	assetHelper *assets.AssetHelper,
-	region renderregion.Value,
-	suiteJSON []byte,
-	mysekaiJSON []byte,
-	musicMetaBytes []byte,
-) (*Service, error) {
-	return NewFromBytesWithContext(context.TODO(), sekaiClient, assetHelper, region, suiteJSON, mysekaiJSON, musicMetaBytes)
-}
-
 func NewFromBytesWithContext(
 	ctx context.Context,
 	sekaiClient *sekaiDB.Client,

@@ -620,9 +620,9 @@ func mustBridgeEducationSnapshot(t *testing.T) rendersnapshot.Snapshot {
 	if err != nil {
 		t.Fatalf("marshal snapshot: %v", err)
 	}
-	snapshot, err := rendersnapshot.NewFromBytes(nil, nil, renderregion.CN, data, nil, nil)
+	snapshot, err := rendersnapshot.NewFromBytesWithContext(t.Context(), nil, nil, renderregion.CN, data, nil, nil)
 	if err != nil {
-		t.Fatalf("NewFromBytes() error = %v", err)
+		t.Fatalf("NewFromBytesWithContext() error = %v", err)
 	}
 	return snapshot
 }

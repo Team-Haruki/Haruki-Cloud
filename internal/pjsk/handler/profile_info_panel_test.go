@@ -239,7 +239,7 @@ func TestExecuteSuiteInfoPanelSurfacesDrawingFailures(t *testing.T) {
 // the shape the MySekai snapshot path hands the combined panel.
 func newAllInfoPanelController(t *testing.T, drawingURL string) *rendermysekai.Controller {
 	t.Helper()
-	snap, err := rendersnapshot.NewFromBytes(nil, nil, renderregion.JP, []byte(`{"upload_time":1790841600,"source":"toolbox","userGamedata":{"userId":1},"userMysekaiGamedata":{"mysekaiRank":9}}`), nil, nil)
+	snap, err := rendersnapshot.NewFromBytesWithContext(t.Context(), nil, nil, renderregion.JP, []byte(`{"upload_time":1790841600,"source":"toolbox","userGamedata":{"userId":1},"userMysekaiGamedata":{"mysekaiRank":9}}`), nil, nil)
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}

@@ -726,7 +726,7 @@ func executeConcurrentMessages(ctx context.Context, jobs ...concurrentMessageJob
 		return nil, nil
 	}
 	if ctx == nil {
-		ctx = context.TODO()
+		ctx = context.Background()
 	}
 
 	group, groupCtx := errgroup.WithContext(ctx)

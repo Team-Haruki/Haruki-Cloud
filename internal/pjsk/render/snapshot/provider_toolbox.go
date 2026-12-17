@@ -157,20 +157,21 @@ func (p *ToolboxSnapshotProvider) Resolve(ctx context.Context, selector Selector
 	if hasBuilt {
 		suiteRequest.fallbackKnown = built.SuiteUploadTime
 	}
+	var mysekai *mySekaiFetch
+	if opts.NeedMySekai {
+		mysekaiRequest := privateDataRequest{server: binding.Server, dataType: "mysekai", uid: uid, platform: platform, imUserID: imUserID}
+		mysekai = p.startMySekaiFetch(ctx, mysekaiRequest, built, hasBuilt)
+	}
 	suiteResult, err := p.fetchPrivateData(ctx, suiteRequest, fetchSuite)
+	if err == nil && suiteResult.size() == 0 && !suiteResult.versionOnly {
+		p.logEmptyPrivateData(ctx, binding.Server, "suite")
+		err = fmt.Errorf("snapshot: suite snapshot is empty")
+	}
 	if err != nil {
+		mysekai.abandon(ctx)
 		return nil, err
 	}
-	if suiteResult.size() == 0 && !suiteResult.versionOnly {
-		p.logEmptyPrivateData(ctx, binding.Server, "suite")
-		return nil, fmt.Errorf("snapshot: suite snapshot is empty")
-	}
-
-	mysekaiFallback := int64(0)
-	if hasBuilt && opts.NeedMySekai && suiteResult.uploadTime == built.SuiteUploadTime {
-		mysekaiFallback = built.MySekaiUploadTime
-	}
-	mysekaiJSON, err := p.resolveMySekaiData(ctx, binding.Server, uid, platform, imUserID, opts.NeedMySekai, mysekaiFallback)
+	mysekaiJSON, err := mysekai.wait(ctx, suiteResult.uploadTime)
 	if err != nil {
 		return nil, err
 	}
@@ -324,6 +325,51 @@ func (p *ToolboxSnapshotProvider) refetchPrivateData(ctx context.Context, reques
 }
 
 func (p *ToolboxSnapshotProvider) fetchPrivateDataMode(ctx context.Context, request privateDataRequest, refresh bool, fetch conditionalPrivateDataFetcher) (toolboxPrivateDataResult, error) {
+	result, failure, err := p.fetchPrivateDataDeferLog(ctx, request, refresh, fetch)
+	if err != nil {
+		failure.log(ctx, p.logger, false)
+	}
+	return result, err
+}
+
+// privateDataFailure is the WARN a failed read owes; fetchPrivateDataDeferLog
+// leaves writing it to the caller.
+type privateDataFailure struct {
+	dataType, server string
+	elapsed          time.Duration
+	err              error
+	// quiet marks a failure this command already logged, or a denial
+	// Toolbox gave the same requester moments ago: logged at debug level.
+	quiet  bool
+	cached bool
+	denied bool
+}
+
+// log writes the failure; demote forces debug level, for a read whose
+// failure no longer decides the outcome.
+func (f privateDataFailure) log(ctx context.Context, log *logger.Logger, demote bool) {
+	if f.err == nil || log == nil {
+		return
+	}
+	logFailure := log.WarnContext
+	if f.quiet || demote {
+		logFailure = log.DebugContext
+	}
+	logFailure(ctx, "toolbox private data fetch failed",
+		"upstream", "toolbox",
+		"data_type", f.dataType,
+		"region", f.server,
+		"duration_ms", commandtrace.Milliseconds(f.elapsed),
+		"error_type", fmt.Sprintf("%T", f.err),
+		"error_kind", privateDataErrorKind(f.err),
+		"request_cache_hit", f.cached,
+		"negative_cache_hit", f.denied,
+	)
+}
+
+// fetchPrivateDataDeferLog is fetchPrivateDataMode without the failure log,
+// which it returns instead.
+func (p *ToolboxSnapshotProvider) fetchPrivateDataDeferLog(ctx context.Context, request privateDataRequest, refresh bool, fetch conditionalPrivateDataFetcher) (toolboxPrivateDataResult, privateDataFailure, error) {
 	server, dataType := request.server, request.dataType
 	started := time.Now()
 	result := toolboxPrivateDataResult{}
@@ -368,23 +414,10 @@ func (p *ToolboxSnapshotProvider) fetchPrivateDataMode(ctx context.Context, requ
 	result.requestCacheHit = requestCacheHit
 	result.elapsed = time.Since(started)
 	if err != nil {
-		logFailure := p.logger.WarnContext
-		if !fetched || denied {
-			// This command already logged the failed read, or Toolbox
-			// gave this answer to the same requester moments ago.
-			logFailure = p.logger.DebugContext
-		}
-		logFailure(ctx, "toolbox private data fetch failed",
-			"upstream", "toolbox",
-			"data_type", dataType,
-			"region", server,
-			"duration_ms", commandtrace.Milliseconds(result.elapsed),
-			"error_type", fmt.Sprintf("%T", err),
-			"error_kind", privateDataErrorKind(err),
-			"request_cache_hit", !fetched,
-			"negative_cache_hit", denied,
-		)
-		return toolboxPrivateDataResult{}, err
+		return toolboxPrivateDataResult{}, privateDataFailure{
+			dataType: dataType, server: server, elapsed: result.elapsed, err: err,
+			quiet: !fetched || denied, cached: !fetched, denied: denied,
+		}, err
 	}
 	p.logger.DebugContext(ctx, "toolbox private data fetch completed",
 		"upstream", "toolbox",
@@ -395,7 +428,7 @@ func (p *ToolboxSnapshotProvider) fetchPrivateDataMode(ctx context.Context, requ
 		"duration_ms", commandtrace.Milliseconds(result.elapsed),
 		"response_bytes", result.size(),
 	)
-	return result, nil
+	return result, privateDataFailure{}, nil
 }
 
 func (p *ToolboxSnapshotProvider) logEmptyPrivateData(ctx context.Context, server, dataType string) {
@@ -406,13 +439,93 @@ func (p *ToolboxSnapshotProvider) logEmptyPrivateData(ctx context.Context, serve
 	)
 }
 
-func (p *ToolboxSnapshotProvider) resolveMySekaiData(ctx context.Context, server string, uid int64, platform, imUserID string, needed bool, fallbackKnown int64) (privateDataPayload, error) {
-	if !needed {
+// mySekaiFetch is the MySekai read of a Resolve, started before the Suite
+// read so the two Toolbox round trips overlap. Its only dependency on the
+// Suite is the revalidation fallback: when a built snapshot could be
+// revalidated (hasBuilt with a MySekai upload_time) and the raw MySekai entry
+// is not cached, the read needs the Suite's upload_time and waits for it,
+// exactly as the sequential order did; it is skipped if the Suite failed.
+// Otherwise the read runs at once. Either way Resolve reports a Suite
+// failure first and logs a MySekai failure only when the Suite succeeded,
+// so the result, error precedence and WARN-once logging are those of the
+// sequential order.
+type mySekaiFetch struct {
+	// suite delivers the Suite outcome to a read waiting on it (buffered).
+	suite chan mySekaiSuiteOutcome
+	done  chan struct{}
+
+	logger   *logger.Logger
+	payload  privateDataPayload
+	err      error
+	failure  privateDataFailure
+	panicked any
+}
+
+type mySekaiSuiteOutcome struct {
+	ok         bool
+	uploadTime int64
+}
+
+func (p *ToolboxSnapshotProvider) startMySekaiFetch(ctx context.Context, request privateDataRequest, built builtSnapshotKey, hasBuilt bool) *mySekaiFetch {
+	f := &mySekaiFetch{suite: make(chan mySekaiSuiteOutcome, 1), done: make(chan struct{}), logger: p.logger}
+	fallbackMatters := hasBuilt && built.MySekaiUploadTime > 0 &&
+		!p.privateCache.holds(PrivateDataKey{Server: request.server, DataType: request.dataType, UID: request.uid})
+	fetch := p.mySekaiFetcher(ctx, request.server, request.uid, request.platform, request.imUserID)
+	go func() {
+		defer close(f.done)
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				f.panicked = recovered
+			}
+		}()
+		if fallbackMatters {
+			suite := <-f.suite
+			if !suite.ok {
+				return
+			}
+			if suite.uploadTime == built.SuiteUploadTime {
+				request.fallbackKnown = built.MySekaiUploadTime
+			}
+		}
+		var result toolboxPrivateDataResult
+		result, f.failure, f.err = p.fetchPrivateDataDeferLog(ctx, request, false, fetch)
+		f.payload = result.privateDataPayload
+	}()
+	return f
+}
+
+// wait returns the MySekai read after the Suite succeeded with uploadTime.
+// A nil f (MySekai not needed) returns an empty payload.
+func (f *mySekaiFetch) wait(ctx context.Context, suiteUploadTime int64) (privateDataPayload, error) {
+	if f == nil {
 		return privateDataPayload{}, nil
 	}
-	request := privateDataRequest{server: server, dataType: "mysekai", uid: uid, platform: platform, imUserID: imUserID, fallbackKnown: fallbackKnown}
-	result, err := p.fetchPrivateData(ctx, request, p.mySekaiFetcher(ctx, server, uid, platform, imUserID))
-	return result.privateDataPayload, err
+	f.suite <- mySekaiSuiteOutcome{ok: true, uploadTime: suiteUploadTime}
+	<-f.done
+	if f.panicked != nil {
+		panic(f.panicked)
+	}
+	if f.err != nil {
+		f.failure.log(ctx, f.logger, false)
+	}
+	return f.payload, f.err
+}
+
+// abandon waits for the MySekai read after the Suite failed. A read still
+// waiting on the Suite is skipped; a failed one is logged at debug level,
+// since the Suite failure is the one Resolve reports.
+func (f *mySekaiFetch) abandon(ctx context.Context) {
+	if f == nil {
+		return
+	}
+	f.suite <- mySekaiSuiteOutcome{}
+	<-f.done
+	if f.panicked != nil {
+		panic(f.panicked)
+	}
+	if f.err != nil {
+		f.failure.log(ctx, f.logger, true)
+	}
 }
 
 func (p *ToolboxSnapshotProvider) refetchMySekaiData(ctx context.Context, server string, uid int64, platform, imUserID string) (privateDataPayload, error) {

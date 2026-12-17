@@ -418,6 +418,19 @@ func (c *PrivateDataCache) payloadOf(entry privateDataStoreEntry) privateDataPay
 	}
 }
 
+// holds reports whether a live entry for key is cached, without touching,
+// expiring or tracing it. The answer can be stale by the time it is used;
+// callers only use it to decide whether a fallback upload_time could matter.
+func (c *PrivateDataCache) holds(key PrivateDataKey) bool {
+	if c == nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	el, ok := c.items[key]
+	return ok && !c.expiredLocked(el.Value.(*privateDataStoreEntry), c.now())
+}
+
 // load returns a copy of the live entry for key, or the reason it is missing.
 // It does not refresh the entry: only a validated use does (see touch).
 func (c *PrivateDataCache) load(key PrivateDataKey) (privateDataStoreEntry, bool, string) {

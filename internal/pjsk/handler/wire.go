@@ -157,6 +157,7 @@ func newCommandFamilies(app *renderapp.App) *commandFamilies {
 		profiles  = profileDeps{configured: app != nil}
 		censorSvc *censor.Service
 		toolbox   *sekaiapi.HarukiToolboxClient
+		mysekai   mysekaiDeps
 	)
 	if app != nil {
 		costumes.costumes = app.Costumes
@@ -183,6 +184,15 @@ func newCommandFamilies(app *renderapp.App) *commandFamilies {
 		profiles.profiles = app.Profiles
 		profiles.drawing = app.Drawing
 		profiles.hasSekaiAPI = app.SekaiAPI != nil
+		mysekai.mysekai = app.MySekai
+		mysekai.profiles = app.Profiles
+		// MySekaiPayloads is an interface: unset, it stays nil, guarded by
+		// hasPayloads.
+		mysekai.payloads = app.MySekaiPayloads
+		mysekai.hasPayloads = app.MySekaiPayloads != nil
+		mysekai.masterdata = app.ProviderSet()
+		mysekai.drawing = app.Drawing
+		mysekai.sekaiAPI = app.SekaiAPI
 	}
 	moderator.moderator = bans
 	profiles.censor = censorSvc
@@ -201,5 +211,6 @@ func newCommandFamilies(app *renderapp.App) *commandFamilies {
 		misc:       newMiscFamily(misc),
 		moderation: newModerationFamily(moderator),
 		profile:    newProfileFamily(profiles),
+		mysekai:    newMysekaiFamily(mysekai),
 	}
 }

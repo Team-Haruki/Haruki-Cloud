@@ -12,22 +12,21 @@ import (
 
 func TestMySekaiHousingAndMessageBranches(t *testing.T) {
 	{
-		_, err := executeMysekaiHousingSK(nil, "jp")
+		_, err := appFamilies(nil).mysekai.executeMysekaiHousingSK(nil, "jp")
 		testutil.RequireArgs(t, !(err == nil), "nil housing runtime unexpectedly succeeded")
 	}
 
-	rc := withAppServices(&RequestContext{Ctx: context.Background(), Cmd: &CommandRequest{}, App: &renderapp.App{}})
 	{
-		_, err := executeMysekaiHousingSK(rc, "jp")
+		rt := NewRuntime(&renderapp.App{})
+		_, err := rt.families.mysekai.executeMysekaiHousingSK(rt.NewRequestContext(context.Background(), &CommandRequest{}), "jp")
 		testutil.RequireArgs(t, !(err == nil), "missing housing controller unexpectedly succeeded")
 	}
 
 	app, _ := newExecutionCoverageApp(t)
-	rc.App = app
-	withAppServices(rc)
-	rc.Cmd.Params = []byte(`{"region":""}`)
+	rt := NewRuntime(app)
+	rc := rt.NewRequestContext(context.Background(), &CommandRequest{Params: []byte(`{"region":""}`)})
 	{
-		_, err := executeMysekaiHousingSK(rc, "tw")
+		_, err := rt.families.mysekai.executeMysekaiHousingSK(rc, "tw")
 		testutil.RequireArgs(t, !(err == nil), "generic local API unexpectedly returned housing data")
 	}
 

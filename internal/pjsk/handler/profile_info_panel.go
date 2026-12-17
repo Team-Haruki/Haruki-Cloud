@@ -19,7 +19,7 @@ const (
 )
 
 func (sekaiHandlers) ProfileInfoPanelHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "profile/info-panel",
 		Commands: []string{
 			"/信息面板", "/pjsk info panel", "/info-panel",
@@ -41,7 +41,7 @@ func (sekaiHandlers) ProfileInfoPanelHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, module, mode, params), nil
 		},
-	}, executeInfoPanel)
+	}, func(fs *commandFamilies) *mysekaiFamily { return fs.mysekai }, (*mysekaiFamily).executeInfoPanel)
 }
 
 // parseInfoPanelSource maps the one argument to its mode; MySekai (and the
@@ -60,15 +60,15 @@ func parseInfoPanelSource(args, trigger string) (string, parser.TargetModule, er
 	}
 }
 
-func executeInfoPanel(rc *RequestContext) (onebot11.Message, error) {
+func (f *mysekaiFamily) executeInfoPanel(rc *RequestContext) (onebot11.Message, error) {
 	if rc == nil || rc.Cmd == nil {
 		return nil, unsupportedModeError("profile", "")
 	}
 	switch rc.Cmd.Mode {
 	case profileModeInfoPanel:
-		return executeSuiteInfoPanel(rc)
+		return f.executeSuiteInfoPanel(rc)
 	case mySekaiInfoPanelCommand, mySekaiInfoPanelAllCommand:
-		return executeMysekai(rc)
+		return f.executeMysekai(rc)
 	default:
 		return nil, unsupportedModeError("profile", rc.Cmd.Mode)
 	}
@@ -76,8 +76,8 @@ func executeInfoPanel(rc *RequestContext) (onebot11.Message, error) {
 
 // executeSuiteInfoPanel renders the card suite-backed commands show: the public
 // profile (censored name, current leader) with the Suite source and frame.
-func executeSuiteInfoPanel(rc *RequestContext) (onebot11.Message, error) {
-	if rc.App == nil || rc.App.Drawing == nil {
+func (f *mysekaiFamily) executeSuiteInfoPanel(rc *RequestContext) (onebot11.Message, error) {
+	if f.drawing == nil {
 		return nil, usererror.Misconfigured(errors.New("drawing service unavailable"))
 	}
 	rc.warmSuiteAndPublicProfile(false)
@@ -92,7 +92,7 @@ func executeSuiteInfoPanel(rc *RequestContext) (onebot11.Message, error) {
 	if card == nil {
 		return nil, suiteDataNotFoundError(binding)
 	}
-	data, err := rc.App.Drawing.WithContext(rc.Ctx).GenerateInfoPanelImage(card)
+	data, err := f.drawing.WithContext(rc.Ctx).GenerateInfoPanelImage(card)
 	if err != nil {
 		return nil, err
 	}

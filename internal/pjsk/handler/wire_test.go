@@ -89,13 +89,25 @@ func requireRuntimeWiring(t *testing.T, name string, rt *Runtime, wantHas map[st
 	if rt == nil {
 		t.Fatalf("%s: NewRuntime returned nil", name)
 	}
+	fields := walkRuntimeWiring(rt)
+	byPath := make(map[string]reflect.Value, len(fields))
+	for _, field := range fields {
+		byPath[field.path] = field.value
+	}
 	seenPassThrough := map[string]bool{}
-	for _, field := range walkRuntimeWiring(rt) {
+	for _, field := range fields {
 		_, passThrough := nilablePassThroughFields[field.path]
 		if passThrough {
 			seenPassThrough[field.path] = true
 		}
+		guard, guarded := guardedNilableFields[field.path]
 		switch {
+		case field.value.Kind() == reflect.Interface && field.value.IsNil() && guarded:
+			if flag, ok := byPath[guard]; !ok || flag.Kind() != reflect.Bool {
+				t.Errorf("%s: guard %s of %s is not a bool field", name, guard, field.path)
+			} else if flag.Bool() {
+				t.Errorf("%s: %s is an untyped nil interface although %s is true", name, field.path, guard)
+			}
 		case field.value.Kind() == reflect.Interface && field.value.IsNil() && !passThrough:
 			t.Errorf("%s: %s is an untyped nil interface", name, field.path)
 		case field.value.Kind() == reflect.Bool && strings.HasPrefix(field.path[strings.LastIndex(field.path, ".")+1:], "has"):
@@ -109,6 +121,11 @@ func requireRuntimeWiring(t *testing.T, name string, rt *Runtime, wantHas map[st
 			t.Errorf("%s: stale nilable pass-through field %s", name, path)
 		}
 	}
+	for path := range guardedNilableFields {
+		if _, ok := byPath[path]; !ok {
+			t.Errorf("%s: stale guarded nilable field %s", name, path)
+		}
+	}
 }
 
 // nilablePassThroughFields are interface fields that hold an App value the
@@ -116,6 +133,14 @@ func requireRuntimeWiring(t *testing.T, name string, rt *Runtime, wantHas map[st
 // documented "none" that every consumer checks. They may be untyped nil.
 var nilablePassThroughFields = map[string]string{
 	"Runtime.services.snapshots.framePreferences": "App.FramePreferences, passed to snapshot.Service.WithPlayerFrames, which skips a nil Preferences",
+}
+
+// guardedNilableFields are interface fields that take an App field that is
+// itself an interface: unset, it stays an untyped nil (there is no concrete
+// nil receiver to inherit), and request code checks the paired has* flag
+// before every call. Such a field may be nil only while its guard is false.
+var guardedNilableFields = map[string]string{
+	"Runtime.families.mysekai.data.payloads": "Runtime.families.mysekai.data.hasPayloads",
 }
 
 func TestNewRuntimeWiringNilConvention(t *testing.T) {

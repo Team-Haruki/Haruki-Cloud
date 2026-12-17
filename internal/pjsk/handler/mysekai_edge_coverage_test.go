@@ -153,16 +153,16 @@ func TestMysekaiExecutionHelperErrorBranches(t *testing.T) {
 		mySekaiTalkListCommand,
 	} {
 		rc := NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{Module: parser.ModuleMysekai, Mode: mode, Region: "jp"})
-		if _, err := executeResolvedMysekaiMode(rc, renderCtx); err == nil {
+		if _, err := appFamilies(app).mysekai.executeResolvedMysekaiMode(rc, renderCtx); err == nil {
 			t.Errorf("executeResolvedMysekaiMode(%q) unexpectedly succeeded", mode)
 		}
 	}
 
 	rc := NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{Module: parser.ModuleMysekai, Mode: "other", Region: "jp"})
-	if _, err := executeResolvedMysekaiMode(rc, renderCtx); err == nil {
+	if _, err := appFamilies(app).mysekai.executeResolvedMysekaiMode(rc, renderCtx); err == nil {
 		t.Fatal("unsupported MySekai mode unexpectedly succeeded")
 	}
-	if _, handled, err := executeStaticMysekaiMode(rc, "jp"); handled || err != nil {
+	if _, handled, err := appFamilies(app).mysekai.executeStaticMysekaiMode(rc, "jp"); handled || err != nil {
 		t.Fatalf("static unsupported mode = handled %t, error %v", handled, err)
 	}
 	if got := defaultMysekaiQueryRegion("en", "jp"); got != "en" {

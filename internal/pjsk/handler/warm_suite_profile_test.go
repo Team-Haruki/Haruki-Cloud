@@ -325,9 +325,9 @@ func TestResolveMySekaiRenderContextPrefetchesProfile(t *testing.T) {
 		probe := newWarmOverlapProbe()
 		newWarmProfileServer(t, uid, probe, false)
 		app := newApp(t, warmMySekaiPayloadProvider{probe: probe})
-		result, err := resolveMySekaiRenderContextWithOptions(context.Background(), app, appServices(app), params, "jp", false, opts)
+		result, err := appMysekaiResolver(app).resolveRenderContextWithOptions(context.Background(), params, "jp", false, opts)
 		if err != nil {
-			t.Fatalf("resolveMySekaiRenderContextWithOptions() error = %v", err)
+			t.Fatalf("resolveRenderContextWithOptions() error = %v", err)
 		}
 		if result.Profile == nil || result.Profile.Profile == nil || result.Profile.Profile.ID != uid {
 			t.Fatalf("unexpected profile: %+v", result.Profile)
@@ -340,14 +340,14 @@ func TestResolveMySekaiRenderContextPrefetchesProfile(t *testing.T) {
 	t.Run("payload error wins over profile error", func(t *testing.T) {
 		newWarmProfileServer(t, uid, nil, true)
 		app := newApp(t, warmMySekaiPayloadProvider{err: sekaiapi.ErrGameDataNotFound})
-		_, err := resolveMySekaiRenderContextWithOptions(context.Background(), app, appServices(app), params, "jp", false, opts)
+		_, err := appMysekaiResolver(app).resolveRenderContextWithOptions(context.Background(), params, "jp", false, opts)
 		testutil.RequireUserError(t, err, usererror.CodeSetup, "binding.data.not_found_account")
 	})
 
 	t.Run("profile error after payload", func(t *testing.T) {
 		newWarmProfileServer(t, uid, nil, true)
 		app := newApp(t, warmMySekaiPayloadProvider{})
-		_, err := resolveMySekaiRenderContextWithOptions(context.Background(), app, appServices(app), params, "jp", false, opts)
+		_, err := appMysekaiResolver(app).resolveRenderContextWithOptions(context.Background(), params, "jp", false, opts)
 		testutil.RequireUserError(t, err, usererror.CodeNotFound, "upstream.game_data.player_not_found")
 	})
 }

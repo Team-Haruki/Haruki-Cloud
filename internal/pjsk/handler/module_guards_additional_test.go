@@ -374,12 +374,12 @@ func TestEducationAndMiscPureHelpersAndGuards(t *testing.T) {
 	}
 	{
 
-		_, err := executeMysekaiHousingSK(nil, "jp")
+		_, err := appFamilies(nil).mysekai.executeMysekaiHousingSK(nil, "jp")
 		testutil.RequireArgs(t, !(err == nil), "nil MySekai housing runtime unexpectedly succeeded")
 	}
 	{
 
-		_, err := executeMysekaiHousingSK(withAppServices(&RequestContext{App: &renderapp.App{}}), "jp")
+		_, err := appFamilies(&renderapp.App{}).mysekai.executeMysekaiHousingSK(newTestRequestContext(context.Background(), nil), "jp")
 		testutil.RequireArgs(t, !(err == nil), "missing MySekai controller unexpectedly succeeded")
 	}
 

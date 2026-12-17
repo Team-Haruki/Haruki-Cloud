@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"haruki-cloud/internal/onebot11"
+
 	renderregion "haruki-cloud/internal/pjsk/region"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	renderassets "haruki-cloud/internal/pjsk/render/assets"
@@ -132,4 +134,28 @@ func (f snapshotProvidersFunc) For(assetHelper *renderassets.AssetHelper) render
 // provider, ignoring the request assets.
 func fixedSnapshotProviders(provider rendersnapshot.HarukiSnapshotProvider) snapshotProviderSource {
 	return snapshotProvidersFunc(func(*renderassets.AssetHelper) rendersnapshot.HarukiSnapshotProvider { return provider })
+}
+
+// runMysekai builds a request context on rt for cmd and runs the MySekai
+// family executor on it, as the MySekai registry entries do.
+func runMysekai(rt *Runtime, ctx context.Context, cmd *CommandRequest) (onebot11.Message, error) {
+	return rt.families.mysekai.executeMysekai(rt.NewRequestContext(ctx, cmd))
+}
+
+// mysekaiResolverForTest resolves MySekai render contexts through the
+// MySekai data, request services and asset helper of one runtime.
+type mysekaiResolverForTest struct{ rt *Runtime }
+
+// appMysekaiResolver is the MySekai render context resolution NewRuntime
+// wires from app. Build it after the App is complete.
+func appMysekaiResolver(app *renderapp.App) mysekaiResolverForTest {
+	return mysekaiResolverForTest{rt: NewRuntime(app)}
+}
+
+func (r mysekaiResolverForTest) resolveRenderContext(ctx context.Context, params userQueryParams, regionStr string, regionExplicit bool) (mySekaiRenderContext, error) {
+	return r.rt.families.mysekai.data.resolveRenderContext(ctx, r.rt.services, r.rt.assets, params, regionStr, regionExplicit)
+}
+
+func (r mysekaiResolverForTest) resolveRenderContextWithOptions(ctx context.Context, params userQueryParams, regionStr string, regionExplicit bool, opts mySekaiRenderContextOptions) (mySekaiRenderContext, error) {
+	return r.rt.families.mysekai.data.resolveRenderContextWithOptions(ctx, r.rt.services, r.rt.assets, params, regionStr, regionExplicit, opts)
 }

@@ -3,13 +3,13 @@ package handler
 import (
 	"context"
 	"errors"
-	"haruki-cloud/internal/pjsk/accountdata"
 	"slices"
 	"strings"
 
+	"haruki-cloud/internal/pjsk/accountdata"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
+	"haruki-cloud/internal/pjsk/render/assets"
 	"haruki-cloud/internal/pjsk/render/snapshot"
 	"haruki-cloud/utils/usererror"
 )
@@ -26,11 +26,11 @@ type mySekaiRenderContextOptions struct {
 	profilePrefetch *sekaiProfilePrefetch
 }
 
-func resolveMySekaiPayloadBySelector(ctx context.Context, app *renderapp.App, selector snapshot.Selector, preferGlobalDefault bool) ([]byte, error) {
-	if app == nil || app.MySekaiPayloads == nil {
+func (d *mysekaiData) resolvePayloadBySelector(ctx context.Context, selector snapshot.Selector, preferGlobalDefault bool) ([]byte, error) {
+	if !d.hasPayloads {
 		return nil, nil
 	}
-	payload, err := app.MySekaiPayloads.Resolve(ctx, selector, preferGlobalDefault)
+	payload, err := d.payloads.Resolve(ctx, selector, preferGlobalDefault)
 	if err != nil {
 		return nil, err
 	}
@@ -40,36 +40,36 @@ func resolveMySekaiPayloadBySelector(ctx context.Context, app *renderapp.App, se
 	return payload, nil
 }
 
-func resolveMySekaiRenderContext(
+func (d *mysekaiData) resolveRenderContext(
 	ctx context.Context,
-	app *renderapp.App,
 	svc *requestServices,
+	requestAssets *assets.AssetHelper,
 	params userQueryParams,
 	regionStr string,
 	regionExplicit bool,
 ) (mySekaiRenderContext, error) {
-	return resolveMySekaiRenderContextWithOptions(ctx, app, svc, params, regionStr, regionExplicit, mySekaiRenderContextOptions{
+	return d.resolveRenderContextWithOptions(ctx, svc, requestAssets, params, regionStr, regionExplicit, mySekaiRenderContextOptions{
 		NeedProfile: true,
 	})
 }
 
-func resolveMySekaiRenderContextWithOptions(
+func (d *mysekaiData) resolveRenderContextWithOptions(
 	ctx context.Context,
-	app *renderapp.App,
 	svc *requestServices,
+	requestAssets *assets.AssetHelper,
 	params userQueryParams,
 	regionStr string,
 	regionExplicit bool,
 	opts mySekaiRenderContextOptions,
 ) (mySekaiRenderContext, error) {
-	if app == nil || app.MySekai == nil {
+	if d == nil || d.mysekai == nil {
 		return mySekaiRenderContext{}, usererror.Misconfigured(errors.New("mysekai service unavailable: mysekai controller is not configured"))
 	}
 
 	if svc == nil {
 		svc = unconfiguredRequestServices()
 	}
-	result := mySekaiRenderContext{Controller: app.MySekai.WithContext(ctx), Region: regionWithDefault(regionStr)}
+	result := mySekaiRenderContext{Controller: d.mysekai.WithContext(ctx), Region: regionWithDefault(regionStr)}
 	if !svc.targets.configured() || strings.TrimSpace(params.Platform) == "" || strings.TrimSpace(params.PlatformUserID) == "" {
 		return result, nil
 	}
@@ -82,7 +82,7 @@ func resolveMySekaiRenderContextWithOptions(
 	result.Region = regionStr
 	result.HarukiUserID = target.HarukiUserID
 	result.Binding = target.Binding
-	if opts.NeedProfile && app.Profiles != nil {
+	if opts.NeedProfile && d.profiles != nil {
 		// The profile does not depend on the snapshot or payload, only its
 		// card build does, so fetch it alongside them. Errors still surface in
 		// the old order because the result is consumed where it was fetched.
@@ -91,11 +91,11 @@ func resolveMySekaiRenderContextWithOptions(
 	}
 
 	platform, platformUserID := platformCredentials(params)
-	if handled, preferredResult, preferredErr := tryPreferredMySekaiPayload(ctx, app, svc, result, target, platform, platformUserID, regionStr, opts); handled {
+	if handled, preferredResult, preferredErr := d.tryPreferredPayload(ctx, svc, result, target, platform, platformUserID, regionStr, opts); handled {
 		return preferredResult, preferredErr
 	}
 
-	snap, snapshotErr := svc.snapshots.resolveTargetWithSuiteFields(ctx, app.Assets, regionStr, platform, platformUserID, target.PJSKUserID, !opts.SuiteOnlySnapshot, opts.SuiteFields)
+	snap, snapshotErr := svc.snapshots.resolveTargetWithSuiteFields(ctx, requestAssets, regionStr, platform, platformUserID, target.PJSKUserID, !opts.SuiteOnlySnapshot, opts.SuiteFields)
 	if snapshotErr != nil {
 		return mySekaiRenderContext{}, normalizeToolboxDataFetchError(snapshotErr, mySekaiSnapshotLabel(opts), target.Binding, svc.targets.tempBindingNotice())
 	}
@@ -106,12 +106,11 @@ func resolveMySekaiRenderContextWithOptions(
 		}
 		return result, nil
 	}
-	return resolveMySekaiContextWithoutSnapshot(ctx, app, svc, result, target, platform, platformUserID, regionStr, opts)
+	return d.resolveContextWithoutSnapshot(ctx, svc, result, target, platform, platformUserID, regionStr, opts)
 }
 
-func resolveMySekaiContextWithoutSnapshot(
+func (d *mysekaiData) resolveContextWithoutSnapshot(
 	ctx context.Context,
-	app *renderapp.App,
 	svc *requestServices,
 	result mySekaiRenderContext,
 	target ResolvedGameTarget,
@@ -124,7 +123,7 @@ func resolveMySekaiContextWithoutSnapshot(
 		return mySekaiRenderContext{}, err
 	}
 	if !opts.PreferMySekaiPayload {
-		resolved, payloadErr := attachMySekaiPayload(ctx, app, svc, &result, target, platform, platformUserID, regionStr)
+		resolved, payloadErr := d.attachPayload(ctx, svc, &result, target, platform, platformUserID, regionStr)
 		if payloadErr != nil {
 			return mySekaiRenderContext{}, payloadErr
 		}
@@ -138,9 +137,8 @@ func resolveMySekaiContextWithoutSnapshot(
 	return result, nil
 }
 
-func tryPreferredMySekaiPayload(
+func (d *mysekaiData) tryPreferredPayload(
 	ctx context.Context,
-	app *renderapp.App,
 	svc *requestServices,
 	result mySekaiRenderContext,
 	target ResolvedGameTarget,
@@ -152,7 +150,7 @@ func tryPreferredMySekaiPayload(
 	if !opts.PreferMySekaiPayload {
 		return false, result, nil
 	}
-	resolved, err := attachMySekaiPayload(ctx, app, svc, &result, target, platform, platformUserID, regionStr)
+	resolved, err := d.attachPayload(ctx, svc, &result, target, platform, platformUserID, regionStr)
 	if err != nil {
 		return true, mySekaiRenderContext{}, err
 	}
@@ -172,9 +170,8 @@ func tryPreferredMySekaiPayload(
 	return true, result, nil
 }
 
-func attachMySekaiPayload(
+func (d *mysekaiData) attachPayload(
 	ctx context.Context,
-	app *renderapp.App,
 	svc *requestServices,
 	result *mySekaiRenderContext,
 	target ResolvedGameTarget,
@@ -182,7 +179,7 @@ func attachMySekaiPayload(
 	platformUserID string,
 	regionStr string,
 ) (bool, error) {
-	data, err := resolveMySekaiPayloadBySelector(ctx, app, snapshot.Selector{
+	data, err := d.resolvePayloadBySelector(ctx, snapshot.Selector{
 		IMPlatform: strings.TrimSpace(platform),
 		IMUserID:   strings.TrimSpace(platformUserID),
 		Region:     renderregion.Normalize(regionStr),

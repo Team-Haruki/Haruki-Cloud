@@ -44,7 +44,7 @@ func applyMysekaiStaticFixtureListParams(params map[string]any, onlyCraftable bo
 }
 
 func (sekaiHandlers) MysekaiResourceHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "mysekai/resource",
 		Commands: []string{
 			"/pjsk mysekai res", "/mysekai-resource", "/mysekai资源", "/烤森资源", "/msa",
@@ -61,11 +61,11 @@ func (sekaiHandlers) MysekaiResourceHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleMysekai, mySekaiResourceCommand, params), nil
 		},
-	}, executeMysekai)
+	}, func(fs *commandFamilies) *mysekaiFamily { return fs.mysekai }, (*mysekaiFamily).executeMysekai)
 }
 
 func (sekaiHandlers) MysekaiOverviewHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "mysekai/overview",
 		Commands: []string{
 			"/pjsk mysekai overview", "/mysekai-overview", "/mysekai总览", "/烤森总览", "/msam",
@@ -89,11 +89,11 @@ func (sekaiHandlers) MysekaiOverviewHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleMysekai, mySekaiResourceMapCommand, params), nil
 		},
-	}, executeMysekai)
+	}, func(fs *commandFamilies) *mysekaiFamily { return fs.mysekai }, (*mysekaiFamily).executeMysekai)
 }
 
 func (sekaiHandlers) MysekaiMapHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "mysekai/map",
 		Commands: []string{
 			"/pjsk mysekai map", "/mysekai-map", "/mysekai地图", "/烤森地图", "/msm", "/msmap",
@@ -117,11 +117,11 @@ func (sekaiHandlers) MysekaiMapHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleMysekai, mySekaiMapCommand, params), nil
 		},
-	}, executeMysekai)
+	}, func(fs *commandFamilies) *mysekaiFamily { return fs.mysekai }, (*mysekaiFamily).executeMysekai)
 }
 
 func (sekaiHandlers) MysekaiTalkListHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "mysekai/talk-list",
 		Commands: []string{
 			"/mysekai-talk-list", "/mysekai对话列表", "/烤森对话列表",
@@ -152,11 +152,11 @@ func (sekaiHandlers) MysekaiTalkListHandle() HarukiSekaiCommandHandler {
 			resolved.Query = buildMysekaiTalkQuery(unit, query)
 			return resolved, nil
 		},
-	}, executeMysekai)
+	}, func(fs *commandFamilies) *mysekaiFamily { return fs.mysekai }, (*mysekaiFamily).executeMysekai)
 }
 
 func (sekaiHandlers) MysekaiFixtureListHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "mysekai/fixture-list",
 		Commands: []string{
 			"/mysekai-fixture-list", "/mysekai家具列表", "/烤森家具列表",
@@ -192,11 +192,11 @@ func (sekaiHandlers) MysekaiFixtureListHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleMysekai, mySekaiFixtureListCommand, params), nil
 		},
-	}, executeMysekai)
+	}, func(fs *commandFamilies) *mysekaiFamily { return fs.mysekai }, (*mysekaiFamily).executeMysekai)
 }
 
 func (sekaiHandlers) MysekaiFurnitureHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "mysekai/fixture-detail",
 		Commands: []string{
 			"/pjsk mysekai furniture", "/pjsk mysekai fixture",
@@ -233,11 +233,11 @@ func (sekaiHandlers) MysekaiFurnitureHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleMysekai, mySekaiFixtureListCommand, selfParams), nil
 		},
-	}, executeMysekai)
+	}, func(fs *commandFamilies) *mysekaiFamily { return fs.mysekai }, (*mysekaiFamily).executeMysekai)
 }
 
 func (sekaiHandlers) MysekaiFirstCraftHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "mysekai/first-craft",
 		Commands: []string{
 			"/pjsk mysekai firstcraft", "/mysekai-first-craft", "/mysekai首次制作", "/烤森首次制作", "/msfc",
@@ -256,11 +256,11 @@ func (sekaiHandlers) MysekaiFirstCraftHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleMysekai, mySekaiFirstCraftCommand, params), nil
 		},
-	}, executeMysekai)
+	}, func(fs *commandFamilies) *mysekaiFamily { return fs.mysekai }, (*mysekaiFamily).executeMysekai)
 }
 
 func (sekaiHandlers) MysekaiDoorUpgradeHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "mysekai/door-upgrade",
 		Commands: []string{
 			"/pjsk mysekai gate", "/mysekai-door-upgrade", "/mysekai大门升级", "/烤森大门升级", "/msg", "/msgate",
@@ -292,11 +292,11 @@ func (sekaiHandlers) MysekaiDoorUpgradeHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleMysekai, mySekaiDoorUpgradeCommand, params), nil
 		},
-	}, executeMysekai)
+	}, func(fs *commandFamilies) *mysekaiFamily { return fs.mysekai }, (*mysekaiFamily).executeMysekai)
 }
 
 func (sekaiHandlers) MysekaiMusicRecordHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "mysekai/music-record",
 		Commands: []string{
 			"/pjsk mysekai musicrecord", "/mysekai-music-record", "/mysekai唱片", "/烤森唱片", "/mss", "/msr", "/mssong",
@@ -315,11 +315,11 @@ func (sekaiHandlers) MysekaiMusicRecordHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleMysekai, mySekaiMusicRecordCommand, params), nil
 		},
-	}, executeMysekai)
+	}, func(fs *commandFamilies) *mysekaiFamily { return fs.mysekai }, (*mysekaiFamily).executeMysekai)
 }
 
 func (sekaiHandlers) MysekaiBlueprintHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "mysekai/talk-list",
 		Commands: []string{
 			"/pjsk mysekai blueprint", "/mysekai blueprint",
@@ -351,11 +351,11 @@ func (sekaiHandlers) MysekaiBlueprintHandle() HarukiSekaiCommandHandler {
 			resolved.Query = buildMysekaiTalkQuery(unit, query)
 			return resolved, nil
 		},
-	}, executeMysekai)
+	}, func(fs *commandFamilies) *mysekaiFamily { return fs.mysekai }, (*mysekaiFamily).executeMysekai)
 }
 
 func (sekaiHandlers) MysekaiShopHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "mysekai/shop",
 		Commands: []string{
 			"/pjsk mysekai shop", "/mysekai-shop", "/mysekai商店", "/烤森商店", "/msshop",
@@ -370,11 +370,11 @@ func (sekaiHandlers) MysekaiShopHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleMysekai, mySekaiShopCommand, params), nil
 		},
-	}, executeMysekai)
+	}, func(fs *commandFamilies) *mysekaiFamily { return fs.mysekai }, (*mysekaiFamily).executeMysekai)
 }
 
 func (sekaiHandlers) MysekaiBlueprintTermHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "mysekai/blueprint-term",
 		Commands: []string{
 			"/pjsk mysekai blueprintterm", "/mysekai-blueprint-term", "/mysekai限时蓝图", "/烤森限时蓝图", "/msterm",
@@ -386,11 +386,11 @@ func (sekaiHandlers) MysekaiBlueprintTermHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleMysekai, mySekaiBlueprintTermCommand, params), nil
 		},
-	}, executeMysekai)
+	}, func(fs *commandFamilies) *mysekaiFamily { return fs.mysekai }, (*mysekaiFamily).executeMysekai)
 }
 
 func (sekaiHandlers) MysekaiHousingSKHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "mysekai/housing-sk",
 		Commands: []string{
 			"/百景sk", "/百景SK", "/烤森百景sk", "/烤森百景SK",
@@ -403,11 +403,11 @@ func (sekaiHandlers) MysekaiHousingSKHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleMysekai, "mysekai-housing-sk", query), nil
 		},
-	}, executeMysekai)
+	}, func(fs *commandFamilies) *mysekaiFamily { return fs.mysekai }, (*mysekaiFamily).executeMysekai)
 }
 
 func (sekaiHandlers) MysekaiPhotoHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "mysekai/photo",
 		Commands: []string{
 			"/pjsk mysekai photo", "/pjsk mysekai picture",
@@ -427,7 +427,7 @@ func (sekaiHandlers) MysekaiPhotoHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleMysekai, mySekaiPhotoCommand, params), nil
 		},
-	}, executeMysekai)
+	}, func(fs *commandFamilies) *mysekaiFamily { return fs.mysekai }, (*mysekaiFamily).executeMysekai)
 }
 
 type concurrentMessageJob func(context.Context) (onebot11.Message, error)
@@ -753,7 +753,7 @@ func executeConcurrentMessages(ctx context.Context, jobs ...concurrentMessageJob
 	return combined, nil
 }
 
-func executeMysekai(rc *RequestContext) (message onebot11.Message, err error) {
+func (f *mysekaiFamily) executeMysekai(rc *RequestContext) (message onebot11.Message, err error) {
 	defer func() {
 		mode := ""
 		if rc != nil && rc.Cmd != nil {
@@ -762,7 +762,7 @@ func executeMysekai(rc *RequestContext) (message onebot11.Message, err error) {
 		err = normalizeMySekaiUserFacingError(err, mode, rc.tempBindingNotice())
 	}()
 
-	if rc.App == nil || rc.App.MySekai == nil {
+	if f.mysekai == nil {
 		return nil, usererror.Misconfigured(errors.New("mysekai service unavailable: mysekai controller is not configured"))
 	}
 
@@ -772,15 +772,15 @@ func executeMysekai(rc *RequestContext) (message onebot11.Message, err error) {
 
 	regionStr := rc.RegionStr
 	if rc.Cmd.Mode == "mysekai-housing-sk" {
-		return executeMysekaiHousingSK(rc, regionWithDefault(regionStr))
+		return f.executeMysekaiHousingSK(rc, regionWithDefault(regionStr))
 	}
 
-	if staticMessage, handled, staticErr := executeStaticMysekaiMode(rc, regionStr); handled {
+	if staticMessage, handled, staticErr := f.executeStaticMysekaiMode(rc, regionStr); handled {
 		return staticMessage, staticErr
 	}
 
 	p := mysekaiUserQueryParams(rc)
-	renderCtx, err := resolveMySekaiRenderContextWithOptions(rc.Ctx, rc.App, rc.svc(), p, regionStr, rc.Cmd.RegionExplicit, mysekaiRenderContextOptionsForMode(rc.Cmd.Mode))
+	renderCtx, err := f.data.resolveRenderContextWithOptions(rc.Ctx, rc.svc(), rc.Assets(), p, regionStr, rc.Cmd.RegionExplicit, mysekaiRenderContextOptionsForMode(rc.Cmd.Mode))
 	if err != nil {
 		return nil, err
 	}
@@ -791,7 +791,7 @@ func executeMysekai(rc *RequestContext) (message onebot11.Message, err error) {
 	if err := validateMysekaiSnapshotExpiry(rc, renderCtx); err != nil {
 		return nil, err
 	}
-	return executeResolvedMysekaiMode(rc, renderCtx)
+	return f.executeResolvedMysekaiMode(rc, renderCtx)
 }
 
 func mysekaiUserQueryParams(rc *RequestContext) userQueryParams {
@@ -805,10 +805,10 @@ func mysekaiUserQueryParams(rc *RequestContext) userQueryParams {
 	return params
 }
 
-func executeStaticMysekaiMode(rc *RequestContext, region string) (onebot11.Message, bool, error) {
+func (f *mysekaiFamily) executeStaticMysekaiMode(rc *RequestContext, region string) (onebot11.Message, bool, error) {
 	switch rc.Cmd.Mode {
 	case mySekaiConvertRecipeCommand:
-		message, err := executeMysekaiConvertRecipes(rc, region)
+		message, err := f.executeMysekaiConvertRecipes(rc, region)
 		return message, true, err
 	case mySekaiFixtureListCommand:
 		query := rendermysekai.FixtureListQuery{Region: region}
@@ -817,17 +817,17 @@ func executeStaticMysekaiMode(rc *RequestContext, region string) (onebot11.Messa
 			return nil, false, nil
 		}
 		query.Region = defaultMysekaiQueryRegion(query.Region, region)
-		data, err := rc.App.MySekai.WithContext(rc.Ctx).RenderFixtureListImage(query)
+		data, err := f.mysekai.WithContext(rc.Ctx).RenderFixtureListImage(query)
 		message, err := mysekaiRenderedImageResult(rc, data, err)
 		return message, true, err
 	case mySekaiFixtureDetailCommand:
 		query := rendermysekai.FixtureDetailQuery{Region: region, Query: rc.Cmd.Query}
 		mergeParams(rc.Cmd.Params, &query)
 		query.Region = defaultMysekaiQueryRegion(query.Region, region)
-		controller := mysekaiFixtureDetailController(rc, query.Region)
+		controller := f.mysekaiFixtureDetailController(rc, query.Region)
 		query.WithUserData = controller != nil
 		if controller == nil {
-			controller = rc.App.MySekai.WithContext(rc.Ctx)
+			controller = f.mysekai.WithContext(rc.Ctx)
 		}
 		data, err := controller.RenderFixtureDetailImage(query)
 		message, err := mysekaiRenderedImageResult(rc, data, err)
@@ -836,7 +836,7 @@ func executeStaticMysekaiMode(rc *RequestContext, region string) (onebot11.Messa
 		query := rendermysekai.BlueprintTermQuery{Region: region}
 		mergeParams(rc.Cmd.Params, &query)
 		query.Region = defaultMysekaiQueryRegion(query.Region, region)
-		data, err := rc.App.MySekai.WithContext(rc.Ctx).RenderBlueprintTermImage(query)
+		data, err := f.mysekai.WithContext(rc.Ctx).RenderBlueprintTermImage(query)
 		message, err := mysekaiRenderedImageResult(rc, data, err)
 		return message, true, err
 	case mySekaiDoorUpgradeCommand:
@@ -846,7 +846,7 @@ func executeStaticMysekaiMode(rc *RequestContext, region string) (onebot11.Messa
 			return nil, false, nil
 		}
 		query.Region = defaultMysekaiQueryRegion(query.Region, region)
-		data, err := rc.App.MySekai.WithContext(rc.Ctx).RenderDoorUpgradeImage(query)
+		data, err := f.mysekai.WithContext(rc.Ctx).RenderDoorUpgradeImage(query)
 		message, err := mysekaiRenderedImageResult(rc, data, err)
 		return message, true, err
 	default:
@@ -875,14 +875,14 @@ func validateMysekaiSnapshotExpiry(rc *RequestContext, renderCtx mySekaiRenderCo
 	return nil
 }
 
-func executeResolvedMysekaiMode(rc *RequestContext, renderCtx mySekaiRenderContext) (onebot11.Message, error) {
+func (f *mysekaiFamily) executeResolvedMysekaiMode(rc *RequestContext, renderCtx mySekaiRenderContext) (onebot11.Message, error) {
 	switch rc.Cmd.Mode {
 	case mySekaiShopCommand:
 		query := rendermysekai.ShopQuery{}
 		mergeParams(rc.Cmd.Params, &query)
 		query.Region = renderCtx.Region
 		query.Profile = renderCtx.Profile
-		query.ResourceBox = mysekaiShopResourceBoxes(rc, renderregion.Normalize(renderCtx.Region))
+		query.ResourceBox = f.mysekaiShopResourceBoxes(rc, renderregion.Normalize(renderCtx.Region))
 		finishBuild := measurePayloadBuild(rc.Ctx)
 		request, err := renderCtx.Controller.BuildShopRequest(query)
 		finishBuild()
@@ -927,7 +927,7 @@ func executeResolvedMysekaiMode(rc *RequestContext, renderCtx mySekaiRenderConte
 		data, err := renderCtx.Controller.RenderMusicRecordImage(query)
 		return mysekaiRenderedImageResult(rc, data, err)
 	case mySekaiPhotoCommand:
-		return executeMysekaiPhoto(rc, renderCtx)
+		return f.executeMysekaiPhoto(rc, renderCtx)
 	case mySekaiInfoPanelCommand:
 		return executeMysekaiInfoPanel(rc, renderCtx)
 	case mySekaiInfoPanelAllCommand:
@@ -972,14 +972,14 @@ func executeMysekaiFirstCraft(rc *RequestContext, renderCtx mySekaiRenderContext
 // MySekai data for the fixture detail's first-craft tag, or nil when there is
 // none to use (not bound, nothing uploaded, another region, any failure): the
 // detail itself never needs user data.
-func mysekaiFixtureDetailController(rc *RequestContext, region string) *rendermysekai.Controller {
-	if rc == nil || rc.App == nil || rc.App.MySekai == nil || rc.Cmd == nil {
+func (f *mysekaiFamily) mysekaiFixtureDetailController(rc *RequestContext, region string) *rendermysekai.Controller {
+	if rc == nil || f.mysekai == nil || rc.Cmd == nil {
 		return nil
 	}
 	if !rc.svc().mysekaiGate.isModeRegionAllowed(rc.Cmd, region) {
 		return nil
 	}
-	renderCtx, err := resolveMySekaiRenderContextWithOptions(rc.Ctx, rc.App, rc.svc(), mysekaiUserQueryParams(rc), region, rc.Cmd.RegionExplicit, mySekaiRenderContextOptions{
+	renderCtx, err := f.data.resolveRenderContextWithOptions(rc.Ctx, rc.svc(), rc.Assets(), mysekaiUserQueryParams(rc), region, rc.Cmd.RegionExplicit, mySekaiRenderContextOptions{
 		PreferMySekaiPayload: true,
 		MySekaiPayloadOnly:   true,
 	})
@@ -1071,14 +1071,14 @@ func executeMysekaiMap(rc *RequestContext, renderCtx mySekaiRenderContext) (oneb
 	return append(message, onebot11.At(rc.PlatformUserID)), nil
 }
 
-func executeMysekaiPhoto(rc *RequestContext, renderCtx mySekaiRenderContext) (onebot11.Message, error) {
+func (f *mysekaiFamily) executeMysekaiPhoto(rc *RequestContext, renderCtx mySekaiRenderContext) (onebot11.Message, error) {
 	query := rendermysekai.PhotoQuery{Region: renderCtx.Region}
 	mergeParams(rc.Cmd.Params, &query)
 	result, err := renderCtx.Controller.ResolvePhoto(query)
 	if err != nil {
 		return nil, err
 	}
-	data, err := rc.App.SekaiAPI.WithContext(rc.Ctx).GetMySekaiImage(result.Region, result.ImagePath)
+	data, err := f.sekaiAPI.WithContext(rc.Ctx).GetMySekaiImage(result.Region, result.ImagePath)
 	if err != nil {
 		return nil, mysekaiPhotoFetchError(err)
 	}
@@ -1101,11 +1101,11 @@ func mysekaiPhotoTime(rc *RequestContext, harukiUserID int, obtainedAt time.Time
 // mysekaiShopResourceBoxes resolves mysekai_shop resource boxes through the
 // region's education provider (the MySekai master store has no resource
 // boxes). nil when the region has no provider.
-func mysekaiShopResourceBoxes(rc *RequestContext, region renderregion.Value) func(int) []rendermysekai.ShopResource {
-	if rc == nil || rc.App == nil {
+func (f *mysekaiFamily) mysekaiShopResourceBoxes(rc *RequestContext, region renderregion.Value) func(int) []rendermysekai.ShopResource {
+	if rc == nil {
 		return nil
 	}
-	source := rc.App.ProviderForRegion(region)
+	source := f.masterdata.ForRegion(region)
 	if source == nil {
 		return nil
 	}

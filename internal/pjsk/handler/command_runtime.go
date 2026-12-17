@@ -74,6 +74,7 @@ type commandFamilies struct {
 	misc       *miscFamily
 	moderation *moderationFamily
 	profile    *profileFamily
+	mysekai    *mysekaiFamily
 }
 
 // svc returns the runtime's shared request services, or the unconfigured

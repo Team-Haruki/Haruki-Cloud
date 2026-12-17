@@ -4232,12 +4232,12 @@ func TestExecuteMysekaiPhoto(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal params: %v", err)
 	}
-	message, err := executeMysekai(NewRuntime(app).NewRequestContext(context.Background(), &CommandRequest{
+	message, err := runMysekai(NewRuntime(app), context.Background(), &CommandRequest{
 		Module: parser.ModuleMysekai,
 		Mode:   "mysekai-photo",
 		Region: "jp",
 		Params: params,
-	}))
+	})
 	if err != nil {
 		t.Fatalf("executeMysekai photo: %v", err)
 	}

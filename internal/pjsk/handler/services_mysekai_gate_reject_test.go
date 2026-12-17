@@ -54,11 +54,11 @@ func TestCNMySekaiWarningsAreSharedAcrossCommandsAndGroups(t *testing.T) {
 		mode, params string
 		executor     commandExecutor
 	}{
-		{parser.ModuleMysekai, "mysekai-resource", "{}", wrapRequestExecutor(executeMysekai)},
+		{parser.ModuleMysekai, "mysekai-resource", "{}", sekaiHandlers{}.MysekaiResourceHandle().executor},
 		{parser.ModuleCheckData, "mysekai", `{"mode":"self","platform":"qq","platform_user_id":"20001"}`, sekaiHandlers{}.MsdHandle().executor},
 		{parser.ModuleMisc, "inventory-list", `{"filter":"mysekai"}`, sekaiHandlers{}.InventoryListHandle().executor},
-		{parser.ModuleMysekai, "mysekai-map", "{}", wrapRequestExecutor(executeMysekai)},
-		{parser.ModuleMysekai, "mysekai-photo", "{}", wrapRequestExecutor(executeMysekai)},
+		{parser.ModuleMysekai, "mysekai-map", "{}", sekaiHandlers{}.MysekaiMapHandle().executor},
+		{parser.ModuleMysekai, "mysekai-photo", "{}", sekaiHandlers{}.MysekaiPhotoHandle().executor},
 	}
 	for i := range 10 {
 		request := requests[i%len(requests)]

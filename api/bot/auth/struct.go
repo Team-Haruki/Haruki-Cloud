@@ -127,10 +127,18 @@ type GlobalBanChecker interface {
 	IsGloballyBanned(ctx context.Context, platform, userID string) (bool, error)
 }
 
+// BotRowCache is told when a request finds out a bot row changed, so the
+// bot owner guard's per-bot cache (accountdata.BanService) reloads that bot
+// instead of serving a deleted bot or a previous owner's ban until its TTL.
+type BotRowCache interface {
+	BotChanged(botID int)
+}
+
 type UserService struct {
 	dbClient         *ent.Client
 	redisStore       RedisKVStore
 	globalBanChecker GlobalBanChecker
+	botRows          BotRowCache
 	buildPolicy      *buildpolicy.Store
 	security         secevent.Reporter
 	// readOnly skips the login bookkeeping writes on a read-only node.
@@ -148,6 +156,7 @@ type InternalService struct {
 	dbClient         *ent.Client
 	redisStore       RedisKVStore
 	globalBanChecker GlobalBanChecker
+	botRows          BotRowCache
 	// sessionPolicy re-checks verified sessions against build-policy
 	// revocations, like the command and manifest routes; nil = no policy.
 	sessionPolicy api.SessionPolicy

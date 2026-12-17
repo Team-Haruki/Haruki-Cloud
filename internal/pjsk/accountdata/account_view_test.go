@@ -242,14 +242,6 @@ func TestRequestAccountScopeBanCheckUsesTheRequestRow(t *testing.T) {
 		t.Fatalf("CheckBan in scope ran %d queries, want 0", got)
 	}
 
-	view, err := f.service.AccountView(accountdata.WithRequestAccounts(ctx), "qq", "42")
-	if err != nil {
-		t.Fatalf("AccountView() error = %v", err)
-	}
-	if status, ok := view.GlobalBan(); !ok || status.Active {
-		t.Fatalf("expired ban status = %+v, %v", status, ok)
-	}
-
 	// Kill in the request drops the scope: the next check sees the ban.
 	if _, err := bans.Kill(scoped, "42", "abuse", nil); err != nil {
 		t.Fatalf("Kill() error = %v", err)

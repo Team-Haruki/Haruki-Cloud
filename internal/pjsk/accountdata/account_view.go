@@ -15,14 +15,14 @@ import (
 )
 
 // AccountView is one IM identity's account state as read at one point of a
-// request: the Haruki user, its users row (ban fields) when the identity
-// resolver provides it, every binding with its game account, and the
-// default bindings. A view is immutable; every accessor builds fresh values,
-// so a caller may change what it gets without touching the view.
+// request: the Haruki user, every binding with its game account, and the
+// default bindings. The users row (ban fields) the identity resolver
+// returns stays in the request scope slot (requestUserRow). A view is
+// immutable; every accessor builds fresh values, so a caller may change what
+// it gets without touching the view.
 type AccountView struct {
 	HarukiUserID int
 
-	user     *usersdb.User
 	bindings []*pjskdb.UserBinding
 	defaults []*pjskdb.UserDefaultBinding
 }
@@ -33,16 +33,6 @@ func (v *AccountView) Bindings() []BindingListItem {
 		return nil
 	}
 	return buildBindingListWithBackgrounds(v.bindings, v.defaults)
-}
-
-// GlobalBan is the effective global ban, evaluated now: a timed ban whose
-// expiry passed reads as inactive. ok is false when the view has no users
-// row (the identity resolver does not provide one).
-func (v *AccountView) GlobalBan() (status GlobalBanStatus, ok bool) {
-	if v == nil || v.user == nil {
-		return GlobalBanStatus{}, false
-	}
-	return globalBanStatusForUser(v.user), true
 }
 
 // Resolve returns the active binding for scope (a server or
@@ -160,21 +150,10 @@ func (s *BindingService) accountView(ctx context.Context, platform, platformUser
 	}
 	slot.view = &AccountView{
 		HarukiUserID: slot.harukiUserID,
-		user:         slot.user,
 		bindings:     bindings,
 		defaults:     defaults,
 	}
 	return slot.harukiUserID, slot.view, nil
-}
-
-// AccountView returns the account view of (platform, platformUserID); see
-// accountView.
-func (s *BindingService) AccountView(ctx context.Context, platform, platformUserID string) (*AccountView, error) {
-	if err := s.requireReady(platform, platformUserID); err != nil {
-		return nil, err
-	}
-	_, view, err := s.accountView(ctx, platform, platformUserID)
-	return view, err
 }
 
 type requestAccountsKey struct{}

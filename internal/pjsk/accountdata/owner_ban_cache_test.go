@@ -169,3 +169,124 @@ func TestBotOwnerBannedWithoutCache(t *testing.T) {
 		t.Fatal("uncached lookup error was swallowed")
 	}
 }
+
+// BotChanged makes the guard reload the bot: a deleted bot surfaces the
+// lookup's not-found error instead of its cached owner, and a re-assigned bot
+// is judged by its new owner at once.
+func TestOwnerBanCacheBotChangedReloadsBot(t *testing.T) {
+	service, _ := newOwnerBanTestService(t)
+	ctx := context.Background()
+	if _, err := service.Kill(ctx, "900001", "abuse", nil); err != nil {
+		t.Fatalf("Kill() error = %v", err)
+	}
+	stub := &ownerLookupStub{}
+	if banned, err := service.BotOwnerBanned(ctx, 1, stub.lookup); err != nil || !banned {
+		t.Fatalf("banned owner = %v, %v", banned, err)
+	}
+	other := &ownerLookupStub{}
+	if _, err := service.BotOwnerBanned(ctx, 2, other.lookup); err != nil {
+		t.Fatal(err)
+	}
+
+	// Bot 1 now belongs to an unbanned owner.
+	reassigned := func(context.Context, int) (string, string, error) { return "qq", "123", nil }
+	if banned, _ := service.BotOwnerBanned(ctx, 1, reassigned); !banned {
+		t.Fatal("entry reloaded before BotChanged")
+	}
+	service.BotChanged(1)
+	if banned, err := service.BotOwnerBanned(ctx, 1, reassigned); err != nil || banned {
+		t.Fatalf("re-assigned bot = %v, %v, want new owner's status", banned, err)
+	}
+
+	// Bot 1 is deleted.
+	errMissing := errors.New("bot not found")
+	service.BotChanged(1)
+	deleted := &ownerLookupStub{err: errMissing}
+	if _, err := service.BotOwnerBanned(ctx, 1, deleted.lookup); !errors.Is(err, errMissing) {
+		t.Fatalf("deleted bot error = %v, want %v", err, errMissing)
+	}
+	// Other bots keep their entries.
+	if _, err := service.BotOwnerBanned(ctx, 2, other.lookup); err != nil || other.calls.Load() != 1 {
+		t.Fatalf("BotChanged(1) reloaded bot 2: lookups=%d err=%v", other.calls.Load(), err)
+	}
+	var nilService *BanService
+	nilService.BotChanged(1)
+}
+
+// A lookup that read the bot row before BotChanged does not store it.
+func TestOwnerBanCacheBotChangedDropsLookupInFlight(t *testing.T) {
+	service, _ := newOwnerBanTestService(t)
+	ctx := context.Background()
+	stub := &ownerLookupStub{gate: make(chan struct{})}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = service.BotOwnerBanned(ctx, 1, stub.lookup)
+	}()
+	for stub.calls.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	service.BotChanged(1)
+	close(stub.gate)
+	<-done
+	service.owners.mu.Lock()
+	_, stored := service.owners.entries[1]
+	service.owners.mu.Unlock()
+	if stored {
+		t.Fatal("lookup that raced BotChanged stored its owner")
+	}
+}
+
+// A request whose context already ended fails at once and starts no lookup.
+func TestOwnerBanCacheCancelledRequestFailsFast(t *testing.T) {
+	service, _ := newOwnerBanTestService(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	stub := &ownerLookupStub{}
+	if _, err := service.BotOwnerBanned(ctx, 1, stub.lookup); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled request error = %v, want context.Canceled", err)
+	}
+	if got := stub.calls.Load(); got != 0 {
+		t.Fatalf("cancelled request ran %d lookups, want 0", got)
+	}
+}
+
+// A waiter whose context ends stops waiting; the shared lookup completes,
+// serves the other waiter and fills the cache.
+func TestOwnerBanCacheWaiterStopsOnCancel(t *testing.T) {
+	service, _ := newOwnerBanTestService(t)
+	stub := &ownerLookupStub{gate: make(chan struct{})}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancelled := make(chan error, 1)
+	go func() {
+		_, err := service.BotOwnerBanned(ctx, 1, stub.lookup)
+		cancelled <- err
+	}()
+	for stub.calls.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	patient := make(chan error, 1)
+	go func() {
+		_, err := service.BotOwnerBanned(context.Background(), 1, stub.lookup)
+		patient <- err
+	}()
+	cancel()
+	select {
+	case err := <-cancelled:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled waiter error = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("cancelled waiter kept waiting for the lookup")
+	}
+	close(stub.gate)
+	if err := <-patient; err != nil {
+		t.Fatalf("other waiter error = %v", err)
+	}
+	if _, err := service.BotOwnerBanned(context.Background(), 1, stub.lookup); err != nil {
+		t.Fatal(err)
+	}
+	if got := stub.calls.Load(); got != 1 {
+		t.Fatalf("owner lookups = %d, want 1 (the shared lookup filled the cache)", got)
+	}
+}

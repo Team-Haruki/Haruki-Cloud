@@ -26,8 +26,12 @@ func RegisterBotRoutes(app *fiber.App, dbClient *ent.Client, redisClient *redis.
 // Security reporter drops events, a nil IPBan disables the login IP ban and
 // its admin routes.
 type BotAuthOptions struct {
-	NoiseKeys   *crypto.KeyRing
-	BanChecker  GlobalBanChecker
+	NoiseKeys  *crypto.KeyRing
+	BanChecker GlobalBanChecker
+	// BotRows is told when login or verify-session reads a bot row, so the
+	// bot owner guard's cache drops what it held for that bot. Nil disables
+	// it; it must be an untyped nil, never a typed-nil pointer.
+	BotRows     BotRowCache
 	BuildPolicy *buildpolicy.Store
 	Security    secevent.Reporter
 	IPBan       *authban.Guard

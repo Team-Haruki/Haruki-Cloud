@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -122,4 +125,182 @@ func TestRenderMasterdataResetHook(t *testing.T) {
 		t.Fatal("render runtime must yield a hook")
 	}
 	hook(context.Background())
+}
+
+func TestSplitPGConnPassword(t *testing.T) {
+	cases := []struct {
+		name     string
+		dsn      string
+		conn     string
+		password string
+	}{
+		{
+			name:     "keyword list",
+			dsn:      "host=db port=5432 user=sekai password=s3cret dbname=sekai sslmode=disable",
+			conn:     "host='db' port='5432' user='sekai' dbname='sekai' sslmode='disable'",
+			password: "s3cret",
+		},
+		{
+			name:     "quoted and escaped values",
+			dsn:      `host = db  password = 'it\'s a \\ secret'  application_name='a b'`,
+			conn:     `host='db' application_name='a b'`,
+			password: `it's a \ secret`,
+		},
+		{
+			name:     "unquoted backslash escape",
+			dsn:      `password=a\ b dbname=x`,
+			conn:     `dbname='x'`,
+			password: "a b",
+		},
+		{
+			name: "keyword list without password keeps passfile",
+			dsn:  "host=db passfile=/run/pgpass dbname=x",
+			conn: "host='db' dbname='x' passfile='/run/pgpass'",
+		},
+		{
+			name:     "password drops passfile",
+			dsn:      "host=db passfile=/run/pgpass password=pw dbname=x",
+			conn:     "host='db' dbname='x'",
+			password: "pw",
+		},
+		{
+			name:     "uri userinfo",
+			dsn:      "postgres://sekai:p%40ss@db:5432/sekai?sslmode=disable",
+			conn:     "postgres://sekai@db:5432/sekai?sslmode=disable",
+			password: "p@ss",
+		},
+		{
+			name:     "uri password parameter",
+			dsn:      "postgresql://db/sekai?password=pw&passfile=%2Fx&sslmode=require",
+			conn:     "postgresql://db/sekai?sslmode=require",
+			password: "pw",
+		},
+		{
+			name: "uri without password",
+			dsn:  "postgres://sekai@db/sekai",
+			conn: "postgres://sekai@db/sekai",
+		},
+		{
+			name: "bare database name",
+			dsn:  "haruki_sekai",
+			conn: "haruki_sekai",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := splitPGConnPassword(tc.dsn)
+			if err != nil {
+				t.Fatalf("split: %v", err)
+			}
+			if got.Conn != tc.conn || got.Password != tc.password {
+				t.Fatalf("split(%q) = {%q, %q}, want {%q, %q}", tc.dsn, got.Conn, got.Password, tc.conn, tc.password)
+			}
+		})
+	}
+}
+
+func TestSplitPGConnPasswordRejectsMalformed(t *testing.T) {
+	for _, dsn := range []string{
+		"host=db password='unterminated",
+		"host=db stray",
+		"=value",
+	} {
+		got, err := splitPGConnPassword(dsn)
+		if err == nil {
+			t.Fatalf("split(%q) = %+v, want error", dsn, got)
+		}
+		if strings.Contains(err.Error(), "unterminated'") || strings.Contains(err.Error(), "password='") {
+			t.Fatalf("error leaks the input: %v", err)
+		}
+	}
+	if _, err := splitPGConnPassword("postgres://u:secret@db:bad-port/x"); err == nil || strings.Contains(err.Error(), "secret") {
+		t.Fatalf("invalid URI error = %v, want an error without the password", err)
+	}
+}
+
+func TestWritePGPassFileEscapesAndRestrictsMode(t *testing.T) {
+	path, err := writePGPassFile(`a:b\c`)
+	if err != nil {
+		t.Fatalf("write passfile: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Remove(path) })
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read passfile: %v", err)
+	}
+	if got, want := string(data), `*:*:*:*:a\:b\\c`+"\n"; got != want {
+		t.Fatalf("passfile = %q, want %q", got, want)
+	}
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatalf("stat passfile: %v", err)
+		}
+		if mode := info.Mode().Perm(); mode != 0o600 {
+			t.Fatalf("passfile mode = %o, want 600", mode)
+		}
+	}
+}
+
+// TestRunSekaiDBRemoteSyncKeepsPasswordsOffArgv runs the sync against
+// stand-in pg_dump/pg_restore scripts that record their argv and the
+// passfile libpq would read.
+func TestRunSekaiDBRemoteSyncKeepsPasswordsOffArgv(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("stand-in tools are shell scripts")
+	}
+	dir := t.TempDir()
+	record := filepath.Join(dir, "record")
+	script := "#!/bin/sh\n" +
+		"{ echo \"argv:$*\"; echo \"pgpassword:${PGPASSWORD-unset}\"; echo \"passfile:$(cat \"$PGPASSFILE\")\"; } >> \"" + record + "\"\n"
+	tool := filepath.Join(dir, "pgtool")
+	if err := os.WriteFile(tool, []byte(script), 0o700); err != nil {
+		t.Fatalf("write stand-in: %v", err)
+	}
+	t.Setenv("PGPASSWORD", "inherited")
+
+	err := runSekaiDBRemoteSync(context.Background(), sekaiDBSyncSettings{
+		SourceDBURL:   "host=remote user=sekai password=source-secret dbname=src",
+		TargetDBURL:   "postgres://sekai:target-secret@local/dst",
+		PgDumpPath:    tool,
+		PgRestorePath: tool,
+		Timeout:       10 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	data, err := os.ReadFile(record)
+	if err != nil {
+		t.Fatalf("read record: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) != 6 {
+		t.Fatalf("record = %q, want two invocations", data)
+	}
+	for _, line := range lines {
+		if strings.HasPrefix(line, "argv:") && strings.Contains(line, "secret") {
+			t.Fatalf("password leaked into argv: %q", line)
+		}
+		if strings.HasPrefix(line, "pgpassword:") && line != "pgpassword:unset" {
+			t.Fatalf("inherited PGPASSWORD reached the child: %q", line)
+		}
+	}
+	if !strings.Contains(lines[0], "--dbname host='remote' user='sekai' dbname='src'") {
+		t.Fatalf("pg_dump argv = %q", lines[0])
+	}
+	if lines[2] != "passfile:*:*:*:*:source-secret" {
+		t.Fatalf("pg_dump passfile = %q", lines[2])
+	}
+	if !strings.Contains(lines[3], "--dbname postgres://sekai@local/dst") {
+		t.Fatalf("pg_restore argv = %q", lines[3])
+	}
+	if lines[5] != "passfile:*:*:*:*:target-secret" {
+		t.Fatalf("pg_restore passfile = %q", lines[5])
+	}
+	leftovers, _ := filepath.Glob(filepath.Join(os.TempDir(), "haruki-pgpass-*"))
+	for _, p := range leftovers {
+		if data, err := os.ReadFile(p); err == nil && strings.Contains(string(data), "-secret") {
+			t.Fatalf("passfile %s was not removed", p)
+		}
+	}
 }

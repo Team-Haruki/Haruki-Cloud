@@ -209,24 +209,36 @@ func runSekaiDBRemoteSync(ctx context.Context, cfg sekaiDBSyncSettings) error {
 	_ = dumpFile.Close()
 	defer func() { _ = os.Remove(dumpPath) }()
 
-	if err := runCommand(runCtx, "pg_dump", cfg.PgDumpPath,
+	// The DSNs carry passwords, and a child's argv is world-readable through
+	// ps and /proc/<pid>/cmdline, so each tool gets its connection string
+	// without the password and reads the password from a private passfile.
+	source, err := splitPGConnPassword(cfg.SourceDBURL)
+	if err != nil {
+		return fmt.Errorf("source db url: %w", err)
+	}
+	target, err := splitPGConnPassword(cfg.TargetDBURL)
+	if err != nil {
+		return fmt.Errorf("target db url: %w", err)
+	}
+
+	if err := runPGCommand(runCtx, "pg_dump", cfg.PgDumpPath, source.Password,
 		"--format=custom",
 		"--no-owner",
 		"--no-privileges",
 		"--file", dumpPath,
-		cfg.SourceDBURL,
+		"--dbname", source.Conn,
 	); err != nil {
 		return err
 	}
 
-	if err := runCommand(runCtx, "pg_restore", cfg.PgRestorePath,
+	if err := runPGCommand(runCtx, "pg_restore", cfg.PgRestorePath, target.Password,
 		"--clean",
 		"--if-exists",
 		"--no-owner",
 		"--no-privileges",
 		"--single-transaction",
 		"--exit-on-error",
-		"--dbname", cfg.TargetDBURL,
+		"--dbname", target.Conn,
 		dumpPath,
 	); err != nil {
 		return err
@@ -234,8 +246,24 @@ func runSekaiDBRemoteSync(ctx context.Context, cfg sekaiDBSyncSettings) error {
 	return nil
 }
 
-func runCommand(ctx context.Context, label, path string, args ...string) error {
+// runPGCommand runs a libpq client tool. A non-empty password is written to
+// a temporary passfile that only lives for the duration of the command.
+func runPGCommand(ctx context.Context, label, path, password string, args ...string) error {
+	var passFile string
+	if password != "" {
+		var err error
+		passFile, err = writePGPassFile(password)
+		if err != nil {
+			return fmt.Errorf("%s: %w", label, err)
+		}
+		defer func() { _ = os.Remove(passFile) }()
+	}
+	return runCommand(ctx, label, path, pgChildEnv(passFile), args...)
+}
+
+func runCommand(ctx context.Context, label, path string, env []string, args ...string) error {
 	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.Env = env
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {

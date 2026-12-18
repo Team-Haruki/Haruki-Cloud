@@ -746,7 +746,7 @@ Bot 命令和生日推送使用控制器的 `Render*Image` 与 Drawing 客户端
 
 `storage.Set` 持有跨槽位的 I/O runtime。`storage.io` 默认最多 16 个在途请求、每 origin 8 个、后台 2 个；后台扫描不会占满前台容量。排队可取消，单次节点尝试按剩余总预算分配时间，429/5xx 有界退避，分页检测重复 token 与页数上限。`storage.*` operation 记录逻辑操作、排队、尝试、分页、连接复用、TTFB、body 与字节数；后台无指令 trace 的操作也进入进程统计，每五分钟记录变化量。并发操作的累计耗时不是用户等待时间。
 
-Asset-Updater 在完整区域上传和谱面同步成功后、区域任务锁内发布 `indexes/assets/v1/<region>/current.json`。指针引用带 SHA-256 的不可变分片和 BPM 索引，发布前重新核对完整 inventory；取消、部分失败或数据不完整不会推进指针。Cloud 的 `asset_index` 定期读取指针，完整验证后原子安装索引并清空旧解析缓存。索引保留精确大小写；未就绪、损坏或过期时回退到有限存储查询，不能据此认定资源不存在。`cmd/asset-index` 提供人工引导工具，默认仅扫描；`--publish` 前须暂停该区域更新任务。
+Asset-Updater 在完整区域上传和谱面同步成功后、区域任务锁内发布 `indexes/assets/v1/<region>/current.json`。指针引用带 SHA-256 的不可变分片和 BPM 索引，发布前重新核对完整 inventory；取消、部分失败或数据不完整不会推进指针。Cloud 的 `asset_index` 定期读取指针，完整验证后原子安装索引并清空旧解析缓存。进程首次加载时若有区域读取失败，已读到的区域先暂存不发布，每 5 秒只重试失败的区域，最长 3 分钟；超时后才发布已加载的子集。修订号是全部已加载区域的摘要，发布子集会让 Drawing 和渲染缓存先切到一个临时修订号、补齐后再切一次。索引保留精确大小写；未就绪、损坏或过期时回退到有限存储查询，不能据此认定资源不存在。`cmd/asset-index` 提供人工引导工具，默认仅扫描；`--publish` 前须暂停该区域更新任务。
 
 `drawing_cache_versions.enabled` 要求 `drawing_artifact.endpoints` 包含 `"*"`；配置加载与启动会拒绝部分启用，避免字节模式跳过资源版本。开启后 Cloud 定期查询各 Drawing 节点的 `/cache/identity`。请求携带 `X-Haruki-Asset-Revision` 与所选节点的 `X-Haruki-Renderer-Epoch`；Drawing 按请求资源版本隔离文件镜像与解析缓存，并在实际 epoch 不匹配或缺素材时返回不可缓存结果。节点身份未知/过期时 Cloud 绕过缓存；稳定的异构节点可以有不同 epoch。滚动发布期间可以使用当前池中任一节点生成的图片，节点集合 epoch 更新后缓存键随之改变，可见性受配置的轮询周期约束。
 

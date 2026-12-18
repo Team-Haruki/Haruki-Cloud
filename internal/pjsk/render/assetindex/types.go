@@ -57,6 +57,13 @@ type Config struct {
 	Timeout      time.Duration
 	MaxStale     time.Duration
 	MaxObjects   int
+	// StartupGrace bounds how long a fresh process holds back an incomplete
+	// first load. The revision digest covers every loaded region, so
+	// publishing a subset would announce a throwaway revision to Drawing and
+	// to the render cache until the missing regions load.
+	StartupGrace time.Duration
+	// StartupRetry is the delay between first-load attempts within the grace.
+	StartupRetry time.Duration
 }
 
 func (c Config) defaults() Config {
@@ -71,6 +78,12 @@ func (c Config) defaults() Config {
 	}
 	if c.MaxObjects <= 0 {
 		c.MaxObjects = 500_000
+	}
+	if c.StartupGrace <= 0 {
+		c.StartupGrace = 3 * time.Minute
+	}
+	if c.StartupRetry <= 0 {
+		c.StartupRetry = 5 * time.Second
 	}
 	return c
 }

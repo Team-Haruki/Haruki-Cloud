@@ -825,7 +825,7 @@ go generate ./ent/users/...
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
-| `image_cache_entries.retention_class` | `TEXT NULL` | 保留类别。`NULL` 为默认保留（`gc_object_retention_days`）；`store_ref` 为不缓存的按用户渲染，未被引用时按 `gc_store_ref_retention` 回收。同一内容多个持有者时取最长的保留（任何一方为 `NULL` 即为 `NULL`）。只由 Cloud 写入，Drawing 不读不写；Cloud 专有 DDL，与跨仓库契约 DDL 分开，部分索引 `idx_ice_retention_class` |
+| `image_cache_entries.retention_class` | `TEXT NULL` | 保留类别。`NULL` 为默认保留（`gc_object_retention_days`）；`store_ref` 为不缓存的按用户渲染，未被引用时按 `gc_store_ref_retention` 回收。同一内容多个持有者时取最长的保留（任何一方为 `NULL` 即为 `NULL`）；例外是 Drawing 在普通 artifact 模式下自己写的渲染索引不会清掉已有的 `store_ref`，这类内容在渲染行存在期间不会被选中，渲染行过期后按 `gc_store_ref_retention` 而非 `gc_object_retention_days` 回收。只由 Cloud 写入，Drawing 不读不写；Cloud 专有 DDL，与跨仓库契约 DDL 分开，部分索引 `idx_ice_retention_class` |
 | `render_cache_index.expires_at` | `TIMESTAMPTZ NULL` | `NULL` 表示永不过期（只可能是旧版本写入的行，当前渲染规则全部有限 TTL）；GC 在 `last_used_at` 早于 `gc_object_retention_days` 后删除这类行，部分索引 `idx_rci_never_expires_last_used` |
 
 ---

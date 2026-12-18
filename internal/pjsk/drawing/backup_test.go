@@ -234,3 +234,59 @@ func TestBackupRendererEpochIsNotFoldedIntoTheKey(t *testing.T) {
 		t.Fatal("unknown primary identity must bypass caches")
 	}
 }
+
+// Without a directive Drawing answers with plain bytes and no no-store signal,
+// so the client itself keeps a mismatched backup's image out of the caches.
+func TestBackupRenderWithoutDirectiveIsNotStoredUnlessEpochMatches(t *testing.T) {
+	primaryEpoch := strings.Repeat("a", 64)
+	for name, tc := range map[string]struct {
+		backupEpoch string
+		noStore     bool
+	}{
+		"unknown epoch": {"", true},
+		"other epoch":   {strings.Repeat("b", 64), true},
+		"same epoch":    {primaryEpoch, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			primaryURL, backup := refusedURL(t), okServer(t)
+			client := backupClient(t, []string{primaryURL}, []string{backup.URL})
+			targets := []upstream.TargetConfig{{BaseURL: primaryURL}, {BaseURL: backup.URL, Backup: true}}
+			epochs := map[string]string{primaryURL: primaryEpoch}
+			if tc.backupEpoch != "" {
+				epochs[backup.URL] = tc.backupEpoch
+			}
+			snapshot := versionFixture(targets, epochs).snapshot(nil)
+			if !snapshot.ready {
+				t.Fatal("snapshot not ready")
+			}
+			ctx, trace := commandtrace.WithNewTrace(withResponseCacheability(attachVersions(t.Context(), snapshot)))
+			if _, err := client.WithContext(ctx).postPrepared("/render", map[string]any{}); err != nil {
+				t.Fatal(err)
+			}
+			ops := traceOps(trace)
+			if backup.hits.Load() != 1 || ops["drawing.backup_used"] != 1 {
+				t.Fatalf("backup hits %d ops %v", backup.hits.Load(), ops)
+			}
+			if got := renderNoStore(ctx); got != tc.noStore {
+				t.Fatalf("no-store = %v, want %v", got, tc.noStore)
+			}
+			if want := map[bool]int{true: 1, false: 0}[tc.noStore]; ops["drawing.backup_uncacheable"] != want {
+				t.Fatalf("backup_uncacheable = %d, want %d", ops["drawing.backup_uncacheable"], want)
+			}
+		})
+	}
+}
+
+// A primary never marks its render no-store on this path.
+func TestPrimaryRenderWithoutDirectiveStaysCacheable(t *testing.T) {
+	primary := okServer(t)
+	client := backupClient(t, []string{primary.URL}, nil)
+	snapshot := versionFixture([]upstream.TargetConfig{{BaseURL: primary.URL}}, map[string]string{primary.URL: strings.Repeat("a", 64)}).snapshot(nil)
+	ctx := withResponseCacheability(attachVersions(t.Context(), snapshot))
+	if _, err := client.WithContext(ctx).postPrepared("/render", map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
+	if renderNoStore(ctx) {
+		t.Fatal("primary render marked no-store")
+	}
+}

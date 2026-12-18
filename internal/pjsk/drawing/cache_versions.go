@@ -247,14 +247,27 @@ func (c *HarukiDrawingClient) applyVersionHeaders(ctx context.Context, base stri
 		request.SetHeader(headerCacheStore, "0")
 		directive.Store = false
 		commandtrace.RecordOperation(ctx, "drawing.cache_identity_unknown", 0)
-	case s.backups[base] && !s.primaryEpochs[epoch]:
-		// The key carries the primaries' renderer: a backup on another (or
-		// an unknown) epoch renders, but its image is not stored under it.
+	case s.backupUncacheable(base):
 		request.SetHeader(headerCacheStore, "0")
 		directive.Store = false
-		backupMetrics.Add("uncacheable", 1)
-		commandtrace.RecordOperation(ctx, "drawing.backup_uncacheable", 0)
+		recordBackupUncacheable(ctx)
 	}
+}
+
+// backupUncacheable reports whether base is a backup whose render must not be
+// stored: the key carries the primaries' renderer, so a backup on another (or
+// an unknown) epoch renders, but its image is not stored under it.
+func (s *versionSnapshot) backupUncacheable(base string) bool {
+	if s == nil {
+		return false
+	}
+	base = strings.TrimRight(strings.TrimSpace(base), "/")
+	return s.backups[base] && !s.primaryEpochs[s.epochs[base]]
+}
+
+func recordBackupUncacheable(ctx context.Context) {
+	backupMetrics.Add("uncacheable", 1)
+	commandtrace.RecordOperation(ctx, "drawing.backup_uncacheable", 0)
 }
 
 // responseCacheability follows the response independently of artifact mode,

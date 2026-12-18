@@ -401,6 +401,11 @@ func (c *HarukiDrawingClient) postOnce(requestCtx context.Context, targetBaseURL
 		if ForceRenderFrom(requestCtx) {
 			request.SetHeader(headerRenderForce, "1")
 		}
+	} else if versionFrom(requestCtx).backupUncacheable(targetBaseURL) {
+		// Without a directive Drawing returns plain bytes and never says
+		// no-store, so keep a mismatched backup's image out of the caches here.
+		markRenderNoStore(requestCtx)
+		recordBackupUncacheable(requestCtx)
 	}
 	if requestCtx != nil {
 		request.SetContext(requestCtx)

@@ -829,6 +829,27 @@ func TestBuildRenderCachePolicyEventListExpiresAtNextEventStart(t *testing.T) {
 	}
 }
 
+// The event list key carries its generation time to the hour, so a list
+// kept alive by hits is still replaced every hour.
+func TestBuildRenderCachePolicyEventListKeyChangesEachHour(t *testing.T) {
+	hour := int64(time.Hour / time.Millisecond)
+	base := int64(1774116000000) // on a UTC hour boundary
+	params := func(dt int64) string {
+		t.Helper()
+		policy, err := buildRenderCachePolicy("/api/pjsk/event/list", map[string]any{"dt": dt, "event_info": []any{}})
+		if err != nil {
+			t.Fatalf("buildRenderCachePolicy: %v", err)
+		}
+		return fmt.Sprintf("%v", policy.Params)
+	}
+	if params(base+1000) != params(base+hour-1000) {
+		t.Fatal("same hour produced different keys")
+	}
+	if params(base+hour-1000) == params(base+hour+1000) {
+		t.Fatal("next hour reused the key")
+	}
+}
+
 func TestBuildRenderCachePolicyVLiveUsesDynamicWindowTTL(t *testing.T) {
 	now := int64(1774118400000)
 	endAt := now + int64((90*time.Minute)/time.Millisecond)

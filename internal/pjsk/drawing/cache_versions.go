@@ -266,6 +266,11 @@ func (s *versionSnapshot) backupUncacheable(base string) bool {
 }
 
 func recordBackupUncacheable(ctx context.Context) {
+	if ctx != nil {
+		if state, ok := ctx.Value(responseCacheabilityKey{}).(*responseCacheability); ok {
+			state.foreign.Store(true)
+		}
+	}
 	backupMetrics.Add("uncacheable", 1)
 	commandtrace.RecordOperation(ctx, "drawing.backup_uncacheable", 0)
 }
@@ -278,6 +283,10 @@ func recordBackupUncacheable(ctx context.Context) {
 type responseCacheability struct {
 	noStore      atomic.Bool
 	placeholders atomic.Int64
+	// foreign marks a render by a renderer outside the cache key (a backup on
+	// another epoch); unlike a plain no-store, it is not even kept as a
+	// short-lived placeholder.
+	foreign atomic.Bool
 }
 type responseCacheabilityKey struct{}
 
@@ -290,6 +299,13 @@ func markRenderNoStore(ctx context.Context) {
 			state.noStore.Store(true)
 		}
 	}
+}
+func renderForeign(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	state, _ := ctx.Value(responseCacheabilityKey{}).(*responseCacheability)
+	return state != nil && state.foreign.Load()
 }
 func renderNoStore(ctx context.Context) bool {
 	if ctx == nil {

@@ -290,3 +290,44 @@ func TestPrimaryRenderWithoutDirectiveStaysCacheable(t *testing.T) {
 		t.Fatal("primary render marked no-store")
 	}
 }
+
+// A placeholder render by a backup outside the key is not kept even in the
+// short-lived placeholder cache; a primary's placeholder still is.
+func TestForeignBackupRenderSkipsThePlaceholderCache(t *testing.T) {
+	cache := newLocalRenderCache(time.Hour)
+	cache.placeholderTTL = time.Minute
+	foreign := withResponseCacheability(t.Context())
+	recordBackupUncacheable(foreign)
+	cache.setPlaceholder(foreign, "backup", []byte("x"), time.Hour, false)
+	if _, ok := cache.get("backup"); ok {
+		t.Fatal("foreign backup placeholder was cached")
+	}
+	own := withResponseCacheability(t.Context())
+	markRenderNoStore(own)
+	cache.setPlaceholder(own, "primary", []byte("x"), time.Hour, false)
+	if _, ok := cache.get("primary"); !ok {
+		t.Fatal("primary placeholder was not cached")
+	}
+}
+
+// A cooldown that ends between two tier scans must not leave the target in
+// neither tier: the cooling tiers lease it whatever its health by then.
+func TestCooldownEndingBetweenTiersStillLeasesTheTarget(t *testing.T) {
+	primary := okServer(t)
+	client := backupClient(t, []string{primary.URL}, nil)
+	start := time.Now()
+	calls := 0
+	client.health.now = func() time.Time {
+		calls++
+		if calls <= 2 { // markDown, then the healthy tier's check
+			return start
+		}
+		return start.Add(time.Hour)
+	}
+	client.health.markDown("primary-1")
+	lease, err := client.acquireTarget(t.Context(), nil)
+	if err != nil {
+		t.Fatalf("acquireTarget: %v", err)
+	}
+	lease.Release()
+}

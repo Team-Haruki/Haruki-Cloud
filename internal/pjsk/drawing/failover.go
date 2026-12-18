@@ -85,12 +85,13 @@ func (h *nodeHealth) healthy(name string) bool {
 // rather than spilling onto a backup. A backup therefore only renders while
 // every primary is excluded or cooling down, and traffic returns to the
 // primaries as soon as one is out of its cooldown. Cooldowns alone never fail
-// a render: the last tiers still lease a node.
+// a render: the last tiers lease a node whatever its health, so a cooldown
+// that expires between two scans cannot leave a target in neither tier.
 func (c *HarukiDrawingClient) acquireTarget(ctx context.Context, exclude []string) (*upstream.Lease, error) {
-	tiers := [...]struct{ healthy, backup bool }{{true, false}, {true, true}, {false, false}, {false, true}}
+	tiers := [...]struct{ healthyOnly, backup bool }{{true, false}, {true, true}, {false, false}, {false, true}}
 	for _, tier := range tiers {
 		lease, err := c.pool.AcquireFunc(ctx, func(target upstream.TargetConfig) bool {
-			return target.Backup == tier.backup && c.health.healthy(target.Name) == tier.healthy &&
+			return target.Backup == tier.backup && (!tier.healthyOnly || c.health.healthy(target.Name)) &&
 				!slices.Contains(exclude, target.Name)
 		})
 		if !errors.Is(err, upstream.ErrNoAvailableTargets) {

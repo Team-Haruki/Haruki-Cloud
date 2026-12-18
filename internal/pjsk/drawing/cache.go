@@ -241,7 +241,7 @@ func (lc *localRenderCache) removeEntryLocked(key string, entry *localRenderEntr
 // for placeholderEntryTTL only. The entry is never permanent and a hit never
 // extends it, so the real image is rendered once the asset has arrived.
 func (lc *localRenderCache) setPlaceholder(ctx context.Context, key string, data []byte, ruleTTL time.Duration, infinite bool) {
-	if lc == nil {
+	if lc == nil || renderForeign(ctx) {
 		return
 	}
 	if ruleTTL <= 0 && !infinite {

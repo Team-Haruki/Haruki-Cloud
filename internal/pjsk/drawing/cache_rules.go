@@ -97,9 +97,12 @@ var (
 			Enabled: true,
 			TTL:     renderCacheTTLOneDay,
 		},
+		// A hit extends an entry's expiry, so the hour cap alone bounds idle
+		// time only; bucketing the generation time bounds the content's age.
 		"/api/pjsk/event/list": {
-			Enabled: true,
-			TTL:     renderCacheEventListPhaseTTLMax,
+			Enabled:          true,
+			TTL:              renderCacheEventListPhaseTTLMax,
+			BucketFieldNames: renderCacheBucketSet(renderCacheEventListPhaseTTLMax, "dt"),
 		},
 		"/api/pjsk/vlive/list": {
 			Enabled:          true,

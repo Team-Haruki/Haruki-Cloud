@@ -523,7 +523,7 @@ func drawingTraceOperationCount(trace *commandtrace.Trace, name string) int {
 	return 0
 }
 
-func TestBuildRenderCachePolicyAliasListIsInfiniteAndIgnoresDT(t *testing.T) {
+func TestBuildRenderCachePolicyAliasListIgnoresDT(t *testing.T) {
 	reqA := map[string]any{
 		"title":        "角色别名",
 		"entity_label": "角色ID",
@@ -562,11 +562,8 @@ func TestBuildRenderCachePolicyAliasListIsInfiniteAndIgnoresDT(t *testing.T) {
 	if keyA != keyB {
 		t.Fatalf("alias-list key should ignore dt when aliases are unchanged: %s != %s", keyA, keyB)
 	}
-	if !policyA.Infinite {
-		t.Fatalf("expected alias-list cache policy to be infinite")
-	}
-	if policyA.TTL != 0 {
-		t.Fatalf("expected infinite alias-list cache ttl to be 0, got %v", policyA.TTL)
+	if policyA.Infinite || policyA.TTL != 7*24*time.Hour {
+		t.Fatalf("alias-list policy = infinite %v ttl %v, want 168h", policyA.Infinite, policyA.TTL)
 	}
 }
 
@@ -726,20 +723,37 @@ func TestBuildRenderCachePolicyCharacterBirthdayVariesByCharacterAndDay(t *testi
 	}
 }
 
-func TestResolveRenderCacheRuleUsesInfiniteTTLForStaticEndpoints(t *testing.T) {
+// The former infinite endpoints keep their renders for 7 days after the last
+// hit: a never-expiring row outlives every Drawing release that orphans it.
+func TestResolveRenderCacheRuleUsesSevenDayTTLForStaticEndpoints(t *testing.T) {
 	for _, endpoint := range []string{
 		"/api/pjsk/card/detail",
 		"/api/pjsk/card/list",
 		"/api/pjsk/help/render",
+		"/api/pjsk/misc/alias-list",
 		"/api/pjsk/mysekai/fixture-list",
 		"/api/pjsk/mysekai/fixture-detail",
 	} {
 		rule := resolveRenderCacheRule(endpoint)
-		if !rule.Infinite {
-			t.Fatalf("%s should use infinite ttl", endpoint)
+		if rule.Infinite || rule.TTL != 7*24*time.Hour {
+			t.Fatalf("%s rule = infinite %v ttl %s, want 168h", endpoint, rule.Infinite, rule.TTL)
 		}
-		if rule.TTL != 0 {
-			t.Fatalf("%s ttl = %s, want 0 for infinite ttl", endpoint, rule.TTL)
+		if seconds := directiveTTLSeconds(rule.TTL, rule.Infinite); seconds != 7*24*3600 {
+			t.Fatalf("%s wire ttl = %d", endpoint, seconds)
+		}
+	}
+}
+
+func TestNoRenderCacheRuleIsInfinite(t *testing.T) {
+	if defaultRenderCacheRule.Infinite || defaultRenderCacheRule.TTL <= 0 {
+		t.Fatalf("default rule = %+v", defaultRenderCacheRule)
+	}
+	for endpoint, rule := range renderCacheRules {
+		if rule.Infinite {
+			t.Fatalf("%s is infinite: its render index rows would never expire", endpoint)
+		}
+		if resolved := resolveRenderCacheRule(endpoint); resolved.Infinite || resolved.TTL <= 0 {
+			t.Fatalf("%s resolves to %+v", endpoint, resolved)
 		}
 	}
 }
@@ -833,7 +847,7 @@ func TestBuildRenderCachePolicyEventDetailIsDisabled(t *testing.T) {
 	}
 }
 
-func TestBuildRenderCachePolicyMarksCardListAsInfinite(t *testing.T) {
+func TestBuildRenderCachePolicyGivesCardListSevenDays(t *testing.T) {
 	policy, err := buildRenderCachePolicy("/api/pjsk/card/list", CardListRequest{
 		Region: "JP",
 		Cards: []CardBasic{
@@ -843,11 +857,8 @@ func TestBuildRenderCachePolicyMarksCardListAsInfinite(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildRenderCachePolicy: %v", err)
 	}
-	if !policy.Infinite {
-		t.Fatalf("expected card list cache policy to be infinite")
-	}
-	if policy.TTL != 0 {
-		t.Fatalf("expected infinite cache policy ttl to be 0, got %s", policy.TTL)
+	if policy.Infinite || policy.TTL != 7*24*time.Hour {
+		t.Fatalf("card list policy = infinite %v ttl %s, want 168h", policy.Infinite, policy.TTL)
 	}
 }
 

@@ -486,6 +486,14 @@ event name).
   events role opens the PJSK DB without `Schema.Create`, so schema changes it
   depends on must be additive and ship in the API role (or the migrate role)
   first.
+- The image cache index (`image_cache.pg_url`: `image_cache_entries`,
+  `render_cache_index`, `image_cache_object_deletions`) is not ent. Its DDL
+  lives in `utils/imagecache/pgstore_ddl.go`: the cross-repo contract text
+  (`renderIndexDDL`, Drawing keeps a verbatim copy) plus Cloud-only additive
+  statements (`retentionDDL`). The API role runs both at startup when
+  `image_cache.render_index.ddl_enabled` is on; the migrate role does not.
+  New columns there must be nullable without a default and probed before use,
+  because older Cloud binaries and Drawing keep writing the table.
 - After editing any `ent/<db>/schema/*.go`, run `go generate ./ent/<db>/...`
   and commit both the schema change **and** the regenerated files under
   `database/<db>/`.

@@ -121,11 +121,19 @@ func TestOpenAppImageStoreErrors(t *testing.T) {
 			}
 			mock.ExpectExec(".").WillReturnResult(sqlmock.NewResult(0, 0))
 		}
+		// The Cloud-side retention DDL: the retention_class column, then two
+		// partial indexes, each built concurrently and checked for validity.
+		mock.ExpectExec("ADD COLUMN IF NOT EXISTS retention_class").WillReturnResult(sqlmock.NewResult(0, 0))
+		for range 2 {
+			mock.ExpectExec("CREATE INDEX CONCURRENTLY IF NOT EXISTS").WillReturnResult(sqlmock.NewResult(0, 0))
+			mock.ExpectQuery("NOT i.indisvalid").WillReturnRows(sqlmock.NewRows([]string{"?column?"}))
+		}
 		mock.ExpectQuery("information_schema.columns").WillReturnRows(sqlmock.NewRows([]string{"?column?"}).AddRow(1))
 		mock.ExpectQuery("SELECT").WillReturnRows(sqlmock.NewRows([]string{"ready"}).AddRow(true))
+		mock.ExpectQuery("column_name = 'retention_class'").WillReturnRows(sqlmock.NewRows([]string{"?column?"}).AddRow(1))
 	})
 	store, err = openAppImageStoreWith(ctx, "postgres://index", imagecache.PGStoreOptions{MaxOpen: 4, RenderIndexDDL: true}, open)
-	if err != nil || store == nil || !store.Widened() {
+	if err != nil || store == nil || !store.Widened() || !store.RetentionClasses() {
 		t.Fatalf("ddl-enabled index = %v, %v", store, err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {

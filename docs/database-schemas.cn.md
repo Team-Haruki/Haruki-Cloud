@@ -819,6 +819,17 @@ go generate ./ent/users/...
 
 ---
 
+## 12. 图片缓存索引（非 Ent）
+
+图片缓存索引库（`pjsk_render.image_cache.pg_url`）不由 Ent 管理，DDL 在 `utils/imagecache/pgstore_ddl.go`，由 API 角色在 `image_cache.render_index.ddl_enabled` 打开时于启动阶段执行（migrate 角色不执行），全部语句可重复执行。三张表：`image_cache_entries`（按内容 hash 去重的对象行：`cdn_path`、`storage_backend`、`media_type`、`size_bytes`、`last_referenced_at`、`writer_node`、`written_at`、`retention_class`）、`render_cache_index`（`request_key` → `content_hash`，`ttl_seconds`、`expires_at`、`last_used_at`）、`image_cache_object_deletions`（对象删除 outbox 与上传意图）。字段语义、发布顺序与 GC 规则见 `docs/storage-migration.cn.md` §3.1、§3.2。
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `image_cache_entries.retention_class` | `TEXT NULL` | 保留类别。`NULL` 为默认保留（`gc_object_retention_days`）；`store_ref` 为不缓存的按用户渲染，未被引用时按 `gc_store_ref_retention` 回收。同一内容多个持有者时取最长的保留（任何一方为 `NULL` 即为 `NULL`）。只由 Cloud 写入，Drawing 不读不写；Cloud 专有 DDL，与跨仓库契约 DDL 分开，部分索引 `idx_ice_retention_class` |
+| `render_cache_index.expires_at` | `TIMESTAMPTZ NULL` | `NULL` 表示永不过期（只可能是旧版本写入的行，当前渲染规则全部有限 TTL）；GC 在 `last_used_at` 早于 `gc_object_retention_days` 后删除这类行，部分索引 `idx_rci_never_expires_last_used` |
+
+---
+
 **维护者**：Haruki-Cloud Team  
 **文档版本**：v1.0  
 **创建日期**：2026-03-23

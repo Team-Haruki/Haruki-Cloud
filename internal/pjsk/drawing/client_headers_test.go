@@ -207,7 +207,7 @@ func TestArtifactHeadersOnUncachedCallSites(t *testing.T) {
 	if data, err := testutil.ImageBytes(client.GenerateAliasListImage(&AliasListRequest{})); err != nil || string(data) != "degraded-png" {
 		t.Fatalf("alias list = %q, %v", data, err)
 	}
-	requireFullDirective(t, harukiHeaders(server.lastHeaders("/api/pjsk/misc/alias-list")), "0", "0", "9", "api/pjsk/misc/alias-list")
+	requireFullDirective(t, harukiHeaders(server.lastHeaders("/api/pjsk/misc/alias-list")), "0", "604800", "9", "api/pjsk/misc/alias-list")
 
 	server.setShape(shapeRef)
 	if data, err := testutil.ImageBytes(client.GenerateAliasListImage(&AliasListRequest{})); err == nil || data != nil || !strings.Contains(testutil.ErrorDetail(err), "uncached endpoint /api/pjsk/misc/alias-list") {

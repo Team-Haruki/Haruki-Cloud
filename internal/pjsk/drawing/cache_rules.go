@@ -10,8 +10,13 @@ import (
 )
 
 type renderCacheRule struct {
-	Enabled          bool
-	TTL              time.Duration
+	Enabled bool
+	TTL     time.Duration
+	// Infinite (TTL 0 on the wire, a render index row that never expires)
+	// is set by no rule: every render must age out, because a Drawing
+	// release changes the renderer epoch in every key and orphans the old
+	// generation. Rows older binaries wrote this way are dropped by GC once
+	// unused for gc_object_retention_days.
 	Infinite         bool
 	IgnoreFieldNames map[string]struct{}
 	IgnorePaths      map[string]struct{}
@@ -55,12 +60,12 @@ var (
 			IgnorePaths: renderCacheStringSet("model_name", "cost_times", "wait_times", profileUpdateTimePath),
 		},
 		"/api/pjsk/card/detail": {
-			Enabled:  true,
-			Infinite: true,
+			Enabled: true,
+			TTL:     renderCacheTTLSevenDay,
 		},
 		"/api/pjsk/card/list": {
 			Enabled:     true,
-			Infinite:    true,
+			TTL:         renderCacheTTLSevenDay,
 			IgnorePaths: renderCacheStringSet(userInfoUpdateTimePath),
 		},
 		"/api/pjsk/card/box": {
@@ -100,12 +105,12 @@ var (
 			BucketFieldNames: renderCacheBucketSet(time.Minute, "dt"),
 		},
 		"/api/pjsk/misc/alias-list": {
-			Enabled:  true,
-			Infinite: true,
+			Enabled: true,
+			TTL:     renderCacheTTLSevenDay,
 		},
 		"/api/pjsk/help/render": {
 			Enabled:          true,
-			Infinite:         true,
+			TTL:              renderCacheTTLSevenDay,
 			IgnoreFieldNames: renderCacheStringSet("dt", "timezone"),
 		},
 		"/api/pjsk/event/record": {
@@ -166,12 +171,12 @@ var (
 		},
 		"/api/pjsk/mysekai/fixture-list": {
 			Enabled:     true,
-			Infinite:    true,
+			TTL:         renderCacheTTLSevenDay,
 			IgnorePaths: renderCacheStringSet(profileDataSourceUpdateTimePath),
 		},
 		"/api/pjsk/mysekai/fixture-detail": {
-			Enabled:  true,
-			Infinite: true,
+			Enabled: true,
+			TTL:     renderCacheTTLSevenDay,
 		},
 		"/api/pjsk/mysekai/door-upgrade": {
 			Enabled:     true,

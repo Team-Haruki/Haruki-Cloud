@@ -54,11 +54,15 @@ func TestPGStoreInit(t *testing.T) {
 		mock.ExpectExec(regexp.QuoteMeta(migrateSQL)).WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectQuery(probe).WillReturnRows(sqlmock.NewRows([]string{"?column?"}).AddRow(1))
 		mock.ExpectQuery(regexp.QuoteMeta(inspectLifecycleSQL)).WillReturnRows(sqlmock.NewRows([]string{"ready"}).AddRow(true))
+		mock.ExpectQuery(regexp.QuoteMeta(retentionProbeSQL)).WillReturnRows(sqlmock.NewRows([]string{"?column?"}))
 		if err := store.Init(ctx); err != nil {
 			t.Fatalf("Init() error = %v", err)
 		}
 		if !store.Widened() {
 			t.Fatal("widened schema not detected")
+		}
+		if store.RetentionClasses() {
+			t.Fatal("retention classes reported without the column")
 		}
 		if err := mock.ExpectationsWereMet(); err != nil {
 			t.Fatalf("SQL expectations: %v", err)

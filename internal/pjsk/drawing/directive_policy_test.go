@@ -109,7 +109,7 @@ func TestBuildDirectivePolicyKeysUncachedEndpointsStably(t *testing.T) {
 	if keys["/api/pjsk/event/detail"] == keys["/api/pjsk/misc/alias-list"] {
 		t.Fatal("uncached endpoints share a key")
 	}
-	if ttl["/api/pjsk/event/detail"] != 24*time.Hour || ttl["/api/pjsk/misc/alias-list"] != 0 {
+	if ttl["/api/pjsk/event/detail"] != 24*time.Hour || ttl["/api/pjsk/misc/alias-list"] != 7*24*time.Hour {
 		t.Fatalf("ttl = %v", ttl)
 	}
 	if _, err := buildRenderCachePolicy("/api/pjsk/event/detail", preparedRenderCachePayload{payload: map[string]any{}}); err == nil {
@@ -148,7 +148,7 @@ func TestNewUncachedDirectiveDropsUnkeyableAndNonAllowListed(t *testing.T) {
 		t.Fatal("nil client built a directive")
 	}
 	d, ok := client.newUncachedDirective("/api/pjsk/misc/alias-list", map[string]any{"region": "jp"})
-	if !ok || d.Store || !d.Artifact || d.TTLSeconds != 0 || d.Group != "pjsk" || d.APIPath != "api/pjsk/misc/alias-list" || d.outcome == nil {
+	if !ok || d.Store || !d.Artifact || d.TTLSeconds != 7*24*3600 || d.Group != "pjsk" || d.APIPath != "api/pjsk/misc/alias-list" || d.outcome == nil {
 		t.Fatalf("directive = %+v", d)
 	}
 }

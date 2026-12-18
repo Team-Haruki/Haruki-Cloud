@@ -496,9 +496,13 @@ func (c *HarukiDrawingClient) acceptStoreRef(endpoint string, d *renderDirective
 	if ref.NodeName == "" {
 		ref.NodeName = node
 	}
+	// A store-ref is a render sent with Cache-Store: 0: its URL only has to
+	// outlive the bot's delivery, so the row gets the short store-ref
+	// retention unless another holder keeps it longer.
 	object := imagecache.AdoptedObject{
 		Hash: ref.Hash, Group: directiveCacheGroup, CDNPath: ref.CDNPath,
 		MediaType: ref.MediaType, SizeBytes: ref.SizeBytes, WriterNode: ref.NodeName,
+		RetentionClass: imagecache.RetentionStoreRef,
 	}
 	if err := validateStoreRef(ref, object, c.artifact.storeRefBucket); err != nil {
 		// No row is written for an object Cloud cannot serve or collect.

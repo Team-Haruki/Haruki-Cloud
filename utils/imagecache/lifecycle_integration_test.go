@@ -95,7 +95,9 @@ func TestLifecyclePGWriterWaitsForGCThenUsesNewGeneration(t *testing.T) {
 	memory.FailDelete = func(storage.Key) error { close(entered); <-release; return nil }
 	gc := NewGC(store, memory, GCConfig{Enabled: true, ObjectDeleteEnabled: true}, nil)
 	gcDone := make(chan error, 1)
-	go func() { gcDone <- gc.collectEntry(t.Context(), old, time.Now().Add(-30*24*time.Hour), &GCReport{}) }()
+	go func() {
+		gcDone <- gc.collectEntry(t.Context(), old, time.Now().Add(-30*24*time.Hour), false, &GCReport{})
+	}()
 	select {
 	case <-entered:
 	case <-time.After(5 * time.Second):
@@ -166,7 +168,7 @@ func TestLifecyclePGLateDeleteAndFailedUploadRecovery(t *testing.T) {
 	late := &lateDeleteStore{Store: memory, release: make(chan struct{}), done: make(chan struct{})}
 	gc := NewGC(store, late, GCConfig{Enabled: true, ObjectDeleteEnabled: true}, nil)
 	report := GCReport{}
-	if err := gc.collectEntry(t.Context(), old, time.Now().Add(-30*24*time.Hour), &report); err != nil || report.ObjectLeaks != 1 {
+	if err := gc.collectEntry(t.Context(), old, time.Now().Add(-30*24*time.Hour), false, &report); err != nil || report.ObjectLeaks != 1 {
 		t.Fatalf("report=%+v err=%v", report, err)
 	}
 	if _, err := client.StoreAndGetURL(t.Context(), data, "pjsk"); err != nil {

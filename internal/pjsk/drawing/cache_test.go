@@ -760,7 +760,7 @@ func TestNoRenderCacheRuleIsInfinite(t *testing.T) {
 
 func TestBuildRenderCachePolicyEventListUsesNextPhaseBoundaryTTL(t *testing.T) {
 	now := int64(1774118400000)
-	endAt := now + int64((2*time.Hour)/time.Millisecond)
+	endAt := now + int64((40*time.Minute)/time.Millisecond)
 	policy, err := buildRenderCachePolicy("/api/pjsk/event/list", map[string]any{
 		"dt": now,
 		"event_info": []any{
@@ -774,12 +774,30 @@ func TestBuildRenderCachePolicyEventListUsesNextPhaseBoundaryTTL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildRenderCachePolicy: %v", err)
 	}
-	want := 2 * time.Hour
+	want := 40 * time.Minute
 	if policy.TTL != want {
 		t.Fatalf("event list ttl = %v, want %v", policy.TTL, want)
 	}
 	if policy.Infinite {
 		t.Fatal("event list should no longer use infinite ttl")
+	}
+}
+
+// A cached event list replays its generation timestamp, so neither a far
+// phase boundary nor a list with no future boundary keeps it over an hour.
+func TestBuildRenderCachePolicyEventListCapsTTLAtOneHour(t *testing.T) {
+	now := int64(1774118400000)
+	for name, events := range map[string][]any{
+		"far boundary": {map[string]any{"id": 101, "start_at": now - 1, "end_at": now + int64((9*time.Hour)/time.Millisecond)}},
+		"past events":  {map[string]any{"id": 100, "start_at": now - 3, "end_at": now - 2}},
+	} {
+		policy, err := buildRenderCachePolicy("/api/pjsk/event/list", map[string]any{"dt": now, "event_info": events})
+		if err != nil {
+			t.Fatalf("%s: buildRenderCachePolicy: %v", name, err)
+		}
+		if policy.TTL != time.Hour {
+			t.Fatalf("%s: event list ttl = %v, want 1h", name, policy.TTL)
+		}
 	}
 }
 

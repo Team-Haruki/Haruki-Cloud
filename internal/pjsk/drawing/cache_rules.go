@@ -37,7 +37,9 @@ var (
 	renderCacheBirthdayTTLMin = 10 * time.Minute
 
 	renderCacheEventListPhaseTTLMin = time.Minute
-	renderCacheEventListPhaseTTLMax = renderCacheTTLHalfDay
+	// The event list carries a generation timestamp that a cache hit replays,
+	// so keep a cached list at most an hour old.
+	renderCacheEventListPhaseTTLMax = time.Hour
 
 	defaultRenderCacheRule = renderCacheRule{
 		Enabled:          true,
@@ -97,7 +99,7 @@ var (
 		},
 		"/api/pjsk/event/list": {
 			Enabled: true,
-			TTL:     renderCacheTTLHalfDay,
+			TTL:     renderCacheEventListPhaseTTLMax,
 		},
 		"/api/pjsk/vlive/list": {
 			Enabled:          true,

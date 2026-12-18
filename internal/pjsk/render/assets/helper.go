@@ -1023,6 +1023,39 @@ func ResolveEventBannerPath(helper *AssetHelper, region, assetBundleName string)
 	)
 }
 
+// ResolveEventListBannerPath is ResolveEventBannerPath for the event list,
+// which must not send a path known to be missing: Drawing would draw a
+// placeholder, and a render with a placeholder is never cached. When every
+// banner candidate is known to be absent (some events, such as test events,
+// ship no home banner), it falls back to the event logo, and to "" (Drawing
+// skips the banner) when the logo is absent too. An unknown answer keeps the
+// banner path so a store hiccup does not drop real banners.
+func ResolveEventListBannerPath(helper *AssetHelper, region, assetBundleName string) string {
+	assetBundleName = strings.TrimSpace(assetBundleName)
+	if assetBundleName == "" {
+		return ""
+	}
+	banner, presence := ResolveRegionAssetPresence(
+		helper,
+		region,
+		filepath.Join("home", "banner", assetBundleName, assetBundleName+".png"),
+		filepath.Join("event", assetBundleName, "banner.png"),
+		filepath.Join("event_story", assetBundleName, "screen_image", "banner_event_story.png"),
+	)
+	if presence != AssetMissing {
+		return banner
+	}
+	logo, logoPresence := ResolveRegionAssetPresence(helper, region, filepath.Join("event", assetBundleName, "logo", "logo.png"))
+	switch logoPresence {
+	case AssetPresent:
+		return logo
+	case AssetMissing:
+		return ""
+	default:
+		return banner
+	}
+}
+
 // StaticImagesDir is the base directory for Drawing API static UI images
 // (card frames, rarity icons, attribute icons, character icons, unit logos,
 // skill icons, play-result icons, etc.) within the Drawing API data root.

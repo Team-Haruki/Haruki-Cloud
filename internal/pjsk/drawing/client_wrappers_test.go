@@ -221,3 +221,15 @@ func testRenderPipeline(c *HarukiDrawingClient, endpoint string, cacheRequest an
 	}
 	return image.Bytes(ctx)
 }
+
+func TestDrawingTransportDropsIdleConnectionsBeforeGranian(t *testing.T) {
+	const granianIdleLimit = 30 * time.Second // --http1-header-read-timeout default
+	client := NewHarukiDrawingClient("http://drawing.invalid", nil)
+	transport, ok := client.client.GetClient().Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("transport = %T, want *http.Transport", client.client.GetClient().Transport)
+	}
+	if transport.IdleConnTimeout != drawingIdleConnTimeout || transport.IdleConnTimeout >= granianIdleLimit {
+		t.Fatalf("IdleConnTimeout = %s, want %s (< %s)", transport.IdleConnTimeout, drawingIdleConnTimeout, granianIdleLimit)
+	}
+}

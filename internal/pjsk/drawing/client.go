@@ -102,7 +102,7 @@ func NewHarukiDrawingClientWithTargetsAndResources(legacyBaseURL string, targets
 }
 
 func newHarukiDrawingClient(strict bool, legacyBaseURL string, targets []upstream.TargetConfig, shared *upstream.SharedResources, options ...ClientOption) *HarukiDrawingClient {
-	resolvedTargets := upstream.ResolveTargets(legacyBaseURL, targets, "drawing")
+	resolvedTargets := resolveDrawingTargets(legacyBaseURL, targets)
 	if strict && len(resolvedTargets) == 0 {
 		return nil
 	}

@@ -403,6 +403,10 @@ pjsk_render:
   #   - name: "vm101"
   #     base_url: "http://INTERNAL_IP_3:28000"
   #     concurrency: 8
+  #   - name: "cn04"             # standby: renders only while every primary is cooling down (30s after a
+  #     base_url: "http://INTERNAL_IP_4:28000"  # connection failure) or already tried in this request;
+  #     concurrency: 4           # busy primaries queue instead of spilling onto it. /debug/vars "drawing_backup".
+  #     backup: true             # yaml only (no env). With only backups, they act as primaries.
   # Render cache: hits come from the PostgreSQL render index (image_cache.render_index.lookup_enabled);
   # the SQLite /cache service and its base_url/db_path/gc_interval/require_auth keys were removed.
   drawing_cache:

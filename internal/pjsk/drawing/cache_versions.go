@@ -49,8 +49,15 @@ type cacheVersions struct {
 }
 type versionSnapshot struct {
 	asset, scoped, renderer string
-	epochs                  map[string]string
-	ready                   bool
+	// epochs holds every target's fresh epoch, backups included, keyed by
+	// base URL; renderer and ready cover the primaries only.
+	epochs map[string]string
+	ready  bool
+	// backups are the backup targets' base URLs; primaryEpochs the epochs
+	// the primaries run. A backup render is cacheable only when its epoch is
+	// one of them, so its bytes match what the key promises.
+	backups       map[string]bool
+	primaryEpochs map[string]bool
 }
 type versionContextKey struct{}
 
@@ -73,7 +80,7 @@ func WithCacheVersions(ctx context.Context, cfg CacheVersionConfig, resources Re
 			ctx = context.Background()
 		}
 		base, cancel := context.WithCancel(ctx)
-		v := &cacheVersions{cfg: cfg, resources: resources, targets: upstream.ResolveTargets(c.baseURL, targets, "drawing"), http: &http.Client{Transport: client.GetClient().Transport, Timeout: 3 * time.Second}, coding: c.coding, cancel: cancel, done: make(chan struct{})}
+		v := &cacheVersions{cfg: cfg, resources: resources, targets: resolveDrawingTargets(c.baseURL, targets), http: &http.Client{Transport: client.GetClient().Transport, Timeout: 3 * time.Second}, coding: c.coding, cancel: cancel, done: make(chan struct{})}
 		c.versions = v
 		go func() {
 			defer close(v.done)
@@ -156,7 +163,7 @@ func (v *cacheVersions) snapshot(payload any) *versionSnapshot {
 	if v == nil {
 		return nil
 	}
-	s := &versionSnapshot{epochs: map[string]string{}, ready: len(v.targets) > 0}
+	s := &versionSnapshot{epochs: map[string]string{}, ready: len(v.targets) > 0, backups: map[string]bool{}, primaryEpochs: map[string]bool{}}
 	if v.resources != nil {
 		if atomicSource, ok := v.resources.(interface{ SnapshotForPayload(any) (string, string) }); ok {
 			s.asset, s.scoped = atomicSource.SnapshotForPayload(payload)
@@ -168,12 +175,24 @@ func (v *cacheVersions) snapshot(payload any) *versionSnapshot {
 	current := v.current.Load()
 	tokens := make([]string, 0, len(v.targets))
 	for _, target := range v.targets {
-		if current == nil || current.epochs[target.BaseURL] == "" || time.Since(current.checked[target.BaseURL]) > v.cfg.MaxStale {
+		// Backups are polled but not folded into the key: a standby that is
+		// down, or comes and goes, must neither turn caching off nor churn
+		// every key.
+		fresh := current != nil && current.epochs[target.BaseURL] != "" && time.Since(current.checked[target.BaseURL]) <= v.cfg.MaxStale
+		if target.Backup {
+			s.backups[target.BaseURL] = true
+			if fresh {
+				s.epochs[target.BaseURL] = current.epochs[target.BaseURL]
+			}
+			continue
+		}
+		if !fresh {
 			s.ready = false
 			continue
 		}
 		epoch := current.epochs[target.BaseURL]
 		s.epochs[target.BaseURL] = epoch
+		s.primaryEpochs[epoch] = true
 		tokens = append(tokens, target.BaseURL+":"+epoch)
 	}
 	sort.Strings(tokens)
@@ -218,13 +237,23 @@ func (c *HarukiDrawingClient) applyVersionHeaders(ctx context.Context, base stri
 	if s.asset != "" {
 		request.SetHeader("X-Haruki-Asset-Revision", s.asset)
 	}
-	if epoch := s.epochs[strings.TrimRight(strings.TrimSpace(base), "/")]; epoch != "" {
+	base = strings.TrimRight(strings.TrimSpace(base), "/")
+	epoch := s.epochs[base]
+	if epoch != "" {
 		request.SetHeader("X-Haruki-Renderer-Epoch", epoch)
 	}
-	if !s.ready {
+	switch {
+	case !s.ready:
 		request.SetHeader(headerCacheStore, "0")
 		directive.Store = false
 		commandtrace.RecordOperation(ctx, "drawing.cache_identity_unknown", 0)
+	case s.backups[base] && !s.primaryEpochs[epoch]:
+		// The key carries the primaries' renderer: a backup on another (or
+		// an unknown) epoch renders, but its image is not stored under it.
+		request.SetHeader(headerCacheStore, "0")
+		directive.Store = false
+		backupMetrics.Add("uncacheable", 1)
+		commandtrace.RecordOperation(ctx, "drawing.backup_uncacheable", 0)
 	}
 }
 

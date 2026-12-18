@@ -1054,3 +1054,12 @@ func TestDrawingArtifactCacheRefDefaultsYAMLAndEnv(t *testing.T) {
 	got = cfg.PJSKRender.DrawingArtifact.EffectiveCacheRefPaths()
 	testutil.Require(t, len(got) == 2 && got[1] == "api/pjsk/profile", "env list = %v", got)
 }
+
+func TestDrawingTargetsParseTheBackupFlag(t *testing.T) {
+	var decoded PJSKRenderConfig
+	err := yaml.Unmarshal([]byte("drawing_targets:\n  - name: cn01\n    base_url: http://cn01:28000\n    concurrency: 8\n  - name: cn04\n    base_url: http://cn04:28000\n    concurrency: 4\n    backup: true\n"), &decoded)
+	targets := decoded.DrawingTargets
+	testutil.Require(t, err == nil && len(targets) == 2 && targets[0].Name == "cn01" && !targets[0].Backup &&
+		targets[1].Name == "cn04" && targets[1].Backup && targets[1].Concurrency == 4,
+		"drawing_targets = %+v, %v", targets, err)
+}

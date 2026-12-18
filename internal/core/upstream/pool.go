@@ -17,9 +17,10 @@ type TargetConfig struct {
 	Name        string `yaml:"name"`
 	BaseURL     string `yaml:"base_url"`
 	Concurrency int    `yaml:"concurrency"`
-	// Backup marks a standby target. Only AcquireHealthy honours it: a
-	// backup gets no traffic while a non-backup target is healthy. The other
-	// Acquire methods treat it like any target.
+	// Backup marks a standby target: it gets no traffic while a non-backup
+	// target is healthy. AcquireHealthy honours it, and so does the Drawing
+	// client's own tiered selection over AcquireFunc; the other Acquire
+	// methods treat it like any target.
 	Backup bool `yaml:"backup"`
 }
 

@@ -367,7 +367,10 @@ pinned by inline source fixtures.
   policy still applies to them). Response timeouts and any HTTP status
   (503 maintenance included) never mark down or fail over. See
   "Sekai API 入口故障转移" in `docs/architecture.cn.md`. `backup` is honoured
-  only by `upstream.Pool.AcquireHealthy`; other pool users are unaffected.
+  by `upstream.Pool.AcquireHealthy` and by the Drawing client
+  (`pjsk_render.drawing_targets[].backup`, `drawing.acquireTarget`: a backup
+  renders only while every primary is excluded or cooling down; see "节点故障转移");
+  other pool users (deck) are unaffected.
 - Retries (`config.UpstreamRetryConfig`, `sekai_api` / `toolbox` / `tracker`
   `.retry`): the default `mode: transient` retries any 5xx and transport
   failure (the 3.8.0 narrowing caused an error spike, see #139); the opt-in

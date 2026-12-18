@@ -24,6 +24,13 @@ import (
 
 const drawingMaxResponseBytes = 64 << 20
 
+// drawingIdleConnTimeout keeps pooled Drawing connections shorter-lived than
+// Granian's HTTP/1 idle limit (--http1-header-read-timeout, 30 s by default).
+// With a longer timeout, a connection reused right as Granian closes it fails
+// with EOF. The POST is not replayable, so net/http does not retry it, and the
+// command fails.
+const drawingIdleConnTimeout = 20 * time.Second
+
 const drawingErrorClassificationBytes = 8 << 10
 
 const drawingErrorDetailMaxBytes = 512
@@ -114,7 +121,7 @@ func newHarukiDrawingClient(strict bool, legacyBaseURL string, targets []upstrea
 	}
 	client := resty.New().
 		SetResponseBodyLimit(drawingMaxResponseBytes).
-		SetTransport(upstream.NewTunedTransport(upstream.TunedTransportConfig{}))
+		SetTransport(upstream.NewTunedTransport(upstream.TunedTransportConfig{IdleConnTimeout: drawingIdleConnTimeout}))
 	drawingClient := &HarukiDrawingClient{
 		client:            client,
 		baseURL:           baseURL,

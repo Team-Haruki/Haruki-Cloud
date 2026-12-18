@@ -61,6 +61,30 @@ ON CONFLICT (request_key) DO UPDATE
  WHERE expires_at IS NOT NULL AND expires_at < $1
  ORDER BY expires_at LIMIT $2`
 
+	// idleNeverExpiringRenderKeysSQL selects rows without an expiry (written
+	// by binaries whose rules had an infinite TTL, or by a writer sending TTL
+	// 0) that no lookup has touched since the cutoff. A hit slides
+	// last_used_at, so a row still in use is never selected.
+	idleNeverExpiringRenderKeysSQL = `SELECT request_key FROM render_cache_index
+ WHERE expires_at IS NULL AND last_used_at < $1
+ ORDER BY last_used_at LIMIT $2`
+
+	// deleteIdleNeverExpiringRenderSQL re-applies the selection at delete
+	// time: a row touched or replaced since the SELECT survives.
+	deleteIdleNeverExpiringRenderSQL = `DELETE FROM render_cache_index WHERE request_key = ANY($1) AND expires_at IS NULL AND last_used_at < $2`
+
+	// storeRefEntriesSQL is orphanGarageEntriesSQL restricted to store-ref
+	// rows, with the shorter store-ref cutoff. A row any render index row
+	// references is never selected, whatever its class.
+	storeRefEntriesSQL = `SELECT hash, group_name, cdn_path, COALESCE(file_path, ''), storage_backend, media_type,
+       size_bytes, expires_at, last_referenced_at
+  FROM image_cache_entries e
+ WHERE e.retention_class = 'store_ref'
+   AND e.storage_backend = 'garage'
+   AND e.last_referenced_at < $1
+   AND NOT EXISTS (SELECT 1 FROM render_cache_index r WHERE r.content_hash = e.hash)
+ ORDER BY e.last_referenced_at LIMIT $2`
+
 	// orphanGarageEntriesSQL deliberately ignores e.expires_at: Drawing only
 	// ever extends it, so the reference check plus the retention window is the
 	// whole lifetime rule (addendum A6).
@@ -286,6 +310,54 @@ func (s *PGStore) ExpiredRenderKeys(ctx context.Context, now time.Time, limit in
 	return keys, nil
 }
 
+// IdleNeverExpiringRenderKeys returns up to limit request keys of rows that
+// never expire and were last used before cutoff, least recently used first.
+func (s *PGStore) IdleNeverExpiringRenderKeys(ctx context.Context, cutoff time.Time, limit int) ([]string, error) {
+	if s == nil || limit <= 0 {
+		return nil, nil
+	}
+	rows, err := s.executor().QueryContext(ctx, idleNeverExpiringRenderKeysSQL, cutoff, limit)
+	if err != nil {
+		return nil, fmt.Errorf("imagecache pgstore: idle render keys: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var keys []string
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, fmt.Errorf("imagecache pgstore: idle render keys scan: %w", err)
+		}
+		keys = append(keys, key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("imagecache pgstore: idle render keys: %w", err)
+	}
+	return keys, nil
+}
+
+// DeleteIdleNeverExpiringRender deletes the given rows only while they still
+// never expire and were last used before cutoff.
+func (s *PGStore) DeleteIdleNeverExpiringRender(ctx context.Context, keys []string, cutoff time.Time) (int64, error) {
+	if s == nil || len(keys) == 0 {
+		return 0, nil
+	}
+	res, err := s.executor().ExecContext(ctx, deleteIdleNeverExpiringRenderSQL, pq.Array(keys), cutoff)
+	if err != nil {
+		return 0, fmt.Errorf("imagecache pgstore: delete idle render: %w", err)
+	}
+	return res.RowsAffected()
+}
+
+// StoreRefEntries returns up to limit unreferenced store-ref garage rows last
+// referenced before cutoff, oldest first. It returns nothing without the
+// retention_class column.
+func (s *PGStore) StoreRefEntries(ctx context.Context, cutoff time.Time, limit int) ([]ImageEntry, error) {
+	if !s.RetentionClasses() || limit <= 0 {
+		return nil, nil
+	}
+	return s.queryEntries(ctx, "store-ref entries", storeRefEntriesSQL, cutoff, limit)
+}
+
 // OrphanGarageEntries returns up to limit garage rows that no render index row
 // references and that were last referenced before retentionCutoff, oldest
 // first. legacy_disk rows are never returned.
@@ -293,9 +365,13 @@ func (s *PGStore) OrphanGarageEntries(ctx context.Context, retentionCutoff time.
 	if s == nil || limit <= 0 {
 		return nil, nil
 	}
-	rows, err := s.executor().QueryContext(ctx, orphanGarageEntriesSQL, retentionCutoff, limit)
+	return s.queryEntries(ctx, "orphan garage entries", orphanGarageEntriesSQL, retentionCutoff, limit)
+}
+
+func (s *PGStore) queryEntries(ctx context.Context, op, query string, cutoff time.Time, limit int) ([]ImageEntry, error) {
+	rows, err := s.executor().QueryContext(ctx, query, cutoff, limit)
 	if err != nil {
-		return nil, fmt.Errorf("imagecache pgstore: orphan garage entries: %w", err)
+		return nil, fmt.Errorf("imagecache pgstore: %s: %w", op, err)
 	}
 	defer func() { _ = rows.Close() }()
 	var entries []ImageEntry
@@ -307,7 +383,7 @@ func (s *PGStore) OrphanGarageEntries(ctx context.Context, retentionCutoff time.
 		)
 		if err := rows.Scan(&entry.Hash, &entry.GroupName, &entry.CDNPath, &entry.FilePath, &backend, &mediaType,
 			&entry.SizeBytes, &expiresAt, &entry.LastReferencedAt); err != nil {
-			return nil, fmt.Errorf("imagecache pgstore: orphan garage entries scan: %w", err)
+			return nil, fmt.Errorf("imagecache pgstore: %s scan: %w", op, err)
 		}
 		entry.StorageBackend = backend.String
 		entry.MediaType = mediaType.String
@@ -315,7 +391,7 @@ func (s *PGStore) OrphanGarageEntries(ctx context.Context, retentionCutoff time.
 		entries = append(entries, entry)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("imagecache pgstore: orphan garage entries: %w", err)
+		return nil, fmt.Errorf("imagecache pgstore: %s: %w", op, err)
 	}
 	return entries, nil
 }

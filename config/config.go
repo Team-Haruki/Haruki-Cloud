@@ -621,6 +621,7 @@ func ApplyEnvOverrides(cfg *Config) error {
 	envInt("HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_OBJECT_RETENTION_DAYS", &cfg.PJSKRender.ImageCache.GC.ObjectRetentionDays)
 	envInt64("HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_MAX_TOTAL_BYTES", &cfg.PJSKRender.ImageCache.GC.MaxTotalBytes)
 	envDuration("HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_SIZE_CAP_MIN_AGE", &cfg.PJSKRender.ImageCache.GC.SizeCapMinAge)
+	envDuration("HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_STORE_REF_RETENTION", &cfg.PJSKRender.ImageCache.GC.StoreRefRetention)
 	envBool("HARUKI_PJSK_RENDER_IMAGE_CACHE_LEGACY_REDIRECT_ENABLED", &cfg.PJSKRender.ImageCache.LegacyRedirect.Enabled)
 	envStr("HARUKI_PJSK_RENDER_ASSETS_BASE_URL", &cfg.PJSKRender.AssetDirs.AssetsBaseURL)
 	if err := envStringSlice("HARUKI_PJSK_RENDER_ASSETS_BASE_URLS", &cfg.PJSKRender.AssetDirs.AssetsBaseURLs); err != nil {
@@ -966,9 +967,11 @@ type ImageCacheConfig struct {
 
 // ImageCacheGCConfig is pjsk_render.image_cache.gc_*. Collection deletes
 // expired render_cache_index rows, then unreferenced garage
-// image_cache_entries rows past the retention window (and, with
-// gc_max_total_bytes, the oldest unreferenced rows over the size cap), then
-// their objects.
+// image_cache_entries rows past the retention window, unreferenced store-ref
+// rows past gc_store_ref_retention (and, with gc_max_total_bytes, the oldest
+// unreferenced rows over the size cap), then their objects, and finally
+// render_cache_index rows that never expire and were unused for the
+// retention window.
 type ImageCacheGCConfig struct {
 	// Enable physical deletes only after every Cloud/Drawing writer uses the shared lifecycle protocol.
 	ObjectDeleteEnabled bool `yaml:"gc_object_delete_enabled"`
@@ -984,6 +987,11 @@ type ImageCacheGCConfig struct {
 	// a render_cache_index row references.
 	MaxTotalBytes int64         `yaml:"gc_max_total_bytes"`
 	SizeCapMinAge time.Duration `yaml:"gc_size_cap_min_age"` // 0 = default (24h), floor 2h (1h touch throttle + 1h margin)
+	// StoreRefRetention keeps an unreferenced store-ref row (a no-store
+	// per-user render Drawing uploaded) this long after its last reference.
+	// 0 = default (72h); a positive value below 1h is raised to 1h; < 0
+	// turns the short retention off (gc_object_retention_days applies).
+	StoreRefRetention time.Duration `yaml:"gc_store_ref_retention"`
 }
 
 // DryRunEnabled reports gc_dry_run, defaulting to true.

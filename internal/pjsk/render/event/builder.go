@@ -75,7 +75,7 @@ func (b *Builder) BuildEventListRequest(query ListQuery) (*drawing.EventListRequ
 	tasks := make([]func(*assets.AssetHelper), 0, len(events)*2)
 	for _, eventInfo := range events {
 		tasks = append(tasks, func(helper *assets.AssetHelper) {
-			assets.ResolveEventBannerPath(helper, region.String(), eventInfo.AssetBundleName)
+			assets.ResolveEventListBannerPath(helper, region.String(), eventInfo.AssetBundleName)
 		})
 		cards, err := b.source.GetEventCards(eventInfo.ID)
 		if err != nil {

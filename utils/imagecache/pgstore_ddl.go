@@ -72,6 +72,45 @@ const (
 	legacyBackfillPendingSQL           = `SELECT 1 FROM image_cache_entries WHERE storage_backend IS NULL LIMIT 1`
 )
 
+// retentionDDL is Cloud-side only and not part of the cross-repo contract
+// text: Drawing neither reads nor writes these objects. Init runs it after
+// renderIndexDDL, only when PGStoreOptions.RenderIndexDDL is set.
+//
+// retention_class is nullable with no default, so adding it is a catalog-only
+// change (a brief ACCESS EXCLUSIVE lock, no table rewrite) and a binary or a
+// Drawing that does not know the column keeps working: NULL is the default
+// retention. The two partial indexes serve the GC's store-ref and idle
+// never-expiring passes; they are built like the legacy backfill index
+// (CONCURRENTLY outside a transaction, an invalid leftover rebuilt once).
+const (
+	retentionClassColumnSQL = `ALTER TABLE image_cache_entries ADD COLUMN IF NOT EXISTS retention_class TEXT NULL`
+	retentionProbeSQL       = `SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'image_cache_entries' AND column_name = 'retention_class'`
+)
+
+// pgIndex is one Cloud-side index ensureIndex builds.
+type pgIndex struct {
+	plain, concurrent, invalid, drop string
+}
+
+var (
+	legacyBackfillIndex = pgIndex{
+		plain: legacyBackfillIndexSQL, concurrent: legacyBackfillIndexConcurrentlySQL,
+		invalid: legacyBackfillIndexInvalidSQL, drop: legacyBackfillIndexDropSQL,
+	}
+	retentionClassIndex = pgIndex{
+		plain:      `CREATE INDEX IF NOT EXISTS idx_ice_retention_class ON image_cache_entries (last_referenced_at) WHERE retention_class IS NOT NULL`,
+		concurrent: `CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_ice_retention_class ON image_cache_entries (last_referenced_at) WHERE retention_class IS NOT NULL`,
+		invalid:    `SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = 'idx_ice_retention_class' AND NOT i.indisvalid`,
+		drop:       `DROP INDEX CONCURRENTLY IF EXISTS idx_ice_retention_class`,
+	}
+	neverExpiringRenderIndex = pgIndex{
+		plain:      `CREATE INDEX IF NOT EXISTS idx_rci_never_expires_last_used ON render_cache_index (last_used_at) WHERE expires_at IS NULL`,
+		concurrent: `CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_rci_never_expires_last_used ON render_cache_index (last_used_at) WHERE expires_at IS NULL`,
+		invalid:    `SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = 'idx_rci_never_expires_last_used' AND NOT i.indisvalid`,
+		drop:       `DROP INDEX CONCURRENTLY IF EXISTS idx_rci_never_expires_last_used`,
+	}
+)
+
 // RenderIndexDDL returns a copy of the canonical render index DDL, one
 // statement per element, in execution order.
 func RenderIndexDDL() []string {

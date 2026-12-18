@@ -75,7 +75,7 @@ func renderCardList(t *testing.T, client *HarukiDrawingClient) (string, map[stri
 	return string(data), traceOps(trace)
 }
 
-// card/list is an Infinite rule: a flagged render must still expire, after the
+// card/list has a 7-day TTL: a flagged render must still expire, after the
 // placeholder TTL, and a hit must not extend it.
 func TestPlaceholderRenderIsCachedBrieflyAndNeverSlides(t *testing.T) {
 	for _, remote := range []bool{false, true} {
@@ -100,7 +100,7 @@ func TestPlaceholderRenderIsCachedBrieflyAndNeverSlides(t *testing.T) {
 			}
 			entry := placeholderCacheEntry(t, cache)
 			if entry.permanent {
-				t.Fatal("a flagged render on an infinite endpoint was cached permanently")
+				t.Fatal("a flagged render on a long-TTL endpoint was cached permanently")
 			}
 			expires := entry.expiresAt
 			if expires.Before(before.Add(30*time.Minute)) || expires.After(time.Now().Add(30*time.Minute)) {
@@ -147,7 +147,7 @@ func TestPlaceholderTTLIsCappedByTheEndpointTTL(t *testing.T) {
 }
 
 // The default (0) keeps today's behaviour: a flagged render is never cached,
-// in-process or in the index, on any route including Infinite ones. A
+// in-process or in the index, on any route including long-TTL ones. A
 // negative value is the same.
 func TestDefaultPlaceholderTTLNeverCachesAFlaggedRender(t *testing.T) {
 	for _, configured := range []time.Duration{0, -time.Second} {
@@ -171,7 +171,7 @@ func TestDefaultPlaceholderTTLNeverCachesAFlaggedRender(t *testing.T) {
 					}
 					client.SetRenderCache(cache)
 				}
-				// card/list is an Infinite rule.
+				// card/list has a 7-day TTL.
 				for i, want := range []string{"placeholder", "placeholder", "complete", "complete"} {
 					data, ops := renderCardList(t, client)
 					if data != want {

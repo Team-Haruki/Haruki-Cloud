@@ -103,6 +103,7 @@ func TestPGStoreInitRunsRenderIndexDDLInOrder(t *testing.T) {
 	expectRenderIndexDDL(mock, false)
 	mock.ExpectQuery(widenedProbeSQL).WillReturnRows(sqlmock.NewRows([]string{"?column?"}).AddRow(1))
 	mock.ExpectQuery(inspectLifecycleSQL).WillReturnRows(sqlmock.NewRows([]string{"ready"}).AddRow(true))
+	expectRetentionProbe(mock, true)
 	if err := store.Init(ctx); err != nil {
 		t.Fatalf("Init() error = %v", err)
 	}
@@ -134,6 +135,28 @@ func expectRenderIndexDDL(mock sqlmock.Sqlmock, backfillPending bool) {
 			mock.ExpectExec(legacyBackfillSQL).WillReturnResult(sqlmock.NewResult(0, 3))
 		}
 	}
+	expectRetentionDDL(mock)
+}
+
+// expectRetentionDDL expects the Cloud-side retention DDL that follows the
+// canonical statements: the column, then each partial index built
+// concurrently and checked for validity.
+func expectRetentionDDL(mock sqlmock.Sqlmock) {
+	mock.ExpectExec(retentionClassColumnSQL).WillReturnResult(sqlmock.NewResult(0, 0))
+	for _, index := range []pgIndex{retentionClassIndex, neverExpiringRenderIndex} {
+		mock.ExpectExec(index.concurrent).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(index.invalid).WillReturnRows(sqlmock.NewRows([]string{"?column?"}))
+	}
+}
+
+// expectRetentionProbe expects the retention_class column probe that follows
+// a ready lifecycle probe.
+func expectRetentionProbe(mock sqlmock.Sqlmock, present bool) {
+	rows := sqlmock.NewRows([]string{"?column?"})
+	if present {
+		rows.AddRow(1)
+	}
+	mock.ExpectQuery(retentionProbeSQL).WillReturnRows(rows)
 }
 
 func TestPGStoreInitBackfillsLegacyBackendOnlyWhenPending(t *testing.T) {
@@ -144,6 +167,7 @@ func TestPGStoreInitBackfillsLegacyBackendOnlyWhenPending(t *testing.T) {
 	expectRenderIndexDDL(mock, true)
 	mock.ExpectQuery(widenedProbeSQL).WillReturnRows(sqlmock.NewRows([]string{"?column?"}).AddRow(1))
 	mock.ExpectQuery(inspectLifecycleSQL).WillReturnRows(sqlmock.NewRows([]string{"ready"}).AddRow(true))
+	expectRetentionProbe(mock, true)
 	if err := store.Init(ctx); err != nil {
 		t.Fatalf("Init() error = %v", err)
 	}

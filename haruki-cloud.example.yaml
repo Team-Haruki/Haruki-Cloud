@@ -403,6 +403,10 @@ pjsk_render:
   #   - name: "vm101"
   #     base_url: "http://INTERNAL_IP_3:28000"
   #     concurrency: 8
+  #   - name: "cn04"             # standby: renders only while every primary is cooling down (30s after a
+  #     base_url: "http://INTERNAL_IP_4:28000"  # connection failure) or already tried in this request;
+  #     concurrency: 4           # busy primaries queue instead of spilling onto it. /debug/vars "drawing_backup".
+  #     backup: true             # yaml only (no env). With only backups, they act as primaries.
   # Render cache: hits come from the PostgreSQL render index (image_cache.render_index.lookup_enabled);
   # the SQLite /cache service and its base_url/db_path/gc_interval/require_auth keys were removed.
   drawing_cache:
@@ -539,7 +543,8 @@ pjsk_render:
       # true: an unreachable pg_url / failed schema init stops startup; false: ERROR log, dedup off
       # (env HARUKI_PJSK_RENDER_IMAGE_CACHE_RENDER_INDEX_REQUIRE_PG)
       require_pg: false
-      # true: run the render index DDL at startup (widen image_cache_entries, create render_cache_index).
+      # true: run the render index DDL at startup (widen image_cache_entries, create render_cache_index,
+      # add image_cache_entries.retention_class and the GC's two partial indexes, built CONCURRENTLY).
       # The ALTERs take a brief ACCESS EXCLUSIVE lock: enable for an off-peak restart.
       # (env HARUKI_PJSK_RENDER_IMAGE_CACHE_RENDER_INDEX_DDL_ENABLED)
       ddl_enabled: false
@@ -556,18 +561,29 @@ pjsk_render:
     hosts_probe_path: ""        # "" = no prober; e.g. "/" (env HARUKI_PJSK_RENDER_IMAGE_CACHE_HOSTS_PROBE_PATH)
     hosts_probe_interval: "30s" # (env HARUKI_PJSK_RENDER_IMAGE_CACHE_HOSTS_PROBE_INTERVAL)
     # Image cache GC (needs pg_url): phase 1 deletes expired render_cache_index rows, phase 2 deletes
-    # unreferenced garage image_cache_entries rows older than the retention window, then their
-    # recorded cdn_path objects (rows first, objects second). legacy_disk rows and infinite-TTL
-    # render rows are never collected. Enable with gc_dry_run: true, watch one cycle, then flip.
+    # unreferenced garage image_cache_entries rows older than the retention window, phase 3 does the
+    # same for store-ref rows (no-store per-user renders) past gc_store_ref_retention, phase 4 is the
+    # size cap; each retired row's recorded cdn_path object goes after it (rows first, objects second).
+    # Phase 5 deletes render_cache_index rows that never expire (written by older binaries) once unused
+    # for the retention window; their content goes in the next cycle. legacy_disk rows are never
+    # collected. Enable with gc_dry_run: true, watch one cycle, then flip.
     gc_object_delete_enabled: false # turn on only after ALL Cloud/Drawing writers use the lifecycle protocol
     gc_enabled: false             # (env HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_ENABLED)
     gc_dry_run: true              # SELECTs only, logs counts and samples (env HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_DRY_RUN)
     gc_interval: "1h"             # (env HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_INTERVAL)
     gc_batch: 500                 # rows per phase per cycle (env HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_BATCH)
     gc_object_retention_days: 30  # keeps already-sent image links alive (env HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_OBJECT_RETENTION_DAYS)
+    # Retention of an unreferenced store-ref row (a render sent with X-Haruki-Cache-Store: 0 that Drawing
+    # uploaded): its link only has to outlive the bot's delivery. A row a cached render (render_cache_index
+    # row) or a default-retention write also holds is kept by the longest holder. Needs ddl_enabled once
+    # (retention_class column); rows written before that follow gc_object_retention_days.
+    # 0 = default 72h; > 0 is raised to at least 1h; < 0 turns the short retention off.
+    gc_store_ref_retention: "72h" # (env HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_STORE_REF_RETENTION)
     # Optional size cap: when garage rows sum above it, the oldest unreferenced rows (still never one a
     # render_cache_index row points at, never one referenced within gc_size_cap_min_age) are collected
     # ahead of the retention window, at most gc_batch per cycle. Breaks older already-sent links. 0 = no cap.
+    # Recommended production backstop: about 40 GB (40000000000) for the Garage image-cache bucket, with
+    # gc_object_retention_days: 7; the retention passes keep it well below that in normal operation.
     gc_max_total_bytes: 0         # (env HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_MAX_TOTAL_BYTES)
     gc_size_cap_min_age: "24h"    # minimum 2h; effective protection = value - 1h touch throttle (env HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_SIZE_CAP_MIN_AGE)
     legacy_redirect:

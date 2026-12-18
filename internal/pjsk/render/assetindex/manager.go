@@ -85,6 +85,11 @@ type Manager struct {
 	close         sync.Once
 	onChange      func()
 	now           func() time.Time
+	// pending and firstAttempt are touched only inside refresh, which the
+	// "refresh" singleflight key serialises. pending carries the regions an
+	// incomplete first load already read, so a retry fetches only the rest.
+	pending      *state
+	firstAttempt time.Time
 }
 
 func New(store storage.Store, cfg Config, onChange func()) *Manager {
@@ -112,8 +117,11 @@ func (m *Manager) Start(ctx context.Context) {
 			defer stop()
 			ctx := m.lifecycle
 			for {
-				_ = m.Refresh(ctx)
-				timer := time.NewTimer(m.cfg.PollInterval)
+				delay := m.cfg.PollInterval
+				if err := m.Refresh(ctx); err != nil && m.current.Load() == nil {
+					delay = min(m.cfg.StartupRetry, delay)
+				}
+				timer := time.NewTimer(delay)
 				select {
 				case <-ctx.Done():
 					timer.Stop()
@@ -181,6 +189,13 @@ func (m *Manager) refresh() error {
 	defer finish()
 	next := &state{regions: make(map[string]*regionIndex)}
 	previous := m.current.Load()
+	initial := previous == nil
+	if initial {
+		if m.firstAttempt.IsZero() {
+			m.firstAttempt = m.now()
+		}
+		previous = m.pending
+	}
 	if previous != nil {
 		for r, v := range previous.regions {
 			next.regions[r] = v
@@ -225,6 +240,17 @@ func (m *Manager) refresh() error {
 		}
 		loaded.checked = m.now()
 		next.regions[r] = loaded
+		changed = true
+	}
+	if initial && len(errs) > 0 && m.now().Sub(m.firstAttempt) < m.cfg.StartupGrace {
+		// Publishing a subset now would change the revision twice: once to
+		// the subset's digest and back once the rest loads.
+		m.pending = next
+		logger.WarnContext(ctx, "asset index first load incomplete, holding it back", "failed_regions", len(errs), "loaded_regions", len(next.regions))
+		return errors.Join(errs...)
+	}
+	m.pending = nil
+	if initial && len(next.regions) > 0 {
 		changed = true
 	}
 	m.current.Store(next)

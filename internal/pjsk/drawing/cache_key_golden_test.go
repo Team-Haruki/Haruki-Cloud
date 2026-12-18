@@ -26,6 +26,8 @@ import (
 // as labels, data source labels, spec typography in Drawing's text; version 8:
 // MySekai fixture lists carry first-craft ribbons and a per-view legend; version 9:
 // leader counts add the total, character share bar and ranked legend).
+// The event/list keys changed without a bump when its rule started keeping
+// dt to the hour: the old keys carried no dt, so old and new cannot collide.
 
 func renderCacheKeyGoldenFixtures() []struct {
 	name, endpoint string
@@ -90,8 +92,8 @@ var renderCacheKeyGoldenValues = map[string]string{
 	"CardBox100/Asia/Shanghai":  "d9da2ddd06deafd57cddf837dec23808d279803dff3b423495cdbab9998f49d1",
 	"CardBox1000/Asia/Tokyo":    "5964cd27c0275918f4e8b47d837e1991e40b432dfefdc4db017466f747c3bdf8",
 	"CardBox1000/Asia/Shanghai": "5329966c05e47a64b00f581c0a6666673a3560e6a998f5aa1036cba15ec7960d",
-	"EventList/Asia/Tokyo":      "683ea9922ab0b86fcc6ba00b696ae861fba0e3fa816a3b73e7a80de40e6200fa",
-	"EventList/Asia/Shanghai":   "59d87ab661bc720d7f9003994e941676288f39bc375b0d3b28972c68e5f7c4b3",
+	"EventList/Asia/Tokyo":      "eb1525cdf4b52760271fa6f2612ca0f92f822651f3137d12a726152e12211b6f",
+	"EventList/Asia/Shanghai":   "defe0db211941fd0032f3b7c655277d85dc4964e176e91f33ef989ef3d72af8a",
 	"MusicList/Asia/Tokyo":      "a6497496de068b183ad16af5bfdcc69b6086c1f59e91c55ddb26bb797a36603c",
 	"MusicList/Asia/Shanghai":   "0fa25c6636ff6178f4ee3c3482e879d1ca4c958279d6a185399636205a375d33",
 	// The /api/pjsk/chart rule changes only the TTL, never the key.

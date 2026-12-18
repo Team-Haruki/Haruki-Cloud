@@ -358,3 +358,117 @@ func TestCloseDrainsSharedRefreshAfterCancellation(t *testing.T) {
 		t.Fatalf("refresh error = %v", err)
 	}
 }
+
+// failingPointerStore fails the pointer read of one region while failing is set.
+type failingPointerStore struct {
+	storage.Store
+	region  string
+	failing atomic.Bool
+}
+
+func (s *failingPointerStore) Get(ctx context.Context, key storage.Key) ([]byte, error) {
+	if s.failing.Load() && key == PointerKey(s.region) {
+		return nil, errors.New("pointer read failed")
+	}
+	return s.Store.Get(ctx, key)
+}
+
+func twoRegionFixture(t *testing.T) (context.Context, *storagetest.Memory) {
+	t.Helper()
+	ctx, s, _ := fixture(t)
+	if err := s.Put(ctx, "en-assets/startapp/home/B/banner.png", []byte("b"), storage.PutOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	en, err := Prepare(ctx, s, "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = Commit(ctx, s, en); err != nil {
+		t.Fatal(err)
+	}
+	return ctx, s
+}
+
+func TestFirstLoadHoldsBackPartialRevisionWithinGrace(t *testing.T) {
+	ctx, mem := twoRegionFixture(t)
+	complete := New(mem, Config{Enabled: true}, nil)
+	if err := complete.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	want := complete.Revision()
+
+	store := &failingPointerStore{Store: mem, region: "en"}
+	store.failing.Store(true)
+	changes := 0
+	m := New(store, Config{Enabled: true, StartupGrace: time.Minute}, func() { changes++ })
+	now := time.Now()
+	m.now = func() time.Time { return now }
+	if err := m.Refresh(ctx); err == nil {
+		t.Fatal("failed region must surface an error")
+	}
+	if got := m.Revision(); got != "" {
+		t.Fatalf("partial first load published revision %q", got)
+	}
+	if changes != 0 {
+		t.Fatal("held-back load must not announce a change")
+	}
+
+	store.failing.Store(false)
+	now = now.Add(5 * time.Second)
+	if err := m.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Revision(); got != want {
+		t.Fatalf("revision after retry = %q, want the complete %q", got, want)
+	}
+	if changes != 1 {
+		t.Fatalf("onChange calls = %d, want 1", changes)
+	}
+	if _, ok, known := m.Lookup("jp-assets/startapp/home/A/banner.PNG"); !ok || !known {
+		t.Fatal("region read by the held-back attempt was lost")
+	}
+}
+
+func TestFirstLoadPublishesSubsetAfterGrace(t *testing.T) {
+	ctx, mem := twoRegionFixture(t)
+	store := &failingPointerStore{Store: mem, region: "en"}
+	store.failing.Store(true)
+	m := New(store, Config{Enabled: true, StartupGrace: time.Minute}, nil)
+	now := time.Now()
+	m.now = func() time.Time { return now }
+	_ = m.Refresh(ctx)
+	if m.Revision() != "" {
+		t.Fatal("published inside the grace")
+	}
+	now = now.Add(2 * time.Minute)
+	if err := m.Refresh(ctx); err == nil {
+		t.Fatal("still-failing region must surface an error")
+	}
+	if m.Revision() == "" {
+		t.Fatal("grace expired but nothing was published")
+	}
+	if _, ok, known := m.Lookup("jp-assets/startapp/home/A/banner.PNG"); !ok || !known {
+		t.Fatal("loaded region unusable after grace")
+	}
+}
+
+func TestStartRetriesIncompleteFirstLoadQuickly(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, mem := twoRegionFixture(t)
+		store := &failingPointerStore{Store: mem, region: "en"}
+		store.failing.Store(true)
+		m := New(store, Config{Enabled: true, PollInterval: time.Hour, StartupRetry: 5 * time.Second}, nil)
+		m.Start(ctx)
+		defer m.Close()
+		synctest.Wait()
+		if m.Revision() != "" {
+			t.Fatal("partial first load published")
+		}
+		store.failing.Store(false)
+		time.Sleep(6 * time.Second)
+		synctest.Wait()
+		if m.Revision() == "" {
+			t.Fatal("first load not retried within StartupRetry")
+		}
+	})
+}

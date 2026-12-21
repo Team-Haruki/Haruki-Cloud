@@ -312,7 +312,8 @@ sekai_api:
   token: "your-haruki-sekai-api-token"
   # Retries (same block and defaults for toolbox and tracker): any 5xx answer or transport
   # failure, client timeouts included, is retried up to max_retries times with a backoff from
-  # `wait` growing to `max_wait`; a cancelled caller is never retried. A positive `budget` stops
+  # `wait` growing to `max_wait`; a cancelled caller is never retried, nor is SekaiAPI's 503
+  # "Server under maintenance" (other 503 answers are). A positive `budget` stops
   # starting retries that late after the first attempt (off by default). max_retries < 0
   # disables retries. The defaults below are the behaviour Cloud ran with through 3.7.18.
   # A retry whose longest possible (jittered) backoff, min(max_wait, wait * 2^(attempt-1)),

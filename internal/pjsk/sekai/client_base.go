@@ -111,7 +111,8 @@ func newRestyClientWithTransport(retry config.UpstreamRetryConfig, transport ups
 }
 
 // retryPolicy decides whether a failed attempt is retried: any 5xx answer
-// or transport failure, client timeouts included, as through 3.7.18. In
+// or transport failure, client timeouts included, as through 3.7.18, except
+// SekaiAPI's game-maintenance answer (isMaintenanceAnswer). In
 // connectOnly mode (retry.mode "connect") only a failure to reach the
 // upstream at all (isNoRouteFailure) and a 502/504 answer to the first
 // attempt are retried; 503 (maintenance), other 5xx and timeouts after the
@@ -187,7 +188,17 @@ func (p retryPolicy) shouldRetry(r *resty.Response, err error) bool {
 		status := r.StatusCode()
 		return (status == http.StatusBadGateway || status == http.StatusGatewayTimeout) && r.Request.Attempt <= 1
 	}
-	return r.StatusCode() >= http.StatusInternalServerError
+	return r.StatusCode() >= http.StatusInternalServerError && !isMaintenanceAnswer(r)
+}
+
+// isMaintenanceAnswer reports SekaiAPI's 503 for a game region under
+// maintenance. It lasts for hours, so retrying only delays the reply: a bind
+// probe asks every region and waited out all retries of the closed one. Any
+// other 503 (no session or account available, a proxy's answer) is transient
+// and stays retried, so the message decides, not the status.
+func isMaintenanceAnswer(r *resty.Response) bool {
+	return r.StatusCode() == http.StatusServiceUnavailable &&
+		strings.Contains(strings.ToLower(parseMessage(r.Body())), upstreamerr.GameDataMessageMaintenance)
 }
 
 // skipTransportRetryKey marks a request whose no-route failures are not

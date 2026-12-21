@@ -71,6 +71,47 @@ func TestRetryPolicyRetriesTransientFailures(t *testing.T) {
 	}
 }
 
+// During a region's maintenance a bind probe waited out every retry of that
+// region (about 12 s) for an answer that cannot change. Only SekaiAPI's own
+// maintenance message ends the retries; any other 503 stays transient.
+func TestRetryPolicyDoesNotRetryMaintenance(t *testing.T) {
+	cases := []struct {
+		name     string
+		status   int
+		body     string
+		wantHits int32
+	}{
+		{"maintenance", http.StatusServiceUnavailable, `{"result":"failed","status":503,"message":"Server under maintenance"}`, 1},
+		{"no client available", http.StatusServiceUnavailable, `{"result":"failed","status":503,"message":"No client available"}`, 3},
+		{"plain 503", http.StatusServiceUnavailable, "", 3},
+		{"maintenance text on a 502", http.StatusBadGateway, `{"message":"Server under maintenance"}`, 3},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var hits atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				hits.Add(1)
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer server.Close()
+			cfg := fastRetry
+			cfg.MaxRetries = 2
+			client := NewSekaiAPIClient(&config.SekaiAPIConfig{BaseURL: server.URL, Token: "t", Retry: cfg})
+			_, err := client.GetUserProfile("en", "123456789012345678")
+			if err == nil {
+				t.Fatal("want an error")
+			}
+			if tc.status == http.StatusServiceUnavailable && !errors.Is(err, ErrServerMaintenance) {
+				t.Fatalf("err = %v, want ErrServerMaintenance", err)
+			}
+			if hits.Load() != tc.wantHits {
+				t.Fatalf("attempts = %d, want %d", hits.Load(), tc.wantHits)
+			}
+		})
+	}
+}
+
 func TestRetryPolicyRetriesClientTimeout(t *testing.T) {
 	var hits atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

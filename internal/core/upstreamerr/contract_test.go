@@ -51,6 +51,7 @@ func TestUpstreamContract(t *testing.T) {
 		{ServiceGameData, http.StatusBadRequest, "invalid api type", KindRejected},
 		{ServiceGameData, http.StatusInternalServerError, "internal server error", KindBadResponse},
 		{ServiceGameData, http.StatusBadGateway, "upstream unavailable", KindUnavailable},
+		{ServiceGameData, http.StatusServiceUnavailable, "Server under maintenance", KindMaintenance},
 		// Tracker ("message" of the JSON error body).
 		{ServiceRanking, http.StatusTooManyRequests, "rate limited by tracker", KindRateLimited},
 		{ServiceRanking, http.StatusNotFound, "no heartbeat found for event", KindNoRankingData},

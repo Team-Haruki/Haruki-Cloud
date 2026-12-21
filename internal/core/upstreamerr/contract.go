@@ -57,6 +57,7 @@ const (
 	GameDataMessageInvalidAPI    = "invalid api type"
 	GameDataMessageInternal      = "internal server error"
 	GameDataMessageUpstreamDown  = "upstream unavailable"
+	GameDataMessageMaintenance   = "server under maintenance"
 
 	// Tracker: "message" field of non-2xx bodies.
 	RankingMessageRateLimited    = "rate limited by tracker"
@@ -128,6 +129,7 @@ var messageRules = map[Service][]messageRule{
 		{[]string{GameDataMessageInvalidAPI}, KindRejected},
 		{[]string{GameDataMessageInternal}, KindBadResponse},
 		{[]string{GameDataMessageUpstreamDown}, KindUnavailable},
+		{[]string{GameDataMessageMaintenance}, KindMaintenance},
 	},
 	ServiceRanking: {
 		{[]string{RankingMessageRateLimited}, KindRateLimited},

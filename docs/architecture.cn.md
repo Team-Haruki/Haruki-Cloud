@@ -299,7 +299,7 @@ sekai_api:                 # 上游 Sekai API 客户端
   base_url: ""
   backup_base_url: ""      # 备用入口节点（HARUKI_SEKAI_API_BACKUP_BASE_URL），只在未配置 targets 时生效：目标为 base_url 加这个备用目标
   targets: []              # name / base_url / concurrency / backup；backup: true 为备用目标，故障转移规则见下文“Sekai API 入口故障转移”
-  retry: {}                # 重试策略（toolbox / tracker 同结构）：默认 max_retries 4、wait 1s、max_wait 2s、不设 budget、mode transient（即 3.7.18 及之前的行为）；任何 5xx 与传输错误（含客户端超时）都会重试，调用方取消不重试；本次重试可能抽到的最长退避（`min(max_wait, wait × 2^(n-1))`，n 为刚失败的第几次尝试；resty 在其上半区间带 jitter 取值）会越过调用方期限时不再重试，直接返回上游的答复；budget 为正时，下一次尝试可能晚于首个请求开始后 budget 才发出就不再重试；max_retries 为负关闭；mode: connect（可选，env HARUKI_*_RETRY_MODE）只重试未能连上上游的失败（拨号失败、连接被拒、未知主机、收到响应前连接被重置或 EOF）以及首次请求的 502/504（只重试一次），503（维护）、其他 5xx 与连接建立后的超时都不重试；未知 mode 启动失败
+  retry: {}                # 重试策略（toolbox / tracker 同结构）：默认 max_retries 4、wait 1s、max_wait 2s、不设 budget、mode transient（即 3.7.18 及之前的行为）；任何 5xx 与传输错误（含客户端超时）都会重试，调用方取消不重试，SekaiAPI 明确回答游戏维护中的 503（`Server under maintenance`）也不重试，其他 503 照常重试；本次重试可能抽到的最长退避（`min(max_wait, wait × 2^(n-1))`，n 为刚失败的第几次尝试；resty 在其上半区间带 jitter 取值）会越过调用方期限时不再重试，直接返回上游的答复；budget 为正时，下一次尝试可能晚于首个请求开始后 budget 才发出就不再重试；max_retries 为负关闭；mode: connect（可选，env HARUKI_*_RETRY_MODE）只重试未能连上上游的失败（拨号失败、连接被拒、未知主机、收到响应前连接被重置或 EOF）以及首次请求的 502/504（只重试一次），503（维护）、其他 5xx 与连接建立后的超时都不重试；未知 mode 启动失败
   profile_cache:           # 公开 profile 进程内缓存（TTL 为 backend.api_cache_ttl，<= 0 整体关闭）；0 取默认，时长取负值关闭对应功能（max_entries <= 0 例外：仍取默认 4096）
     max_entries: 4096      # LRU 容量（失败条目也计入）（HARUKI_SEKAI_API_PROFILE_CACHE_MAX_ENTRIES）
     not_found_ttl: "30m"   # 缓存 404（玩家不存在）（HARUKI_SEKAI_API_PROFILE_CACHE_NOT_FOUND_TTL）

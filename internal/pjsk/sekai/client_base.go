@@ -19,6 +19,8 @@ import (
 	"haruki-cloud/utils/logger"
 	"haruki-cloud/utils/usererror"
 
+	json "haruki-cloud/internal/jsonutil"
+
 	"github.com/go-resty/resty/v2"
 )
 
@@ -194,11 +196,15 @@ func (p retryPolicy) shouldRetry(r *resty.Response, err error) bool {
 // isMaintenanceAnswer reports SekaiAPI's 503 for a game region under
 // maintenance. It lasts for hours, so retrying only delays the reply: a bind
 // probe asks every region and waited out all retries of the closed one. Any
-// other 503 (no session or account available, a proxy's answer) is transient
-// and stays retried, so the message decides, not the status.
+// other 503 (no session or account available, a proxy's page) is transient
+// and stays retried, so only the exact "message" field counts.
 func isMaintenanceAnswer(r *resty.Response) bool {
-	return r.StatusCode() == http.StatusServiceUnavailable &&
-		strings.Contains(strings.ToLower(parseMessage(r.Body())), upstreamerr.GameDataMessageMaintenance)
+	if r.StatusCode() != http.StatusServiceUnavailable {
+		return false
+	}
+	var body errorBody
+	return json.Unmarshal(r.Body(), &body) == nil &&
+		strings.EqualFold(strings.TrimSpace(body.Message), upstreamerr.GameDataMessageMaintenance)
 }
 
 // skipTransportRetryKey marks a request whose no-route failures are not

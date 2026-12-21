@@ -84,6 +84,8 @@ func TestRetryPolicyDoesNotRetryMaintenance(t *testing.T) {
 		{"maintenance", http.StatusServiceUnavailable, `{"result":"failed","status":503,"message":"Server under maintenance"}`, 1},
 		{"no client available", http.StatusServiceUnavailable, `{"result":"failed","status":503,"message":"No client available"}`, 3},
 		{"plain 503", http.StatusServiceUnavailable, "", 3},
+		{"phrase in another field", http.StatusServiceUnavailable, `{"detail":"Server under maintenance"}`, 3},
+		{"phrase in a proxy page", http.StatusServiceUnavailable, "<html>Server under maintenance</html>", 3},
 		{"maintenance text on a 502", http.StatusBadGateway, `{"message":"Server under maintenance"}`, 3},
 	}
 	for _, tc := range cases {

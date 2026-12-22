@@ -80,7 +80,7 @@ func extractMusicBoardLevelFilter(args string) (string, string) {
 	remaining := strings.TrimSpace(args)
 	for _, token := range strings.Fields(args) {
 		lower := strings.ToLower(strings.TrimSpace(token))
-		if !isMusicBoardLevelFilter(lower) {
+		if _, ok := rendermusic.ParseLevelComparison(lower); !ok {
 			continue
 		}
 		return lower, removeMusicBoardToken(remaining, token)
@@ -151,24 +151,4 @@ func parseMusicBoardLargeNumber(raw string) (int, error) {
 		return 0, err
 	}
 	return int(value * multiplier), nil
-}
-
-func isMusicBoardLevelFilter(token string) bool {
-	if token == "" {
-		return false
-	}
-	switch {
-	case strings.HasPrefix(token, "<="), strings.HasPrefix(token, ">="), strings.HasPrefix(token, "=="):
-		token = token[2:]
-	case strings.HasPrefix(token, "<"), strings.HasPrefix(token, ">"), strings.HasPrefix(token, "="):
-		token = token[1:]
-	default:
-		return false
-	}
-	for _, ch := range token {
-		if ch < '0' || ch > '9' {
-			return false
-		}
-	}
-	return token != ""
 }

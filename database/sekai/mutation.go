@@ -62858,6 +62858,7 @@ type MusicdifficultieMutation struct {
 	music_difficulty        *string
 	play_level              *int64
 	addplay_level           *int64
+	is_plus                 *bool
 	total_note_count        *int64
 	addtotal_note_count     *int64
 	release_condition_id    *int64
@@ -63226,6 +63227,55 @@ func (m *MusicdifficultieMutation) ResetPlayLevel() {
 	delete(m.clearedFields, musicdifficultie.FieldPlayLevel)
 }
 
+// SetIsPlus sets the "is_plus" field.
+func (m *MusicdifficultieMutation) SetIsPlus(b bool) {
+	m.is_plus = &b
+}
+
+// IsPlus returns the value of the "is_plus" field in the mutation.
+func (m *MusicdifficultieMutation) IsPlus() (r bool, exists bool) {
+	v := m.is_plus
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldIsPlus returns the old "is_plus" field's value of the Musicdifficultie entity.
+// If the Musicdifficultie object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MusicdifficultieMutation) OldIsPlus(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldIsPlus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldIsPlus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldIsPlus: %w", err)
+	}
+	return oldValue.IsPlus, nil
+}
+
+// ClearIsPlus clears the value of the "is_plus" field.
+func (m *MusicdifficultieMutation) ClearIsPlus() {
+	m.is_plus = nil
+	m.clearedFields[musicdifficultie.FieldIsPlus] = struct{}{}
+}
+
+// IsPlusCleared returns if the "is_plus" field was cleared in this mutation.
+func (m *MusicdifficultieMutation) IsPlusCleared() bool {
+	_, ok := m.clearedFields[musicdifficultie.FieldIsPlus]
+	return ok
+}
+
+// ResetIsPlus resets all changes to the "is_plus" field.
+func (m *MusicdifficultieMutation) ResetIsPlus() {
+	m.is_plus = nil
+	delete(m.clearedFields, musicdifficultie.FieldIsPlus)
+}
+
 // SetTotalNoteCount sets the "total_note_count" field.
 func (m *MusicdifficultieMutation) SetTotalNoteCount(i int64) {
 	m.total_note_count = &i
@@ -63436,7 +63486,7 @@ func (m *MusicdifficultieMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *MusicdifficultieMutation) Fields() []string {
-	fields := make([]string, 0, 7)
+	fields := make([]string, 0, 8)
 	if m.game_id != nil {
 		fields = append(fields, musicdifficultie.FieldGameID)
 	}
@@ -63448,6 +63498,9 @@ func (m *MusicdifficultieMutation) Fields() []string {
 	}
 	if m.play_level != nil {
 		fields = append(fields, musicdifficultie.FieldPlayLevel)
+	}
+	if m.is_plus != nil {
+		fields = append(fields, musicdifficultie.FieldIsPlus)
 	}
 	if m.total_note_count != nil {
 		fields = append(fields, musicdifficultie.FieldTotalNoteCount)
@@ -63474,6 +63527,8 @@ func (m *MusicdifficultieMutation) Field(name string) (ent.Value, bool) {
 		return m.MusicDifficulty()
 	case musicdifficultie.FieldPlayLevel:
 		return m.PlayLevel()
+	case musicdifficultie.FieldIsPlus:
+		return m.IsPlus()
 	case musicdifficultie.FieldTotalNoteCount:
 		return m.TotalNoteCount()
 	case musicdifficultie.FieldReleaseConditionID:
@@ -63497,6 +63552,8 @@ func (m *MusicdifficultieMutation) OldField(ctx context.Context, name string) (e
 		return m.OldMusicDifficulty(ctx)
 	case musicdifficultie.FieldPlayLevel:
 		return m.OldPlayLevel(ctx)
+	case musicdifficultie.FieldIsPlus:
+		return m.OldIsPlus(ctx)
 	case musicdifficultie.FieldTotalNoteCount:
 		return m.OldTotalNoteCount(ctx)
 	case musicdifficultie.FieldReleaseConditionID:
@@ -63539,6 +63596,13 @@ func (m *MusicdifficultieMutation) SetField(name string, value ent.Value) error 
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetPlayLevel(v)
+		return nil
+	case musicdifficultie.FieldIsPlus:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetIsPlus(v)
 		return nil
 	case musicdifficultie.FieldTotalNoteCount:
 		v, ok := value.(int64)
@@ -63666,6 +63730,9 @@ func (m *MusicdifficultieMutation) ClearedFields() []string {
 	if m.FieldCleared(musicdifficultie.FieldPlayLevel) {
 		fields = append(fields, musicdifficultie.FieldPlayLevel)
 	}
+	if m.FieldCleared(musicdifficultie.FieldIsPlus) {
+		fields = append(fields, musicdifficultie.FieldIsPlus)
+	}
 	if m.FieldCleared(musicdifficultie.FieldTotalNoteCount) {
 		fields = append(fields, musicdifficultie.FieldTotalNoteCount)
 	}
@@ -63698,6 +63765,9 @@ func (m *MusicdifficultieMutation) ClearField(name string) error {
 	case musicdifficultie.FieldPlayLevel:
 		m.ClearPlayLevel()
 		return nil
+	case musicdifficultie.FieldIsPlus:
+		m.ClearIsPlus()
+		return nil
 	case musicdifficultie.FieldTotalNoteCount:
 		m.ClearTotalNoteCount()
 		return nil
@@ -63723,6 +63793,9 @@ func (m *MusicdifficultieMutation) ResetField(name string) error {
 		return nil
 	case musicdifficultie.FieldPlayLevel:
 		m.ResetPlayLevel()
+		return nil
+	case musicdifficultie.FieldIsPlus:
+		m.ResetIsPlus()
 		return nil
 	case musicdifficultie.FieldTotalNoteCount:
 		m.ResetTotalNoteCount()

@@ -20,17 +20,17 @@ func NewBuilder(source DataSource, fallback DataSource, assetHelper *assets.Asse
 	}
 }
 
-func (b *Builder) GetDifficultyLevel(musicID int, difficulty string) int {
+func (b *Builder) GetDifficultyLevel(musicID int, difficulty string) ChartLevel {
 	difficulties, err := b.source.GetMusicDifficulties(musicID)
 	if err != nil {
-		return 0
+		return ChartLevel{}
 	}
 	for _, diff := range difficulties {
-		if strings.EqualFold(strings.TrimSpace(diff.MusicDifficulty), difficulty) {
-			return diff.PlayLevel
+		if diff != nil && strings.EqualFold(strings.TrimSpace(diff.MusicDifficulty), difficulty) {
+			return ChartLevel{Number: diff.PlayLevel, IsPlus: diff.IsPlus}
 		}
 	}
-	return 0
+	return ChartLevel{}
 }
 
 func (b *Builder) BuildMusicJacketPath(assetName string, region renderregion.Value) string {

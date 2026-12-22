@@ -19,6 +19,8 @@ const (
 	FieldMusicDifficulty = "music_difficulty"
 	// FieldPlayLevel holds the string denoting the play_level field in the database.
 	FieldPlayLevel = "play_level"
+	// FieldIsPlus holds the string denoting the is_plus field in the database.
+	FieldIsPlus = "is_plus"
 	// FieldTotalNoteCount holds the string denoting the total_note_count field in the database.
 	FieldTotalNoteCount = "total_note_count"
 	// FieldReleaseConditionID holds the string denoting the release_condition_id field in the database.
@@ -36,6 +38,7 @@ var Columns = []string{
 	FieldMusicID,
 	FieldMusicDifficulty,
 	FieldPlayLevel,
+	FieldIsPlus,
 	FieldTotalNoteCount,
 	FieldReleaseConditionID,
 	FieldServerRegion,
@@ -77,6 +80,11 @@ func ByMusicDifficulty(opts ...sql.OrderTermOption) OrderOption {
 // ByPlayLevel orders the results by the play_level field.
 func ByPlayLevel(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldPlayLevel, opts...).ToFunc()
+}
+
+// ByIsPlus orders the results by the is_plus field.
+func ByIsPlus(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldIsPlus, opts...).ToFunc()
 }
 
 // ByTotalNoteCount orders the results by the total_note_count field.

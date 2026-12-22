@@ -193,8 +193,7 @@ func (c *Controller) BuildMusicListRequest(query ListQuery) (*drawing.MusicListR
 
 type musicListBuildOptions struct {
 	difficulty   string
-	minLevel     int
-	maxLevel     int
+	levels       LevelRange
 	resultFilter string
 	userResults  map[int]string
 	includeLeaks bool
@@ -208,7 +207,7 @@ func (c *Controller) musicListOptions(query ListQuery) musicListBuildOptions {
 	if strings.TrimSpace(query.Difficulty) != "" || len(query.Items) == 0 {
 		options.difficulty = normalizeDifficulty(query.Difficulty)
 	}
-	options.minLevel, options.maxLevel = normalizedMusicListLevels(query)
+	options.levels = normalizedMusicListLevels(query)
 	var fallbackResults map[int]string
 	if !query.Full {
 		fallbackResults = c.buildUserResults(options.difficulty)
@@ -220,15 +219,14 @@ func (c *Controller) musicListOptions(query ListQuery) musicListBuildOptions {
 	return options
 }
 
-func normalizedMusicListLevels(query ListQuery) (int, int) {
-	minimum, maximum := query.LevelMin, query.LevelMax
+func normalizedMusicListLevels(query ListQuery) LevelRange {
 	if query.Level > 0 {
-		minimum, maximum = query.Level, query.Level
+		level := ChartLevel{Number: query.Level, IsPlus: query.LevelPlus}
+		return LevelRange{Min: level, Max: level}
 	}
-	if minimum > 0 && maximum > 0 && minimum > maximum {
-		minimum, maximum = maximum, minimum
-	}
-	return minimum, maximum
+	minimum := ChartLevel{Number: query.LevelMin, IsPlus: query.LevelMinPlus}
+	maximum := ChartLevel{Number: query.LevelMax, IsPlus: query.LevelMaxPlus}
+	return NewLevelRange(minimum, maximum)
 }
 
 func (c *Controller) shouldIncludeMusicListLeaks(query ListQuery, fallbackResults map[int]string, resultFilter string) bool {
@@ -266,10 +264,7 @@ func buildFilteredMusicListEntries(source DataSource, builder *Builder, region r
 		if !matchesMusicListOptions(musicInfo.ID, level, options) {
 			continue
 		}
-		list = append(list, map[string]any{
-			"id": musicInfo.ID, "difficulty": level, "difficulty_type": options.difficulty,
-			"release_at": musicListDisplayOrder(musicInfo),
-		})
+		list = append(list, musicListEntry(musicInfo, options.difficulty, level))
 		visible = append(visible, musicInfo)
 		tasks = append(tasks, func(helper *assets.AssetHelper) {
 			clone := *builder
@@ -293,17 +288,25 @@ func matchesMusicListMetadata(source DataSource, musicInfo *masterdata.Music, no
 	return resolvedID || keyword == "" || matchesMusicKeyword(source, musicInfo, keyword)
 }
 
-func matchesMusicListOptions(musicID, level int, options musicListBuildOptions) bool {
-	if level == 0 {
-		return false
+func matchesMusicListOptions(musicID int, level ChartLevel, options musicListBuildOptions) bool {
+	return options.levels.Contains(level) && matchesMusicListResultFilter(options.resultFilter, options.userResults[musicID])
+}
+
+func musicListEntry(info *masterdata.Music, difficulty string, level ChartLevel) map[string]any {
+	entry := map[string]any{
+		"id": info.ID, "difficulty": level.Number, "difficulty_type": difficulty,
+		"release_at": musicListDisplayOrder(info),
 	}
-	if options.minLevel > 0 && level < options.minLevel {
-		return false
+	if level.IsPlus {
+		entry["is_plus"] = true
 	}
-	if options.maxLevel > 0 && level > options.maxLevel {
-		return false
-	}
-	return matchesMusicListResultFilter(options.resultFilter, options.userResults[musicID])
+	return entry
+}
+
+func musicListEntryLevel(entry map[string]any) ChartLevel {
+	number, _ := entry["difficulty"].(int)
+	plus, _ := entry["is_plus"].(bool)
+	return ChartLevel{Number: number, IsPlus: plus}
 }
 
 func sortMusicListEntries(list []map[string]any) {
@@ -313,10 +316,8 @@ func sortMusicListEntries(list []map[string]any) {
 		if difficultyI != difficultyJ {
 			return difficultyOrder(difficultyI) < difficultyOrder(difficultyJ)
 		}
-		levelI, _ := list[i]["difficulty"].(int)
-		levelJ, _ := list[j]["difficulty"].(int)
-		if levelI != levelJ {
-			return levelI < levelJ
+		if comparison := musicListEntryLevel(list[i]).Compare(musicListEntryLevel(list[j])); comparison != 0 {
+			return comparison < 0
 		}
 		orderI, _ := list[i]["release_at"].(int64)
 		orderJ, _ := list[j]["release_at"].(int64)
@@ -387,19 +388,14 @@ func buildMusicListItemEntry(source DataSource, builder *Builder, region renderr
 		return nil, "", "", false
 	}
 	difficulty := listItemDifficulty(defaultDifficulty, item.Difficulty)
-	level := item.Level
-	if level <= 0 {
+	level := ChartLevel{Number: item.Level, IsPlus: item.IsPlus}
+	if level.Number <= 0 {
 		level = builder.GetDifficultyLevel(musicInfo.ID, difficulty)
 	}
-	if level <= 0 {
+	if level.Number <= 0 {
 		return nil, "", "", false
 	}
-	entry := map[string]any{
-		"id":              musicInfo.ID,
-		"difficulty":      level,
-		"difficulty_type": difficulty,
-		"release_at":      musicListDisplayOrder(musicInfo),
-	}
+	entry := musicListEntry(musicInfo, difficulty, level)
 	seenKey := fmt.Sprintf("%d:%s", item.MusicID, difficulty)
 	jacket := builder.BuildMusicJacketPath(musicInfo.AssetBundleName, region)
 	return entry, jacket, seenKey, true

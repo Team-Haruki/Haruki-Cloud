@@ -16,6 +16,7 @@ type MusicMD struct {
 
 type DifficultyInfo struct {
 	Level     []int    `json:"level"`
+	IsPlus    []bool   `json:"is_plus,omitempty"`
 	NoteCount []int    `json:"note_count"`
 	HasAppend bool     `json:"has_append"`
 	Order     []string `json:"order,omitempty"`
@@ -40,6 +41,7 @@ type CustomChartInfo struct {
 	Description         string   `json:"description,omitempty"`
 	Difficulty          string   `json:"difficulty,omitempty"`
 	PlayLevel           int      `json:"play_level,omitempty"`
+	IsPlus              bool     `json:"is_plus,omitempty"`
 	NoteCount           int      `json:"note_count,omitempty"`
 	BPM                 string   `json:"bpm,omitempty"`
 	PublishedAt         int64    `json:"published_at,omitempty"`
@@ -74,6 +76,7 @@ type MusicDetailRequest struct {
 type MusicBriefList struct {
 	ID              int            `json:"id,omitempty"`
 	Level           int            `json:"level,omitempty"`
+	IsPlus          bool           `json:"is_plus,omitempty"`
 	PlayResult      string         `json:"play_result,omitempty"`
 	Difficulty      DifficultyInfo `json:"difficulty"`
 	MusicInfo       MusicMD        `json:"music_info"`
@@ -105,12 +108,13 @@ type MusicListRequest struct {
 }
 
 type PlayProgressCount struct {
-	Level    int `json:"level"`
-	Total    int `json:"total"`
-	NotClear int `json:"not_clear"`
-	Clear    int `json:"clear"`
-	Fc       int `json:"fc"`
-	Ap       int `json:"ap"`
+	Level    int  `json:"level"`
+	IsPlus   bool `json:"is_plus,omitempty"`
+	Total    int  `json:"total"`
+	NotClear int  `json:"not_clear"`
+	Clear    int  `json:"clear"`
+	Fc       int  `json:"fc"`
+	Ap       int  `json:"ap"`
 }
 
 // PlayProgressRequest represents request for /music/progress
@@ -121,8 +125,9 @@ type PlayProgressRequest struct {
 }
 
 type MusicComboReward struct {
-	Level  int `json:"level"`
-	Reward int `json:"reward"`
+	Level  int  `json:"level"`
+	IsPlus bool `json:"is_plus,omitempty"`
+	Reward int  `json:"reward"`
 }
 
 // DetailMusicRewardsRequest represents request for /music/rewards/detail

@@ -20,7 +20,11 @@ func TestMusicDifficultyBulkIndexLoadsOnceAndReloadsOnReset(t *testing.T) {
 	defer client.Close()
 	for _, region := range []string{"jp", "tw"} {
 		for id := int64(1); id <= 12; id++ {
-			_, err := client.Musicdifficultie.Create().SetGameID(id).SetMusicID(id).SetMusicDifficulty("master").SetPlayLevel(30).SetServerRegion(region).Save(ctx)
+			row := client.Musicdifficultie.Create().SetGameID(id).SetMusicID(id).SetMusicDifficulty("master").SetPlayLevel(30).SetServerRegion(region)
+			if region == "jp" && id == 1 {
+				row.SetIsPlus(true)
+			}
+			_, err := row.Save(ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -42,7 +46,7 @@ func TestMusicDifficultyBulkIndexLoadsOnceAndReloadsOnReset(t *testing.T) {
 	wg.Wait()
 	for id := 1; id <= 12; id++ {
 		rows, err := p.GetDifficulties(ctx, id)
-		if err != nil || len(rows) != 1 || rows[0].MusicID != id {
+		if err != nil || len(rows) != 1 || rows[0].MusicID != id || rows[0].IsPlus != (id == 1) {
 			t.Fatalf("id=%d rows=%v err=%v", id, rows, err)
 		}
 		rows[0].PlayLevel = 99

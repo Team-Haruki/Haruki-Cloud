@@ -58,6 +58,6 @@ func (p *dbMusicProvider) PreloadDifficulties(ctx context.Context) error {
 func convertMusicDifficulty(item *sekaiDB.Musicdifficultie) *masterdata.MusicDifficulty {
 	return &masterdata.MusicDifficulty{
 		ID: int(item.GameID), MusicID: int(item.MusicID), MusicDifficulty: item.MusicDifficulty,
-		PlayLevel: int(item.PlayLevel), TotalNoteCount: int(item.TotalNoteCount),
+		PlayLevel: int(item.PlayLevel), IsPlus: item.IsPlus, TotalNoteCount: int(item.TotalNoteCount),
 	}
 }

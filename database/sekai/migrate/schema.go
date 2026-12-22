@@ -1552,6 +1552,7 @@ var (
 		{Name: "music_id", Type: field.TypeInt64, Nullable: true},
 		{Name: "music_difficulty", Type: field.TypeString, Nullable: true},
 		{Name: "play_level", Type: field.TypeInt64, Nullable: true},
+		{Name: "is_plus", Type: field.TypeBool, Nullable: true},
 		{Name: "total_note_count", Type: field.TypeInt64, Nullable: true},
 		{Name: "release_condition_id", Type: field.TypeInt64, Nullable: true},
 		{Name: "server_region", Type: field.TypeString},
@@ -1565,12 +1566,12 @@ var (
 			{
 				Name:    "musicdifficultie_game_id_server_region",
 				Unique:  true,
-				Columns: []*schema.Column{MusicdifficultiesColumns[1], MusicdifficultiesColumns[7]},
+				Columns: []*schema.Column{MusicdifficultiesColumns[1], MusicdifficultiesColumns[8]},
 			},
 			{
 				Name:    "musicdifficultie_server_region_music_id",
 				Unique:  false,
-				Columns: []*schema.Column{MusicdifficultiesColumns[7], MusicdifficultiesColumns[2]},
+				Columns: []*schema.Column{MusicdifficultiesColumns[8], MusicdifficultiesColumns[2]},
 			},
 		},
 	}

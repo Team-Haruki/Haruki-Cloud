@@ -16,6 +16,7 @@ type UserCustomMusicScorePublishedResponse struct {
 	CustomMusicScoreTags         []int                     `json:"customMusicScoreTags"`
 	MusicDifficultyType          string                    `json:"musicDifficultyType"`
 	PlayLevel                    int                       `json:"playLevel"`
+	IsPlus                       bool                      `json:"isPlus,omitempty"`
 	Description                  string                    `json:"description"`
 	PreviewStartTimeSec          float64                   `json:"previewStartTimeSec"`
 	PublishedAt                  int64                     `json:"publishedAt"`

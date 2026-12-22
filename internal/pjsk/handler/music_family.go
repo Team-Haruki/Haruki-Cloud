@@ -4,7 +4,6 @@ import (
 	"errors"
 	"math"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -273,31 +272,21 @@ func extractMusicDifficulty(args string) (string, string) {
 func extractMusicListLevelArgs(args string) (map[string]any, string, bool) {
 	tokens := strings.Fields(strings.TrimSpace(args))
 	for i := 0; i+2 < len(tokens); i++ {
-		left, okLeft := parseMusicListExactLevelToken(tokens[i])
-		right, okRight := parseMusicListExactLevelToken(tokens[i+2])
+		left, okLeft := rendermusic.ParseChartLevel(tokens[i])
+		right, okRight := rendermusic.ParseChartLevel(tokens[i+2])
 		if !okLeft || !okRight || !isMusicListRangeSeparatorToken(tokens[i+1]) {
 			continue
 		}
-		values := []int{left, right}
-		sort.Ints(values)
-		return map[string]any{
-			"level_min": values[0],
-			"level_max": values[1],
-		}, joinMusicListTokensExcluding(tokens, i, i+1, i+2), true
+		return musicListLevelParams(rendermusic.NewLevelRange(left, right)), joinMusicListTokensExcluding(tokens, i, i+1, i+2), true
 	}
 
 	for i := 0; i+1 < len(tokens); i++ {
-		left, okLeft := parseMusicListExactLevelToken(tokens[i])
-		right, okRight := parseMusicListExactLevelToken(tokens[i+1])
+		left, okLeft := rendermusic.ParseChartLevel(tokens[i])
+		right, okRight := rendermusic.ParseChartLevel(tokens[i+1])
 		if !okLeft || !okRight {
 			continue
 		}
-		values := []int{left, right}
-		sort.Ints(values)
-		return map[string]any{
-			"level_min": values[0],
-			"level_max": values[1],
-		}, joinMusicListTokensExcluding(tokens, i, i+1), true
+		return musicListLevelParams(rendermusic.NewLevelRange(left, right)), joinMusicListTokensExcluding(tokens, i, i+1), true
 	}
 
 	for i, token := range tokens {
@@ -310,60 +299,41 @@ func extractMusicListLevelArgs(args string) (map[string]any, string, bool) {
 	return nil, strings.TrimSpace(args), false
 }
 
+func musicListLevelParams(bounds rendermusic.LevelRange) map[string]any {
+	params := make(map[string]any)
+	add := func(key string, level rendermusic.ChartLevel) {
+		if level.Number > 0 {
+			params[key] = level.Number
+			if level.IsPlus {
+				params[key+"_plus"] = true
+			}
+		}
+	}
+	if bounds.Min == bounds.Max {
+		add("level", bounds.Min)
+	} else {
+		add("level_min", bounds.Min)
+		add("level_max", bounds.Max)
+	}
+	return params
+}
+
 func parseMusicListLevelToken(token string) (map[string]any, bool) {
-	token = strings.TrimSpace(token)
-	if token == "" {
-		return nil, false
+	if exact, ok := rendermusic.ParseChartLevel(token); ok {
+		return musicListLevelParams(rendermusic.LevelRange{Min: exact, Max: exact}), true
 	}
-	if exact, ok := parseMusicListExactLevelToken(token); ok {
-		return map[string]any{"level": exact}, true
-	}
-
 	if left, right, ok := parseMusicListRangeToken(token); ok {
-		values := []int{left, right}
-		sort.Ints(values)
-		return map[string]any{
-			"level_min": values[0],
-			"level_max": values[1],
-		}, true
+		return musicListLevelParams(rendermusic.NewLevelRange(left, right)), true
 	}
-	return parseMusicListComparisonToken(token)
+	if bounds, ok := rendermusic.ParseLevelComparison(token); ok {
+		return musicListLevelParams(bounds), true
+	}
+	return nil, false
 }
 
-func parseMusicListComparisonToken(token string) (map[string]any, bool) {
-	switch {
-	case strings.HasPrefix(token, "<="):
-		return parseMusicListComparisonValue(token, "<=", "level_max", 0, func(value int) bool { return value > 0 })
-	case strings.HasPrefix(token, ">="):
-		return parseMusicListComparisonValue(token, ">=", "level_min", 0, func(value int) bool { return value > 0 })
-	case strings.HasPrefix(token, "<"):
-		return parseMusicListComparisonValue(token, "<", "level_max", -1, func(value int) bool { return value > 1 })
-	case strings.HasPrefix(token, ">"):
-		return parseMusicListComparisonValue(token, ">", "level_min", 1, func(value int) bool { return value >= 0 })
-	case strings.HasPrefix(token, "="):
-		return parseMusicListComparisonValue(token, "=", "level", 0, func(value int) bool { return value > 0 })
-	default:
-		return nil, false
-	}
-}
+var musicListRangeSeparators = regexp.MustCompile(`^(\d+[+＋]?)\s*(?:-|~|～|,|，|\.\.|到|至)\s*(\d+[+＋]?)$`) //copylint:ignore 解析关键字
 
-func parseMusicListComparisonValue(
-	token string,
-	prefix string,
-	key string,
-	delta int,
-	valid func(int) bool,
-) (map[string]any, bool) {
-	value, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(token, prefix)))
-	if err != nil || !valid(value) {
-		return nil, false
-	}
-	return map[string]any{key: value + delta}, true
-}
-
-var musicListRangeSeparators = regexp.MustCompile(`^(\d+)\s*(?:-|~|～|,|，|\.\.|到|至)\s*(\d+)$`) //copylint:ignore 解析关键字
-
-func parseMusicListRangeToken(token string) (int, int, bool) {
+func parseMusicListRangeToken(token string) (rendermusic.ChartLevel, rendermusic.ChartLevel, bool) {
 	normalized := strings.TrimSpace(token)
 	for _, pair := range [][2]string{
 		{"[", "]"},
@@ -379,23 +349,11 @@ func parseMusicListRangeToken(token string) (int, int, bool) {
 
 	matches := musicListRangeSeparators.FindStringSubmatch(normalized)
 	if len(matches) != 3 {
-		return 0, 0, false
+		return rendermusic.ChartLevel{}, rendermusic.ChartLevel{}, false
 	}
-
-	left, errLeft := strconv.Atoi(matches[1])
-	right, errRight := strconv.Atoi(matches[2])
-	if errLeft != nil || errRight != nil || left <= 0 || right <= 0 {
-		return 0, 0, false
-	}
-	return left, right, true
-}
-
-func parseMusicListExactLevelToken(token string) (int, bool) {
-	value, err := strconv.Atoi(strings.TrimSpace(token))
-	if err != nil || value <= 0 {
-		return 0, false
-	}
-	return value, true
+	left, okLeft := rendermusic.ParseChartLevel(matches[1])
+	right, okRight := rendermusic.ParseChartLevel(matches[2])
+	return left, right, okLeft && okRight
 }
 
 func isMusicListRangeSeparatorToken(token string) bool {
@@ -668,6 +626,7 @@ func renderNoteCountLookupListMessages(rc *RequestContext, musicCtrl *rendermusi
 			MusicID:    item.Music.ID,
 			Difficulty: item.Difficulty,
 			Level:      item.PlayLevel,
+			IsPlus:     item.IsPlus,
 		})
 	}
 	title := i18n.T("music.lookup_list.note_count", i18n.Data{"Count": query.NoteCount})

@@ -155,8 +155,8 @@ func testMusicLevelRangeEdges(t *testing.T) {
 	if _, rest, ok := extractMusicListLevelArgs("nothing"); ok || rest != "nothing" {
 		t.Fatalf("missing levels = %q, %v", rest, ok)
 	}
-	if left, right, ok := parseMusicListRangeToken("【32～30】"); !ok || left != 32 || right != 30 {
-		t.Fatalf("bracketed level range = %d, %d, %v", left, right, ok)
+	if left, right, ok := parseMusicListRangeToken("【32～30】"); !ok || left.Number != 32 || right.Number != 30 {
+		t.Fatalf("bracketed level range = %v, %v, %v", left, right, ok)
 	}
 	if _, _, ok := parseMusicListRangeToken("bad"); ok || isMusicListRangeSeparatorToken("bad") {
 		t.Fatal("invalid range accepted")

@@ -235,6 +235,7 @@ type MusicDifficulty struct {
 	MusicID         int    `json:"musicId"`
 	MusicDifficulty string `json:"musicDifficulty"`
 	PlayLevel       int    `json:"playLevel"`
+	IsPlus          bool   `json:"isPlus,omitempty"`
 	TotalNoteCount  int    `json:"totalNoteCount"`
 }
 

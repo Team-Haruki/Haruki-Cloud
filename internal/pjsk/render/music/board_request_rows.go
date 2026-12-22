@@ -62,7 +62,7 @@ func resolveMusicBoardSkills(query musicBoardResolvedQuery) []float64 {
 
 func buildMusicBoardMetaRow(builder *Builder, musicInfo *masterdata.Music, musicID int, meta drawing.MusicMetaInfo, query musicBoardResolvedQuery, sortedSkills []float64) (musicBoardRow, bool) {
 	level := builder.GetDifficultyLevel(musicID, meta.Difficulty)
-	if level <= 0 {
+	if level.Number <= 0 {
 		return musicBoardRow{}, false
 	}
 	tps := 0.0
@@ -80,7 +80,8 @@ func buildMusicBoardMetaRow(builder *Builder, musicInfo *masterdata.Music, music
 	row := musicBoardRow{
 		MusicID:    musicID,
 		Difficulty: normalizeDifficulty(meta.Difficulty),
-		Level:      level,
+		Level:      level.Number,
+		IsPlus:     level.IsPlus,
 		music:      musicInfo,
 		EventRate:  meta.EventRate,
 		MusicTime:  meta.MusicTime,

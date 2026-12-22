@@ -32,7 +32,11 @@ func TestFiberConfigClientIP(t *testing.T) {
 		{"trusted proxy, single entry", []string{"0.0.0.0/32"}, "203.0.113.5", "203.0.113.5"},
 		{"trusted proxy appends to a spoofed header", []string{"0.0.0.0/32"}, "192.0.2.1, 203.0.113.5", "203.0.113.5"},
 		{"two trusted hops", []string{"0.0.0.0/32", "100.64.0.0/10"}, "192.0.2.1, 203.0.113.5, 100.100.1.1", "203.0.113.5"},
-		{"junk entries are skipped", []string{"0.0.0.0/32"}, "203.0.113.5, not-an-ip", "203.0.113.5"},
+		{"junk left of the client is not reached", []string{"0.0.0.0/32"}, "not-an-ip, 203.0.113.5", "203.0.113.5"},
+		// Since Fiber 3.7.0: junk names no trusted hop, so nothing left of it is trusted.
+		{"junk ends the walk", []string{"0.0.0.0/32"}, "203.0.113.5, not-an-ip", "0.0.0.0"},
+		// The last trusted hop is left; authban never bans the ranges proxies use.
+		{"junk behind a trusted hop", []string{"0.0.0.0/32", "100.64.0.0/10"}, "203.0.113.5, not-an-ip, 100.100.1.1", "100.100.1.1"},
 		{"untrusted peer: header ignored", []string{"10.0.0.0/8"}, "203.0.113.5", "0.0.0.0"},
 		{"trusted proxy without header", []string{"0.0.0.0/32"}, "", "0.0.0.0"},
 	} {

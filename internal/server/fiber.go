@@ -80,7 +80,8 @@ func createFiberApp(mainLogger *harukiLogger.Logger) *fiber.App {
 // fiberConfig is the server's Fiber configuration. c.IP() reads ProxyHeader
 // only when the TCP peer is one of trusted_proxies; EnableIPValidation then
 // walks the header right to left past the trusted hops and returns the first
-// valid address that is not a trusted proxy. Without it Fiber returns the raw
+// valid address that is not a trusted proxy; an entry that is not an IP ends
+// the walk at the last trusted hop (or the TCP peer). Without it Fiber returns the raw
 // header, so a chain such as "spoofed, real" would reach the security
 // counters and the login IP ban verbatim.
 //

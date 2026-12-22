@@ -118,7 +118,12 @@ func TestLevelPlusBoardFiltersWithoutChangingScore(t *testing.T) {
 	if *rows[0].SoloScore != *rows[1].SoloScore {
 		t.Fatal("the plus affected scoring")
 	}
-	for token, ids := range map[string][]int{"=29": {1}, "=29+": {2}, ">29": {2, 3}, ">=29＋": {2, 3}, "<30": {1, 2}, ">29+": {3}, "<=29": {1}} {
+	for token, ids := range map[string][]int{
+		"=29": {1}, "=29+": {2}, ">29": {2, 3}, ">=29＋": {2, 3},
+		"<30": {1, 2}, ">29+": {3}, "<=29": {1},
+		">=0": {1, 2, 3}, ">00": {1, 2, 3},
+		"<1": {}, "<0": {}, "<=0": {}, "==0": {}, "=00": {},
+	} {
 		query.LevelFilter = token
 		items := musicBoardDrawingItems(filterMusicBoardRows(rows, nil, query), "solo")
 		var got []int

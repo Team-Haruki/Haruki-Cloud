@@ -54,7 +54,7 @@ func TestMusicListPlusFilters(t *testing.T) {
 }
 
 func TestMusicBoardParsesPlusFilterBeforeSongNames(t *testing.T) {
-	for _, token := range []string{"=29+", "==29＋", ">=31+", "<30+"} {
+	for _, token := range []string{"=29+", "==29＋", ">=31+", "<30+", ">=0", ">00", "<1", "=0", "<=0"} {
 		params, err := buildMusicBoardParams("master " + token + " p2")
 		if err != nil || params.LevelFilter != token || params.Page != 2 || len(params.SpecQueries) != 0 {
 			t.Fatalf("filter %q: params=%+v err=%v", token, params, err)

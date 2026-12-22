@@ -72,6 +72,8 @@ func (l ChartLevel) difficultyInfo(diff string, notes int) drawing.DifficultyInf
 // LevelRange uses inclusive bounds. A zero bound is open.
 type LevelRange struct {
 	Min, Max ChartLevel
+	// Empty distinguishes a valid comparison like <1 from an omitted filter.
+	Empty bool
 }
 
 func NewLevelRange(minimum, maximum ChartLevel) LevelRange {
@@ -82,7 +84,7 @@ func NewLevelRange(minimum, maximum ChartLevel) LevelRange {
 }
 
 func (r LevelRange) Contains(level ChartLevel) bool {
-	return level.Number > 0 && (r.Min.Number == 0 || level.Compare(r.Min) >= 0) &&
+	return !r.Empty && level.Number > 0 && (r.Min.Number == 0 || level.Compare(r.Min) >= 0) &&
 		(r.Max.Number == 0 || level.Compare(r.Max) <= 0)
 }
 
@@ -95,8 +97,13 @@ func ParseLevelComparison(token string) (LevelRange, bool) {
 		if !found {
 			continue
 		}
-		if op == ">" && value == "0" {
-			return LevelRange{Min: ChartLevel{Number: 1}}, true
+		value = strings.TrimSpace(value)
+		if value != "" && strings.Trim(value, "0") == "" {
+			// The leaderboard has always accepted zero as a comparison operand.
+			if op == ">" || op == ">=" {
+				return LevelRange{Min: ChartLevel{Number: 1}}, true
+			}
+			return LevelRange{Empty: true}, true
 		}
 		level, ok := ParseChartLevel(value)
 		if !ok {
@@ -110,15 +117,18 @@ func ParseLevelComparison(token string) (LevelRange, bool) {
 		case ">=":
 			return LevelRange{Min: level}, true
 		case "<":
+			if level.Number == 1 && !level.IsPlus {
+				return LevelRange{Empty: true}, true
+			}
 			if !level.IsPlus {
 				level.Number--
 			}
 			level.IsPlus = !level.IsPlus
-			return LevelRange{Max: level}, level.Number > 0
+			return LevelRange{Max: level}, true
 		case ">":
 			if level.IsPlus {
 				if level.Number == math.MaxInt {
-					return LevelRange{}, false
+					return LevelRange{Empty: true}, true
 				}
 				level.Number++
 			}

@@ -325,7 +325,7 @@ func parseMusicListLevelToken(token string) (map[string]any, bool) {
 	if left, right, ok := parseMusicListRangeToken(token); ok {
 		return musicListLevelParams(rendermusic.NewLevelRange(left, right)), true
 	}
-	if bounds, ok := rendermusic.ParseLevelComparison(token); ok {
+	if bounds, ok := rendermusic.ParseLevelComparison(token); ok && !bounds.Empty {
 		return musicListLevelParams(bounds), true
 	}
 	return nil, false

@@ -55,8 +55,10 @@ type Handler struct {
 	toolbox *sekaiapi.HarukiToolboxClient
 }
 
-func RegisterGroupGuardRoutes(app *fiber.App, toolbox *sekaiapi.HarukiToolboxClient) {
-	group := app.Group("/api/internal/group-guard", api.VerifyAPIAuthorization())
+// RegisterGroupGuardRoutes mounts the group guard binding checks behind the
+// internal API authorization.
+func RegisterGroupGuardRoutes(app *fiber.App, toolbox *sekaiapi.HarukiToolboxClient, auth api.InternalAuth) {
+	group := app.Group("/api/internal/group-guard", auth.Middleware())
 	handler := &Handler{toolbox: toolbox}
 	group.Post("/binding/check", handler.CheckBinding)
 	group.Post("/binding/check-batch", handler.CheckBindingBatch)

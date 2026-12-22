@@ -58,7 +58,7 @@ func newBoardDisplayFixture(t *testing.T) (*Controller, *boardDisplaySource, *co
 		t.Fatal(err)
 	}
 	helper := assets.NewAssetHelper(root, nil)
-	snapshot, err := rendersnapshot.NewFromBytes(nil, helper, renderregion.TW, []byte(`{"userGamedata":{"userId":1,"name":"Test"}}`), nil, metaJSON)
+	snapshot, err := rendersnapshot.NewFromBytesWithContext(t.Context(), nil, helper, renderregion.TW, []byte(`{"userGamedata":{"userId":1,"name":"Test"}}`), nil, metaJSON)
 	if err != nil {
 		t.Fatal(err)
 	}

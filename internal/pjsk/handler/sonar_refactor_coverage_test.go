@@ -9,7 +9,6 @@ import (
 
 	"haruki-cloud/internal/pjsk/accountdata"
 	aliases "haruki-cloud/internal/pjsk/alias"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/render/deck"
 	rendermusic "haruki-cloud/internal/pjsk/render/music"
 )
@@ -36,17 +35,15 @@ func TestDeckRecommendTypeCoversEveryMode(t *testing.T) {
 }
 
 func TestAliasImageRefactorInputGuards(t *testing.T) {
-	app := &renderapp.App{
-		Aliases: &aliases.Service{},
-		Music:   &rendermusic.Controller{},
-	}
+	family := newAliasFamily(aliasDeps{aliases: &aliases.Service{}})
+	musicCtrl := &rendermusic.Controller{}
 	for _, rc := range []*RequestContext{
-		{App: app},
-		{App: app, Cmd: &CommandRequest{Mode: "not-query"}},
-		{App: app, Cmd: &CommandRequest{Mode: aliases.ModeQuery, Params: []byte("{")}},
-		{App: app, Cmd: &CommandRequest{Mode: aliases.ModeQuery, Params: []byte(`{"target":" "}`)}},
+		{music: musicCtrl},
+		{music: musicCtrl, Cmd: &CommandRequest{Mode: "not-query"}},
+		{music: musicCtrl, Cmd: &CommandRequest{Mode: aliases.ModeQuery, Params: []byte("{")}},
+		{music: musicCtrl, Cmd: &CommandRequest{Mode: aliases.ModeQuery, Params: []byte(`{"target":" "}`)}},
 	} {
-		if _, ok, _ := tryRenderAliasQueryAsImage(rc); ok {
+		if _, ok, _ := family.tryRenderAliasQueryAsImage(rc); ok {
 			t.Fatal("guarded alias query unexpectedly rendered")
 		}
 	}

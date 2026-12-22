@@ -14,6 +14,8 @@ import (
 
 // SetDefault sets the default binding for the given scope (global or server-specific).
 func (s *BindingService) SetDefault(ctx context.Context, platform, platformUserID, selector, selectorServer, serverScope string) (*DefaultBindingResult, error) {
+	ctx, done := beginAccountWrite(ctx)
+	defer done()
 	if err := s.requireWritable(); err != nil {
 		return nil, err
 	}
@@ -22,6 +24,8 @@ func (s *BindingService) SetDefault(ctx context.Context, platform, platformUserI
 
 // ClearDefault clears the default binding. If selector is empty, clears by scope alone.
 func (s *BindingService) ClearDefault(ctx context.Context, platform, platformUserID, selector, selectorServer, serverScope string) (*DefaultBindingResult, error) {
+	ctx, done := beginAccountWrite(ctx)
+	defer done()
 	if err := s.requireWritable(); err != nil {
 		return nil, err
 	}

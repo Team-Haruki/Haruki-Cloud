@@ -96,6 +96,8 @@ func DecodeProfileSettingsParams(raw json.RawMessage) (ProfileSettingsCommandPar
 }
 
 func ExecuteProfileSettingsCommand(ctx context.Context, service *BindingService, mode string, params ProfileSettingsCommandParams) ([]byte, error) {
+	ctx, done := beginAccountWrite(ctx)
+	defer done()
 	if service == nil || !service.IsReady() {
 		return nil, ErrBindingServiceUnavailable
 	}

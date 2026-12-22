@@ -39,7 +39,7 @@ func TestResolveMusicMetaRequestsBuildsRequestsFromQuery(t *testing.T) {
 			1: {ID: 1, Title: "Song A", AssetBundleName: "jacket_test"},
 		},
 	}
-	snapshot := rendersnapshot.NewLocalFileService(nil, assets.NewAssetHelper(root, nil), rendersnapshot.LocalFileConfig{
+	snapshot := rendersnapshot.NewLocalFileServiceWithContext(t.Context(), nil, assets.NewAssetHelper(root, nil), rendersnapshot.LocalFileConfig{
 		DefaultRegion: renderregion.JP,
 		UserJSON:      userJSON,
 		MusicMetaJSON: metaJSON,
@@ -92,7 +92,7 @@ func TestResolveMusicMetaRequestsBuildsRequestsFromAlias(t *testing.T) {
 			1: {ID: 1, Title: "Song A", AssetBundleName: "jacket_test"},
 		},
 	}
-	snapshot := rendersnapshot.NewLocalFileService(nil, assets.NewAssetHelper(root, nil), rendersnapshot.LocalFileConfig{
+	snapshot := rendersnapshot.NewLocalFileServiceWithContext(t.Context(), nil, assets.NewAssetHelper(root, nil), rendersnapshot.LocalFileConfig{
 		DefaultRegion: renderregion.JP,
 		UserJSON:      userJSON,
 		MusicMetaJSON: metaJSON,
@@ -137,7 +137,7 @@ func TestResolveMusicMetaRequestsBuildsRequestsFromExplicitMusicID(t *testing.T)
 			1: {ID: 1, Title: "Song A", AssetBundleName: "jacket_test"},
 		},
 	}
-	snapshot := rendersnapshot.NewLocalFileService(nil, assets.NewAssetHelper(root, nil), rendersnapshot.LocalFileConfig{
+	snapshot := rendersnapshot.NewLocalFileServiceWithContext(t.Context(), nil, assets.NewAssetHelper(root, nil), rendersnapshot.LocalFileConfig{
 		DefaultRegion: renderregion.JP,
 		UserJSON:      userJSON,
 		MusicMetaJSON: metaJSON,
@@ -178,7 +178,7 @@ func TestResolveMusicMetaRequestsRejectsMissingExplicitMusicID(t *testing.T) {
 			1: {ID: 1, Title: "Song A", AssetBundleName: "jacket_test"},
 		},
 	}
-	snapshot := rendersnapshot.NewLocalFileService(nil, assets.NewAssetHelper(root, nil), rendersnapshot.LocalFileConfig{
+	snapshot := rendersnapshot.NewLocalFileServiceWithContext(t.Context(), nil, assets.NewAssetHelper(root, nil), rendersnapshot.LocalFileConfig{
 		DefaultRegion: renderregion.JP,
 		UserJSON:      userJSON,
 		MusicMetaJSON: metaJSON,
@@ -217,7 +217,7 @@ func TestResolveMusicMetaRequestsRejectsAmbiguousKeywordQuery(t *testing.T) {
 			2: {ID: 2, Title: "Beta", Pronunciation: "shared"},
 		},
 	}
-	snapshot := rendersnapshot.NewLocalFileService(nil, assets.NewAssetHelper(root, nil), rendersnapshot.LocalFileConfig{
+	snapshot := rendersnapshot.NewLocalFileServiceWithContext(t.Context(), nil, assets.NewAssetHelper(root, nil), rendersnapshot.LocalFileConfig{
 		DefaultRegion: renderregion.JP,
 		UserJSON:      userJSON,
 		MusicMetaJSON: metaJSON,

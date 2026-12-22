@@ -2,16 +2,17 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
-	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/accountdata"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 	renderassets "haruki-cloud/internal/pjsk/render/assets"
+	rendermusic "haruki-cloud/internal/pjsk/render/music"
 	"haruki-cloud/internal/pjsk/render/snapshot"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 
@@ -23,11 +24,17 @@ import (
 type RequestContext struct {
 	Ctx            context.Context
 	Cmd            *CommandRequest
-	App            *renderapp.App
 	Region         renderregion.Value
 	RegionStr      string
 	Platform       string
 	PlatformUserID string
+
+	// assets and music are the request-bound asset helper and music
+	// controller (see Assets and Music); services are the runtime's shared
+	// request services (see svc).
+	assets   *renderassets.AssetHelper
+	music    *rendermusic.Controller
+	services *requestServices
 
 	// Lazy binding resolution
 	bindingOnce  sync.Once
@@ -48,6 +55,9 @@ type RequestContext struct {
 	selfTarget        *ResolvedGameTarget
 	publicProfileOnce sync.Once
 	publicProfileResp *sekaiapi.GetAnotherProfileResponse
+	// publicProfileSoftTimeout records that publicProfileResp is nil because
+	// the profile missed the soft deadline.
+	publicProfileSoftTimeout atomic.Bool
 
 	// Lazy profile resolution
 	profileOnce     sync.Once
@@ -56,27 +66,82 @@ type RequestContext struct {
 }
 
 // NewRequestContext creates a RequestContext from a resolved command.
-// Region is already resolved (resolveRegionFromDefaultBinding was called in Execute).
-func NewRequestContext(ctx context.Context, r *CommandRequest, app *renderapp.App) *RequestContext {
+// Region is already resolved (targetResolver.regionFromDefaultBinding ran in
+// prepare). It binds the asset helper and the music controller to the
+// request once, under one store-probe budget.
+func (rt *Runtime) NewRequestContext(ctx context.Context, r *CommandRequest) *RequestContext {
 	regionStr := regionWithDefault(r.Region)
 	// One store-probe budget for every asset lookup of this command.
 	ctx = renderassets.WithProbeBudget(ctx)
-	requestApp := app
-	if app != nil {
-		requestScoped := *app
-		requestScoped.Assets = app.Assets.WithContext(ctx)
-		requestScoped.Music = app.Music.WithContext(ctx)
-		requestApp = &requestScoped
-	}
-	return &RequestContext{
+	rc := &RequestContext{
 		Ctx:            ctx,
 		Cmd:            r,
-		App:            requestApp,
 		RegionStr:      regionStr,
 		Region:         renderregion.Normalize(regionStr),
 		Platform:       strings.TrimSpace(r.RequesterPlatform),
 		PlatformUserID: strings.TrimSpace(r.RequesterUserID),
 	}
+	if rt == nil {
+		return rc
+	}
+	rc.services = rt.services
+	if rt.configured {
+		rc.assets = rt.assets.WithContext(ctx)
+		rc.music = rt.music.WithContext(ctx)
+	}
+	return rc
+}
+
+// Assets is the asset helper bound to this request (nil when unconfigured).
+func (rc *RequestContext) Assets() *renderassets.AssetHelper {
+	if rc == nil {
+		return nil
+	}
+	return rc.assets
+}
+
+// Music is the music controller bound to this request (nil when
+// unconfigured).
+func (rc *RequestContext) Music() *rendermusic.Controller {
+	if rc == nil {
+		return nil
+	}
+	return rc.music
+}
+
+// svc returns the shared request services. Request code must always reach
+// them through svc(), never rc.services: a RequestContext built as a literal
+// (tests) has no services and then gets the unconfigured ones.
+func (rc *RequestContext) svc() *requestServices {
+	if rc == nil || rc.services == nil {
+		return unconfiguredRequestServices()
+	}
+	return rc.services
+}
+
+// unconfiguredRequestServices builds, fresh on every call, the services of
+// an unconfigured runtime (NewRuntime(nil)).
+func unconfiguredRequestServices() *requestServices {
+	return NewRuntime(nil).services
+}
+
+// resolveGameTarget resolves the account a query is about; see
+// targetResolver.gameTarget.
+func (rc *RequestContext) resolveGameTarget(p userQueryParams, region string, regionExplicit bool, exposure accountdata.Exposure) (ResolvedGameTarget, error) {
+	return rc.svc().targets.gameTarget(rc.Ctx, p, region, regionExplicit, exposure)
+}
+
+// fetchSekaiProfile reads the public SekaiAPI profile of userID in region
+// through the profile cache.
+func (rc *RequestContext) fetchSekaiProfile(region, userID string) (*sekaiapi.GetAnotherProfileResponse, error) {
+	return rc.svc().sekaiProfiles.fetch(rc.Ctx, region, userID)
+}
+
+// fetchSekaiProfileWait is fetchSekaiProfile for callers that fall back to
+// the suite snapshot, waiting as wait picks; see
+// sekaiProfileFetcher.fetchWait.
+func (rc *RequestContext) fetchSekaiProfileWait(region, userID string, wait profileWait) (*sekaiapi.GetAnotherProfileResponse, error) {
+	return rc.svc().sekaiProfiles.fetchWait(rc.Ctx, region, userID, wait)
 }
 
 func (rc *RequestContext) requestScopedSelfQuery() userQueryParams {
@@ -140,16 +205,16 @@ func (rc *RequestContext) GetBinding() (*accountdata.ResolvedBinding, int) {
 		defer func() {
 			recordCommandStage(rc.Ctx, "binding.resolve", time.Since(tBinding))
 		}()
-		if rc.App == nil || rc.App.Bindings == nil {
+		targets := rc.svc().targets
+		if !targets.configured() {
 			return
 		}
 		query := rc.requestScopedSelfQuery()
 		if query.Platform == "" || query.PlatformUserID == "" {
 			return
 		}
-		rc.harukiUserID, rc.binding, rc.bindingErr = resolveBindingWithFallback(
+		rc.harukiUserID, rc.binding, rc.bindingErr = targets.bindingWithFallback(
 			rc.Ctx,
-			rc.App.Bindings,
 			query.Platform,
 			query.PlatformUserID,
 			rc.RegionStr,
@@ -173,7 +238,7 @@ func (rc *RequestContext) ResolveSnapshot(needMySekai bool) snapshot.Snapshot {
 				recordCommandStage(rc.Ctx, "snapshot.resolve_full", time.Since(tSnapshot))
 			}()
 			selector, opts := rc.snapshotSelector(true)
-			rc.fullSnapshot, rc.fullSnapshotErr = resolveSnapshotBySelectorWithError(rc.Ctx, rc.App, selector, opts)
+			rc.fullSnapshot, rc.fullSnapshotErr = rc.svc().snapshots.resolveBySelector(rc.Ctx, rc.Assets(), selector, opts)
 		})
 		return rc.fullSnapshot
 	}
@@ -183,7 +248,7 @@ func (rc *RequestContext) ResolveSnapshot(needMySekai bool) snapshot.Snapshot {
 			recordCommandStage(rc.Ctx, "snapshot.resolve_basic", time.Since(tSnapshot))
 		}()
 		selector, opts := rc.snapshotSelector(false)
-		rc.basicSnapshot, rc.basicSnapshotErr = resolveSnapshotBySelectorWithError(rc.Ctx, rc.App, selector, opts)
+		rc.basicSnapshot, rc.basicSnapshotErr = rc.svc().snapshots.resolveBySelector(rc.Ctx, rc.Assets(), selector, opts)
 	})
 	return rc.basicSnapshot
 }
@@ -205,7 +270,7 @@ func (rc *RequestContext) GetSelfTarget() *ResolvedGameTarget {
 		defer func() {
 			recordCommandStage(rc.Ctx, "target.resolve", time.Since(startedAt))
 		}()
-		if rc.App == nil || rc.App.Bindings == nil {
+		if !rc.svc().targets.configured() {
 			return
 		}
 		// The self target resolves the same self-mode binding as GetBinding:
@@ -229,19 +294,34 @@ func (rc *RequestContext) GetSelfTarget() *ResolvedGameTarget {
 	return rc.selfTarget
 }
 
+// GetPublicProfileResponse returns the memoized public profile of the
+// requester, nil when it is missing. An uncached profile is waited for at
+// most the soft deadline unless an earlier publicProfileResponse call chose
+// otherwise.
 func (rc *RequestContext) GetPublicProfileResponse() *sekaiapi.GetAnotherProfileResponse {
+	return rc.publicProfileResponse(profileWait{})
+}
+
+// publicProfileResponse is GetPublicProfileResponse waiting as wait picks.
+// The profile is fetched once per request, so only the first call's wait
+// counts; callers that need a particular wait make the first call.
+func (rc *RequestContext) publicProfileResponse(wait profileWait) *sekaiapi.GetAnotherProfileResponse {
 	rc.publicProfileOnce.Do(func() {
 		tProfile := time.Now()
 		defer func() {
 			recordCommandStage(rc.Ctx, "sekai.profile", time.Since(tProfile))
 		}()
 		target := rc.GetSelfTarget()
-		if target == nil || rc.App == nil || rc.App.SekaiAPI == nil {
+		if target == nil {
 			return
 		}
 		region := resolvedTargetRegion(rc.RegionStr, *target)
-		resp, err := fetchCachedSekaiUserProfile(rc.Ctx, rc.App, region, target.PJSKUserID)
+		// Every consumer of the memoized profile falls back to the suite
+		// snapshot without it, so by default it waits at most the soft
+		// deadline.
+		resp, err := rc.fetchSekaiProfileWait(region, target.PJSKUserID, wait)
 		if err != nil {
+			rc.publicProfileSoftTimeout.Store(errors.Is(err, sekaiapi.ErrProfileSoftTimeout))
 			return
 		}
 		rc.publicProfileResp = resp
@@ -256,7 +336,9 @@ func (rc *RequestContext) resolveProfiles() {
 			recordCommandStage(rc.Ctx, "profile.resolve", time.Since(startedAt))
 		}()
 		rc.resolveProfilesFromTarget()
-		if rc.detailedProfile == nil && rc.profileCard == nil {
+		// After a soft timeout the same account's profile is still being
+		// fetched; asking again would only wait another soft deadline.
+		if rc.detailedProfile == nil && rc.profileCard == nil && !rc.publicProfileSoftTimeout.Load() {
 			rc.detailedProfile, rc.profileCard = buildPublicMusicProfiles(rc)
 		}
 		// Only fall back to the full suite snapshot when the cheaper public
@@ -279,8 +361,8 @@ func (rc *RequestContext) resolveProfilesFromTarget() {
 		return
 	}
 	region := resolvedTargetRegion(rc.RegionStr, *target)
-	rc.detailedProfile, rc.profileCard = buildPublicMusicProfilesFromResolvedTarget(
-		rc.Ctx, *target, region, rc.Platform, rc.PlatformUserID, resp, rc.App,
+	rc.detailedProfile, rc.profileCard = rc.svc().publicProfiles.fromResolvedTarget(
+		rc.Ctx, rc.Assets(), *target, region, rc.Platform, rc.PlatformUserID, resp,
 	)
 }
 
@@ -327,16 +409,21 @@ func (rc *RequestContext) GetProfileCard() *drawing.ProfileCardRequest {
 // memoized by the sync.Once accessors, so the caller's existing serial code
 // reads them back with its error precedence unchanged.
 func (rc *RequestContext) warmSuiteAndPublicProfile(needMySekai bool) {
-	if rc == nil || rc.Platform == "" || rc.PlatformUserID == "" || rc.App == nil || rc.App.Bindings == nil {
+	if rc == nil || rc.Platform == "" || rc.PlatformUserID == "" || !rc.svc().targets.configured() {
 		return
 	}
 	binding, _ := rc.GetBinding()
 	if binding == nil || !binding.SuiteVisible {
 		return
 	}
+	snapshotDone := make(chan struct{})
 	var warm errgroup.Group
-	warm.Go(func() error { rc.ResolveSnapshot(needMySekai); return nil })
-	warm.Go(func() error { rc.GetPublicProfileResponse(); return nil })
+	warm.Go(func() error {
+		defer close(snapshotDone)
+		rc.ResolveSnapshot(needMySekai)
+		return nil
+	})
+	warm.Go(func() error { rc.publicProfileResponse(profileWait{sibling: snapshotDone}); return nil })
 	_ = warm.Wait()
 }
 
@@ -349,7 +436,7 @@ func (rc *RequestContext) requireVisibleSuiteSnapshot() (*accountdata.ResolvedBi
 	if rc == nil {
 		return nil, nil, suiteDataNotFoundError(nil)
 	}
-	if rc.Platform == "" || rc.PlatformUserID == "" || rc.App == nil || rc.App.Bindings == nil {
+	if rc.Platform == "" || rc.PlatformUserID == "" || !rc.svc().targets.configured() {
 		return nil, nil, nil
 	}
 
@@ -372,15 +459,4 @@ func (rc *RequestContext) requireVisibleSuiteSnapshot() (*accountdata.ResolvedBi
 		return binding, nil, suiteDataNotFoundError(binding)
 	}
 	return binding, snap, nil
-}
-
-// ImageMessage is a convenience method to store image bytes and return an image message.
-func (rc *RequestContext) ImageMessage(data []byte) (onebot11.Message, error) {
-	startedAt := time.Now()
-	url, err := rc.App.ImageCache.StoreAndGetURL(rc.Ctx, data, BotModulePJSK)
-	recordCommandStage(rc.Ctx, "image.store", time.Since(startedAt))
-	if err != nil {
-		return nil, err
-	}
-	return onebot11.Message{onebot11.Image(url, "")}, nil
 }

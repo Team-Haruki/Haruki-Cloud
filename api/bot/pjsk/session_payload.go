@@ -4,11 +4,9 @@ import (
 	"strings"
 
 	"haruki-cloud/api"
-	"haruki-cloud/internal/core/secevent"
 	"haruki-cloud/internal/observability/commandtrace"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/redis/go-redis/v9"
 	"github.com/shamaton/msgpack/v3"
 )
 
@@ -29,8 +27,8 @@ type payloadSessionEnvelope struct {
 // bot_id claim and the Redis-stored session must both match it. A nil Redis
 // client bypasses the check (unit tests without Redis), mirroring
 // api.VerifyBotSessionTestBypass.
-func verifyBotSessionFromPayload(redisClient *redis.Client, policy api.SessionPolicy, reporter secevent.Reporter) fiber.Handler {
-	if redisClient == nil {
+func verifyBotSessionFromPayload(verifier api.BotSessionVerifier) fiber.Handler {
+	if verifier.Redis == nil {
 		return api.VerifyBotSessionTestBypass()
 	}
 	return func(c fiber.Ctx) error {
@@ -48,7 +46,7 @@ func verifyBotSessionFromPayload(redisClient *redis.Client, policy api.SessionPo
 			finish()
 			return botResponse(c, fiber.StatusUnauthorized, api.ErrBotSessionMissing)
 		}
-		if failure := api.VerifyBotSessionTokenWithPolicy(c.Context(), redisClient, policy, reporter, c.Params("botId"), token); failure != nil {
+		if failure := verifier.VerifyToken(c.Context(), c.Params("botId"), token); failure != nil {
 			finish()
 			return botResponse(c, failure.Status, failure.Message)
 		}

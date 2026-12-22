@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"haruki-cloud/internal/i18n"
+	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/common"
@@ -39,14 +40,23 @@ func (c *Controller) enrichMusicDetailRequest(req *drawing.MusicDetailRequest, r
 		return
 	}
 
-	if length := c.resolveMusicDetailLength(region.String(), musicInfo.ID); length != nil {
+	ctx := c.contextOrBackground()
+	finishLength := commandtrace.MeasureOperation(ctx, "music.detail_length")
+	length := c.resolveMusicDetailLength(region.String(), musicInfo.ID)
+	finishLength()
+	if length != nil {
 		req.Length = length
 	}
-	if bpm := c.resolveMusicDetailBPM(region, musicInfo.ID, preferredDifficulty); bpm != nil {
+	finishBPM := commandtrace.MeasureOperation(ctx, "music.detail_bpm")
+	bpm := c.resolveMusicDetailBPM(region, musicInfo.ID, preferredDifficulty)
+	finishBPM()
+	if bpm != nil {
 		req.Bpm = bpm
 	}
 
+	finishLeaderboard := commandtrace.MeasureOperation(ctx, "music.detail_leaderboard")
 	matrix, total := c.resolveMusicDetailLeaderboard(region, source, builder, musicInfo.ID)
+	finishLeaderboard()
 	if len(matrix) == 0 || total <= 0 {
 		return
 	}

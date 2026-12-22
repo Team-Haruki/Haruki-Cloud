@@ -90,7 +90,7 @@ func executionCoverageContext(t *testing.T, app *renderapp.App, mode string, par
 	if params != nil {
 		cmd.Params = executionCoverageParams(t, params)
 	}
-	return NewRequestContext(context.Background(), cmd, app)
+	return NewRuntime(app).NewRequestContext(context.Background(), cmd)
 }
 
 func assertExecutionCoverageOutcome(t *testing.T, message any, err error) {
@@ -102,30 +102,32 @@ func assertExecutionCoverageOutcome(t *testing.T, message any, err error) {
 
 func TestExecuteSKDrawingModesCoverage(t *testing.T) {
 	app, _ := newExecutionCoverageApp(t)
+	family := appFamilies(app).sk
 	for _, mode := range []string{
 		"sk-line", "sk-query", "sk-check-room", "sk-csb", "sk-speed", "sk-daily-speed",
 		"sk-player-trace", "sk-rank-trace", "sk-predict", "sk-winrate",
 	} {
 		t.Run(mode, func(t *testing.T) {
-			message, err := executeSK(executionCoverageContext(t, app, mode, nil))
+			message, err := family.executeSK(executionCoverageContext(t, app, mode, nil))
 			assertExecutionCoverageOutcome(t, message, err)
 		})
 	}
 	winRate := drawing.WinRateRequest{TeamInfo: []drawing.TeamInfo{{TeamID: 1, TeamName: "one", WinRate: 0.5}}}
-	message, err := executeSK(executionCoverageContext(t, app, "sk-winrate", winRate))
+	message, err := family.executeSK(executionCoverageContext(t, app, "sk-winrate", winRate))
 	if err != nil || len(message) == 0 {
 		t.Fatalf("executeSK winrate success = %#v, %v", message, err)
 	}
-	if _, err := executeSK(executionCoverageContext(t, app, "sk-unknown", nil)); err == nil {
+	if _, err := family.executeSK(executionCoverageContext(t, app, "sk-unknown", nil)); err == nil {
 		t.Fatal("expected unsupported SK mode error")
 	}
-	if _, err := executeSK(&RequestContext{Cmd: &CommandRequest{Mode: "sk-line"}}); err == nil {
+	if _, err := appFamilies(nil).sk.executeSK(newTestRequestContext(t.Context(), &CommandRequest{Mode: "sk-line"})); err == nil {
 		t.Fatal("expected unavailable SK error")
 	}
 }
 
 func TestExecuteScorePrefilledRequestsCoverage(t *testing.T) {
 	app, _ := newExecutionCoverageApp(t)
+	score := appFamilies(app).score
 	cases := []struct {
 		mode   string
 		params any
@@ -148,7 +150,7 @@ func TestExecuteScorePrefilledRequestsCoverage(t *testing.T) {
 		},
 	}
 	for _, tc := range cases {
-		message, err := executeScore(executionCoverageContext(t, app, tc.mode, tc.params))
+		message, err := score.executeScore(executionCoverageContext(t, app, tc.mode, tc.params))
 		if err != nil {
 			t.Fatalf("executeScore(%s): %v", tc.mode, err)
 		}
@@ -158,10 +160,10 @@ func TestExecuteScorePrefilledRequestsCoverage(t *testing.T) {
 	}
 	invalidMusicMeta := executionCoverageContext(t, app, "score-music-meta", nil)
 	invalidMusicMeta.Cmd.Params = []byte("{")
-	if _, err := executeScore(invalidMusicMeta); err == nil {
+	if _, err := score.executeScore(invalidMusicMeta); err == nil {
 		t.Fatal("expected invalid music-meta params error")
 	}
-	if _, err := executeScore(executionCoverageContext(t, app, "score-unknown", nil)); err == nil {
+	if _, err := score.executeScore(executionCoverageContext(t, app, "score-unknown", nil)); err == nil {
 		t.Fatal("expected unsupported score mode")
 	}
 	if got := splitScoreMusicMetaQueries(" a / b || c "); len(got) != 3 {
@@ -171,10 +173,11 @@ func TestExecuteScorePrefilledRequestsCoverage(t *testing.T) {
 
 func TestExecuteProfileArrestAndRegTimeCoverage(t *testing.T) {
 	app, _ := newExecutionCoverageApp(t)
+	profile := appFamilies(app).profile
 	const userID = "12345678901234"
 	query := userQueryParams{Mode: "uid", PJSKUserID: userID}
 
-	arrestMessage, err := executeArrest(executionCoverageContext(t, app, "arrest", query))
+	arrestMessage, err := profile.executeArrest(executionCoverageContext(t, app, "arrest", query))
 	if err != nil {
 		t.Fatalf("executeArrest: %v", err)
 	}
@@ -198,48 +201,49 @@ func TestExecuteProfileArrestAndRegTimeCoverage(t *testing.T) {
 		t.Fatalf("registration message = %#v", regMessage)
 	}
 
-	profileMessage, err := executeProfile(executionCoverageContext(t, app, "profile", query))
+	profileMessage, err := profile.executeProfile(executionCoverageContext(t, app, "profile", query))
 	assertExecutionCoverageOutcome(t, profileMessage, err)
 
 	for _, mode := range []string{
 		"profile-bind", "profile-hide-id", "profile-bg-adjust", "profile-unknown",
 	} {
-		message, err := executeProfile(executionCoverageContext(t, app, mode, nil))
+		message, err := profile.executeProfile(executionCoverageContext(t, app, mode, nil))
 		assertExecutionCoverageOutcome(t, message, err)
 	}
-	customMessage, customErr := executeProfile(executionCoverageContext(t, app, profileModeCustomProfileCard, query))
+	customMessage, customErr := profile.executeProfile(executionCoverageContext(t, app, profileModeCustomProfileCard, query))
 	assertExecutionCoverageOutcome(t, customMessage, customErr)
 }
 
 func TestExecuteControllerGuardAndModeCoverage(t *testing.T) {
 	app, _ := newExecutionCoverageApp(t)
+	families := appFamilies(app)
 
 	for _, mode := range []string{"education-challenge", "education-bonds", "education-leader", "education-character-mission", "education-power", "education-area", "education-unknown"} {
-		message, err := executeEducation(executionCoverageContext(t, app, mode, nil))
+		message, err := families.education.executeEducation(executionCoverageContext(t, app, mode, nil))
 		assertExecutionCoverageOutcome(t, message, err)
 	}
 	fullArea := map[string]any{"show_full": true, "cid": 1, "region": "jp"}
-	message, err := executeEducation(executionCoverageContext(t, app, "education-area", fullArea))
+	message, err := families.education.executeEducation(executionCoverageContext(t, app, "education-area", fullArea))
 	assertExecutionCoverageOutcome(t, message, err)
-	if _, err := executeEducation(&RequestContext{Cmd: &CommandRequest{Mode: "education-area"}}); err == nil {
+	if _, err := newEducationFamily(educationDeps{}).executeEducation(&RequestContext{Cmd: &CommandRequest{Mode: "education-area"}}); err == nil {
 		t.Fatal("expected unavailable education error")
 	}
 
 	for _, mode := range []string{"costume-detail", "costume-list", "costume-combo", "costume-unknown"} {
-		message, err := executeCostume(executionCoverageContext(t, app, mode, nil))
+		message, err := families.costume.executeCostume(executionCoverageContext(t, app, mode, nil))
 		assertExecutionCoverageOutcome(t, message, err)
 	}
 	for _, mode := range []string{"gacha-list", "gacha-detail", "gacha-unknown"} {
-		message, err := executeGacha(executionCoverageContext(t, app, mode, nil))
+		message, err := families.gacha.executeGacha(executionCoverageContext(t, app, mode, nil))
 		assertExecutionCoverageOutcome(t, message, err)
 	}
 	for _, mode := range []string{"event-planner-help", "event-detail", "event-list", "event-record", "event-unknown"} {
-		message, err := executeEvent(executionCoverageContext(t, app, mode, nil))
+		message, err := families.event.executeEvent(executionCoverageContext(t, app, mode, nil))
 		assertExecutionCoverageOutcome(t, message, err)
 	}
-	message, err = executeMisc(executionCoverageContext(t, app, "misc-birthday", miscBirthdayParams{UpcomingIndex: 1}))
+	message, err = families.misc.executeMisc(executionCoverageContext(t, app, "misc-birthday", miscBirthdayParams{UpcomingIndex: 1}))
 	assertExecutionCoverageOutcome(t, message, err)
-	if _, err := executeMisc(executionCoverageContext(t, app, "misc-unknown", nil)); err == nil {
+	if _, err := families.misc.executeMisc(executionCoverageContext(t, app, "misc-unknown", nil)); err == nil {
 		t.Fatal("expected unsupported misc mode")
 	}
 }

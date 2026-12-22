@@ -17,7 +17,7 @@ func (h *AliasHandler) GetMusicIDByAlias(c fiber.Ctx) error {
 	if !api.ValidateAlias(aliasStr) {
 		return api.JSONResponse(c, fiber.StatusBadRequest, "invalid alias")
 	}
-	opts := api.CacheOptions{TTL: h.svc.cache.TTL, KeyParams: aliasByAliasKeyParams(aliasStr)}
+	opts := api.CacheOptions{TTL: h.svc.cache.TTL, FallbackTTL: h.svc.cache.FallbackTTL, KeyParams: aliasByAliasKeyParams(aliasStr)}
 	return api.WithCacheOptions(c, h.svc.redisClient, CacheNSAlias, opts, func(_ string) (any, error) {
 		rows, err := h.svc.client.ChunithmMusicAlias.
 			Query().
@@ -42,6 +42,7 @@ func (h *AliasHandler) GetAliasesByMusicID(c fiber.Ctx) error {
 	opts := api.CacheOptions{
 		TTL:         h.svc.cache.TTL,
 		NotFoundTTL: h.svc.cache.TTL,
+		FallbackTTL: h.svc.cache.FallbackTTL,
 		KeyParams:   aliasByMusicIDKeyParams(musicID),
 	}
 	return api.WithCacheOptions(c, h.svc.redisClient, CacheNSAlias, opts, func(_ string) (any, error) {

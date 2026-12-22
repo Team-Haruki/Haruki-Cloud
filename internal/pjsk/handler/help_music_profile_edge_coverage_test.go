@@ -67,7 +67,7 @@ func testCommandHelpAliasFallbacks(t *testing.T) {
 	if got := withGeneratedHelpSections(i18n.DefaultLocale, "body", ""); got != "body" || missingCommandHelpAliases("body", "") != nil || commandHelpAliases("") != nil {
 		t.Fatal("empty alias section mismatch")
 	}
-	if message, err := commandHelpMessage(context.Background(), nil, nil); err != nil || len(message) != 1 {
+	if message, err := NewRuntime(nil).services.help.commandHelpMessage(context.Background(), nil); err != nil || len(message) != 1 {
 		t.Fatalf("generic text help = %#v, %v", message, err)
 	}
 }
@@ -274,7 +274,7 @@ func testEventPlannerDefaultsAndMath(t *testing.T) {
 	if !eventPlannerContainsAny("abc", "", "b") || eventPlannerContainsAny("abc", "x") {
 		t.Fatal("planner contains-any mismatch")
 	}
-	if query := buildEventPlannerBaseDeckQuery(renderregion.JP, deckAutoQueryParams{}); query.Algorithm != "rl" || query.LiveType != "multi" || query.Target != "score" {
+	if query := buildEventPlannerBaseDeckQuery(renderregion.JP, deckAutoQueryParams{}); query.Algorithm != "xbb" || query.LiveType != "multi" || query.Target != "score" {
 		t.Fatalf("default planner deck query = %+v", query)
 	}
 }
@@ -311,7 +311,7 @@ func TestExecuteEventPlannerSuccessfulCoverage(t *testing.T) {
 	rc.PlatformUserID = "planner"
 	rc.Cmd.RequesterPlatform = "qq"
 	rc.Cmd.RequesterUserID = "planner"
-	message, err := executeEventPlanner(rc)
+	message, err := appFamilies(app).eventPlanner.executeEventPlanner(rc)
 	if err != nil {
 		t.Fatalf("execute planner: %v", err)
 	}

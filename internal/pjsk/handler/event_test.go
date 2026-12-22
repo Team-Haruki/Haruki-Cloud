@@ -473,13 +473,13 @@ func TestEventPlannerWithoutSongsLeavesDefaultsToPlanner(t *testing.T) {
 	}
 }
 
-func TestEventPlannerDefaultsToRLAlgorithm(t *testing.T) {
+func TestEventPlannerDefaultsToXBBAlgorithm(t *testing.T) {
 	params, err := parseEventPlannerParams("pt1200w", "/cn活动规划")
 	if err != nil {
 		t.Fatalf("parseEventPlannerParams() error = %v", err)
 	}
 	query := buildEventPlannerBaseDeckQuery(renderregion.CN, params.Deck)
-	if query.Algorithm != "rl" {
+	if query.Algorithm != "xbb" {
 		t.Fatalf("unexpected default algorithm: %q", query.Algorithm)
 	}
 }
@@ -555,16 +555,16 @@ func TestEventPlannerKeepsLiveTypeAfterSongMarker(t *testing.T) {
 }
 
 func TestExecuteEventRecordReturnsBindingErrorBeforeSuiteMessage(t *testing.T) {
-	_, err := executeEvent(NewRequestContext(context.Background(), &CommandRequest{
+	_, err := runEvent(NewRuntime(&renderapp.App{
+		Events:   renderevent.NewController(nil, nil, nil),
+		Bindings: newHandlerTestBindingService(t),
+	}), context.Background(), &CommandRequest{
 		Module:            parser.ModuleEvent,
 		Mode:              "event-record",
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, &renderapp.App{
-		Events:   renderevent.NewController(nil, nil, nil),
-		Bindings: newHandlerTestBindingService(t),
-	}))
+	})
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -578,16 +578,16 @@ func TestExecuteEventRecordReturnsContextualSuiteMessageWhenSnapshotMissing(t *t
 		t.Fatalf("bind: %v", err)
 	}
 
-	_, err := executeEvent(NewRequestContext(ctx, &CommandRequest{
+	_, err := runEvent(NewRuntime(&renderapp.App{
+		Events:   renderevent.NewController(nil, nil, nil),
+		Bindings: service,
+	}), ctx, &CommandRequest{
 		Module:            parser.ModuleEvent,
 		Mode:              "event-record",
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, &renderapp.App{
-		Events:   renderevent.NewController(nil, nil, nil),
-		Bindings: service,
-	}))
+	})
 	if err == nil || err.Error() != privateDataNotFoundMessage("suite", &accountdata.ResolvedBinding{
 		Server:     "jp",
 		PJSKUserID: "12345678901234",

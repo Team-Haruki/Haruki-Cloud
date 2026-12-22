@@ -407,7 +407,7 @@ func TestRenderCacheClientRemoteMissUsesSingleflight(t *testing.T) {
 	for i := 0; i < callers; i++ {
 		go func(idx int) {
 			defer wg.Done()
-			results[idx], errs[idx] = client.Render(endpoint, request, render)
+			results[idx], errs[idx] = client.RenderContext(t.Context(), endpoint, request, render)
 		}(i)
 	}
 	wg.Wait()
@@ -523,7 +523,7 @@ func drawingTraceOperationCount(trace *commandtrace.Trace, name string) int {
 	return 0
 }
 
-func TestBuildRenderCachePolicyAliasListIsInfiniteAndIgnoresDT(t *testing.T) {
+func TestBuildRenderCachePolicyAliasListIgnoresDT(t *testing.T) {
 	reqA := map[string]any{
 		"title":        "角色别名",
 		"entity_label": "角色ID",
@@ -562,11 +562,8 @@ func TestBuildRenderCachePolicyAliasListIsInfiniteAndIgnoresDT(t *testing.T) {
 	if keyA != keyB {
 		t.Fatalf("alias-list key should ignore dt when aliases are unchanged: %s != %s", keyA, keyB)
 	}
-	if !policyA.Infinite {
-		t.Fatalf("expected alias-list cache policy to be infinite")
-	}
-	if policyA.TTL != 0 {
-		t.Fatalf("expected infinite alias-list cache ttl to be 0, got %v", policyA.TTL)
+	if policyA.Infinite || policyA.TTL != 7*24*time.Hour {
+		t.Fatalf("alias-list policy = infinite %v ttl %v, want 168h", policyA.Infinite, policyA.TTL)
 	}
 }
 
@@ -726,27 +723,44 @@ func TestBuildRenderCachePolicyCharacterBirthdayVariesByCharacterAndDay(t *testi
 	}
 }
 
-func TestResolveRenderCacheRuleUsesInfiniteTTLForStaticEndpoints(t *testing.T) {
+// The former infinite endpoints keep their renders for 7 days after the last
+// hit: a never-expiring row outlives every Drawing release that orphans it.
+func TestResolveRenderCacheRuleUsesSevenDayTTLForStaticEndpoints(t *testing.T) {
 	for _, endpoint := range []string{
 		"/api/pjsk/card/detail",
 		"/api/pjsk/card/list",
 		"/api/pjsk/help/render",
+		"/api/pjsk/misc/alias-list",
 		"/api/pjsk/mysekai/fixture-list",
 		"/api/pjsk/mysekai/fixture-detail",
 	} {
 		rule := resolveRenderCacheRule(endpoint)
-		if !rule.Infinite {
-			t.Fatalf("%s should use infinite ttl", endpoint)
+		if rule.Infinite || rule.TTL != 7*24*time.Hour {
+			t.Fatalf("%s rule = infinite %v ttl %s, want 168h", endpoint, rule.Infinite, rule.TTL)
 		}
-		if rule.TTL != 0 {
-			t.Fatalf("%s ttl = %s, want 0 for infinite ttl", endpoint, rule.TTL)
+		if seconds := directiveTTLSeconds(rule.TTL, rule.Infinite); seconds != 7*24*3600 {
+			t.Fatalf("%s wire ttl = %d", endpoint, seconds)
+		}
+	}
+}
+
+func TestNoRenderCacheRuleIsInfinite(t *testing.T) {
+	if defaultRenderCacheRule.Infinite || defaultRenderCacheRule.TTL <= 0 {
+		t.Fatalf("default rule = %+v", defaultRenderCacheRule)
+	}
+	for endpoint, rule := range renderCacheRules {
+		if rule.Infinite {
+			t.Fatalf("%s is infinite: its render index rows would never expire", endpoint)
+		}
+		if resolved := resolveRenderCacheRule(endpoint); resolved.Infinite || resolved.TTL <= 0 {
+			t.Fatalf("%s resolves to %+v", endpoint, resolved)
 		}
 	}
 }
 
 func TestBuildRenderCachePolicyEventListUsesNextPhaseBoundaryTTL(t *testing.T) {
 	now := int64(1774118400000)
-	endAt := now + int64((2*time.Hour)/time.Millisecond)
+	endAt := now + int64((40*time.Minute)/time.Millisecond)
 	policy, err := buildRenderCachePolicy("/api/pjsk/event/list", map[string]any{
 		"dt": now,
 		"event_info": []any{
@@ -760,12 +774,30 @@ func TestBuildRenderCachePolicyEventListUsesNextPhaseBoundaryTTL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildRenderCachePolicy: %v", err)
 	}
-	want := 2 * time.Hour
+	want := 40 * time.Minute
 	if policy.TTL != want {
 		t.Fatalf("event list ttl = %v, want %v", policy.TTL, want)
 	}
 	if policy.Infinite {
 		t.Fatal("event list should no longer use infinite ttl")
+	}
+}
+
+// A cached event list replays its generation timestamp, so neither a far
+// phase boundary nor a list with no future boundary keeps it over an hour.
+func TestBuildRenderCachePolicyEventListCapsTTLAtOneHour(t *testing.T) {
+	now := int64(1774118400000)
+	for name, events := range map[string][]any{
+		"far boundary": {map[string]any{"id": 101, "start_at": now - 1, "end_at": now + int64((9*time.Hour)/time.Millisecond)}},
+		"past events":  {map[string]any{"id": 100, "start_at": now - 3, "end_at": now - 2}},
+	} {
+		policy, err := buildRenderCachePolicy("/api/pjsk/event/list", map[string]any{"dt": now, "event_info": events})
+		if err != nil {
+			t.Fatalf("%s: buildRenderCachePolicy: %v", name, err)
+		}
+		if policy.TTL != time.Hour {
+			t.Fatalf("%s: event list ttl = %v, want 1h", name, policy.TTL)
+		}
 	}
 }
 
@@ -794,6 +826,27 @@ func TestBuildRenderCachePolicyEventListExpiresAtNextEventStart(t *testing.T) {
 	want := 45 * time.Minute
 	if policy.TTL != want {
 		t.Fatalf("event list ttl = %v, want %v", policy.TTL, want)
+	}
+}
+
+// The event list key carries its generation time to the hour, so a list
+// kept alive by hits is still replaced every hour.
+func TestBuildRenderCachePolicyEventListKeyChangesEachHour(t *testing.T) {
+	hour := int64(time.Hour / time.Millisecond)
+	base := int64(1774116000000) // on a UTC hour boundary
+	params := func(dt int64) string {
+		t.Helper()
+		policy, err := buildRenderCachePolicy("/api/pjsk/event/list", map[string]any{"dt": dt, "event_info": []any{}})
+		if err != nil {
+			t.Fatalf("buildRenderCachePolicy: %v", err)
+		}
+		return fmt.Sprintf("%v", policy.Params)
+	}
+	if params(base+1000) != params(base+hour-1000) {
+		t.Fatal("same hour produced different keys")
+	}
+	if params(base+hour-1000) == params(base+hour+1000) {
+		t.Fatal("next hour reused the key")
 	}
 }
 
@@ -833,7 +886,7 @@ func TestBuildRenderCachePolicyEventDetailIsDisabled(t *testing.T) {
 	}
 }
 
-func TestBuildRenderCachePolicyMarksCardListAsInfinite(t *testing.T) {
+func TestBuildRenderCachePolicyGivesCardListSevenDays(t *testing.T) {
 	policy, err := buildRenderCachePolicy("/api/pjsk/card/list", CardListRequest{
 		Region: "JP",
 		Cards: []CardBasic{
@@ -843,11 +896,8 @@ func TestBuildRenderCachePolicyMarksCardListAsInfinite(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildRenderCachePolicy: %v", err)
 	}
-	if !policy.Infinite {
-		t.Fatalf("expected card list cache policy to be infinite")
-	}
-	if policy.TTL != 0 {
-		t.Fatalf("expected infinite cache policy ttl to be 0, got %s", policy.TTL)
+	if policy.Infinite || policy.TTL != 7*24*time.Hour {
+		t.Fatalf("card list policy = infinite %v ttl %s, want 168h", policy.Infinite, policy.TTL)
 	}
 }
 

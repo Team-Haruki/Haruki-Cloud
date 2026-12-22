@@ -45,7 +45,9 @@ import (
 	renderassets "haruki-cloud/internal/pjsk/render/assets"
 	rendercostume "haruki-cloud/internal/pjsk/render/costume"
 	rendermysekai "haruki-cloud/internal/pjsk/render/mysekai"
+	renderplayerframe "haruki-cloud/internal/pjsk/render/playerframe"
 	rendersk "haruki-cloud/internal/pjsk/render/sk"
+	rendersnapshot "haruki-cloud/internal/pjsk/render/snapshot"
 )
 
 // renderRuntimeServices are the services built before the render runtime
@@ -101,6 +103,12 @@ func newSekaiRuntimeServices(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Cli
 	// Approvals and deletions clear the cached public alias responses.
 	services.aliases.AddChangeListener(publicPJSK.AliasCacheInvalidator(deps.redis))
 	return services
+}
+
+// snapshotCacheLimits carries one snapshot cache's configured bounds; zero
+// fields keep the cache defaults.
+func snapshotCacheLimits(c harukiConfig.SnapshotCacheConfig) rendersnapshot.CacheLimits {
+	return rendersnapshot.CacheLimits{MaxBytes: c.MaxBytes, MaxEntries: c.MaxEntries, IdleTTL: c.IdleTTL}
 }
 
 // profileBGStorageFor builds the profile background store on the user_upload
@@ -168,7 +176,11 @@ func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logge
 	sekaiServices := newSekaiRuntimeServices(sekaiClient, pjskClient, deps, sekaiAPIClient, toolboxClient, stores)
 
 	runtime := renderapp.New(sekaiClient, pjskClient, renderapp.Config{
-		PlayerFrameOverrides:      harukiConfig.Cfg.PJSKRender.PlayerFrameOverrides,
+		PlayerFrameOverrides: harukiConfig.Cfg.PJSKRender.PlayerFrameOverrides,
+		SponsorFrame: renderplayerframe.PreferencesConfig{
+			CacheTTL:    harukiConfig.Cfg.PJSKRender.SponsorFrame.CacheTTL,
+			NotFoundTTL: harukiConfig.Cfg.PJSKRender.SponsorFrame.NotFoundTTL,
+		},
 		InitContext:               ctx,
 		CachePersistenceNamespace: cachePersistenceNamespace(harukiConfig.Cfg.PJSKRender.CachePersistenceNamespace),
 		AssetIndex: assetindex.Config{
@@ -184,10 +196,16 @@ func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logge
 			MaxStale:      harukiConfig.Cfg.PJSKRender.DrawingCacheVersions.MaxStale,
 			RendererEpoch: harukiConfig.Cfg.PJSKRender.DrawingCacheVersions.RendererEpoch,
 		},
-		SekaiAPI:                sekaiAPIClient,
-		Toolbox:                 toolboxClient,
-		Tracker:                 trackerClient,
-		SekaiProfileCacheTTL:    harukiConfig.Cfg.Backend.APICacheTTL,
+		SekaiAPI: sekaiAPIClient,
+		Toolbox:  toolboxClient,
+		Tracker:  trackerClient,
+		SekaiProfileCache: sekaiapi.ProfileCacheConfig{
+			TTL:          harukiConfig.Cfg.Backend.APICacheTTL,
+			MaxEntries:   harukiConfig.Cfg.SekaiAPI.ProfileCache.MaxEntries,
+			NotFoundTTL:  harukiConfig.Cfg.SekaiAPI.ProfileCache.NotFoundTTL,
+			FailureTTL:   harukiConfig.Cfg.SekaiAPI.ProfileCache.FailureTTL,
+			SoftDeadline: harukiConfig.Cfg.SekaiAPI.ProfileCache.SoftDeadline,
+		},
 		DrawingBaseURL:          harukiConfig.Cfg.PJSKRender.DrawingBaseURL,
 		DrawingTargets:          harukiConfig.Cfg.PJSKRender.DrawingTargets,
 		DrawingTimeout:          harukiConfig.Cfg.PJSKRender.DrawingTimeout,
@@ -244,11 +262,14 @@ func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logge
 		SekaiDSN:          harukiConfig.Cfg.Sekai.DBURL,
 		SekaiProviderPool: harukiConfig.Cfg.Sekai.ProviderDBPool(),
 		UserSnapshot: renderapp.UserSnapshotConfig{
-			Provider:      harukiConfig.Cfg.PJSKRender.UserSnapshot.Provider,
-			AllowFallback: harukiConfig.Cfg.PJSKRender.UserSnapshot.AllowFallback,
-			UserJSON:      harukiConfig.Cfg.PJSKRender.UserSnapshot.UserJSON,
-			MusicMetaJSON: harukiConfig.Cfg.PJSKRender.UserSnapshot.MusicMetaJSON,
-			MySekaiJSON:   harukiConfig.Cfg.PJSKRender.UserSnapshot.MySekaiJSON,
+			Provider:         harukiConfig.Cfg.PJSKRender.UserSnapshot.Provider,
+			AllowFallback:    harukiConfig.Cfg.PJSKRender.UserSnapshot.AllowFallback,
+			UserJSON:         harukiConfig.Cfg.PJSKRender.UserSnapshot.UserJSON,
+			MusicMetaJSON:    harukiConfig.Cfg.PJSKRender.UserSnapshot.MusicMetaJSON,
+			MySekaiJSON:      harukiConfig.Cfg.PJSKRender.UserSnapshot.MySekaiJSON,
+			PrivateDataCache: snapshotCacheLimits(harukiConfig.Cfg.PJSKRender.UserSnapshot.PrivateDataCache),
+			BuiltCache:       snapshotCacheLimits(harukiConfig.Cfg.PJSKRender.UserSnapshot.BuiltCache),
+			NegativeCacheTTL: harukiConfig.Cfg.PJSKRender.UserSnapshot.NegativeCacheTTL,
 		},
 		MusicMetaOutputDir: metaOutputDir,
 		MusicMetaStore:     cacheTargets.musicMeta,
@@ -309,6 +330,7 @@ func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logge
 			MasterdataDir:             resolveDeckRecommendMasterdataDir(),
 			MasterdataRefreshInterval: harukiConfig.Cfg.PJSKRender.DeckRecommend.MasterdataRefreshInterval,
 			RegistryURL:               strings.TrimSpace(harukiConfig.Cfg.PJSKRender.DeckRecommend.RegistryURL),
+			AdminToken:                strings.TrimSpace(harukiConfig.Cfg.PJSKRender.DeckRecommend.AdminToken),
 			Timeout:                   harukiConfig.Cfg.PJSKRender.DeckRecommend.Timeout,
 			MaxRetries:                harukiConfig.Cfg.PJSKRender.DeckRecommend.MaxRetries,
 			RetryWaitTime:             harukiConfig.Cfg.PJSKRender.DeckRecommend.RetryWaitTime,

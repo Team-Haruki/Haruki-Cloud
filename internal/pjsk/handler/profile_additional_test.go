@@ -318,8 +318,9 @@ func TestProfileBindingHandlerErrorBranches(t *testing.T) {
 
 func TestProfileAndCheckDataExecutionGuards(t *testing.T) {
 	ctx := context.Background()
-	app := &renderapp.App{}
-	rc := &RequestContext{Ctx: ctx, App: app, Cmd: &CommandRequest{Region: "jp"}}
+	rt := NewRuntime(&renderapp.App{})
+	profile := rt.families.profile
+	rc := rt.NewRequestContext(ctx, &CommandRequest{Region: "jp"})
 
 	for _, mode := range []string{
 		accountdata.ProfileModeBind,
@@ -328,14 +329,14 @@ func TestProfileAndCheckDataExecutionGuards(t *testing.T) {
 	} {
 		rc.Cmd.Mode = mode
 		{
-			_, err := executeProfile(rc)
+			_, err := profile.executeProfile(rc)
 			testutil.Check(t, errors.Is(err, accountdata.ErrBindingServiceUnavailable), "executeProfile(%q) error = %v", mode, err)
 		}
 
 	}
 	rc.Cmd.Mode = accountdata.ProfileModeRender
 	{
-		_, err := executeProfile(rc)
+		_, err := profile.executeProfile(rc)
 		{
 			testutil.Require(t, !(err == nil), "profile render guard error = %v", err)
 			testutil.Require(t, strings.Contains(testutil.ErrorDetail(err), "profile service unavailable"), "profile render guard error = %v", err)
@@ -344,7 +345,7 @@ func TestProfileAndCheckDataExecutionGuards(t *testing.T) {
 
 	rc.Cmd.Mode = "unknown"
 	{
-		_, err := executeProfile(rc)
+		_, err := profile.executeProfile(rc)
 		{
 			testutil.Require(t, !(err == nil), "unsupported profile error = %v", err)
 			testutil.Require(t, strings.Contains(testutil.ErrorDetail(err), "unsupported profile mode"), "unsupported profile error = %v", err)
@@ -352,12 +353,12 @@ func TestProfileAndCheckDataExecutionGuards(t *testing.T) {
 	}
 	{
 
-		_, _, err := renderProfileMessageForQuery(nil, userQueryParams{}, "jp", false)
+		_, _, err := profile.renderProfileMessageForQuery(nil, userQueryParams{}, "jp", false)
 		testutil.RequireArgs(t, !(err == nil), "nil profile context unexpectedly rendered")
 	}
 	{
 
-		_, _, err := renderProfileMessageForQuery(rc, userQueryParams{}, "jp", false)
+		_, _, err := profile.renderProfileMessageForQuery(rc, userQueryParams{}, "jp", false)
 		testutil.RequireArgs(t, !(err == nil), "missing profile services unexpectedly rendered")
 	}
 
@@ -373,7 +374,7 @@ func TestProfileAndCheckDataExecutionGuards(t *testing.T) {
 		rc.Cmd.Mode = tt.mode
 		rc.Cmd.Params = params
 		{
-			_, err := executeCheckData(rc)
+			_, err := profile.executeCheckData(rc)
 			testutil.Check(t, testutil.MessageID(err) == tt.want, "executeCheckData(%q) error = %v", tt.mode, err)
 		}
 
@@ -383,7 +384,7 @@ func TestProfileAndCheckDataExecutionGuards(t *testing.T) {
 		rc.Cmd.Mode = mode
 		rc.Cmd.Params = params
 		{
-			_, err := executeCheckData(rc)
+			_, err := profile.executeCheckData(rc)
 			testutil.Check(t, !(err == nil), "executeCheckData(%q) unexpectedly resolved without bindings", mode)
 		}
 

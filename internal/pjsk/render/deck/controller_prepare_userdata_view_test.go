@@ -44,13 +44,17 @@ func TestPrepareRecommendUserDataLeavesSharedSnapshotUntouched(t *testing.T) {
 		t.Fatalf("RawBytesView() = %d bytes, %v", len(view), err)
 	}
 
-	// Fast path: no option needs preparation, so the shared buffer is lent.
+	// Fast path: no option needs preparation, so the typed snapshot is lent
+	// and the payload is the deck projection in a buffer of its own.
 	raw, encoded, err := controller.prepareRecommendUserData(renderregion.JP, "no_event", AutoQuery{}, map[string]any{})
 	if err != nil {
 		t.Fatalf("fast path error = %v", err)
 	}
-	if raw != service.RawData() || &encoded[0] != &view[0] {
-		t.Fatal("fast path copied the snapshot instead of lending it")
+	if raw != service.RawData() || &encoded[0] == &view[0] || len(encoded) >= len(view) {
+		t.Fatalf("fast path payload = %d bytes (snapshot %d), lent raw = %v", len(encoded), len(view), raw == service.RawData())
+	}
+	for i := range encoded {
+		encoded[i] = 'x'
 	}
 
 	level := 10
@@ -113,20 +117,23 @@ func TestEncodePreparedRecommendUserDataPatchesOnlyPreparedMembers(t *testing.T)
 		t.Fatalf("encodePreparedRecommendUserData() error = %v", err)
 	}
 
-	// Untouched members keep their original bytes (compacted).
+	// Untouched fields keep their original bytes (compacted).
 	for _, fragment := range []string{
-		`"userMusics":[{"musicId":1,"score":1.250}]`,
-		`"dup":2`,
 		`"note":"café"`,
 		`"big":9007199254740993`,
 		`"keep":{"deep":[1,2.50]}`,
 		`"legacy":true`,
 		`"userAreaStatus":{}`,
 		`"userHonors":[]`,
-		`"userProfileHonors":[]`,
 	} {
 		if !strings.Contains(string(encoded), fragment) {
 			t.Fatalf("encoded snapshot lacks %s: %s", fragment, encoded)
+		}
+	}
+	// Members deck-service does not read are not sent.
+	for _, dropped := range []string{`"userMusics"`, `"dup"`, `"userProfileHonors"`} {
+		if strings.Contains(string(encoded), dropped) {
+			t.Fatalf("encoded snapshot kept %s: %s", dropped, encoded)
 		}
 	}
 	if strings.Contains(string(encoded), `"episodes":null`) {

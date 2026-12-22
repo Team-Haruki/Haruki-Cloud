@@ -11,7 +11,7 @@ import (
 const mySekaiConvertRecipeCommand = "mysekai-convert-recipes"
 
 func (sekaiHandlers) MysekaiConvertRecipesHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "mysekai/convert-recipes",
 		Commands: []string{
 			"/烤森合成表", "/烤森转换器", "/mysekai合成表", "/mysekai convert",
@@ -21,27 +21,27 @@ func (sekaiHandlers) MysekaiConvertRecipesHandle() HarukiSekaiCommandHandler {
 			query := rendermysekai.ConvertRecipeQuery{Query: strings.Join(strings.Fields(ctx.GetArgs()), " ")}
 			return makeCommandRequestWithParams(ctx, parser.ModuleMysekai, mySekaiConvertRecipeCommand, query), nil
 		},
-	}, executeMysekai)
+	}, func(fs *commandFamilies) *mysekaiFamily { return fs.mysekai }, (*mysekaiFamily).executeMysekai)
 }
 
-func executeMysekaiConvertRecipes(rc *RequestContext, region string) (onebot11.Message, error) {
+func (f *mysekaiFamily) executeMysekaiConvertRecipes(rc *RequestContext, region string) (onebot11.Message, error) {
 	query := rendermysekai.ConvertRecipeQuery{}
 	mergeParams(rc.Cmd.Params, &query)
 	query.Region = regionWithDefault(region)
 	finishBuild := measurePayloadBuild(rc.Ctx)
-	payload, err := rc.App.MySekai.WithContext(rc.Ctx).BuildConvertRecipeRequest(query)
+	payload, err := f.mysekai.WithContext(rc.Ctx).BuildConvertRecipeRequest(query)
 	finishBuild()
 	if err != nil {
 		return nil, err
 	}
-	if rc.App.Drawing == nil {
+	if f.drawing == nil {
 		return onebot11.Message{onebot11.Text(payload.Text)}, nil
 	}
-	image, err := rc.App.Drawing.WithContext(rc.Ctx).GenerateMysekaiConvertRecipesImage(payload)
+	image, err := f.drawing.WithContext(rc.Ctx).GenerateMysekaiConvertRecipesImage(payload)
 	if err != nil {
 		return onebot11.Message{onebot11.Text(payload.Text)}, nil
 	}
-	if rc.App.ImageCache != nil || (image.Ref() != nil && rc.App.ImageHosts.Len() > 0) {
+	if rc.svc().images.canSendRendered(image) {
 		return mysekaiRenderedImageResult(rc, image, nil)
 	}
 	data, err := image.Bytes(rc.Ctx)

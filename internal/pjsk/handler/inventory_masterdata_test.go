@@ -25,7 +25,7 @@ import (
 	"haruki-cloud/utils/usererror"
 )
 
-func newInventoryOutageRequestContext(t *testing.T, localDir string) *RequestContext {
+func newInventoryOutageRequestContext(t *testing.T, localDir string) (*renderapp.App, *RequestContext) {
 	t.Helper()
 	ctx := context.Background()
 	service := newHandlerTestBindingServiceWithValidator(t, handlerEducationRegionValidator{})
@@ -42,7 +42,17 @@ func newInventoryOutageRequestContext(t *testing.T, localDir string) *RequestCon
 	}))
 	t.Cleanup(server.Close)
 
-	return &RequestContext{
+	app := &renderapp.App{
+		Config: renderapp.Config{UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true}},
+		Inventory: renderinventory.NewController(drawing.NewHarukiDrawingClient(server.URL), nil, nil, renderregion.CN, renderinventory.MasterdataOptions{
+			Sekai:    sekaiClient,
+			LocalDir: localDir,
+		}),
+		Bindings:   service,
+		Snapshots:  rendersnapshot.NewStaticSnapshotProvider(mustBridgeEducationSnapshot(t)),
+		ImageCache: imagecache.New("https://example.com", t.TempDir()),
+	}
+	return app, withAppServices(app, &RequestContext{
 		Ctx: ctx,
 		Cmd: &CommandRequest{
 			Module:            parser.ModuleMisc,
@@ -51,27 +61,17 @@ func newInventoryOutageRequestContext(t *testing.T, localDir string) *RequestCon
 			RequesterPlatform: "qq",
 			RequesterUserID:   "42",
 		},
-		App: &renderapp.App{
-			Config: renderapp.Config{UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true}},
-			Inventory: renderinventory.NewController(drawing.NewHarukiDrawingClient(server.URL), nil, nil, renderregion.CN, renderinventory.MasterdataOptions{
-				Sekai:    sekaiClient,
-				LocalDir: localDir,
-			}),
-			Bindings:   service,
-			Snapshots:  rendersnapshot.NewStaticSnapshotProvider(mustBridgeEducationSnapshot(t)),
-			ImageCache: imagecache.New("https://example.com", t.TempDir()),
-		},
 		Region:         renderregion.CN,
 		RegionStr:      "cn",
 		Platform:       "qq",
 		PlatformUserID: "42",
-	}
+	})
 }
 
 func TestExecuteInventoryFailsWhenMasterdataDatabaseIsDown(t *testing.T) {
-	rc := newInventoryOutageRequestContext(t, "")
+	app, rc := newInventoryOutageRequestContext(t, "")
 
-	message, err := executeInventory(rc)
+	message, err := appFamilies(app).inventory.executeInventory(rc)
 	if message != nil || !errors.Is(err, cachefill.ErrUnavailable) {
 		t.Fatalf("inventory with the database down = %+v, %v; want ErrUnavailable", message, err)
 	}
@@ -96,9 +96,9 @@ func TestExecuteInventoryServesLocalMasterdataWhenDatabaseIsDown(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	rc := newInventoryOutageRequestContext(t, root)
+	app, rc := newInventoryOutageRequestContext(t, root)
 
-	message, err := executeInventory(rc)
+	message, err := appFamilies(app).inventory.executeInventory(rc)
 	if err != nil || len(message) != 1 || message[0].Type != onebot11.TypeImage {
 		t.Fatalf("inventory with local fallback = %+v, %v; want an image", message, err)
 	}

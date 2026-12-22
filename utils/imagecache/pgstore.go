@@ -103,9 +103,38 @@ const insertWidenedWithWriterSQL = `
                 written_at = CASE WHEN image_cache_entries.storage_backend = 'garage' THEN image_cache_entries.written_at ELSE EXCLUDED.written_at END,
                 last_referenced_at = NOW()`
 
+// insertRetentionSQL is insertWidenedWithWriterSQL plus retention_class. The
+// longest holder wins: a conflict keeps NULL (the default retention) when
+// either the stored row or the new write has it, so a short-lived write never
+// shortens a row another writer recorded, and any default write lengthens it.
+// Drawing's own upsert leaves the column alone.
+const insertRetentionSQL = `
+        INSERT INTO image_cache_entries (hash, group_name, cdn_path, file_path, size_bytes, storage_backend, media_type, writer_node, written_at, retention_class)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        ON CONFLICT (hash) DO UPDATE
+            SET cdn_path = CASE WHEN image_cache_entries.storage_backend = 'garage' THEN image_cache_entries.cdn_path ELSE EXCLUDED.cdn_path END,
+                file_path = CASE WHEN image_cache_entries.storage_backend = 'garage' THEN image_cache_entries.file_path ELSE EXCLUDED.file_path END,
+                size_bytes = CASE WHEN image_cache_entries.storage_backend = 'garage' THEN image_cache_entries.size_bytes ELSE EXCLUDED.size_bytes END,
+                storage_backend = CASE WHEN image_cache_entries.storage_backend = 'garage' THEN image_cache_entries.storage_backend ELSE EXCLUDED.storage_backend END,
+                media_type = CASE WHEN image_cache_entries.storage_backend = 'garage' THEN image_cache_entries.media_type ELSE EXCLUDED.media_type END,
+                writer_node = CASE WHEN image_cache_entries.storage_backend = 'garage' THEN image_cache_entries.writer_node ELSE EXCLUDED.writer_node END,
+                written_at = CASE WHEN image_cache_entries.storage_backend = 'garage' THEN image_cache_entries.written_at ELSE EXCLUDED.written_at END,
+                retention_class = CASE WHEN image_cache_entries.retention_class IS NULL OR EXCLUDED.retention_class IS NULL THEN NULL ELSE EXCLUDED.retention_class END,
+                last_referenced_at = NOW()`
+
 // touchEntrySQL marks a garage row as re-referenced so GC's retention window
 // restarts; Cloud runs it when a dedup hit re-emits the row's URL.
 const touchEntrySQL = `UPDATE image_cache_entries SET last_referenced_at = NOW() WHERE hash = $1`
+
+// touchEntryDefaultSQL is touchEntrySQL for a holder with the default
+// retention: it also clears a shorter retention_class (longest holder wins).
+const touchEntryDefaultSQL = `UPDATE image_cache_entries SET last_referenced_at = NOW(), retention_class = NULL WHERE hash = $1`
+
+// RetentionStoreRef is the retention_class of a store-ref object: a per-user
+// render Cloud asked Drawing not to cache (X-Haruki-Cache-Store: 0), whose
+// URL only has to outlive the bot's delivery. GC collects such a row after
+// the shorter gc_store_ref_retention once nothing references it.
+const RetentionStoreRef = "store_ref"
 
 // ImageEntry is one image_cache_entries row.
 type ImageEntry struct {
@@ -126,6 +155,9 @@ type ImageEntry struct {
 	LastReferencedAt time.Time
 	WriterNode       string
 	WrittenAt        time.Time
+	// RetentionClass is "" for the default retention or RetentionStoreRef.
+	// It is written only (InsertEntry); reads leave it empty.
+	RetentionClass string
 }
 
 // FreshWriterNode only pins recently uploaded objects while replicas converge.
@@ -155,7 +187,9 @@ type PGStore struct {
 	ddlEnabled bool
 	lifecycle  atomic.Bool
 	metadata   atomic.Bool
-	tx         *sql.Tx
+	// retention reports the retention_class column (retentionDDL).
+	retention atomic.Bool
+	tx        *sql.Tx
 }
 
 // NewPGStore opens a PostgreSQL connection pool using the given DSN with the
@@ -225,6 +259,9 @@ func (s *PGStore) Init(ctx context.Context) error {
 				return fmt.Errorf("imagecache pgstore: render index ddl step %d: %w", i+1, err)
 			}
 		}
+		if err := s.applyRetentionDDL(ctx); err != nil {
+			return err
+		}
 	}
 	if err := s.probeSchema(ctx); err != nil {
 		return err
@@ -253,31 +290,50 @@ func (s *PGStore) backfillLegacyBackend(ctx context.Context) error {
 	return err
 }
 
-// ensureLegacyBackfillIndex creates the pending-row index. Without an open
-// transaction it builds CONCURRENTLY (writers keep going) and rebuilds an
-// index a previous interrupted build left invalid; inside a transaction only
-// the plain form is allowed.
+// ensureLegacyBackfillIndex creates the pending-row index (ensureIndex).
 func (s *PGStore) ensureLegacyBackfillIndex(ctx context.Context) error {
+	return s.ensureIndex(ctx, legacyBackfillIndex)
+}
+
+// ensureIndex creates a Cloud-side index. Without an open transaction it
+// builds CONCURRENTLY (writers keep going) and rebuilds an index a previous
+// interrupted build left invalid; inside a transaction only the plain form is
+// allowed.
+func (s *PGStore) ensureIndex(ctx context.Context, index pgIndex) error {
 	if s.tx != nil {
-		_, err := s.tx.ExecContext(ctx, legacyBackfillIndexSQL)
+		_, err := s.tx.ExecContext(ctx, index.plain)
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, legacyBackfillIndexConcurrentlySQL); err != nil {
+	if _, err := s.db.ExecContext(ctx, index.concurrent); err != nil {
 		return err
 	}
 	var one int
-	err := s.db.QueryRowContext(ctx, legacyBackfillIndexInvalidSQL).Scan(&one)
+	err := s.db.QueryRowContext(ctx, index.invalid).Scan(&one)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil
 	case err != nil:
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, legacyBackfillIndexDropSQL); err != nil {
+	if _, err := s.db.ExecContext(ctx, index.drop); err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, legacyBackfillIndexConcurrentlySQL)
+	_, err = s.db.ExecContext(ctx, index.concurrent)
 	return err
+}
+
+// applyRetentionDDL runs retentionDDL: the retention_class column, then its
+// partial index and the never-expiring render row index.
+func (s *PGStore) applyRetentionDDL(ctx context.Context) error {
+	if _, err := s.executor().ExecContext(ctx, retentionClassColumnSQL); err != nil {
+		return fmt.Errorf("imagecache pgstore: retention ddl: %w", err)
+	}
+	for _, index := range []pgIndex{retentionClassIndex, neverExpiringRenderIndex} {
+		if err := s.ensureIndex(ctx, index); err != nil {
+			return fmt.Errorf("imagecache pgstore: retention ddl: %w", err)
+		}
+	}
+	return nil
 }
 
 func (s *PGStore) probeSchema(ctx context.Context) error {
@@ -366,6 +422,10 @@ func (s *PGStore) InsertEntry(ctx context.Context, e ImageEntry) error {
 		if s.metadata.Load() {
 			query = insertWidenedWithWriterSQL
 			args = append(args, nullIfEmpty(e.WriterNode), sql.NullTime{Time: e.WrittenAt, Valid: !e.WrittenAt.IsZero()})
+			if s.retention.Load() {
+				query = insertRetentionSQL
+				args = append(args, nullIfEmpty(e.RetentionClass))
+			}
 		}
 		_, err = s.executor().ExecContext(ctx, query, args...)
 	} else {
@@ -377,13 +437,24 @@ func (s *PGStore) InsertEntry(ctx context.Context, e ImageEntry) error {
 	return nil
 }
 
-// TouchEntry bumps last_referenced_at for hash. It is a no-op on the
-// un-widened schema, which has no such column.
+// TouchEntry bumps last_referenced_at for hash on behalf of a holder with the
+// default retention, which also clears a shorter retention_class. It is a
+// no-op on the un-widened schema, which has no such column.
 func (s *PGStore) TouchEntry(ctx context.Context, hash string) error {
+	return s.touchEntry(ctx, hash, "")
+}
+
+// touchEntry bumps last_referenced_at for a holder of retentionClass. Only a
+// default holder ("") clears the row's retention_class.
+func (s *PGStore) touchEntry(ctx context.Context, hash, retentionClass string) error {
 	if !s.Widened() || hash == "" {
 		return nil
 	}
-	if _, err := s.executor().ExecContext(ctx, touchEntrySQL, hash); err != nil {
+	query := touchEntrySQL
+	if retentionClass == "" && s.retention.Load() {
+		query = touchEntryDefaultSQL
+	}
+	if _, err := s.executor().ExecContext(ctx, query, hash); err != nil {
 		return fmt.Errorf("imagecache pgstore: touch entry: %w", err)
 	}
 	return nil

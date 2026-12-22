@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -117,9 +118,27 @@ func TestRemoteRecommendContextCancelsRetryWaitAndRecordsOperations(t *testing.T
 	}))
 	defer server.Close()
 
-	recommender := newStandaloneTestRemoteDeckRecommender(server.URL, server.Client())
+	// The 502 body is closed only after it has been read in full, so the
+	// attempt is complete and the client goes straight into the retry wait.
+	// Cancelling then (rather than after a fixed delay, which a loaded
+	// machine can outrun before the first call lands) interrupts that wait.
+	firstResponseRead := make(chan struct{})
+	var firstResponseOnce sync.Once
+	client := server.Client()
+	baseTransport := client.Transport
+	client.Transport = additionalRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		resp, err := baseTransport.RoundTrip(req)
+		if err == nil {
+			resp.Body = &closeNotifyBody{ReadCloser: resp.Body, onClose: func() {
+				firstResponseOnce.Do(func() { close(firstResponseRead) })
+			}}
+		}
+		return resp, err
+	})
+
+	recommender := newStandaloneTestRemoteDeckRecommender(server.URL, client)
 	recommender.maxRetries = 3
-	recommender.retryWaitTime = 5 * time.Second
+	recommender.retryWaitTime = 20 * time.Second
 	recommender.logger = logger.NewLogger("DeckRemoteTest", "DEBUG", nil)
 	request := testRemoteRecommendRequest()
 	state := testRemoteTargetState(t, recommender)
@@ -130,13 +149,25 @@ func TestRemoteRecommendContextCancelsRetryWaitAndRecordsOperations(t *testing.T
 	// is not started at all.
 	ctx, cancel := context.WithCancel(traceCtx)
 	defer cancel()
-	time.AfterFunc(100*time.Millisecond, cancel)
-	startedAt := time.Now()
+	var cancelledAt atomic.Int64
+	go func() {
+		select {
+		case <-firstResponseRead:
+			cancelledAt.Store(time.Now().UnixNano())
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
 	_, err := recommender.RecommendContext(ctx, request)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("RecommendContext() error = %v, want context.Canceled", err)
 	}
-	if elapsed := time.Since(startedAt); elapsed > time.Second {
+	if cancelledAt.Load() == 0 {
+		t.Fatalf("RecommendContext() returned before the first response was read")
+	}
+	// The first retry waits at least half of retryWaitTime (10s); returning
+	// well inside that shows the wait was cut short by the cancellation.
+	if elapsed := time.Since(time.Unix(0, cancelledAt.Load())); elapsed > 5*time.Second {
 		t.Fatalf("retry cancellation took %v", elapsed)
 	}
 	if got := calls.Load(); got != 1 {
@@ -152,6 +183,18 @@ func TestRemoteRecommendContextCancelsRetryWaitAndRecordsOperations(t *testing.T
 	if operation, ok := traceOperation(snapshot, "deck.retry_wait"); !ok || operation.Count != 1 {
 		t.Fatalf("deck.retry_wait operation = %+v, found=%t", operation, ok)
 	}
+}
+
+// closeNotifyBody runs onClose once the response body is closed.
+type closeNotifyBody struct {
+	io.ReadCloser
+	onClose func()
+}
+
+func (b *closeNotifyBody) Close() error {
+	err := b.ReadCloser.Close()
+	b.onClose()
+	return err
 }
 
 func TestRemoteRecommendContextCancelsLegacyFanout(t *testing.T) {
@@ -593,7 +636,7 @@ func TestExpandAlgorithmsNormalizesConfiguredAndRequestedAlgorithms(t *testing.T
 	}
 }
 
-func TestExpandAlgorithmsSkillDefaultsExcludeDFS(t *testing.T) {
+func TestExpandAlgorithmsUnconfiguredDefaultsToXBB(t *testing.T) {
 	provider := newRemoteEngineProvider(RecommendConfig{
 		ServiceBaseURL: "http://example.com",
 		MasterdataDir:  "/masterdata",
@@ -608,15 +651,12 @@ func TestExpandAlgorithmsSkillDefaultsExcludeDFS(t *testing.T) {
 	if !ok {
 		t.Fatalf("unexpected recommender type: %T", recommender)
 	}
-	if strings.Join(remote.defaultAlgs, ",") != "ga,dfs_ga,rl" {
+	if strings.Join(remote.defaultAlgs, ",") != "xbb" {
 		t.Fatalf("unexpected default algorithms: %+v", remote.defaultAlgs)
 	}
 
 	skill := remote.ExpandAlgorithms(map[string]any{"algorithm": "all", "target": "skill"})
-	if len(skill) != 3 {
-		t.Fatalf("unexpected skill algorithm count: %+v", skill)
-	}
-	if skill[0]["algorithm"] != "ga" || skill[1]["algorithm"] != "dfs_ga" || skill[2]["algorithm"] != "rl" {
+	if len(skill) != 1 || skill[0]["algorithm"] != "xbb" {
 		t.Fatalf("unexpected expanded skill algorithms: %+v", skill)
 	}
 }
@@ -1224,7 +1264,7 @@ func TestEnsureReadyDeduplicatesConcurrentWarmups(t *testing.T) {
 			<-start
 			exec := testRemoteExecution(t, remote)
 			defer exec.Release()
-			errs <- remote.ensureReady(context.Background(), exec, "jp", firstMeta, "")
+			errs <- remote.ensureReady(context.Background(), exec, "jp", firstMeta, "", "")
 		}()
 	}
 	close(start)
@@ -1245,7 +1285,7 @@ func TestEnsureReadyDeduplicatesConcurrentWarmups(t *testing.T) {
 	}
 
 	exec := testRemoteExecution(t, remote)
-	if err := remote.ensureReady(context.Background(), exec, "jp", firstMeta, ""); err != nil {
+	if err := remote.ensureReady(context.Background(), exec, "jp", firstMeta, "", ""); err != nil {
 		t.Fatalf("ensureReady() repeat error = %v", err)
 	}
 	exec.Release()
@@ -1255,7 +1295,7 @@ func TestEnsureReadyDeduplicatesConcurrentWarmups(t *testing.T) {
 
 	secondMeta := []byte(`[{"music_id":10001,"difficulty":"expert"}]`)
 	exec = testRemoteExecution(t, remote)
-	if err := remote.ensureReady(context.Background(), exec, "jp", secondMeta, ""); err != nil {
+	if err := remote.ensureReady(context.Background(), exec, "jp", secondMeta, "", ""); err != nil {
 		t.Fatalf("ensureReady() new meta error = %v", err)
 	}
 	exec.Release()
@@ -1292,7 +1332,7 @@ func TestEnsureReadySharedWarmupSurvivesLeaderCancellationAndMergesTrace(t *test
 	go func() {
 		exec := testRemoteExecution(t, remote)
 		defer exec.Release()
-		leaderDone <- remote.ensureReady(leaderCtx, exec, "jp", meta, "")
+		leaderDone <- remote.ensureReady(leaderCtx, exec, "jp", meta, "", "")
 	}()
 
 	select {
@@ -1308,7 +1348,7 @@ func TestEnsureReadySharedWarmupSurvivesLeaderCancellationAndMergesTrace(t *test
 		exec := testRemoteExecution(t, remote)
 		defer exec.Release()
 		close(followerStarted)
-		followerDone <- remote.ensureReady(followerCtx, exec, "jp", meta, "")
+		followerDone <- remote.ensureReady(followerCtx, exec, "jp", meta, "", "")
 	}()
 	<-followerStarted
 	time.Sleep(20 * time.Millisecond)

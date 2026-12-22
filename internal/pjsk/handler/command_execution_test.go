@@ -160,12 +160,13 @@ func TestExecuteCheckDataMySekaiRequiresVisibleMySekaiSnapshot(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	_, err = executeCheckData(NewRequestContext(ctx, &CommandRequest{
+	rt := NewRuntime(&renderapp.App{Bindings: service})
+	_, err = rt.families.profile.executeCheckData(rt.NewRequestContext(ctx, &CommandRequest{
 		Module: parser.ModuleCheckData,
 		Mode:   "mysekai",
 		Region: "jp",
 		Params: params,
-	}, &renderapp.App{Bindings: service}))
+	}))
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -188,7 +189,8 @@ func TestExecuteCheckDataMySekaiWarnsOnCNWhenNotAllowed(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeCheckData(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(&renderapp.App{})
+	message, err := rt.families.profile.executeCheckData(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleCheckData,
 		Mode:              "mysekai",
 		Region:            "cn",
@@ -198,7 +200,7 @@ func TestExecuteCheckDataMySekaiWarnsOnCNWhenNotAllowed(t *testing.T) {
 		RequesterGroupID:  "123456",
 		RequesterBotID:    "11451419",
 		Params:            params,
-	}, &renderapp.App{}))
+	}))
 	if err != nil {
 		t.Fatalf("executeCheckData() error = %v", err)
 	}
@@ -326,7 +328,7 @@ func TestResolveTrackerTargetUserNoPrefixUsesGlobalDefaultBinding(t *testing.T) 
 		TargetPlatform: "qq",
 		TargetUserID:   "9001",
 	}
-	if err := resolveTrackerTargetUser(ctx, &renderapp.App{Bindings: service}, &req, "qq", "someone"); err != nil {
+	if err := resolveTrackerTargetUser(ctx, appServices(&renderapp.App{Bindings: service}).targets, &req, "qq", "someone"); err != nil {
 		t.Fatalf("resolve target: %v", err)
 	}
 	if req.UserID == nil || *req.UserID != 11111111111111 {
@@ -358,7 +360,7 @@ func TestResolveTrackerTargetUserNoPrefixFallsBackToJPWhenNoGlobalDefault(t *tes
 		TargetPlatform: "qq",
 		TargetUserID:   "9002",
 	}
-	if err := resolveTrackerTargetUser(ctx, &renderapp.App{Bindings: service}, &req, "qq", "someone"); err != nil {
+	if err := resolveTrackerTargetUser(ctx, appServices(&renderapp.App{Bindings: service}).targets, &req, "qq", "someone"); err != nil {
 		t.Fatalf("resolve target: %v", err)
 	}
 	if req.UserID == nil || *req.UserID != 12345678901234 {
@@ -387,7 +389,7 @@ func TestResolveTrackerTargetUserRejectsHiddenAtTarget(t *testing.T) {
 		TargetPlatform: "qq",
 		TargetUserID:   "9003",
 	}
-	err := resolveTrackerTargetUser(ctx, &renderapp.App{Bindings: service}, &req, "qq", "another-user")
+	err := resolveTrackerTargetUser(ctx, appServices(&renderapp.App{Bindings: service}).targets, &req, "qq", "another-user")
 	if err == nil {
 		t.Fatal("expected hidden-target error, got nil")
 	}
@@ -415,7 +417,7 @@ func TestResolveTrackerTargetUserAllowsHiddenSelfTarget(t *testing.T) {
 		TargetPlatform: "qq",
 		TargetUserID:   "9005",
 	}
-	if err := resolveTrackerTargetUser(ctx, &renderapp.App{Bindings: service}, &req, "qq", "9005"); err != nil {
+	if err := resolveTrackerTargetUser(ctx, appServices(&renderapp.App{Bindings: service}).targets, &req, "qq", "9005"); err != nil {
 		t.Fatalf("resolve hidden self target: %v", err)
 	}
 	if req.UserID == nil || *req.UserID != 12345678901234 {
@@ -447,7 +449,7 @@ func TestResolveTrackerTargetUserSupportsSelector(t *testing.T) {
 		TargetUserID:   "9004",
 		TargetSelector: "u1",
 	}
-	if err := resolveTrackerTargetUser(ctx, &renderapp.App{Bindings: service}, &req, "qq", "someone"); err != nil {
+	if err := resolveTrackerTargetUser(ctx, appServices(&renderapp.App{Bindings: service}).targets, &req, "qq", "someone"); err != nil {
 		t.Fatalf("resolve target: %v", err)
 	}
 	if req.UserID == nil || *req.UserID != 33333333333333 {
@@ -708,12 +710,13 @@ func TestExecuteMusicCoverAndNoteCount(t *testing.T) {
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	message, err := executeMusic(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.music.executeMusic(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMusic,
 		Mode:   "music-cover",
 		Query:  "Song A",
 		Region: "jp",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMusic cover: %v", err)
 	}
@@ -725,12 +728,13 @@ func TestExecuteMusicCoverAndNoteCount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal params: %v", err)
 	}
-	message, err = executeMusic(NewRequestContext(context.Background(), &CommandRequest{
+	rt = NewRuntime(app)
+	message, err = rt.families.music.executeMusic(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMusic,
 		Mode:   "music-note-count",
 		Region: "jp",
 		Params: params,
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMusic note-count: %v", err)
 	}
@@ -768,12 +772,13 @@ func TestExecuteMusicChartUsesBriefListForAmbiguousAlias(t *testing.T) {
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	message, err := executeMusic(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.music.executeMusic(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMusic,
 		Mode:   "music-chart",
 		Query:  "Shared Alias",
 		Region: "jp",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMusic chart: %v", err)
 	}
@@ -847,12 +852,13 @@ func TestExecuteMusicBPMUsesSingleMusicListImageForMixedDifficulties(t *testing.
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeMusic(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.music.executeMusic(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMusic,
 		Mode:   "music-bpm",
 		Region: "jp",
 		Params: params,
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMusic bpm: %v", err)
 	}
@@ -907,12 +913,13 @@ func TestExecuteMusicBPMUsesListImageForSingleMatch(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeMusic(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.music.executeMusic(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMusic,
 		Mode:   "music-bpm",
 		Region: "jp",
 		Params: params,
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMusic bpm: %v", err)
 	}
@@ -952,12 +959,13 @@ func TestExecuteMusicDetailUsesBriefListForAmbiguousAlias(t *testing.T) {
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	message, err := executeMusic(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.music.executeMusic(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMusic,
 		Mode:   "music-detail",
 		Query:  "Shared Alias",
 		Region: "jp",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMusic detail: %v", err)
 	}
@@ -1004,12 +1012,13 @@ func TestExecuteMusicNoteCountUsesSingleMusicListImageWithoutSummaryText(t *test
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeMusic(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.music.executeMusic(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleMusic,
 		Mode:   "music-note-count",
 		Region: "jp",
 		Params: params,
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMusic note-count: %v", err)
 	}
@@ -1036,9 +1045,9 @@ func TestExecuteMusicListRejectsSongSearchBeforeDataAccess(t *testing.T) {
 			}
 			// No controller or data clients: invalid text must fail before any search,
 			// snapshot access or drawing request, even on the public full-list path.
-			message, err := executeMusicListMessage(NewRequestContext(t.Context(), &CommandRequest{
+			message, err := executeMusicListMessage(NewRuntime(&renderapp.App{}).NewRequestContext(t.Context(), &CommandRequest{
 				Module: parser.ModuleMusic, Mode: "music-list", Region: "jp", Query: tc.query, Params: params,
-			}, &renderapp.App{}), nil)
+			}), nil)
 			if usererror.CodeOf(err) != usererror.CodeUsage || message != nil {
 				t.Fatalf("expected parameter error, message=%+v err=%v", message, err)
 			}
@@ -1073,14 +1082,15 @@ func TestExecuteMusicListRequiresSuiteSnapshotWhenBindingVisible(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	_, err = executeMusic(NewRequestContext(ctx, &CommandRequest{
+	rt := NewRuntime(app)
+	_, err = rt.families.music.executeMusic(rt.NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleMusic,
 		Mode:              "music-list",
 		Region:            "jp",
 		Params:            params,
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err == nil {
 		t.Fatal("expected missing suite snapshot to fail")
 	}
@@ -1135,14 +1145,15 @@ func TestExecuteMusicListFullSkipsSuiteSnapshotAndProfile(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeMusic(NewRequestContext(ctx, &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.music.executeMusic(rt.NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleMusic,
 		Mode:              "music-list",
 		Region:            "jp",
 		Params:            params,
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMusic full list: %v", err)
 	}
@@ -1197,14 +1208,15 @@ func TestExecuteMusicListKeepsFallbackWhenSuiteHidden(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeMusic(NewRequestContext(ctx, &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.music.executeMusic(rt.NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleMusic,
 		Mode:              "music-list",
 		Region:            "jp",
 		Params:            params,
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMusic list with hidden suite: %v", err)
 	}
@@ -1279,14 +1291,15 @@ func TestExecuteMusicListUsesSuiteSnapshotResults(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeMusic(NewRequestContext(ctx, &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.music.executeMusic(rt.NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleMusic,
 		Mode:              "music-list",
 		Region:            "jp",
 		Params:            params,
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMusic list: %v", err)
 	}
@@ -1332,14 +1345,7 @@ func TestExecuteMusicListPrefersAPIProfileOverSuiteSnapshotProfile(t *testing.T)
 	}))
 	defer server.Close()
 
-	oldBaseURL := config.Cfg.SekaiAPI.BaseURL
-	oldToken := config.Cfg.SekaiAPI.Token
-	config.Cfg.SekaiAPI.BaseURL = server.URL
-	config.Cfg.SekaiAPI.Token = "test-token"
-	defer func() {
-		config.Cfg.SekaiAPI.BaseURL = oldBaseURL
-		config.Cfg.SekaiAPI.Token = oldToken
-	}()
+	sekaiCfg := &config.SekaiAPIConfig{BaseURL: server.URL, Token: "test-token"}
 
 	root := t.TempDir()
 	jacketPath := filepath.Join(root, "music", "jacket", "jacket_a", "jacket_a.png")
@@ -1391,7 +1397,7 @@ func TestExecuteMusicListPrefersAPIProfileOverSuiteSnapshotProfile(t *testing.T)
 		Music:    music.NewController(source, drawing.NewHarukiDrawingClient(drawingServer.URL), assets.NewAssetHelper(root, nil), nil, nil),
 		Profiles: profileController,
 		Bindings: service,
-		SekaiAPI: sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI),
+		SekaiAPI: sekaiapi.NewSekaiAPIClient(sekaiCfg),
 		Snapshots: snapshot.NewStaticSnapshotProvider(&runtimeSnapshotStub{
 			detail: &drawing.DetailedProfileCardRequest{
 				Nickname:        "SnapshotUser",
@@ -1411,14 +1417,15 @@ func TestExecuteMusicListPrefersAPIProfileOverSuiteSnapshotProfile(t *testing.T)
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeMusic(NewRequestContext(ctx, &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.music.executeMusic(rt.NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleMusic,
 		Mode:              "music-list",
 		Region:            "jp",
 		Params:            params,
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeMusic list: %v", err)
 	}
@@ -1499,14 +1506,7 @@ func TestExecuteProfileBGAdjustReturnsPreviewImage(t *testing.T) {
 	}))
 	defer apiServer.Close()
 
-	oldBaseURL := config.Cfg.SekaiAPI.BaseURL
-	oldToken := config.Cfg.SekaiAPI.Token
-	config.Cfg.SekaiAPI.BaseURL = apiServer.URL
-	config.Cfg.SekaiAPI.Token = "test-token"
-	defer func() {
-		config.Cfg.SekaiAPI.BaseURL = oldBaseURL
-		config.Cfg.SekaiAPI.Token = oldToken
-	}()
+	sekaiCfg := &config.SekaiAPIConfig{BaseURL: apiServer.URL, Token: "test-token"}
 
 	var captured drawing.ProfileRequest
 	drawingServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1549,7 +1549,16 @@ func TestExecuteProfileBGAdjustReturnsPreviewImage(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeProfile(NewRequestContext(ctx, &CommandRequest{
+	rt := NewRuntime(&renderapp.App{
+		Config: renderapp.Config{
+			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
+		},
+		Bindings:   service,
+		Profiles:   profileController,
+		SekaiAPI:   sekaiapi.NewSekaiAPIClient(sekaiCfg),
+		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
+	})
+	message, err := rt.families.profile.executeProfile(rt.NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleProfile,
 		Mode:              accountdata.ProfileModeBGAdjust,
 		Region:            "jp",
@@ -1557,14 +1566,6 @@ func TestExecuteProfileBGAdjustReturnsPreviewImage(t *testing.T) {
 		Params:            params,
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, &renderapp.App{
-		Config: renderapp.Config{
-			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
-		},
-		Bindings:   service,
-		Profiles:   profileController,
-		SekaiAPI:   sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI),
-		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}))
 	if err != nil {
 		t.Fatalf("executeProfile bg-adjust: %v", err)
@@ -1655,14 +1656,7 @@ func TestExecuteProfileUsesSupportedRenderer(t *testing.T) {
 	}))
 	defer apiServer.Close()
 
-	oldBaseURL := config.Cfg.SekaiAPI.BaseURL
-	oldToken := config.Cfg.SekaiAPI.Token
-	config.Cfg.SekaiAPI.BaseURL = apiServer.URL
-	config.Cfg.SekaiAPI.Token = "test-token"
-	defer func() {
-		config.Cfg.SekaiAPI.BaseURL = oldBaseURL
-		config.Cfg.SekaiAPI.Token = oldToken
-	}()
+	sekaiCfg := &config.SekaiAPIConfig{BaseURL: apiServer.URL, Token: "test-token"}
 
 	var captured drawing.ProfileRequest
 	drawingServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1701,18 +1695,19 @@ func TestExecuteProfileUsesSupportedRenderer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal params: %v", err)
 	}
-	message, err := executeProfile(NewRequestContext(ctx, &CommandRequest{
+	rt := NewRuntime(&renderapp.App{
+		Bindings:   service,
+		Profiles:   profileController,
+		SekaiAPI:   sekaiapi.NewSekaiAPIClient(sekaiCfg),
+		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
+	})
+	message, err := rt.families.profile.executeProfile(rt.NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleProfile,
 		Mode:              accountdata.ProfileModeRender,
 		Region:            "cn",
 		Params:            params,
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, &renderapp.App{
-		Bindings:   service,
-		Profiles:   profileController,
-		SekaiAPI:   sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI),
-		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}))
 	if err != nil {
 		t.Fatalf("executeProfile: %v", err)
@@ -1748,13 +1743,14 @@ func TestExecuteMusicProgressRequiresSuiteData(t *testing.T) {
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	_, err := executeMusic(NewRequestContext(ctx, &CommandRequest{
+	rt := NewRuntime(app)
+	_, err := rt.families.music.executeMusic(rt.NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleMusic,
 		Mode:              "music-progress",
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("expected hidden suite to keep fallback, got %v", err)
 	}
@@ -1776,13 +1772,14 @@ func TestExecuteMusicProgressRequiresResolvableSuiteSnapshot(t *testing.T) {
 		Music:    music.NewController(&bridgeMusicSource{}, nil, assets.NewAssetHelper("", nil), nil, nil),
 	}
 
-	_, err := executeMusic(NewRequestContext(ctx, &CommandRequest{
+	rt := NewRuntime(app)
+	_, err := rt.families.music.executeMusic(rt.NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleMusic,
 		Mode:              "music-progress",
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err == nil {
 		t.Fatal("expected snapshot error, got nil")
 	}
@@ -1802,13 +1799,14 @@ func TestExecuteMusicRewardsReturnsNoBindingError(t *testing.T) {
 		Music:    music.NewController(&bridgeMusicSource{}, nil, assets.NewAssetHelper("", nil), nil, nil),
 	}
 
-	_, err := executeMusic(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	_, err := rt.families.music.executeMusic(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleMusic,
 		Mode:              "music-rewards",
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if !errors.Is(err, accountdata.ErrNoBinding) {
 		t.Fatalf("expected ErrNoBinding, got %v", err)
 	}
@@ -1826,13 +1824,14 @@ func TestExecuteMusicRewardsRequiresSuiteSnapshot(t *testing.T) {
 		Music:    music.NewController(&bridgeMusicSource{}, nil, assets.NewAssetHelper("", nil), nil, nil),
 	}
 
-	_, err := executeMusic(NewRequestContext(ctx, &CommandRequest{
+	rt := NewRuntime(app)
+	_, err := rt.families.music.executeMusic(rt.NewRequestContext(ctx, &CommandRequest{
 		Module:            parser.ModuleMusic,
 		Mode:              "music-rewards",
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err == nil {
 		t.Fatal("expected missing suite snapshot to fail")
 	}
@@ -1865,15 +1864,13 @@ func TestResolveDeckMusicSelection(t *testing.T) {
 			},
 		},
 	}
-	app := &renderapp.App{
-		Music: music.NewController(source, nil, assets.NewAssetHelper(root, nil), nil, nil),
-	}
+	musicCtrl := music.NewController(source, nil, assets.NewAssetHelper(root, nil), nil, nil)
 
 	query := renderdeck.AutoQuery{
 		Region:     "jp",
 		MusicQuery: "Song A",
 	}
-	if err := resolveDeckMusicSelection(&query, app); err != nil {
+	if err := resolveDeckMusicSelection(&query, musicCtrl); err != nil {
 		t.Fatalf("resolveDeckMusicSelection: %v", err)
 	}
 	if query.MusicID == nil || *query.MusicID != 1 {
@@ -1909,16 +1906,14 @@ func TestResolveDeckMusicSelectionMusicCompareSelections(t *testing.T) {
 			2: {{MusicID: 2, MusicDifficulty: "master", PlayLevel: 31}},
 		},
 	}
-	app := &renderapp.App{
-		Music: music.NewController(source, nil, assets.NewAssetHelper(root, nil), nil, nil),
-	}
+	musicCtrl := music.NewController(source, nil, assets.NewAssetHelper(root, nil), nil, nil)
 
 	query := renderdeck.AutoQuery{
 		Region:              "jp",
 		MusicCompare:        true,
 		MusicCompareQueries: []string{"Song A hd", "Song B"},
 	}
-	if err := resolveDeckMusicSelection(&query, app); err != nil {
+	if err := resolveDeckMusicSelection(&query, musicCtrl); err != nil {
 		t.Fatalf("resolveDeckMusicSelection compare: %v", err)
 	}
 	if query.MusicID != nil || query.MusicTitle != "" || query.MusicCoverPath != "" {
@@ -1984,7 +1979,7 @@ func TestExecuteScoreMusicMetaBuildsRequestsFromQueries(t *testing.T) {
 			1: {ID: 1, Title: "Song A", AssetBundleName: "jacket_test"},
 		},
 	}
-	snap := snapshot.NewLocalFileService(nil, assets.NewAssetHelper(root, nil), snapshot.LocalFileConfig{
+	snap := snapshot.NewLocalFileServiceWithContext(t.Context(), nil, assets.NewAssetHelper(root, nil), snapshot.LocalFileConfig{
 		DefaultRegion: renderregion.JP,
 		UserJSON:      userPath,
 		MusicMetaJSON: metaPath,
@@ -2002,12 +1997,13 @@ func TestExecuteScoreMusicMetaBuildsRequestsFromQueries(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeScore(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.score.executeScore(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleScore,
 		Mode:   "score-music-meta",
 		Region: "jp",
 		Params: params,
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeScore music-meta: %v", err)
 	}
@@ -2062,7 +2058,7 @@ func TestExecuteScoreControlBuildsRequestFromParams(t *testing.T) {
 			1: {ID: 1, Title: "Song A", AssetBundleName: "jacket_test"},
 		},
 	}
-	snap := snapshot.NewLocalFileService(nil, assets.NewAssetHelper(root, nil), snapshot.LocalFileConfig{
+	snap := snapshot.NewLocalFileServiceWithContext(t.Context(), nil, assets.NewAssetHelper(root, nil), snapshot.LocalFileConfig{
 		DefaultRegion: renderregion.JP,
 		UserJSON:      userPath,
 		MusicMetaJSON: metaPath,
@@ -2086,12 +2082,13 @@ func TestExecuteScoreControlBuildsRequestFromParams(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeScore(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.score.executeScore(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleScore,
 		Mode:   "score-control",
 		Region: "jp",
 		Params: params,
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeScore score-control: %v", err)
 	}
@@ -2152,7 +2149,7 @@ func TestExecuteCustomRoomScoreBuildsRequestFromParams(t *testing.T) {
 			1: {ID: 1, Title: "Song A", AssetBundleName: "jacket_test"},
 		},
 	}
-	snap := snapshot.NewLocalFileService(nil, assets.NewAssetHelper(root, nil), snapshot.LocalFileConfig{
+	snap := snapshot.NewLocalFileServiceWithContext(t.Context(), nil, assets.NewAssetHelper(root, nil), snapshot.LocalFileConfig{
 		DefaultRegion: renderregion.JP,
 		UserJSON:      userPath,
 		MusicMetaJSON: metaPath,
@@ -2170,12 +2167,13 @@ func TestExecuteCustomRoomScoreBuildsRequestFromParams(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeScore(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.score.executeScore(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleScore,
 		Mode:   "score-custom-room",
 		Region: "jp",
 		Params: params,
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeScore custom-room: %v", err)
 	}
@@ -2244,7 +2242,7 @@ func TestExecuteScoreMusicBoardBuildsRequestFromParams(t *testing.T) {
 			},
 		},
 	}
-	snap := snapshot.NewLocalFileService(nil, assets.NewAssetHelper(root, nil), snapshot.LocalFileConfig{
+	snap := snapshot.NewLocalFileServiceWithContext(t.Context(), nil, assets.NewAssetHelper(root, nil), snapshot.LocalFileConfig{
 		DefaultRegion: renderregion.JP,
 		UserJSON:      userPath,
 		MusicMetaJSON: metaPath,
@@ -2262,12 +2260,13 @@ func TestExecuteScoreMusicBoardBuildsRequestFromParams(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeScore(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.score.executeScore(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleScore,
 		Mode:   "score-music-board",
 		Region: "jp",
 		Params: params,
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeScore music-board: %v", err)
 	}
@@ -2331,7 +2330,7 @@ func TestExecuteScoreMusicBoardDoesNotTreatModeArgsAsSpecQueries(t *testing.T) {
 			},
 		},
 	}
-	snap := snapshot.NewLocalFileService(nil, assets.NewAssetHelper(root, nil), snapshot.LocalFileConfig{
+	snap := snapshot.NewLocalFileServiceWithContext(t.Context(), nil, assets.NewAssetHelper(root, nil), snapshot.LocalFileConfig{
 		DefaultRegion: renderregion.JP,
 		UserJSON:      userPath,
 		MusicMetaJSON: metaPath,
@@ -2350,13 +2349,14 @@ func TestExecuteScoreMusicBoardDoesNotTreatModeArgsAsSpecQueries(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeScore(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.score.executeScore(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleScore,
 		Mode:   "score-music-board",
 		Region: "jp",
 		Query:  "多人 火效率",
 		Params: params,
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeScore music-board without spec queries: %v", err)
 	}
@@ -2392,14 +2392,14 @@ func TestFormatArrestTextUsesResolvedChallengeCharacterName(t *testing.T) {
 		},
 	}
 
-	text := formatArrestText(resp, defaultEnabledDiffs(), resolveArrestChallengeCharacterName(ctx, app, 21), true)
+	text := formatArrestText(resp, defaultEnabledDiffs(), appCharacters(app).characterName(ctx, 21), true)
 	if !strings.Contains(text, i18n.T("misc.arrest.header", i18n.Data{"Name": "ArrestUser", "UID": "123456789", "Rank": 88})) {
 		t.Fatalf("unexpected arrest text: %s", text)
 	}
-	if !strings.HasSuffix(text, i18n.T("misc.arrest.challenge", i18n.Data{"Character": i18n.Verbatim(resolveArrestChallengeCharacterName(ctx, app, 21)), "Score": "123,456"})) {
+	if !strings.HasSuffix(text, i18n.T("misc.arrest.challenge", i18n.Data{"Character": i18n.Verbatim(appCharacters(app).characterName(ctx, 21)), "Score": "123,456"})) {
 		t.Fatalf("unexpected arrest text: %s", text)
 	}
-	masked := formatArrestText(resp, defaultEnabledDiffs(), resolveArrestChallengeCharacterName(ctx, app, 21), false)
+	masked := formatArrestText(resp, defaultEnabledDiffs(), appCharacters(app).characterName(ctx, 21), false)
 	if !strings.Contains(masked, "123***789") || strings.Contains(masked, "123456789") {
 		t.Fatalf("expected masked uid, got: %s", masked)
 	}
@@ -2421,7 +2421,7 @@ func TestResolveEducationAreaCharacterIDUsesMasterdataName(t *testing.T) {
 		t.Fatalf("create gamecharacter: %v", err)
 	}
 
-	id, err := resolveEducationAreaCharacterID(ctx, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}, renderregion.JP, "初音未来")
+	id, err := appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}).resolveEducationAreaCharacterID(ctx, renderregion.JP, "初音未来")
 	if err != nil {
 		t.Fatalf("resolveEducationAreaCharacterID() error = %v", err)
 	}
@@ -2429,7 +2429,7 @@ func TestResolveEducationAreaCharacterIDUsesMasterdataName(t *testing.T) {
 		t.Fatalf("unexpected character id: %d", id)
 	}
 
-	id, err = resolveEducationAreaCharacterID(ctx, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}, renderregion.JP, "Hatsune Miku")
+	id, err = appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}).resolveEducationAreaCharacterID(ctx, renderregion.JP, "Hatsune Miku")
 	if err != nil {
 		t.Fatalf("resolveEducationAreaCharacterID() english error = %v", err)
 	}
@@ -2475,7 +2475,7 @@ func TestResolveDeckCharacterSelectionsUsesMasterdataQueries(t *testing.T) {
 		FixedCharacterQueries:       []string{"巡音流歌"},
 	}
 
-	if err := resolveDeckCharacterSelections(context.Background(), &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(context.Background(), &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.WorldBloomCharacterID == nil || *query.WorldBloomCharacterID != 21 {
@@ -2518,7 +2518,7 @@ func TestResolveDeckCharacterSelectionsFallsBackChallengeQueryToMusic(t *testing
 		ChallengeLiveCharacterQuery: "neo",
 	}
 
-	if err := resolveDeckCharacterSelections(context.Background(), &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(context.Background(), &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	applyDefaultChallengeDeckAutoQueryMusic(&query)
@@ -2555,7 +2555,7 @@ func TestDefaultChallengeDeckMusicAppliesAfterCharacterResolution(t *testing.T) 
 		ChallengeLiveCharacterQuery: "Hatsune Miku",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	applyDefaultChallengeDeckAutoQueryMusic(&query)
@@ -2590,7 +2590,7 @@ func TestResolveDeckCharacterSelectionsFallbackChallengeQueryExtractsInlineDiffi
 		ChallengeLiveCharacterQuery: "群青ex",
 	}
 
-	if err := resolveDeckCharacterSelections(context.Background(), &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(context.Background(), &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.ChallengeLiveCharacterID != nil {
@@ -2630,7 +2630,7 @@ func TestResolveDeckCharacterSelectionsRejectsUnknownWorldBloomQuery(t *testing.
 		WorldBloomCharacterQuery: "neo",
 	}
 
-	err := resolveDeckCharacterSelections(context.Background(), &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})
+	err := resolveDeckCharacterSelections(context.Background(), &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}))
 	if err == nil {
 		t.Fatalf("expected unknown WL character query to fail")
 	}
@@ -2655,7 +2655,7 @@ func TestResolveDeckCharacterSelectionsRejectsEventMissingFromRegion(t *testing.
 		EventID:       drawing.IntPtr(186),
 	}
 
-	err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})
+	err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}))
 	testutil.RequireUserError(t, err, usererror.CodeNotFound, "event.not_found_in_region")
 }
 
@@ -2694,7 +2694,7 @@ func TestResolveDeckCharacterSelectionsResolvesExplicitWorldBloomSelector(t *tes
 		WorldBloomCharacterQuery: "wl2",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.WorldBloomCharacterID == nil || *query.WorldBloomCharacterID != 24 {
@@ -2767,7 +2767,7 @@ func TestResolveDeckCharacterSelectionsResolvesDefaultWorldBloomChapterForExplic
 		EventID:       drawing.IntPtr(502),
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.WorldBloomCharacterID == nil || *query.WorldBloomCharacterID != 21 {
@@ -2803,7 +2803,7 @@ func TestResolveDeckCharacterSelectionsPrefersWorldBloomCharacterAliasOverMusicF
 		MusicQuery:    "an",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.WorldBloomCharacterID == nil || *query.WorldBloomCharacterID != 10 {
@@ -2838,7 +2838,7 @@ func TestResolveDeckCharacterSelectionsPrefersWorldBloomCharacterAliasOverMusicF
 		MusicQuery:    "an",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.EventID == nil || *query.EventID != 506 {
@@ -2879,7 +2879,7 @@ func TestResolveDeckCharacterSelectionsPrefersWorldBloomCharacterFullNameOverMus
 		MusicQuery:    "Hatsune Miku",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.WorldBloomCharacterID == nil || *query.WorldBloomCharacterID != 21 {
@@ -2917,7 +2917,7 @@ func TestResolveDeckCharacterSelectionsSplitsLeadingWorldBloomCharacterFromMusic
 		MusicDiff:     "expert",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.EventID == nil || *query.EventID != 508 {
@@ -2969,7 +2969,7 @@ func TestResolveDeckCharacterSelectionsFallsBackUnknownWorldBloomQueryToMusicAnd
 		WorldBloomCharacterQuery: "虾",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.WorldBloomCharacterID == nil || *query.WorldBloomCharacterID != 21 {
@@ -2992,7 +2992,7 @@ func TestResolveDeckCharacterSelectionsTreatsFinalChapterAsWorldBloomWithoutSele
 		WorldBloomCharacterID:    drawing.IntPtr(21),
 	}
 
-	if err := resolveDeckCharacterSelections(context.Background(), &query, &renderapp.App{}); err != nil {
+	if err := resolveDeckCharacterSelections(context.Background(), &query, appCharacters(&renderapp.App{})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.EventID == nil || *query.EventID != 180 {
@@ -3031,7 +3031,7 @@ func TestResolveDeckCharacterSelectionsResolvesWorldBloomFinaleTurn(t *testing.T
 		WorldBloomFinaleTurn:    drawing.IntPtr(3),
 		ForcedLeaderCharacterID: drawing.IntPtr(11),
 	}
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.EventID == nil || *query.EventID != 999 {
@@ -3064,7 +3064,7 @@ func TestResolveDeckCharacterSelectionsSimulatesWorldBloomFinaleWithoutMasterdat
 		WorldBloomFinaleTurn:    drawing.IntPtr(3),
 		ForcedLeaderCharacterID: drawing.IntPtr(11),
 	}
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.EventID != nil {
@@ -3113,7 +3113,7 @@ func TestResolveDeckCharacterSelectionsResolvesCurrentWorldBloomEventWhenEventID
 		RecommendType: "event",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.EventID == nil || *query.EventID != 503 {
@@ -3162,7 +3162,7 @@ func TestResolveDeckCharacterSelectionsResolvesWorldBloomEventTurnByCharacterOcc
 		WorldBloomCharacterQuery: "巡音流歌",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.EventID == nil || *query.EventID != 520 {
@@ -3230,7 +3230,7 @@ func TestResolveDeckCharacterSelectionsResolvesWorldBloomEventTurnByVSCharacterA
 		WorldBloomCharacterQuery: "初音未来",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.EventID == nil || *query.EventID != 520 {
@@ -3296,7 +3296,7 @@ func TestResolveDeckCharacterSelectionsResolvesMikuWorldBloomTurnWithLateChapter
 			WorldBloomCharacterQuery: "miku",
 		}
 
-		if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+		if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 			t.Fatalf("resolveDeckCharacterSelections(wl%d miku) error = %v", tc.turn, err)
 		}
 		if query.EventID == nil || *query.EventID != tc.wantEventID {
@@ -3339,7 +3339,7 @@ func TestResolveDeckCharacterSelectionsKeepsFutureWorldBloomTurnForSimulation(t 
 		WorldBloomCharacterQuery: "miku",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.EventID != nil {
@@ -3398,7 +3398,7 @@ func TestResolveDeckCharacterSelectionsResolvesWorldBloomEventTurnByPiaproUnitOn
 		EventUnit:           "piapro",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.EventID == nil || *query.EventID != 640 {
@@ -3416,7 +3416,7 @@ func TestResolveDeckCharacterSelectionsFallsBackEventRecommendToNoEventWhenNoEve
 		RecommendType: "event",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.RecommendType != "no_event" {
@@ -3461,7 +3461,7 @@ func TestResolveDeckCharacterSelectionsUsesRequestedRegionInsteadOfDefaultProvid
 		RecommendType: "event",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, app); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(app)); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.RecommendType != "event" {
@@ -3519,7 +3519,7 @@ func TestResolveDeckCharacterSelectionsClearsWorldBloomTurnAfterResolvingCharact
 		EventUnit:             "school_refusal",
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.EventID == nil || *query.EventID != 170 {
@@ -3555,7 +3555,7 @@ func TestResolveDeckCharacterSelectionsUsesLeadingMusicCompareQueryAsWorldBloomC
 		MusicCompareQueries: []string{"mzk", "盘古mas", "虾"},
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.EventID == nil || *query.EventID != 170 {
@@ -3599,7 +3599,7 @@ func TestPickCurrentOrNextDeckEventAllowsJPFutureLeakAfterCardRelease(t *testing
 		},
 	}
 
-	eventInfo, err := deckEventSelector(app, renderregion.JP).PickAutoEvent(ctx, "")
+	eventInfo, err := appCharacters(app).eventSelector(renderregion.JP).PickAutoEvent(ctx, "")
 	if err != nil {
 		t.Fatalf("PickAutoEvent() error = %v", err)
 	}
@@ -3635,7 +3635,7 @@ func TestPickCurrentOrNextDeckEventRejectsJPFutureLeakBeforeCardRelease(t *testi
 		},
 	}
 
-	eventInfo, err := deckEventSelector(app, renderregion.JP).PickAutoEvent(ctx, "")
+	eventInfo, err := appCharacters(app).eventSelector(renderregion.JP).PickAutoEvent(ctx, "")
 	if err == nil {
 		t.Fatalf("expected future leak without released cards to be rejected, got %+v", eventInfo)
 	}
@@ -3677,7 +3677,7 @@ func TestQueryDeckEventByIDUsesRegionProviderForNonDefaultRegion(t *testing.T) {
 		},
 	}
 
-	eventInfo, err := deckEventSelector(app, renderregion.EN).EventByID(ctx, 163)
+	eventInfo, err := appCharacters(app).eventSelector(renderregion.EN).EventByID(ctx, 163)
 	if err != nil {
 		t.Fatalf("EventByID() error = %v", err)
 	}
@@ -3701,7 +3701,7 @@ func TestResolveDeckCharacterSelectionsRejectsWorldBloomSelectorOnNonWorldBloomE
 		WorldBloomCharacterQuery: "wl1",
 	}
 
-	err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})
+	err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}))
 	if err == nil {
 		t.Fatalf("expected non-world bloom event to reject wl selector")
 	}
@@ -3723,7 +3723,7 @@ func TestResolveDeckCharacterSelectionsClearsWorldBloomCharacterForNonWorldBloom
 		WorldBloomCharacterID: drawing.IntPtr(21),
 	}
 
-	if err := resolveDeckCharacterSelections(ctx, &query, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)})); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.WorldBloomCharacterID != nil {
@@ -3957,7 +3957,7 @@ func TestResolveTrackerCharacterSelectionUsesWorldBloomCharacterQuery(t *testing
 		WlCharacterQuery: "Hatsune Miku",
 	}
 
-	if err := resolveTrackerCharacterSelection(ctx, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}, &req); err != nil {
+	if err := resolveTrackerCharacterSelection(ctx, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}), &req); err != nil {
 		t.Fatalf("resolveTrackerCharacterSelection() error = %v", err)
 	}
 	if req.WlCharacterID == nil || *req.WlCharacterID != 21 {
@@ -4002,7 +4002,7 @@ func TestResolveTrackerCharacterSelectionResolvesCurrentWorldBloomChapter(t *tes
 		WlCharacterQuery: "wl",
 	}
 
-	if err := resolveTrackerCharacterSelection(ctx, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}, &req); err != nil {
+	if err := resolveTrackerCharacterSelection(ctx, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}), &req); err != nil {
 		t.Fatalf("resolveTrackerCharacterSelection() error = %v", err)
 	}
 	if req.EventID != 201 {
@@ -4047,7 +4047,7 @@ func TestResolveTrackerCharacterSelectionResolvesWorldBloomChapterSelector(t *te
 		WlCharacterQuery: "wl2",
 	}
 
-	if err := resolveTrackerCharacterSelection(ctx, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}, &req); err != nil {
+	if err := resolveTrackerCharacterSelection(ctx, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}), &req); err != nil {
 		t.Fatalf("resolveTrackerCharacterSelection() error = %v", err)
 	}
 	if req.EventID != 301 {
@@ -4092,7 +4092,7 @@ func TestResolveTrackerCharacterSelectionRejectsWhenNoCurrentWorldBloomEvent(t *
 		WlCharacterQuery: "wl",
 	}
 
-	err := resolveTrackerCharacterSelection(ctx, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}, &req)
+	err := resolveTrackerCharacterSelection(ctx, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}), &req)
 	if err == nil {
 		t.Fatalf("expected current world bloom error")
 	}
@@ -4102,7 +4102,7 @@ func TestResolveTrackerCharacterSelectionRejectsWhenNoCurrentWorldBloomEvent(t *
 	}
 
 	req.EventID = 401
-	if err := resolveTrackerCharacterSelection(ctx, &renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}, &req); err != nil {
+	if err := resolveTrackerCharacterSelection(ctx, appCharacters(&renderapp.App{Sekai: sekaiClient, Providers: sekaiTestProviders(sekaiClient)}), &req); err != nil {
 		t.Fatalf("explicit previous world bloom event should still resolve: %v", err)
 	}
 	if req.WlCharacterID == nil || *req.WlCharacterID != 24 {
@@ -4140,7 +4140,7 @@ func TestResolveGameCharacterIDByQueryUsesApprovedAlias(t *testing.T) {
 		Providers: sekaiTestProviders(sekaiClient),
 		Aliases:   pjskalias.NewService(sekaiClient, pjskClient, nil),
 	}
-	charID, err := resolveGameCharacterIDByQuery(ctx, app, renderregion.JP, "葱", "bridge test")
+	charID, err := appCharacters(app).resolveGameCharacterIDByQuery(ctx, renderregion.JP, "葱", "bridge test")
 	if err != nil {
 		t.Fatalf("resolveGameCharacterIDByQuery() error = %v", err)
 	}
@@ -4161,14 +4161,7 @@ func TestExecuteMysekaiPhoto(t *testing.T) {
 	}))
 	defer server.Close()
 
-	oldBaseURL := config.Cfg.SekaiAPI.BaseURL
-	oldToken := config.Cfg.SekaiAPI.Token
-	config.Cfg.SekaiAPI.BaseURL = server.URL
-	config.Cfg.SekaiAPI.Token = "test-token"
-	t.Cleanup(func() {
-		config.Cfg.SekaiAPI.BaseURL = oldBaseURL
-		config.Cfg.SekaiAPI.Token = oldToken
-	})
+	sekaiCfg := &config.SekaiAPIConfig{BaseURL: server.URL, Token: "test-token"}
 
 	root := t.TempDir()
 	userPath := filepath.Join(root, "user.json")
@@ -4192,7 +4185,7 @@ func TestExecuteMysekaiPhoto(t *testing.T) {
 		t.Fatalf("write mysekai snapshot: %v", err)
 	}
 
-	snap := snapshot.NewLocalFileService(nil, nil, snapshot.LocalFileConfig{
+	snap := snapshot.NewLocalFileServiceWithContext(t.Context(), nil, nil, snapshot.LocalFileConfig{
 		DefaultRegion: renderregion.JP,
 		UserJSON:      userPath,
 		MySekaiJSON:   mysekaiPath,
@@ -4200,19 +4193,19 @@ func TestExecuteMysekaiPhoto(t *testing.T) {
 	app := &renderapp.App{
 		MySekai:    rendermysekai.NewController(nil, snap, renderregion.JP, nil, rendermysekai.MasterdataOptions{AllowFallback: true}),
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
-		SekaiAPI:   sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI),
+		SekaiAPI:   sekaiapi.NewSekaiAPIClient(sekaiCfg),
 	}
 
 	params, err := json.Marshal(rendermysekai.PhotoQuery{Seq: 1})
 	if err != nil {
 		t.Fatalf("marshal params: %v", err)
 	}
-	message, err := executeMysekai(NewRequestContext(context.Background(), &CommandRequest{
+	message, err := runMysekai(NewRuntime(app), context.Background(), &CommandRequest{
 		Module: parser.ModuleMysekai,
 		Mode:   "mysekai-photo",
 		Region: "jp",
 		Params: params,
-	}, app))
+	})
 	if err != nil {
 		t.Fatalf("executeMysekai photo: %v", err)
 	}
@@ -4254,14 +4247,7 @@ func TestExecuteProfileCustomProfileCard(t *testing.T) {
 	}))
 	defer sekaiServer.Close()
 
-	oldBaseURL := config.Cfg.SekaiAPI.BaseURL
-	oldToken := config.Cfg.SekaiAPI.Token
-	config.Cfg.SekaiAPI.BaseURL = sekaiServer.URL
-	config.Cfg.SekaiAPI.Token = "test-token"
-	t.Cleanup(func() {
-		config.Cfg.SekaiAPI.BaseURL = oldBaseURL
-		config.Cfg.SekaiAPI.Token = oldToken
-	})
+	sekaiCfg := &config.SekaiAPIConfig{BaseURL: sekaiServer.URL, Token: "test-token"}
 
 	drawingServer := newCustomProfileDrawingServer(t, customProfileDrawingServerConfig{
 		profileID: 1, cardID: 1, seq: 1, validateContext: true,
@@ -4278,7 +4264,7 @@ func TestExecuteProfileCustomProfileCard(t *testing.T) {
 		Drawing:    drawingClient,
 		Profiles:   renderprofile.NewController(nil, drawingClient, nil, nil),
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
-		SekaiAPI:   sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI),
+		SekaiAPI:   sekaiapi.NewSekaiAPIClient(sekaiCfg),
 	}
 
 	params, err := json.Marshal(profileCustomProfileCardParams{
@@ -4291,14 +4277,15 @@ func TestExecuteProfileCustomProfileCard(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeProfile(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.profile.executeProfile(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleProfile,
 		Mode:              profileModeCustomProfileCard,
 		Region:            "jp",
 		Params:            params,
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeProfile custom profile: %v", err)
 	}
@@ -4325,11 +4312,7 @@ func TestExecuteProfileCustomProfileCardSelectsSeq(t *testing.T) {
 	}))
 	defer sekaiServer.Close()
 
-	oldBaseURL := config.Cfg.SekaiAPI.BaseURL
-	config.Cfg.SekaiAPI.BaseURL = sekaiServer.URL
-	t.Cleanup(func() {
-		config.Cfg.SekaiAPI.BaseURL = oldBaseURL
-	})
+	sekaiCfg := &config.SekaiAPIConfig{BaseURL: sekaiServer.URL}
 
 	drawingServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/pjsk/profile/custom-profile-card" {
@@ -4356,7 +4339,7 @@ func TestExecuteProfileCustomProfileCardSelectsSeq(t *testing.T) {
 		Drawing:    drawingClient,
 		Profiles:   renderprofile.NewController(nil, drawingClient, nil, nil),
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
-		SekaiAPI:   sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI),
+		SekaiAPI:   sekaiapi.NewSekaiAPIClient(sekaiCfg),
 	}
 
 	params, err := json.Marshal(profileCustomProfileCardParams{
@@ -4369,14 +4352,15 @@ func TestExecuteProfileCustomProfileCardSelectsSeq(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeProfile(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.profile.executeProfile(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleProfile,
 		Mode:              profileModeCustomProfileCard,
 		Region:            "jp",
 		Params:            params,
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeProfile custom profile seq: %v", err)
 	}
@@ -4458,12 +4442,13 @@ func TestExecuteVLiveReturnsImage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal params: %v", err)
 	}
-	message, err := executeVLive(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.vlive.executeVLive(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleVLive,
 		Mode:   "vlive-list",
 		Region: "jp",
 		Params: params,
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeVLive: %v", err)
 	}
@@ -4641,12 +4626,13 @@ func TestExecuteCardImageReturnsAllOriginalArts(t *testing.T) {
 		Cards:      rendercard.NewController(&bridgeCardSource{}, &bridgeCardEventSource{}, nil, helper),
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
-	message, err := executeCard(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.card.executeCard(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleCard,
 		Mode:   "card-image",
 		Query:  "1001",
 		Region: "jp",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeCard image: %v", err)
 	}
@@ -4669,12 +4655,13 @@ func TestExecuteCardImageReportsRegionSpecificMissingCard(t *testing.T) {
 			nil,
 		),
 	}
-	_, err := executeCard(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	_, err := rt.families.card.executeCard(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleCard,
 		Mode:   "card-image",
 		Query:  "662",
 		Region: "cn",
-	}, app))
+	}))
 	testutil.RequireUserError(t, err, usererror.CodeNotFound, "card.not_found_in_region")
 }
 
@@ -4693,12 +4680,13 @@ func TestExecuteCardDetailOmitsSummaryText(t *testing.T) {
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	message, err := executeCard(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.card.executeCard(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleCard,
 		Mode:   "card-detail",
 		Query:  "1001",
 		Region: "jp",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeCard detail: %v", err)
 	}
@@ -4735,13 +4723,14 @@ func TestExecuteCardBoxPassesDisplayFlagsToDrawing(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeCard(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.card.executeCard(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleCard,
 		Mode:   "card-box",
 		Query:  "1001",
 		Region: "jp",
 		Params: params,
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeCard box: %v", err)
 	}
@@ -4783,14 +4772,15 @@ func TestExecuteCardBoxAllowsNoBindingFallbackWithQuery(t *testing.T) {
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	message, err := executeCard(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.card.executeCard(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleCard,
 		Mode:              "card-box",
 		Query:             "1001",
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("expected no-binding fallback, got %v", err)
 	}
@@ -4816,13 +4806,14 @@ func TestExecuteCardBoxWithoutQueryReturnsNoBindingError(t *testing.T) {
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	_, err := executeCard(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	_, err := rt.families.card.executeCard(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleCard,
 		Mode:              "card-box",
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if !errors.Is(err, accountdata.ErrNoBinding) {
 		t.Fatalf("expected ErrNoBinding, got %v", err)
 	}
@@ -4854,14 +4845,15 @@ func TestExecuteCardBoxAddsNoSuiteTitleToDrawing(t *testing.T) {
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	message, err := executeCard(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.card.executeCard(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleCard,
 		Mode:              "card-box",
 		Query:             "1001",
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeCard box: %v", err)
 	}
@@ -4892,13 +4884,14 @@ func TestExecuteCardBoxWithoutQueryRequiresSuiteData(t *testing.T) {
 		ImageCache: imagecache.New("https://image-cache.test", t.TempDir()),
 	}
 
-	_, err := executeCard(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	_, err := rt.families.card.executeCard(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleCard,
 		Mode:              "card-box",
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err == nil {
 		t.Fatal("expected missing suite data to fail")
 	}
@@ -4939,14 +4932,15 @@ func TestExecuteCardListAllowsNoBindingFallback(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeCard(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.card.executeCard(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleCard,
 		Mode:              "card-list",
 		Region:            "jp",
 		Params:            params,
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("expected no-binding fallback, got %v", err)
 	}
@@ -5025,14 +5019,15 @@ func TestExecuteCardListAutoFallbackToCardBoxOmitsUserInfo(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeCard(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.card.executeCard(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleCard,
 		Mode:              "card-list",
 		Region:            "jp",
 		Params:            params,
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeCard list: %v", err)
 	}
@@ -5065,7 +5060,8 @@ func TestExecuteCardBoxRequiresOwnedCardDataWhenShowBoxEnabled(t *testing.T) {
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	_, err = executeCard(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	_, err = rt.families.card.executeCard(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module:            parser.ModuleCard,
 		Mode:              "card-box",
 		Query:             "1001",
@@ -5073,7 +5069,7 @@ func TestExecuteCardBoxRequiresOwnedCardDataWhenShowBoxEnabled(t *testing.T) {
 		Params:            params,
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, app))
+	}))
 	if err == nil {
 		t.Fatal("expected missing owned-card data to fail")
 	}
@@ -5129,12 +5125,13 @@ func TestExecuteCardListKeepsResolvedRegionInsteadOfStaleParamRegion(t *testing.
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	message, err := executeCard(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.card.executeCard(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleCard,
 		Mode:   "card-list",
 		Region: "cn",
 		Params: params,
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeCard list: %v", err)
 	}
@@ -5167,7 +5164,7 @@ func chartCommandFixture(t *testing.T, drawingClient *drawing.HarukiDrawingClien
 		t.Fatalf("marshal params: %v", err)
 	}
 	request := &CommandRequest{Module: parser.ModuleMusic, Mode: "music-chart", Query: "Song A", Region: "jp", Params: params}
-	return NewRequestContext(context.Background(), request, app)
+	return NewRuntime(app).NewRequestContext(context.Background(), request)
 }
 
 func TestExecuteMusicChartRendersThroughRenderPath(t *testing.T) {
@@ -5183,7 +5180,7 @@ func TestExecuteMusicChartRendersThroughRenderPath(t *testing.T) {
 
 	app := &renderapp.App{ImageCache: imagecache.New("https://image-cache.test", t.TempDir())}
 	rc := chartCommandFixture(t, drawing.NewHarukiDrawingClient(drawingServer.URL), app)
-	message, err := executeMusic(rc)
+	message, err := newMusicFamily(musicDeps{}).executeMusic(rc)
 	if err != nil {
 		t.Fatalf("executeMusic chart: %v", err)
 	}
@@ -5215,7 +5212,7 @@ func TestExecuteMusicChartServesRenderIndexHit(t *testing.T) {
 
 	app := &renderapp.App{ImageHosts: urlhost.Single("https://ic.example")}
 	rc := chartCommandFixture(t, client, app)
-	message, err := executeMusic(rc)
+	message, err := newMusicFamily(musicDeps{}).executeMusic(rc)
 	if err != nil {
 		t.Fatalf("executeMusic chart: %v", err)
 	}
@@ -5236,10 +5233,10 @@ func TestRenderMusicChartMessageErrorBranches(t *testing.T) {
 	defer drawingServer.Close()
 	rc := chartCommandFixture(t, drawing.NewHarukiDrawingClient(drawingServer.URL), &renderapp.App{})
 
-	if _, err := renderMusicChartMessage(rc, rc.App.Music, music.ChartQuery{Query: "no such song", Region: "jp"}); err == nil {
+	if _, err := renderMusicChartMessage(rc, rc.Music(), music.ChartQuery{Query: "no such song", Region: "jp"}); err == nil {
 		t.Fatal("unknown chart query rendered")
 	}
-	if _, err := renderMusicChartMessage(rc, rc.App.Music, music.ChartQuery{Query: "Song A", Region: "jp", Difficulty: "expert"}); err == nil {
+	if _, err := renderMusicChartMessage(rc, rc.Music(), music.ChartQuery{Query: "Song A", Region: "jp", Difficulty: "expert"}); err == nil {
 		t.Fatal("drawing failure did not surface")
 	}
 }

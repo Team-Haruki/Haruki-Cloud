@@ -147,16 +147,17 @@ func newStampExecutionFixture(t *testing.T) (context.Context, *renderstamp.Contr
 		AssetHosts: urlhost.Single("https://cdn.example"),
 	}
 	params, _ := json.Marshal(renderstamp.ListQuery{IDs: []int{1}})
-	rc := &RequestContext{Ctx: ctx, Cmd: &CommandRequest{Mode: "stamp-list", Region: "jp", Params: params}, App: app}
+	rc := withAppServices(app, &RequestContext{Ctx: ctx, Cmd: &CommandRequest{Mode: "stamp-list", Region: "jp", Params: params}})
 	return ctx, controller, app, rc
 }
 
 func testExecuteStampRequestPaths(t *testing.T) {
-	ctx, _, _, rc := newStampExecutionFixture(t)
-	if _, err := executeStamp(&RequestContext{Ctx: ctx, Cmd: &CommandRequest{}, App: &renderapp.App{}}); err == nil {
+	ctx, _, app, rc := newStampExecutionFixture(t)
+	if _, err := newStampFamily(stampDeps{}).executeStamp(newTestRequestContext(ctx, &CommandRequest{})); err == nil {
 		t.Fatal("expected missing stamp service error")
 	}
-	message, err := executeStamp(rc)
+	stamps := appFamilies(app).stamp
+	message, err := stamps.executeStamp(rc)
 	if err != nil || len(message) != 1 || message[0].Type != onebot11.TypeImage {
 		t.Fatalf("direct stamp = %+v, err = %v", message, err)
 	}
@@ -164,12 +165,12 @@ func testExecuteStampRequestPaths(t *testing.T) {
 	for _, query := range []renderstamp.ListQuery{{All: true}, {IDs: []int{1, 2}}} {
 		params, _ := json.Marshal(query)
 		rc.Cmd.Params = params
-		if _, err := executeStamp(rc); err == nil || !strings.Contains(testutil.ErrorDetail(err), "drawing client") {
+		if _, err := stamps.executeStamp(rc); err == nil || !strings.Contains(testutil.ErrorDetail(err), "drawing client") {
 			t.Fatalf("expected drawing guard for %+v, got %v", query, err)
 		}
 	}
 	rc.Cmd.Mode = "unknown"
-	if _, err := executeStamp(rc); err == nil || !strings.Contains(testutil.ErrorDetail(err), "unsupported stamp mode") {
+	if _, err := stamps.executeStamp(rc); err == nil || !strings.Contains(testutil.ErrorDetail(err), "unsupported stamp mode") {
 		t.Fatalf("unexpected unsupported-mode error: %v", err)
 	}
 
@@ -177,28 +178,30 @@ func testExecuteStampRequestPaths(t *testing.T) {
 
 func testResolveDirectStampPaths(t *testing.T) {
 	ctx, controller, app, _ := newStampExecutionFixture(t)
-	if _, ok, err := resolveDirectStampImage(ctx, nil, app, renderstamp.ListQuery{}); ok || err != nil {
+	rt := NewRuntime(app)
+	stamps, images := rt.families.stamp, rt.services.images
+	if _, ok, err := stamps.resolveDirectStampImage(ctx, nil, images, app.Assets, renderstamp.ListQuery{}); ok || err != nil {
 		t.Fatalf("nil direct resolver = %v %v", ok, err)
 	}
-	if _, ok, err := resolveDirectStampImage(ctx, controller, &renderapp.App{}, renderstamp.ListQuery{IDs: []int{1}}); ok || err != nil {
+	empty := NewRuntime(&renderapp.App{})
+	if _, ok, err := empty.families.stamp.resolveDirectStampImage(ctx, controller, empty.services.images, nil, renderstamp.ListQuery{IDs: []int{1}}); ok || err != nil {
 		t.Fatalf("empty base URL direct resolver = %v %v", ok, err)
 	}
-	if _, ok, err := resolveDirectStampImage(ctx, controller, app, renderstamp.ListQuery{All: true, IDs: []int{1}}); ok || err != nil {
+	if _, ok, err := stamps.resolveDirectStampImage(ctx, controller, images, app.Assets, renderstamp.ListQuery{All: true, IDs: []int{1}}); ok || err != nil {
 		t.Fatalf("all direct resolver = %v %v", ok, err)
 	}
-	if _, ok, err := resolveDirectStampImage(ctx, controller, app, renderstamp.ListQuery{IDs: []int{99}}); !ok || err == nil {
+	if _, ok, err := stamps.resolveDirectStampImage(ctx, controller, images, app.Assets, renderstamp.ListQuery{IDs: []int{99}}); !ok || err == nil {
 		t.Fatalf("missing direct stamp = %v %v", ok, err)
 	}
 }
 
 func TestSKModeDispatchWithoutExternalServices(t *testing.T) {
 	controller := rendersk.NewController(nil)
-	rc := &RequestContext{
+	rc := withAppServices(&renderapp.App{}, &RequestContext{
 		Ctx:       context.Background(),
 		Cmd:       &CommandRequest{Region: "jp"},
-		App:       &renderapp.App{},
 		RegionStr: "jp",
-	}
+	})
 	for _, mode := range []string{
 		"sk-line", "sk-query", "sk-check-room", "sk-csb", "sk-speed", "sk-daily-speed",
 		"sk-player-trace", "sk-rank-trace", "sk-predict", "sk-winrate",
@@ -225,12 +228,13 @@ func TestSKModeDispatchWithoutExternalServices(t *testing.T) {
 		t.Fatalf("skImageResult error = %v", err)
 	}
 
-	if _, err := executeSK(nil); err == nil {
+	if _, err := newSKFamily(skDeps{sk: controller}).executeSK(nil); err == nil {
 		t.Fatal("expected nil SK context error")
 	}
-	rc.App = &renderapp.App{SK: controller}
+	app := &renderapp.App{SK: controller}
+	withAppServices(app, rc)
 	rc.Cmd.Mode = "sk-line"
-	if _, err := executeSK(rc); err == nil {
+	if _, err := appFamilies(app).sk.executeSK(rc); err == nil {
 		t.Fatal("expected SK drawing error")
 	}
 }
@@ -310,7 +314,7 @@ func testTrackerCharacterAndTargetResolution(t *testing.T) {
 	if err := resolveTrackerCharacterSelection(context.Background(), nil, request); err == nil {
 		t.Fatal("expected missing world-bloom provider error")
 	}
-	if err := prepareTrackerRankQuery(context.Background(), nil, nil, "qq", "1"); err != nil {
+	if err := prepareTrackerRankQuery(context.Background(), nil, nil, nil, "qq", "1"); err != nil {
 		t.Fatalf("nil tracker request prepare = %v", err)
 	}
 
@@ -339,14 +343,14 @@ func testTrackerCharacterAndTargetResolution(t *testing.T) {
 func TestExecutionRuntimeAndCommandDispatch(t *testing.T) {
 	ctx := context.Background()
 	app := &renderapp.App{}
-	if _, _, err := PrepareExecutionRuntime(ctx, nil, app); err == nil {
+	if _, _, err := NewRuntime(app).prepare(ctx, nil); err == nil {
 		t.Fatal("expected nil command preflight error")
 	}
-	if _, _, err := PrepareExecutionRuntime(ctx, &CommandRequest{}, nil); err == nil {
+	if _, _, err := NewRuntime(nil).prepare(ctx, &CommandRequest{}); err == nil {
 		t.Fatal("expected nil app preflight error")
 	}
 	resolved := &CommandRequest{Module: parser.ModuleMusic, Mode: "test", Region: "jp"}
-	runtime, shortCircuit, err := PrepareExecutionRuntime(ctx, resolved, app)
+	runtime, shortCircuit, err := NewRuntime(app).prepare(ctx, resolved)
 	if err != nil || shortCircuit != nil || runtime == nil || runtime.Request == nil || runtime.Resolved != resolved {
 		t.Fatalf("runtime = %+v, shortCircuit = %+v, err = %v", runtime, shortCircuit, err)
 	}
@@ -362,28 +366,28 @@ func TestExecutionRuntimeAndCommandDispatch(t *testing.T) {
 		t.Fatalf("wrapped executor = %+v, %v", message, err)
 	}
 
-	if _, err := ExecuteCommandRequest(ctx, nil, app); err == nil {
+	if _, err := NewRuntime(app).Execute(ctx, nil); err == nil {
 		t.Fatal("expected nil command dispatch error")
 	}
 	help := &CommandRequest{IsHelp: true, CommandPath: "generic"}
-	message, err = ExecuteCommandRequest(ctx, help, nil)
+	message, err = NewRuntime(nil).Execute(ctx, help)
 	if err != nil || len(message) != 1 || message[0].Type != onebot11.TypeText {
 		t.Fatalf("help dispatch = %+v, %v", message, err)
 	}
-	if _, err := ExecuteCommandRequest(ctx, resolved, app); err == nil || !strings.Contains(testutil.ErrorDetail(err), "not bound") {
+	if _, err := NewRuntime(app).Execute(ctx, resolved); err == nil || !strings.Contains(testutil.ErrorDetail(err), "not bound") {
 		t.Fatalf("unbound dispatch error = %v", err)
 	}
 	resolved.executor = func(*ExecutionRuntime) (onebot11.Message, error) {
 		return onebot11.Message{onebot11.Text("ok")}, nil
 	}
-	message, err = ExecuteCommandRequest(ctx, resolved, app)
+	message, err = NewRuntime(app).Execute(ctx, resolved)
 	if err != nil || len(message) != 1 {
 		t.Fatalf("successful dispatch = %+v, %v", message, err)
 	}
 	resolved.executor = func(*ExecutionRuntime) (onebot11.Message, error) {
 		return nil, accountdata.ErrNoBinding
 	}
-	if _, err := ExecuteCommandRequest(ctx, resolved, app); err == nil {
+	if _, err := NewRuntime(app).Execute(ctx, resolved); err == nil {
 		t.Fatal("expected normalized domain error")
 	} else {
 		testutil.RequireUserError(t, err, usererror.CodeSetup, "binding.required")

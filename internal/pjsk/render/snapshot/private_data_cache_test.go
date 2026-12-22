@@ -19,7 +19,7 @@ func TestPrivateDataCacheColdMissFetchesWithoutKnownUploadTime(t *testing.T) {
 	payload := []byte(`{"upload_time":1710000000,"x":1}`)
 	var knownTimes []int64
 
-	data, cross, err := c.Fetch(suiteKey(), func(known int64) ([]byte, bool, error) {
+	data, cross, err := c.Fetch(t.Context(), suiteKey(), func(known int64) ([]byte, bool, error) {
 		knownTimes = append(knownTimes, known)
 		return payload, false, nil
 	})
@@ -41,12 +41,12 @@ func TestPrivateDataCacheServesOnNotModified(t *testing.T) {
 	c := NewPrivateDataCache()
 	payload := []byte(`{"upload_time":1710000000}`)
 
-	if _, _, err := c.Fetch(suiteKey(), func(int64) ([]byte, bool, error) { return payload, false, nil }); err != nil {
+	if _, _, err := c.Fetch(t.Context(), suiteKey(), func(int64) ([]byte, bool, error) { return payload, false, nil }); err != nil {
 		t.Fatalf("cold Fetch() error = %v", err)
 	}
 
 	var knownTimes []int64
-	data, cross, err := c.Fetch(suiteKey(), func(known int64) ([]byte, bool, error) {
+	data, cross, err := c.Fetch(t.Context(), suiteKey(), func(known int64) ([]byte, bool, error) {
 		knownTimes = append(knownTimes, known)
 		return nil, true, nil
 	})
@@ -69,12 +69,12 @@ func TestPrivateDataCacheRefetchesOnChangedUploadTime(t *testing.T) {
 	first := []byte(`{"upload_time":1710000000,"v":1}`)
 	second := []byte(`{"upload_time":1710000500,"v":2}`)
 
-	if _, _, err := c.Fetch(suiteKey(), func(int64) ([]byte, bool, error) { return first, false, nil }); err != nil {
+	if _, _, err := c.Fetch(t.Context(), suiteKey(), func(int64) ([]byte, bool, error) { return first, false, nil }); err != nil {
 		t.Fatalf("cold Fetch() error = %v", err)
 	}
 
 	fetchCalls := 0
-	data, cross, err := c.Fetch(suiteKey(), func(known int64) ([]byte, bool, error) {
+	data, cross, err := c.Fetch(t.Context(), suiteKey(), func(known int64) ([]byte, bool, error) {
 		fetchCalls++
 		if known != 1710000000 {
 			t.Fatalf("stale fetch must carry the previous upload_time, got %d", known)
@@ -95,7 +95,7 @@ func TestPrivateDataCacheRefetchesOnChangedUploadTime(t *testing.T) {
 	}
 
 	// The refreshed payload is now cached under the new upload_time.
-	data, cross, err = c.Fetch(suiteKey(), func(known int64) ([]byte, bool, error) {
+	data, cross, err = c.Fetch(t.Context(), suiteKey(), func(known int64) ([]byte, bool, error) {
 		if known != 1710000500 {
 			t.Fatalf("post-refresh fetch must carry the new upload_time, got %d", known)
 		}
@@ -109,12 +109,12 @@ func TestPrivateDataCacheRefetchesOnChangedUploadTime(t *testing.T) {
 func TestPrivateDataCacheNeverServesOnFetchError(t *testing.T) {
 	c := NewPrivateDataCache()
 	payload := []byte(`{"upload_time":1710000000}`)
-	if _, _, err := c.Fetch(suiteKey(), func(int64) ([]byte, bool, error) { return payload, false, nil }); err != nil {
+	if _, _, err := c.Fetch(t.Context(), suiteKey(), func(int64) ([]byte, bool, error) { return payload, false, nil }); err != nil {
 		t.Fatalf("cold Fetch() error = %v", err)
 	}
 
 	boom := errors.New("invalid platform or platform_user_id")
-	data, cross, err := c.Fetch(suiteKey(), func(int64) ([]byte, bool, error) { return nil, false, boom })
+	data, cross, err := c.Fetch(t.Context(), suiteKey(), func(int64) ([]byte, bool, error) { return nil, false, boom })
 	if !errors.Is(err, boom) {
 		t.Fatalf("fetch error must propagate, got %v", err)
 	}
@@ -125,7 +125,7 @@ func TestPrivateDataCacheNeverServesOnFetchError(t *testing.T) {
 
 func TestPrivateDataCacheRejectsNotModifiedWithoutEntry(t *testing.T) {
 	c := NewPrivateDataCache()
-	_, cross, err := c.Fetch(suiteKey(), func(known int64) ([]byte, bool, error) {
+	_, cross, err := c.Fetch(t.Context(), suiteKey(), func(known int64) ([]byte, bool, error) {
 		if known != 0 {
 			t.Fatalf("cold fetch must carry known=0, got %d", known)
 		}
@@ -148,10 +148,10 @@ func TestPrivateDataCacheSkipsCachingWithoutUploadTime(t *testing.T) {
 		return payload, false, nil
 	}
 
-	if _, _, err := c.Fetch(suiteKey(), fetch); err != nil {
+	if _, _, err := c.Fetch(t.Context(), suiteKey(), fetch); err != nil {
 		t.Fatalf("first Fetch() error = %v", err)
 	}
-	if _, cross, err := c.Fetch(suiteKey(), fetch); err != nil || cross {
+	if _, cross, err := c.Fetch(t.Context(), suiteKey(), fetch); err != nil || cross {
 		t.Fatalf("payload without upload_time must not be cached (cross=%v, err=%v)", cross, err)
 	}
 	if len(knownTimes) != 2 || knownTimes[0] != 0 || knownTimes[1] != 0 {
@@ -162,7 +162,7 @@ func TestPrivateDataCacheSkipsCachingWithoutUploadTime(t *testing.T) {
 func TestPrivateDataCacheNilReceiverBypasses(t *testing.T) {
 	var c *PrivateDataCache
 	payload := []byte(`{"upload_time":1710000000}`)
-	data, cross, err := c.Fetch(suiteKey(), func(known int64) ([]byte, bool, error) {
+	data, cross, err := c.Fetch(t.Context(), suiteKey(), func(known int64) ([]byte, bool, error) {
 		if known != 0 {
 			t.Fatalf("nil cache must fetch with known=0, got %d", known)
 		}
@@ -176,18 +176,18 @@ func TestPrivateDataCacheNilReceiverBypasses(t *testing.T) {
 func TestPrivateDataCacheServedDataIsIsolatedFromCache(t *testing.T) {
 	c := NewPrivateDataCache()
 	payload := []byte(`{"upload_time":1710000000}`)
-	if _, _, err := c.Fetch(suiteKey(), func(int64) ([]byte, bool, error) { return payload, false, nil }); err != nil {
+	if _, _, err := c.Fetch(t.Context(), suiteKey(), func(int64) ([]byte, bool, error) { return payload, false, nil }); err != nil {
 		t.Fatalf("cold Fetch() error = %v", err)
 	}
 	notModified := func(int64) ([]byte, bool, error) { return nil, true, nil }
-	first, _, err := c.Fetch(suiteKey(), notModified)
+	first, _, err := c.Fetch(t.Context(), suiteKey(), notModified)
 	if err != nil {
 		t.Fatalf("warm Fetch() error = %v", err)
 	}
 	for i := range first {
 		first[i] = 'X'
 	}
-	second, _, err := c.Fetch(suiteKey(), notModified)
+	second, _, err := c.Fetch(t.Context(), suiteKey(), notModified)
 	if err != nil {
 		t.Fatalf("second warm Fetch() error = %v", err)
 	}
@@ -203,7 +203,7 @@ func TestPrivateDataCacheEvictsLeastRecentlyUsed(t *testing.T) {
 
 	store := func(uid int64) {
 		key := PrivateDataKey{Server: "jp", DataType: "suite", UID: uid}
-		if _, _, err := c.Fetch(key, func(int64) ([]byte, bool, error) { return []byte(`{"upload_time":1}`), false, nil }); err != nil {
+		if _, _, err := c.Fetch(t.Context(), key, func(int64) ([]byte, bool, error) { return []byte(`{"upload_time":1}`), false, nil }); err != nil {
 			t.Fatalf("store uid %d error = %v", uid, err)
 		}
 	}
@@ -211,7 +211,7 @@ func TestPrivateDataCacheEvictsLeastRecentlyUsed(t *testing.T) {
 	store(2)
 	store(3) // evicts uid 1 (least recently used)
 
-	_, cross, err := c.Fetch(PrivateDataKey{Server: "jp", DataType: "suite", UID: 1},
+	_, cross, err := c.Fetch(t.Context(), PrivateDataKey{Server: "jp", DataType: "suite", UID: 1},
 		func(known int64) ([]byte, bool, error) {
 			if known != 0 {
 				t.Fatalf("evicted entry must be a cold miss, got known=%d", known)
@@ -235,7 +235,7 @@ func TestPrivateDataCacheConcurrentFetchIsRaceFree(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			data, _, err := c.Fetch(suiteKey(), func(known int64) ([]byte, bool, error) {
+			data, _, err := c.Fetch(t.Context(), suiteKey(), func(known int64) ([]byte, bool, error) {
 				if known == 1710000000 {
 					return nil, true, nil
 				}

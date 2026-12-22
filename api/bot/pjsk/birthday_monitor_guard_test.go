@@ -15,6 +15,7 @@ import (
 	usersdb "haruki-cloud/database/users"
 	usersenttest "haruki-cloud/database/users/enttest"
 	"haruki-cloud/database/users/user"
+	botelection "haruki-cloud/internal/bot/election"
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/identity"
 	"haruki-cloud/internal/onebot11"
@@ -88,7 +89,7 @@ func newBirthdayGuardFixture(t *testing.T, region string) *birthdayGuardFixture 
 func (f *birthdayGuardFixture) monitor(t *testing.T, replay *replayGuard, req BotCommandRequest) []byte {
 	t.Helper()
 	app := fiber.New()
-	app.Post("/bots/:botId/monitor", makeBirthdayMonitorHandler(f.app, &birthdayMonitorTestGuard{allow: true}, replay))
+	app.Post("/bots/:botId/monitor", makeBirthdayMonitorHandler(newTestBotRouteDeps(t, f.app), &birthdayMonitorTestGuard{allow: true}, replay))
 	resp, body := birthdayHandlerRequest(t, app, http.MethodPost, "/bots/bot-1/monitor", req, fiber.MIMEApplicationJSON)
 	testutil.Require(t, resp.StatusCode == fiber.StatusOK, "monitor status=%d body=%s", resp.StatusCode, body)
 	return body
@@ -112,7 +113,7 @@ func TestBirthdayMonitorHandlerDropsReplayedRequest(t *testing.T) {
 	now := time.Now()
 	replay := newTestReplayGuard(&fakeNonceStore{}, true, now)
 	guard := &birthdayMonitorTestGuard{allow: true}
-	app := birthdayMonitorTestAppWithReplay(guard, replay)
+	app := birthdayMonitorTestAppWithReplay(t, guard, replay)
 	request := BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", PlatformGroupID: "67890", SelfID: "self",
 		MatchedCommand: "/烤森生日监听", Message: onebot11.Message{onebot11.Text("/烤森生日监听 钻石")},
@@ -151,10 +152,12 @@ func TestBirthdayMonitorHandlerDropsReplayedRequest(t *testing.T) {
 	testutil.Require(t, guard.acquired == 1, "dropped requests reached the dedup guard: acquired = %d", guard.acquired)
 }
 
-func birthdayMonitorTestAppWithReplay(guard commandRequestGuard, replay *replayGuard) *fiber.App {
+func birthdayMonitorTestAppWithReplay(t *testing.T, guard botelection.RequestGuard, replay *replayGuard) *fiber.App {
+	t.Helper()
 	app := fiber.New()
 	pjsk := app.Group(botRouteBase + "/:botId").Group("/pjsk")
-	pjsk.Post("/"+birthdayMonitorCommandPath, makeBirthdayMonitorHandler(&renderapp.App{}, guard, replay))
+	renderApp := &renderapp.App{}
+	pjsk.Post("/"+birthdayMonitorCommandPath, makeBirthdayMonitorHandler(newTestBotRouteDeps(t, renderApp), guard, replay))
 	return app
 }
 
@@ -169,8 +172,9 @@ func TestBirthdayMonitorRenderAndAckApplyReplayGuardWhenFieldsArePresent(t *test
 	replay := newTestReplayGuard(&fakeNonceStore{}, true, now)
 	renderApp := &renderapp.App{PJSK: client}
 	app := fiber.New()
-	app.Post("/bots/:botId/render", makeBirthdayMonitorRenderHandler(renderApp, replay))
-	app.Post("/bots/:botId/ack", makeBirthdayMonitorAckHandler(renderApp, replay))
+	deps := newTestBotRouteDeps(t, renderApp)
+	app.Post("/bots/:botId/render", makeBirthdayMonitorRenderHandler(deps, replay))
+	app.Post("/bots/:botId/ack", makeBirthdayMonitorAckHandler(deps, replay))
 	request := birthdayRenderRequest{
 		Platform: "qq", PlatformUserID: sub.PlatformUserID, PlatformGroupID: sub.PlatformGroupID,
 		SelfID: sub.SelfID, SubscriptionID: fmt.Sprint(sub.ID), Token: sub.Token, EventID: empty.EventID,
@@ -230,7 +234,7 @@ func TestBirthdayMonitorRenderDropsBannedRequester(t *testing.T) {
 
 	renderApp := &renderapp.App{PJSK: client, BanChecker: accountdata.NewBanService(usersClient)}
 	app := fiber.New()
-	app.Post("/bots/:botId/render", makeBirthdayMonitorRenderHandler(renderApp, nil))
+	app.Post("/bots/:botId/render", makeBirthdayMonitorRenderHandler(newTestBotRouteDeps(t, renderApp), nil))
 	request := birthdayRenderRequest{
 		Platform: "qq", PlatformUserID: sub.PlatformUserID, PlatformGroupID: sub.PlatformGroupID,
 		SelfID: sub.SelfID, SubscriptionID: fmt.Sprint(sub.ID), Token: sub.Token, EventID: empty.EventID,
@@ -272,17 +276,21 @@ func TestBirthdayMonitorRenderAppliesCNMySekaiPolicy(t *testing.T) {
 	testutil.Require(t, err == nil, "move subscription to cn: %v", err)
 	empty := storeAPIBirthdayEvent(t, client, sub, true, nil)
 
-	app := fiber.New()
+	// The runtime reads the App once, when the route is registered.
+	register := func(renderApp *renderapp.App) *fiber.App {
+		app := fiber.New()
+		app.Post("/bots/:botId/render", makeBirthdayMonitorRenderHandler(newTestBotRouteDeps(t, renderApp), nil))
+		return app
+	}
 	renderApp := &renderapp.App{PJSK: client}
-	app.Post("/bots/:botId/render", makeBirthdayMonitorRenderHandler(renderApp, nil))
 	request := birthdayRenderRequest{
 		Platform: "qq", PlatformUserID: sub.PlatformUserID, PlatformGroupID: sub.PlatformGroupID,
 		SelfID: sub.SelfID, SubscriptionID: fmt.Sprint(sub.ID), Token: sub.Token, EventID: empty.EventID,
 	}
-	_, body := birthdayHandlerRequest(t, app, http.MethodPost, "/bots/bot-1/render", request, fiber.MIMEApplicationJSON)
+	_, body := birthdayHandlerRequest(t, register(renderApp), http.MethodPost, "/bots/bot-1/render", request, fiber.MIMEApplicationJSON)
 	testutil.Require(t, len(decodeSuccessMessage(t, body)) == 0, "blocked CN render body=%s, want no push", body)
 
 	renderApp.Config.AllowCNMySekai = []harukiConfig.MySekaiCNWhitelistEntry{{Platform: "qq", GroupID: sub.PlatformGroupID, BotID: "bot-1"}}
-	_, body = birthdayHandlerRequest(t, app, http.MethodPost, "/bots/bot-1/render", request, fiber.MIMEApplicationJSON)
+	_, body = birthdayHandlerRequest(t, register(renderApp), http.MethodPost, "/bots/bot-1/render", request, fiber.MIMEApplicationJSON)
 	testutil.Require(t, strings.Contains(string(body), subscription.EmptyBirthdayMonitorMessage), "allowlisted CN render body=%s", body)
 }

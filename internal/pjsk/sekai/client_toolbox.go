@@ -95,7 +95,7 @@ func (c *HarukiToolboxClient) internalRequest(ctx context.Context) (*resty.Reque
 		return nil, ErrClientNotConfigured
 	}
 	if ctx == nil {
-		ctx = context.TODO()
+		ctx = context.Background()
 	}
 	req := c.http.R().
 		SetContext(ctx).
@@ -228,7 +228,8 @@ func (c *HarukiToolboxClient) privateGameDataURL(server string, dataType Toolbox
 	return c.config.BaseURL + "/api/private/game-data/" + serverSegment + "/" + url.PathEscape(string(dataType)) + "/" + strconv.FormatInt(userID, 10), nil
 }
 
-// GetPrivateData fetches private game-data snapshots from the Toolbox API.
+// GetPrivateDataContext fetches private game-data snapshots from the
+// Toolbox API, with request cancellation and tracing.
 //
 // On success it returns the raw (decompressed) JSON body.
 //
@@ -238,11 +239,6 @@ func (c *HarukiToolboxClient) privateGameDataURL(server string, dataType Toolbox
 //   - ErrInvalidPlatformUser    — platform/user combo not authorised for this data
 //   - ErrAccountOwnerBanned     — game account owner is banned
 //   - *ToolboxAPIError          — any other unexpected non-2xx status
-func (c *HarukiToolboxClient) GetPrivateData(server string, dataType ToolboxDataType, userID int64, platform, platformUserID string) ([]byte, error) {
-	return c.GetPrivateDataContext(context.TODO(), server, dataType, userID, platform, platformUserID)
-}
-
-// GetPrivateDataContext is GetPrivateData with request cancellation and tracing.
 func (c *HarukiToolboxClient) GetPrivateDataContext(ctx context.Context, server string, dataType ToolboxDataType, userID int64, platform, platformUserID string) ([]byte, error) {
 	data, _, err := c.getPrivateData(ctx, server, dataType, userID, platform, platformUserID, 0)
 	return data, err
@@ -298,8 +294,13 @@ func (c *HarukiToolboxClient) SuiteProfile() string {
 }
 
 func (c *HarukiToolboxClient) getPrivateDataConditionalContext(ctx context.Context, server string, dataType ToolboxDataType, userID int64, platform, platformUserID string, knownUploadTime int64, query privateDataQuery) ([]byte, bool, error) {
+	body, notModified, err := c.getPrivateDataBodyConditionalContext(ctx, server, dataType, userID, platform, platformUserID, knownUploadTime, query)
+	return body.Data, notModified, err
+}
+
+func (c *HarukiToolboxClient) getPrivateDataBodyConditionalContext(ctx context.Context, server string, dataType ToolboxDataType, userID int64, platform, platformUserID string, knownUploadTime int64, query privateDataQuery) (PrivateDataBody, bool, error) {
 	if knownUploadTime > 0 && c != nil && c.config != nil && c.config.ConditionalFetch {
-		data, notModified, err := c.getPrivateDataWithKey(ctx, server, dataType, userID, platform, platformUserID, knownUploadTime, query)
+		body, notModified, err := c.getPrivateDataBody(ctx, server, dataType, userID, platform, platformUserID, knownUploadTime, query)
 		if err == nil {
 			if notModified {
 				commandtrace.RecordOperation(ctx, "toolbox.conditional_not_modified", 0)
@@ -307,23 +308,23 @@ func (c *HarukiToolboxClient) getPrivateDataConditionalContext(ctx context.Conte
 				commandtrace.RecordOperation(ctx, "toolbox.conditional_changed", 0)
 			}
 		}
-		return data, notModified, err
+		return body, notModified, err
 	}
 	if knownUploadTime > 0 {
 		raw, err := c.GetUploadTimeContext(ctx, server, dataType, userID, platform, platformUserID)
 		if err != nil {
-			return nil, false, err
+			return PrivateDataBody{}, false, err
 		}
 		current, err := parseUploadTimeBytes(raw)
 		if err != nil {
-			return nil, false, err
+			return PrivateDataBody{}, false, err
 		}
 		if current == knownUploadTime {
-			return nil, true, nil
+			return PrivateDataBody{}, true, nil
 		}
 	}
-	data, _, err := c.getPrivateDataWithKey(ctx, server, dataType, userID, platform, platformUserID, 0, query)
-	return data, false, err
+	body, _, err := c.getPrivateDataBody(ctx, server, dataType, userID, platform, platformUserID, 0, query)
+	return body, false, err
 }
 
 // GetSuiteDataConditionalContext is the conditional form of GetSuiteDataContext
@@ -340,6 +341,35 @@ func (c *HarukiToolboxClient) GetMySekaiDataConditionalContext(ctx context.Conte
 	return c.GetPrivateDataConditionalContext(ctx, server, ToolboxDataTypeMySekai, userID, platform, platformUserID, knownUploadTime)
 }
 
+// PrivateDataBody is one private game-data response body. Data is the decoded
+// JSON. Packed, when non-nil, is the zstd-encoded body exactly as Toolbox sent
+// it, so a cache can retain the compressed form without encoding it again; it
+// is nil for a response that was not zstd-encoded. Both slices are owned by
+// the caller and never modified by the client afterwards.
+type PrivateDataBody struct {
+	Data   []byte
+	Packed []byte
+}
+
+// GetSuiteDataBodyConditionalContext is GetSuiteDataConditionalContext that
+// also hands over the compressed body as received.
+func (c *HarukiToolboxClient) GetSuiteDataBodyConditionalContext(ctx context.Context, server string, userID int64, platform, platformUserID string, knownUploadTime int64) (PrivateDataBody, bool, error) {
+	return c.getPrivateDataBodyConditionalContext(ctx, server, ToolboxDataTypeSuite, userID, platform, platformUserID, knownUploadTime, privateDataQuery{profile: c.SuiteProfile()})
+}
+
+// GetSuiteDataFieldsBodyConditionalContext is
+// GetSuiteDataFieldsConditionalContext that also hands over the compressed
+// body as received.
+func (c *HarukiToolboxClient) GetSuiteDataFieldsBodyConditionalContext(ctx context.Context, server string, userID int64, platform, platformUserID string, knownUploadTime int64, fields []string) (PrivateDataBody, bool, error) {
+	return c.getPrivateDataBodyConditionalContext(ctx, server, ToolboxDataTypeSuite, userID, platform, platformUserID, knownUploadTime, privateDataQuery{key: strings.Join(fields, ",")})
+}
+
+// GetMySekaiDataBodyConditionalContext is GetMySekaiDataConditionalContext
+// that also hands over the compressed body as received.
+func (c *HarukiToolboxClient) GetMySekaiDataBodyConditionalContext(ctx context.Context, server string, userID int64, platform, platformUserID string, knownUploadTime int64) (PrivateDataBody, bool, error) {
+	return c.getPrivateDataBodyConditionalContext(ctx, server, ToolboxDataTypeMySekai, userID, platform, platformUserID, knownUploadTime, privateDataQuery{})
+}
+
 // getPrivateData performs one private game-data read. A positive
 // knownUploadTime is forwarded as the known_upload_time query parameter, in
 // which case a 304 response reports notModified=true with no payload.
@@ -348,13 +378,18 @@ func (c *HarukiToolboxClient) getPrivateData(ctx context.Context, server string,
 }
 
 func (c *HarukiToolboxClient) getPrivateDataWithKey(ctx context.Context, server string, dataType ToolboxDataType, userID int64, platform, platformUserID string, knownUploadTime int64, query privateDataQuery) ([]byte, bool, error) {
+	body, notModified, err := c.getPrivateDataBody(ctx, server, dataType, userID, platform, platformUserID, knownUploadTime, query)
+	return body.Data, notModified, err
+}
+
+func (c *HarukiToolboxClient) getPrivateDataBody(ctx context.Context, server string, dataType ToolboxDataType, userID int64, platform, platformUserID string, knownUploadTime int64, query privateDataQuery) (PrivateDataBody, bool, error) {
 	r, err := c.internalRequest(ctx)
 	if err != nil {
-		return nil, false, err
+		return PrivateDataBody{}, false, err
 	}
 	url, err := c.privateGameDataURL(server, dataType, userID)
 	if err != nil {
-		return nil, false, err
+		return PrivateDataBody{}, false, err
 	}
 	params := map[string]string{
 		"platform":         platform,
@@ -378,22 +413,29 @@ func (c *HarukiToolboxClient) getPrivateDataWithKey(ctx context.Context, server 
 	finishHTTP()
 	if err != nil {
 		if ctx != nil && ctx.Err() != nil {
-			return nil, false, requestContextError(upstreamerr.ServiceToolbox, ctx.Err())
+			return PrivateDataBody{}, false, requestContextError(upstreamerr.ServiceToolbox, ctx.Err())
 		}
-		return nil, false, sanitizeNetworkError(upstreamerr.ServiceToolbox, "toolbox: request failed after retries", err)
+		return PrivateDataBody{}, false, sanitizeNetworkError(upstreamerr.ServiceToolbox, "toolbox: request failed after retries", err)
 	}
 
 	switch resp.StatusCode() {
 	case http.StatusOK:
 		data, err := c.decompressContext(ctx, resp)
-		return data, false, err
+		if err != nil {
+			return PrivateDataBody{}, false, err
+		}
+		body := PrivateDataBody{Data: data}
+		if resp.Header().Get("Content-Encoding") == "zstd" {
+			body.Packed = resp.Body()
+		}
+		return body, false, nil
 	case http.StatusNotModified:
 		if knownUploadTime <= 0 {
-			return nil, false, &ToolboxAPIError{StatusCode: http.StatusNotModified, Message: "unexpected 304 without known_upload_time"}
+			return PrivateDataBody{}, false, &ToolboxAPIError{StatusCode: http.StatusNotModified, Message: "unexpected 304 without known_upload_time"}
 		}
-		return nil, true, nil
+		return PrivateDataBody{}, true, nil
 	default:
-		return nil, false, c.mapPrivateDataStatusError(ctx, resp)
+		return PrivateDataBody{}, false, c.mapPrivateDataStatusError(ctx, resp)
 	}
 }
 
@@ -431,40 +473,27 @@ func (c *HarukiToolboxClient) mapPrivateDataStatusError(ctx context.Context, res
 	}
 }
 
-// GetSuiteData fetches the user game-data snapshot (suite) from the Toolbox.
-// The returned JSON is the raw payload equivalent to user.json, fed into userdata.Service for rendering.
-func (c *HarukiToolboxClient) GetSuiteData(server string, userID int64, platform, platformUserID string) ([]byte, error) {
-	return c.GetPrivateData(server, ToolboxDataTypeSuite, userID, platform, platformUserID)
-}
-
-// GetSuiteDataContext is GetSuiteData with request cancellation and tracing.
+// GetSuiteDataContext fetches the user game-data snapshot (suite) from the
+// Toolbox. The returned JSON is the raw payload equivalent to user.json, fed
+// into userdata.Service for rendering.
 func (c *HarukiToolboxClient) GetSuiteDataContext(ctx context.Context, server string, userID int64, platform, platformUserID string) ([]byte, error) {
 	return c.GetPrivateDataContext(ctx, server, ToolboxDataTypeSuite, userID, platform, platformUserID)
 }
 
-// GetMySekaiData fetches the MySekai world snapshot from the Toolbox.
-// The returned JSON is the raw payload equivalent to mysekai.json, fed into the mysekai render controller.
-func (c *HarukiToolboxClient) GetMySekaiData(server string, userID int64, platform, platformUserID string) ([]byte, error) {
-	return c.GetPrivateData(server, ToolboxDataTypeMySekai, userID, platform, platformUserID)
-}
-
-// GetMySekaiDataContext is GetMySekaiData with request cancellation and tracing.
+// GetMySekaiDataContext fetches the MySekai world snapshot from the Toolbox.
+// The returned JSON is the raw payload equivalent to mysekai.json, fed into
+// the mysekai render controller.
 func (c *HarukiToolboxClient) GetMySekaiDataContext(ctx context.Context, server string, userID int64, platform, platformUserID string) ([]byte, error) {
 	return c.GetPrivateDataContext(ctx, server, ToolboxDataTypeMySekai, userID, platform, platformUserID)
 }
 
-// GetPrivateDataValue queries a single top-level key from a private data snapshot.
+// GetPrivateDataValueContext queries a single top-level key from a private data snapshot.
 //
 // The server returns the raw value (e.g. a number or string) rather than the full JSON payload.
 // This is efficient for lightweight lookups such as reading upload_time without fetching the
 // entire snapshot.
 //
 //	GET /api/private/{server}/{dataType}/{userID}?platform=...&platform_user_id=...&key={key}
-func (c *HarukiToolboxClient) GetPrivateDataValue(server string, dataType ToolboxDataType, userID int64, platform, platformUserID, key string) ([]byte, error) {
-	return c.GetPrivateDataValueContext(context.TODO(), server, dataType, userID, platform, platformUserID, key)
-}
-
-// GetPrivateDataValueContext is GetPrivateDataValue with request cancellation and tracing.
 func (c *HarukiToolboxClient) GetPrivateDataValueContext(ctx context.Context, server string, dataType ToolboxDataType, userID int64, platform, platformUserID, key string) ([]byte, error) {
 	r, err := c.internalRequest(ctx)
 	if err != nil {
@@ -498,26 +527,18 @@ func (c *HarukiToolboxClient) GetPrivateDataValueContext(ctx context.Context, se
 	return nil, c.mapPrivateDataStatusError(ctx, resp)
 }
 
-// GetPrivateDataValues queries multiple top-level keys from a private data snapshot.
+// GetPrivateDataValuesContext queries multiple top-level keys from a private
+// data snapshot.
 //
 // The server returns a JSON object mapping each key to its value.
 // Multiple keys are joined with commas: e.g. key=upload_time,version
-func (c *HarukiToolboxClient) GetPrivateDataValues(server string, dataType ToolboxDataType, userID int64, platform, platformUserID string, keys ...string) ([]byte, error) {
-	return c.GetPrivateDataValue(server, dataType, userID, platform, platformUserID, strings.Join(keys, ","))
-}
-
-// GetPrivateDataValuesContext is GetPrivateDataValues with request cancellation and tracing.
 func (c *HarukiToolboxClient) GetPrivateDataValuesContext(ctx context.Context, server string, dataType ToolboxDataType, userID int64, platform, platformUserID string, keys ...string) ([]byte, error) {
 	return c.GetPrivateDataValueContext(ctx, server, dataType, userID, platform, platformUserID, strings.Join(keys, ","))
 }
 
-// GetUploadTime fetches the upload_time timestamp (seconds) for a given data type snapshot.
-// Returns the raw bytes of the integer value, e.g. []byte("1774339266").
-func (c *HarukiToolboxClient) GetUploadTime(server string, dataType ToolboxDataType, userID int64, platform, platformUserID string) ([]byte, error) {
-	return c.GetPrivateDataValue(server, dataType, userID, platform, platformUserID, "upload_time")
-}
-
-// GetUploadTimeContext is GetUploadTime with request cancellation and tracing.
+// GetUploadTimeContext fetches the upload_time timestamp (seconds) for a
+// given data type snapshot. Returns the raw bytes of the integer value, e.g.
+// []byte("1774339266").
 func (c *HarukiToolboxClient) GetUploadTimeContext(ctx context.Context, server string, dataType ToolboxDataType, userID int64, platform, platformUserID string) ([]byte, error) {
 	return c.GetPrivateDataValueContext(ctx, server, dataType, userID, platform, platformUserID, "upload_time")
 }
@@ -582,7 +603,8 @@ type UserGameBinding struct {
 //
 //     GET /api/private/game-binding?platform=...&platform_user_id=...
 func (c *HarukiToolboxClient) GetToolboxUserFastVerificationGameAccountBindings(platform, platformUserID string) ([]UserGameBinding, error) {
-	return c.GetToolboxUserFastVerificationGameAccountBindingsContext(context.TODO(), platform, platformUserID)
+	// Interface adapter: accountdata.FastVerificationProvider has no context.
+	return c.GetToolboxUserFastVerificationGameAccountBindingsContext(context.Background(), platform, platformUserID)
 }
 
 // GetToolboxUserFastVerificationGameAccountBindingsContext is the cancellable,

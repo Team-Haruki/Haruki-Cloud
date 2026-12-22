@@ -108,12 +108,18 @@ func applyDefaultChallengeDeckAutoQueryMusic(q *deck.AutoQuery) {
 	}
 }
 
-func resolveDeckRenderProfileAndSnapshot(rc *RequestContext, selector string) (*drawing.DetailedProfileCardRequest, rendersnapshot.Snapshot, string, error) {
-	detail, snapshot, region, _, err := resolveDeckRenderProfileSnapshotAndPublic(rc, selector)
+func (f *deckFamily) resolveRenderProfileAndSnapshot(rc *RequestContext, selector string) (*drawing.DetailedProfileCardRequest, rendersnapshot.Snapshot, string, error) {
+	detail, snapshot, region, _, err := f.resolveRenderProfileSnapshotAndPublic(rc, selector, false)
 	return detail, snapshot, region, err
 }
 
-func resolveDeckRenderProfileSnapshotAndPublic(rc *RequestContext, selector string) (*drawing.DetailedProfileCardRequest, rendersnapshot.Snapshot, string, *sekaiapi.GetAnotherProfileResponse, error) {
+// resolveRenderProfileSnapshotAndPublic resolves the deck target's suite
+// snapshot and public profile concurrently. The profile normally waits no
+// longer than the soft deadline or the snapshot plus a short grace;
+// currentDeck makes it wait for the fetch, because the public profile is
+// the only live source of the player's current deck (use_current_deck) and
+// the snapshot's deck may be stale.
+func (f *deckFamily) resolveRenderProfileSnapshotAndPublic(rc *RequestContext, selector string, currentDeck bool) (*drawing.DetailedProfileCardRequest, rendersnapshot.Snapshot, string, *sekaiapi.GetAnotherProfileResponse, error) {
 	if rc == nil {
 		return nil, nil, "", nil, nil
 	}
@@ -135,9 +141,17 @@ func resolveDeckRenderProfileSnapshotAndPublic(rc *RequestContext, selector stri
 		// both required here and are independent once the binding is known, so
 		// warm them concurrently. Both accessors memoize via sync.Once, so the
 		// serial logic below consumes the already-resolved results.
+		snapshotDone := make(chan struct{})
 		var warm errgroup.Group
-		warm.Go(func() error { rc.ResolveSnapshot(false); return nil })
-		warm.Go(func() error { rc.GetPublicProfileResponse(); return nil })
+		warm.Go(func() error {
+			defer close(snapshotDone)
+			rc.ResolveSnapshot(false)
+			return nil
+		})
+		warm.Go(func() error {
+			rc.publicProfileResponse(profileWait{full: currentDeck, sibling: snapshotDone})
+			return nil
+		})
 		_ = warm.Wait()
 
 		binding, snapshot, err := rc.requireVisibleSuiteSnapshot()
@@ -158,12 +172,12 @@ func resolveDeckRenderProfileSnapshotAndPublic(rc *RequestContext, selector stri
 		return detail, snapshot, region, rc.GetPublicProfileResponse(), nil
 	}
 
-	target, err := resolveGameTarget(rc.Ctx, userQueryParams{
+	target, err := rc.resolveGameTarget(userQueryParams{
 		Mode:           "self",
 		Platform:       rc.Platform,
 		PlatformUserID: rc.PlatformUserID,
 		Selector:       selector,
-	}, rc.RegionStr, rc.Cmd.RegionExplicit, rc.App, accountdata.ExposureProfile)
+	}, rc.RegionStr, rc.Cmd.RegionExplicit, accountdata.ExposureProfile)
 	if err != nil {
 		return nil, nil, "", nil, err
 	}
@@ -176,13 +190,15 @@ func resolveDeckRenderProfileSnapshotAndPublic(rc *RequestContext, selector stri
 		snapshotErr error
 		resp        *sekaiapi.GetAnotherProfileResponse
 	)
+	snapshotDone := make(chan struct{})
 	var group errgroup.Group
 	group.Go(func() error {
-		snapshot, snapshotErr = resolveTargetSnapshotWithError(rc.Ctx, rc.App, region, rc.Platform, rc.PlatformUserID, target.PJSKUserID, false)
+		defer close(snapshotDone)
+		snapshot, snapshotErr = rc.svc().snapshots.resolveTargetWithError(rc.Ctx, rc.Assets(), region, rc.Platform, rc.PlatformUserID, target.PJSKUserID, false)
 		return nil
 	})
 	group.Go(func() error {
-		resp = resolveDeckPublicProfileForTarget(rc, target, region)
+		resp = resolveDeckPublicProfileForTarget(rc, target, region, profileWait{full: currentDeck, sibling: snapshotDone})
 		return nil
 	})
 	_ = group.Wait()
@@ -193,7 +209,7 @@ func resolveDeckRenderProfileSnapshotAndPublic(rc *RequestContext, selector stri
 	if target.Binding != nil && snapshot == nil {
 		return nil, nil, region, nil, suiteDataNotFoundError(target.Binding)
 	}
-	detail := buildDeckDetailedProfileForTargetWithResponse(rc, target, region, snapshot, resp)
+	detail := f.buildDetailedProfileForTarget(rc, target, region, snapshot, resp)
 	if detail == nil && snapshot != nil {
 		detail = snapshot.DetailedProfile(renderregion.Normalize(region))
 	}
@@ -215,20 +231,24 @@ func isTheoreticalDeckRequest(rc *RequestContext) bool {
 	return isTheoreticalDeckQuery(q)
 }
 
-func resolveDeckPublicProfileForTarget(rc *RequestContext, target ResolvedGameTarget, region string) *sekaiapi.GetAnotherProfileResponse {
-	if rc == nil || rc.App == nil || rc.App.SekaiAPI == nil {
+// resolveDeckPublicProfileForTarget reads the target's public profile,
+// waiting as wait picks; nil when it is missing.
+func resolveDeckPublicProfileForTarget(rc *RequestContext, target ResolvedGameTarget, region string, wait profileWait) *sekaiapi.GetAnotherProfileResponse {
+	if rc == nil {
 		return nil
 	}
 	region = resolvedTargetRegion(region, target)
-	resp, err := fetchCachedSekaiUserProfile(rc.Ctx, rc.App, region, target.PJSKUserID)
+	// Deck building works from the snapshot without the public profile,
+	// except for the current deck (wait.full).
+	resp, err := rc.fetchSekaiProfileWait(region, target.PJSKUserID, wait)
 	if err != nil {
 		return nil
 	}
 	return resp
 }
 
-func buildDeckDetailedProfileForTargetWithResponse(rc *RequestContext, target ResolvedGameTarget, region string, snapshot rendersnapshot.Snapshot, resp *sekaiapi.GetAnotherProfileResponse) *drawing.DetailedProfileCardRequest {
-	if rc == nil || rc.App == nil || rc.App.Profiles == nil {
+func (f *deckFamily) buildDetailedProfileForTarget(rc *RequestContext, target ResolvedGameTarget, region string, snapshot rendersnapshot.Snapshot, resp *sekaiapi.GetAnotherProfileResponse) *drawing.DetailedProfileCardRequest {
+	if rc == nil || f.profiles == nil {
 		return nil
 	}
 	region = resolvedTargetRegion(region, target)
@@ -242,7 +262,7 @@ func buildDeckDetailedProfileForTargetWithResponse(rc *RequestContext, target Re
 		BgSettings: target.BgSettings,
 	}
 	finishBuild := measurePayloadBuild(rc.Ctx)
-	detail, err := rc.App.Profiles.WithContext(rc.Ctx).BuildDetailedProfileCardFromAPIWithSnapshot(q, resp, snapshot)
+	detail, err := f.profiles.WithContext(rc.Ctx).BuildDetailedProfileCardFromAPIWithSnapshot(q, resp, snapshot)
 	finishBuild()
 	if err != nil {
 		return nil

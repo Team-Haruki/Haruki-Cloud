@@ -62,7 +62,7 @@ func TestRequestCacheContextAndFetchBranches(t *testing.T) {
 	calls := 0
 	data, err, hit := cachedPrivateData(context.Background(), key, func() (privateDataPayload, error) {
 		calls++
-		return newPrivateDataPayload([]byte("direct")), nil
+		return newPrivateDataPayloadContext(t.Context(), []byte("direct")), nil
 	})
 	if err != nil || hit || string(data.data) != "direct" || calls != 1 {
 		t.Fatalf("direct fetch = %v,%v hit=%v calls=%d", data, err, hit, calls)
@@ -70,12 +70,12 @@ func TestRequestCacheContextAndFetchBranches(t *testing.T) {
 
 	data, err, hit = cachedPrivateData(ctx, key, func() (privateDataPayload, error) {
 		calls++
-		return newPrivateDataPayload([]byte("cached")), nil
+		return newPrivateDataPayloadContext(t.Context(), []byte("cached")), nil
 	})
 	if err != nil || hit || string(data.data) != "cached" {
 		t.Fatalf("first cached fetch = %v,%v hit=%v", data, err, hit)
 	}
-	owned := data.cloneBytes()
+	owned, _ := data.ownedBytes(ctx)
 	owned[0] = 'X'
 	data, err, hit = cachedPrivateData(ctx, key, func() (privateDataPayload, error) {
 		t.Fatal("cached fetch function called twice")
@@ -94,7 +94,9 @@ func TestRequestCacheContextAndFetchBranches(t *testing.T) {
 
 	manualCache := &requestCache{privateData: map[privateDataCacheKey]*privateDataCacheEntry{key: nil}}
 	manualCtx := context.WithValue(context.Background(), requestCacheContextKey{}, manualCache)
-	if data, err, hit := cachedPrivateData(manualCtx, key, func() (privateDataPayload, error) { return newPrivateDataPayload([]byte("filled")), nil }); err != nil || !hit || string(data.data) != "filled" {
+	if data, err, hit := cachedPrivateData(manualCtx, key, func() (privateDataPayload, error) {
+		return newPrivateDataPayloadContext(t.Context(), []byte("filled")), nil
+	}); err != nil || !hit || string(data.data) != "filled" {
 		t.Fatalf("nil cache entry refill = %v,%v hit=%v", data, err, hit)
 	}
 }

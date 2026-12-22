@@ -48,7 +48,7 @@ func TestPrepareRecommendUserDataStageTrace(t *testing.T) {
 		{name: "filtered", query: AutoQuery{ExcludedCards: []int{1001}}, wantPrepare: 1, wantCards: 4},
 		{name: "copy error", bytesErr: copyErr, wantError: copyErr.Error()},
 		{name: "missing typed data", noRaw: true, wantError: "raw user snapshot is unavailable"},
-		{name: "prepare error", query: AutoQuery{ExcludedCards: []int{1001}}, bytes: []byte("{"), wantPrepare: 1, wantError: "decode original user snapshot"},
+		{name: "projection error", query: AutoQuery{ExcludedCards: []int{1001}}, bytes: []byte("{"), wantError: "decode raw user snapshot"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			controller := newTestDeckController(t, RecommendConfig{})

@@ -35,7 +35,7 @@ func TestNewLocalFileServiceSupportsExtendedJSONExport(t *testing.T) {
 		t.Fatalf("write user snapshot: %v", err)
 	}
 
-	service := NewLocalFileService(nil, assets.NewAssetHelper(tempDir, nil), LocalFileConfig{
+	service := NewLocalFileServiceWithContext(t.Context(), nil, assets.NewAssetHelper(tempDir, nil), LocalFileConfig{
 		DefaultRegion: renderregion.JP,
 		UserJSON:      userJSONPath,
 	})
@@ -110,9 +110,9 @@ func TestMergeMySekaiDataPreservesSuiteUserGamedata(t *testing.T) {
 		t.Fatalf("mergeMySekaiData() error = %v", err)
 	}
 
-	service, err := NewFromBytes(nil, assets.NewAssetHelper("", nil), renderregion.JP, suiteJSON, mysekaiJSON, nil)
+	service, err := NewFromBytesWithContext(t.Context(), nil, assets.NewAssetHelper("", nil), renderregion.JP, suiteJSON, mysekaiJSON, nil)
 	if err != nil {
-		t.Fatalf("NewFromBytes() error = %v", err)
+		t.Fatalf("NewFromBytesWithContext() error = %v", err)
 	}
 
 	raw := service.RawData()
@@ -148,9 +148,9 @@ func TestMergeMySekaiDataPreservesSuiteUserGamedataFromUpdatedResources(t *testi
 		}
 	}`)
 
-	service, err := NewFromBytes(nil, assets.NewAssetHelper("", nil), renderregion.EN, suiteJSON, mysekaiJSON, nil)
+	service, err := NewFromBytesWithContext(t.Context(), nil, assets.NewAssetHelper("", nil), renderregion.EN, suiteJSON, mysekaiJSON, nil)
 	if err != nil {
-		t.Fatalf("NewFromBytes() error = %v", err)
+		t.Fatalf("NewFromBytesWithContext() error = %v", err)
 	}
 
 	raw := service.RawData()

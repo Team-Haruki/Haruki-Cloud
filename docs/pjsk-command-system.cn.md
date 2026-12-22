@@ -9,7 +9,7 @@
 > 1. 主协议为 `POST /api/v2/bot/:botId/pjsk/<path>`；`/internal/pjsk/*` 兼容路由已移除。
 > 2. 命令注册表是 `internal/commandregistry` 的 `*Registry` 值（前缀 Trie + 精确查找表 + Bot route 表）。PJSK 的全部命令由 `pjskhandler.NewCommandRegistry()` 构建（`internal/pjsk/handler/sekai_registry.go`，反射收集 `sekaiHandlers` 上返回 `HarukiSekaiCommandHandler` 的方法）；进程内共用的那一份通过 `pjskhandler.Commands()`（`sync.OnceValue` 惰性构建一次，之后只读）取得。测试可以调用 `NewCommandRegistry()` 或 `commandregistry.New()` 自建独立的注册表。
 > 3. handler 解析结果是 `pjskhandler.CommandRequest`（`internal/pjsk/handler/command_request.go`），由 `makeCommandRequest(...)` / `makeCommandRequestWithParams(...)` 构造；handler 拿到的上下文类型是 `HarrukiSekaiHandlerContext`。
-> 4. 统一执行入口是 `pjskhandler.ExecuteCommandRequest(...)`（`internal/pjsk/handler/command_executor.go`），按 handler 绑定的执行函数分发。
+> 4. 统一执行入口是 `(*pjskhandler.Runtime).Execute(...)`（`internal/pjsk/handler/command_executor.go`），按 handler 绑定的执行函数分发；`Runtime` 由 `internal/server` 以 `pjskhandler.NewRuntime(app)`（`internal/pjsk/handler/wire.go`）每进程构建一次，放进 `BotRouteDeps.Commands` 交给 Bot 路由，之后只读。
 > 5. `/<区服>` 指令前缀（如 `/jpsk`、`/CN查卡`）统一由 `region.CutCommandPrefix`（`internal/pjsk/region/region.go`）解析，Bot API、命令 handler 与生日提醒解析共用同一个实现。
 
 ## 1. 核心结论
@@ -145,7 +145,7 @@ Bot 端点不应该再把“请求发到哪个端点”这个问题重新交给�
 
 1. `HarukiSekaiCommandHandler.Handle` 在构造 `HarrukiSekaiHandlerContext` 前调用它，命中时写入 `Region()` 并标记 `HasExplicitRegion()`，同时从触发词中去掉区服代码（`/jpsk` -> `/sk`）
 2. `allowed` 为该 handler 的 `Regions`；未命中时取 `Regions[0]` 作为默认区服
-3. Bot API（`api/bot/pjsk/handler.go` 的 `explicitRegionFromCommandText`）对 `matched_command` 与消息原文用同一个函数判断是否显式指定了区服，所以两边认定的“显式区服前缀”一致
+3. Bot API（`api/bot/pjsk/handler.go` 的 `explicitRegionFromCommandText`）对 `matched_command` 与消息原文用同一个函数判断是否显式指定了区服，所以两边认定的“显式区服前缀”一致；命中后（或请求体 `server` 非空且命令本身未显式指定区服时）调用 `CommandRequest.ApplyExplicitRegion`，由 handler 负责把区服同步进绑定 / 资料设置命令的参数
 
 ### 3.4 参数解析层
 
@@ -190,7 +190,7 @@ Bot 端点不应该再把“请求发到哪个端点”这个问题重新交给�
 
 1. `internal/pjsk/handler` 中各 handler 的解析函数（`HarukiSekaiCommandHandler` 的 `handleFunc`，签名 `func(HarrukiSekaiHandlerContext) (*CommandRequest, error)`）只负责解析原文并产出 `makeCommandRequest(...)` 或 `makeCommandRequestWithParams(...)`
 2. handler 不应在自身内部直接完成绑定、解绑、默认绑定切换等业务执行
-3. 文本型结果与图片型结果都必须经过 `pjskhandler.ExecuteCommandRequest(...)`
+3. 文本型结果与图片型结果都必须经过 `Runtime.Execute(...)`
 
 ## 4. 不存在全局选路器
 
@@ -355,7 +355,7 @@ Bot 端点
   -> handler 校验 matched_command 是否属于当前 path
   -> handler 解析原文
   -> handler 返回 *CommandRequest
-  -> pjskhandler.ExecuteCommandRequest(...)
+  -> Runtime.Execute(...)
   -> profile 执行分发
   -> 返回 onebot11.Message
   -> Bot API 直接输出 OneBot11 JSON 响应
@@ -364,7 +364,7 @@ Bot 端点
 也就是说：
 
 1. handler 负责“命令解释”
-2. `ExecuteCommandRequest` 负责“命令执行”
+2. `Runtime.Execute` 负责“命令执行”
 3. Bot API 负责“HTTP 出站”
 
 三者不能混在一起。
@@ -384,12 +384,12 @@ Bot 端点
 1. 原始输入中的 UID、`uN`、是否显式指定区服等信息，应由 handler 解析后写入 `Params`
 2. `Query` 仍可保留原始剩余参数，但不能把真正的业务执行放在 handler 内完成
 
-### 11.4 `ExecuteCommandRequest` 返回值
+### 11.4 `Runtime.Execute` 返回值
 
 当前代码状态是：
 
 ```go
-func ExecuteCommandRequest(ctx context.Context, resolved *CommandRequest, app *renderapp.App) (message onebot11.Message, err error)
+func (rt *Runtime) Execute(ctx context.Context, resolved *CommandRequest) (message onebot11.Message, err error)
 ```
 
 当前约定如下：
@@ -404,8 +404,8 @@ func ExecuteCommandRequest(ctx context.Context, resolved *CommandRequest, app *r
 `api/bot/pjsk/handler.go`（`resolveBotCommand` 与 `makeBotHandler`）当前的做法是：
 
 1. 调用 handler，拿到 `*pjskhandler.CommandRequest`
-2. 调用 `pjskhandler.ExecuteCommandRequest(...)`
-3. 直接输出 `ExecuteCommandRequest(...)` 返回的 `onebot11.Message`
+2. 调用 `Runtime.Execute(...)`
+3. 直接输出 `Runtime.Execute(...)` 返回的 `onebot11.Message`
 
 当前实现还补充了几个关键约束：
 
@@ -415,12 +415,12 @@ func ExecuteCommandRequest(ctx context.Context, resolved *CommandRequest, app *r
 
 ### 11.6 `profile` 执行分发要求
 
-`internal/pjsk/handler/profile.go` 中的 `executeProfile(...)` 同时支持：
+`internal/pjsk/handler/profile_family.go` 中的 `executeProfile(...)`（`profileFamily` 的方法，持有具体的 `*accountdata.BindingService`）同时支持：
 
 1. 传统资料卡类图片模式
 2. 账号绑定相关文本模式
 
-也就是说，绑定 service 的实际调用位置在 `executeProfile(...)` 对应分发中，或其继续调用的 profile 执行层中，而不是在 `profile.go` 的 handler 解析函数内。
+也就是说，绑定 service 的实际调用位置在 `executeProfile(...)` 对应分发中，或其继续调用的 profile 执行层中，而不是在 `profile_family.go` 的 handler 解析函数内。
 
 ### 11.7 验收标准
 
@@ -428,8 +428,8 @@ func ExecuteCommandRequest(ctx context.Context, resolved *CommandRequest, app *r
 
 1. binding 相关 handler 与其他 handler 一样，只返回 `*CommandRequest`，并使用稳定的 `CommandRequest.Mode`
 2. Bot API 不根据 handler 返回 `string` 做特殊分支
-3. `pjskhandler.ExecuteCommandRequest(...)` 是图片命令和文本命令的统一执行入口，并直接返回 `onebot11.Message`
-4. Bot API 直接输出 `ExecuteCommandRequest(...)` 结果，不以结果类型字段为外部协议
+3. `Runtime.Execute(...)` 是图片命令和文本命令的统一执行入口，并直接返回 `onebot11.Message`
+4. Bot API 直接输出 `Runtime.Execute(...)` 结果，不以结果类型字段为外部协议
 
 ## 12. Alias 模块命令
 
@@ -463,17 +463,17 @@ func ExecuteCommandRequest(ctx context.Context, resolved *CommandRequest, app *r
 当前别名链路按下面顺序工作：
 
 ```text
-internal/pjsk/handler/alias.go
+internal/pjsk/handler/alias_family.go
   -> makeCommandRequestWithParams(..., ModuleAlias, mode, params)
-  -> executeAlias(...)
+  -> (*aliasFamily).executeAlias(...)
   -> alias.ExecuteCommand(...)
   -> alias.Service
 ```
 
 也就是说：
 
-1. `alias.go` 中的 handler 只负责命令格式检查和参数提取
-2. `executeAlias(...)` 把 `ModuleAlias` 交给 `alias.ExecuteCommand(...)` 文本执行器（别名查询在可渲染时改为图片）
+1. `alias_family.go` 中的 handler 只负责命令格式检查和参数提取
+2. `executeAlias(...)`（`aliasFamily` 的方法，持有具体的 `*alias.Service`）把 `ModuleAlias` 交给 `alias.ExecuteCommand(...)` 文本执行器（别名查询在可渲染时改为图片）
 3. `alias.Service` 负责歌曲/角色解析、冲突检查、审核权限和数据库写入
 
 全进程只有一个 `alias.Service`：`internal/server/init_services.go` 先建好 identity resolver，再构造带 resolver 的实例，通过 `renderapp.Config.Aliases` 传入 `renderapp.New`。handler 的别名命令与角色解析、music controller 的歌曲解析用的都是这一个实例。每次已提交的批准或删除都会依次通知它的变更监听器：一个清理公开接口的 `hdb:pjsk:alias` 缓存，另一个重新加载已审核角色别名并替换卡面检索的角色昵称（默认昵称优先），所以新批准的角色别名不用重启就能用于卡面检索，删除后也会立即失效。不处理别名命令的节点（例如只读节点）会在每次 masterdata 缓存重置时重新加载。
@@ -529,8 +529,8 @@ internal/pjsk/handler/alias.go
 |------|------|------|
 | 游戏 UID | `ResolvedGameTarget.UIDVisible` → 个人信息卡片和其他图片的 `IsHideUID`、`AccountLabel`、`/逮捕`、`/注册时间`、`/抓包状态` 等的 UID 打码 | 打码，不拒绝 |
 | 活动排名 | `resolveTrackerTargetUser`（`/sk @群友` 等查榜指令） | 别人查询时回复“该用户已隐藏活动排名” |
-| 个人信息 | `resolveGameTarget(..., accountdata.ExposureProfile)`：个人信息、自定义个人信息、组卡、烤森和其他用抓包数据生成的 @群友 查询 | “该用户已隐藏个人信息” |
-| 逮捕信息 | `resolveGameTarget(..., accountdata.ExposureArrest)`（`/逮捕 @群友`） | “该用户已隐藏逮捕信息” |
+| 个人信息 | `targetResolver.gameTarget(..., accountdata.ExposureProfile)`：个人信息、自定义个人信息、组卡、烤森和其他用抓包数据生成的 @群友 查询 | “该用户已隐藏个人信息” |
+| 逮捕信息 | `targetResolver.gameTarget(..., accountdata.ExposureArrest)`（`/逮捕 @群友`） | “该用户已隐藏逮捕信息” |
 
 本人的查询不受这四项影响（UID 仍按设置打码）。
 

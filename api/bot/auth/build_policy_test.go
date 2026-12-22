@@ -8,7 +8,6 @@ import (
 	"sync"
 	"testing"
 
-	"haruki-cloud/config"
 	"haruki-cloud/database/bot/user"
 	"haruki-cloud/internal/core/buildpolicy"
 	"haruki-cloud/internal/core/secevent"
@@ -68,7 +67,7 @@ func sessionClaims(t *testing.T, body []byte) jwt.MapClaims {
 		t.Fatalf("decode response: %v", err)
 	}
 	parsed, err := jwt.Parse(resp.SessionToken, func(*jwt.Token) (any, error) {
-		return []byte(config.Cfg.HarukiBotDB.SessionSignToken), nil
+		return []byte(testSessionSignToken), nil
 	})
 	if err != nil {
 		t.Fatalf("parse session token: %v", err)

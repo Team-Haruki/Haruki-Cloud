@@ -202,7 +202,9 @@ func (c *forecastDataCache) StartRefresh(region string, eventID int) {
 }
 
 func (c *forecastDataCache) StartRefreshQuery(query ForecastQuery) {
-	c.startRefreshQuery(context.TODO(), query)
+	// Shared work: the refresh fills the process-wide forecast cache for
+	// every requester, so it must not inherit the triggering request.
+	c.startRefreshQuery(context.Background(), query)
 }
 
 func (c *forecastDataCache) startRefreshQuery(ctx context.Context, query ForecastQuery) {
@@ -297,7 +299,8 @@ func (c *forecastDataCache) beginRefreshLocked(key forecastDataCacheKey) (Foreca
 
 func (c *forecastDataCache) startRefreshWithProvider(provider ForecastProvider, key forecastDataCacheKey, query ForecastQuery) {
 	go func() {
-		ctx, cancel := context.WithTimeout(context.TODO(), config.SKForecastRefreshTimeout)
+		// Shared work: the refresh fills the process-wide forecast cache.
+		ctx, cancel := context.WithTimeout(context.Background(), config.SKForecastRefreshTimeout)
 		defer cancel()
 		_ = c.refreshNowWithProvider(ctx, provider, key, query)
 	}()
@@ -484,7 +487,7 @@ func truncateForecastCacheError(value string) string {
 
 func fetchForecastDataWithRetry(ctx context.Context, provider ForecastProvider, query ForecastQuery, retryLimit int, retryInterval time.Duration) (map[string]ForecastSourceData, error) {
 	if ctx == nil {
-		ctx = context.TODO()
+		ctx = context.Background()
 	}
 	var lastErr error
 	for attempt := 1; attempt <= retryLimit; attempt++ {

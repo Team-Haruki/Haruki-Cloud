@@ -21,6 +21,13 @@ const (
 	// DefaultGCSizeCapMinAge protects recently referenced rows from the size
 	// cap: their URLs were just sent and bots may still be fetching them.
 	DefaultGCSizeCapMinAge = 24 * time.Hour
+	// DefaultGCStoreRefRetention is how long an unreferenced store-ref row
+	// (a per-user render Cloud asked Drawing not to cache) is kept after its
+	// last reference: its URL only has to outlive the bot's delivery.
+	DefaultGCStoreRefRetention = 72 * time.Hour
+	// MinGCStoreRefRetention is the floor of a positive StoreRefRetention:
+	// a just-sent store-ref URL always gets at least an hour to be fetched.
+	MinGCStoreRefRetention = time.Hour
 	// minGCSizeCapMinAge keeps a delivery margin above the client's
 	// last_referenced_at touch throttle: a dedup hit inside entryTouchInterval
 	// re-emits the URL without bumping the row, so the effective protection is
@@ -56,6 +63,13 @@ type GCConfig struct {
 	// delivery margin (2h); the effective protection for a just-sent URL is
 	// SizeCapMinAge minus the 1h touch throttle.
 	SizeCapMinAge time.Duration
+	// StoreRefRetention is the retention of unreferenced store-ref rows
+	// (retention_class = store_ref). 0 selects DefaultGCStoreRefRetention, a
+	// positive value is raised to MinGCStoreRefRetention, a negative value
+	// turns the store-ref pass off (those rows then follow
+	// ObjectRetentionDays). A value at or above the object retention adds
+	// nothing.
+	StoreRefRetention time.Duration
 }
 
 func (c GCConfig) normalized() GCConfig {
@@ -76,19 +90,43 @@ func (c GCConfig) normalized() GCConfig {
 		c.SizeCapMinAge = DefaultGCSizeCapMinAge
 	}
 	c.SizeCapMinAge = max(c.SizeCapMinAge, minGCSizeCapMinAge)
+	switch {
+	case c.StoreRefRetention == 0:
+		c.StoreRefRetention = DefaultGCStoreRefRetention
+	case c.StoreRefRetention < 0:
+		c.StoreRefRetention = -1
+	default:
+		c.StoreRefRetention = max(c.StoreRefRetention, MinGCStoreRefRetention)
+	}
 	return c
+}
+
+// storeRefPass reports whether the store-ref pass runs.
+func (c GCConfig) storeRefPass() bool {
+	return c.StoreRefRetention > 0
 }
 
 // GCReport summarises one GC cycle.
 type GCReport struct {
-	ExpiredRenderRows    int
-	DeletedRenderRows    int
-	OrphanEntries        int
-	DeletedEntries       int
-	DeletedObjects       int
-	ObjectLeaks          int
-	RetriedObjectDeletes int
-	PendingObjectDeletes int
+	ExpiredRenderRows int
+	DeletedRenderRows int
+	// IdleRenderRows counts render index rows without an expiry that were
+	// unused for the object retention window; DeletedIdleRenderRows the ones
+	// deleted.
+	IdleRenderRows        int
+	DeletedIdleRenderRows int
+	// StoreRefEntries / StoreRefBytes describe the unreferenced store-ref rows
+	// past StoreRefRetention; DeletedStoreRefEntries the ones retired (also
+	// counted in DeletedEntries and RetiredBytes).
+	StoreRefEntries        int
+	StoreRefBytes          int64
+	DeletedStoreRefEntries int
+	OrphanEntries          int
+	DeletedEntries         int
+	DeletedObjects         int
+	ObjectLeaks            int
+	RetriedObjectDeletes   int
+	PendingObjectDeletes   int
 	// SkippedLiveObjectDeletes counts object deletes dropped because a live
 	// row records the same cdn_path again (the bytes were re-stored).
 	SkippedLiveObjectDeletes int
@@ -112,7 +150,12 @@ type GCReport struct {
 // GC collects the render index and its garage objects. It deletes index rows
 // first and objects second (C6): phase 1 drops expired render_cache_index
 // rows, phase 2 drops unreferenced garage image_cache_entries rows older than
-// the retention window and then their recorded cdn_path objects.
+// the retention window and then their recorded cdn_path objects, phase 3
+// does the same for store-ref rows past the shorter store-ref retention,
+// phase 4 enforces the size cap, and phase 5 drops render_cache_index rows
+// that never expire and were unused for the retention window. Phase 5 runs
+// last so a row a lookup returned just before its delete keeps its object
+// for at least one more interval: the next cycle collects the content.
 type GC struct {
 	index   *PGStore
 	objects storage.Store
@@ -141,6 +184,10 @@ func NewGC(index *PGStore, objects storage.Store, cfg GCConfig, log *logger.Logg
 	if log == nil {
 		log = logger.NewLoggerFromGlobal("ImageCacheGC")
 	}
+	if cfg.StoreRefRetention > 0 && cfg.StoreRefRetention < MinGCStoreRefRetention {
+		log.Warn("image cache gc store-ref retention raised to the minimum",
+			"configured", cfg.StoreRefRetention.String(), "minimum", MinGCStoreRefRetention.String())
+	}
 	return &GC{index: index, objects: objects, cfg: cfg.normalized(), log: log, now: time.Now}
 }
 
@@ -155,7 +202,8 @@ func (g *GC) Start(ctx context.Context) {
 		"interval", g.cfg.Interval.String(), "dry_run", g.cfg.DryRun,
 		"object_delete_enabled", g.cfg.ObjectDeleteEnabled,
 		"batch", g.cfg.Batch, "object_retention_days", g.cfg.ObjectRetentionDays,
-		"max_total_bytes", g.cfg.MaxTotalBytes, "size_cap_min_age", g.cfg.SizeCapMinAge.String())
+		"max_total_bytes", g.cfg.MaxTotalBytes, "size_cap_min_age", g.cfg.SizeCapMinAge.String(),
+		"store_ref_retention", g.cfg.StoreRefRetention.String(), "store_ref_classes", g.index.RetentionClasses())
 	go func() {
 		defer ticker.Stop()
 		g.loop(ctx, ticker.C)
@@ -195,7 +243,9 @@ func (g *GC) RunOnce(ctx context.Context) (GCReport, error) {
 		g.retryPending(ctx, &report),
 		g.collectRenderRows(ctx, now, &report),
 		g.collectEntries(ctx, now, &report, seen),
+		g.collectStoreRefEntries(ctx, now, &report, seen),
 		g.collectSizeCap(ctx, now, &report, seen),
+		g.collectIdleRenderRows(ctx, now, &report),
 	)
 	if g.cfg.ObjectDeleteEnabled && !g.cfg.DryRun {
 		var pending int
@@ -206,6 +256,9 @@ func (g *GC) RunOnce(ctx context.Context) (GCReport, error) {
 	args := []any{
 		"dry_run", report.DryRun,
 		"expired_render_rows", report.ExpiredRenderRows, "deleted_render_rows", report.DeletedRenderRows,
+		"idle_render_rows", report.IdleRenderRows, "deleted_idle_render_rows", report.DeletedIdleRenderRows,
+		"store_ref_entries", report.StoreRefEntries, "store_ref_bytes", report.StoreRefBytes,
+		"deleted_store_ref_entries", report.DeletedStoreRefEntries,
 		"orphan_entries", report.OrphanEntries, "deleted_entries", report.DeletedEntries,
 		"deleted_objects", report.DeletedObjects, "object_leaks", report.ObjectLeaks,
 		"retried_object_deletes", report.RetriedObjectDeletes, "pending_object_deletes", report.PendingObjectDeletes,
@@ -315,8 +368,74 @@ func (g *GC) collectRenderRows(ctx context.Context, now time.Time, report *GCRep
 	return err
 }
 
+// collectIdleRenderRows drops render index rows that never expire (written by
+// binaries whose rules had an infinite TTL) once no lookup touched them for
+// the object retention window. Their content then ages out like any orphan.
+func (g *GC) collectIdleRenderRows(ctx context.Context, now time.Time, report *GCReport) error {
+	cutoff := g.retentionCutoff(now)
+	keys, err := g.index.IdleNeverExpiringRenderKeys(ctx, cutoff, g.cfg.Batch)
+	if err != nil {
+		return err
+	}
+	report.IdleRenderRows = len(keys)
+	if g.cfg.DryRun {
+		g.log.InfoContext(ctx, "image cache gc dry run: idle never-expiring render rows",
+			"count", len(keys), "idle_cutoff", cutoff, "sample", sampleStrings(keys))
+		return nil
+	}
+	deleted, err := g.index.DeleteIdleNeverExpiringRender(ctx, keys, cutoff)
+	report.DeletedIdleRenderRows = int(deleted)
+	return err
+}
+
+func (g *GC) retentionCutoff(now time.Time) time.Time {
+	return now.Add(-time.Duration(g.cfg.ObjectRetentionDays) * 24 * time.Hour)
+}
+
+// collectStoreRefEntries retires unreferenced store-ref rows last referenced
+// before now-StoreRefRetention. A row a render index row references, or one
+// a default-retention holder adopted (retention_class cleared), is never
+// retired here.
+func (g *GC) collectStoreRefEntries(ctx context.Context, now time.Time, report *GCReport, seen map[string]struct{}) error {
+	if !g.cfg.storeRefPass() || !g.index.RetentionClasses() {
+		return nil
+	}
+	cutoff := now.Add(-g.cfg.StoreRefRetention)
+	if !cutoff.After(g.retentionCutoff(now)) {
+		// The retention pass already covers everything this one would.
+		return nil
+	}
+	found, err := g.index.StoreRefEntries(ctx, cutoff, g.cfg.Batch)
+	if err != nil {
+		return err
+	}
+	entries := make([]ImageEntry, 0, len(found))
+	for _, entry := range found {
+		if _, dup := seen[entry.Hash]; dup {
+			continue
+		}
+		seen[entry.Hash] = struct{}{}
+		entries = append(entries, entry)
+		report.StoreRefBytes += entry.SizeBytes
+	}
+	report.StoreRefEntries = len(entries)
+	if !g.deleting() {
+		g.log.InfoContext(ctx, "image cache gc dry run: store-ref entries",
+			"count", len(entries), "bytes", report.StoreRefBytes, "store_ref_cutoff", cutoff,
+			"sample", sampleEntryPaths(entries), "object_delete_enabled", g.cfg.ObjectDeleteEnabled)
+		return nil
+	}
+	if len(entries) == 0 {
+		return nil
+	}
+	before := report.DeletedEntries
+	err = g.retireEntries(ctx, entries, cutoff, true, report)
+	report.DeletedStoreRefEntries = report.DeletedEntries - before
+	return err
+}
+
 func (g *GC) collectEntries(ctx context.Context, now time.Time, report *GCReport, seen map[string]struct{}) error {
-	cutoff := now.Add(-time.Duration(g.cfg.ObjectRetentionDays) * 24 * time.Hour)
+	cutoff := g.retentionCutoff(now)
 	entries, err := g.index.OrphanGarageEntries(ctx, cutoff, g.cfg.Batch)
 	if err != nil {
 		return err
@@ -332,7 +451,7 @@ func (g *GC) collectEntries(ctx context.Context, now time.Time, report *GCReport
 			"sample", sampleEntryPaths(entries), "object_delete_enabled", g.cfg.ObjectDeleteEnabled)
 		return nil
 	}
-	return g.retireEntries(ctx, entries, cutoff, report)
+	return g.retireEntries(ctx, entries, cutoff, false, report)
 }
 
 // collectSizeCap enforces MaxTotalBytes after the retention pass. It only
@@ -351,8 +470,8 @@ func (g *GC) collectSizeCap(ctx context.Context, now time.Time, report *GCReport
 	report.TotalBytes = total
 	excess := total - g.cfg.MaxTotalBytes
 	if !g.deleting() {
-		// Nothing was retired; assume the retention pass would have been.
-		excess -= report.OrphanBytes
+		// Nothing was retired; assume the retention passes would have been.
+		excess -= report.OrphanBytes + report.StoreRefBytes
 	}
 	if excess <= 0 {
 		return nil
@@ -391,7 +510,7 @@ func (g *GC) collectSizeCap(ctx context.Context, now time.Time, report *GCReport
 	if len(candidates) == 0 {
 		return nil
 	}
-	return g.retireEntries(ctx, candidates, cutoff, report)
+	return g.retireEntries(ctx, candidates, cutoff, false, report)
 }
 
 // deleting reports whether this collector performs physical deletes.
@@ -400,8 +519,9 @@ func (g *GC) deleting() bool {
 }
 
 // retireEntries retires each entry under its content lock with the given
-// cutoff, then deletes (or queues) its object.
-func (g *GC) retireEntries(ctx context.Context, entries []ImageEntry, cutoff time.Time, report *GCReport) error {
+// cutoff (and, for storeRefOnly, only while it is still a store-ref row),
+// then deletes (or queues) its object.
+func (g *GC) retireEntries(ctx context.Context, entries []ImageEntry, cutoff time.Time, storeRefOnly bool, report *GCReport) error {
 	if g.objects == storage.Disabled() {
 		return storage.ErrNotConfigured
 	}
@@ -413,7 +533,7 @@ func (g *GC) retireEntries(ctx context.Context, entries []ImageEntry, cutoff tim
 		if err := ctx.Err(); err != nil {
 			return errors.Join(append(errs, err)...)
 		}
-		if err := g.collectEntry(ctx, entry, cutoff, report); err != nil {
+		if err := g.collectEntry(ctx, entry, cutoff, storeRefOnly, report); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -422,7 +542,7 @@ func (g *GC) retireEntries(ctx context.Context, entries []ImageEntry, cutoff tim
 
 // collectEntry durably retires ownership first. A writer may acquire the same
 // hash lock between these transactions; deletePending then keeps its object.
-func (g *GC) collectEntry(ctx context.Context, entry ImageEntry, cutoff time.Time, report *GCReport) error {
+func (g *GC) collectEntry(ctx context.Context, entry ImageEntry, cutoff time.Time, storeRefOnly bool, report *GCReport) error {
 	if g.objects == storage.Disabled() {
 		return storage.ErrNotConfigured
 	}
@@ -432,7 +552,7 @@ func (g *GC) collectEntry(ctx context.Context, entry ImageEntry, cutoff time.Tim
 	var deleted int64
 	err := g.index.WithContentLock(ctx, entry.Hash, func(ctx context.Context, index *PGStore) error {
 		var err error
-		deleted, err = index.retireObject(ctx, entry, cutoff)
+		deleted, err = index.retireObject(ctx, entry, cutoff, storeRefOnly)
 		return err
 	})
 	if err != nil || deleted == 0 {
@@ -467,6 +587,8 @@ func recordGCMetrics(report GCReport, err error, now time.Time) {
 		gcMetrics.Add("failed_cycles", 1)
 	}
 	gcMetrics.Add("deleted_render_rows", int64(report.DeletedRenderRows))
+	gcMetrics.Add("deleted_idle_render_rows", int64(report.DeletedIdleRenderRows))
+	gcMetrics.Add("deleted_store_ref_entries", int64(report.DeletedStoreRefEntries))
 	gcMetrics.Add("deleted_entries", int64(report.DeletedEntries))
 	gcMetrics.Add("deleted_objects", int64(report.DeletedObjects))
 	gcMetrics.Add("retried_object_deletes", int64(report.RetriedObjectDeletes))
@@ -475,6 +597,9 @@ func recordGCMetrics(report GCReport, err error, now time.Time) {
 	setGCGauge("last_cycle_unix", now.Unix())
 	setGCGauge("last_orphan_entries", int64(report.OrphanEntries))
 	setGCGauge("last_orphan_bytes", report.OrphanBytes)
+	setGCGauge("last_idle_render_rows", int64(report.IdleRenderRows))
+	setGCGauge("last_store_ref_entries", int64(report.StoreRefEntries))
+	setGCGauge("last_store_ref_bytes", report.StoreRefBytes)
 	setGCGauge("last_pending_object_deletes", int64(report.PendingObjectDeletes))
 	setGCGauge("last_total_bytes", report.TotalBytes)
 	setGCGauge("last_size_cap_excess_bytes", report.SizeCapExcessBytes)

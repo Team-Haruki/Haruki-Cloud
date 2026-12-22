@@ -45,7 +45,7 @@ func TestMysekaiSimulationCommandsResolveWithoutCurrentEvent(t *testing.T) {
 			if query.AttrFilter != "cool" || len(query.FixedCards) != 1 || query.FixedCards[0] != 123 {
 				t.Fatalf("ordinary options lost: %+v", query)
 			}
-			if err := resolveDeckEventAndWorldBloomSelection(context.Background(), &query, app, renderregion.JP); err != nil {
+			if err := resolveDeckEventAndWorldBloomSelection(context.Background(), &query, appCharacters(app), renderregion.JP); err != nil {
 				t.Fatal(err)
 			}
 			if query.EventID != nil {
@@ -82,7 +82,7 @@ func TestMysekaiMemoryEventRejectsMixedSelectors(t *testing.T) {
 func TestMysekaiExistingWorldBloomStillResolvesActualEvent(t *testing.T) {
 	turn, character := 1, 21
 	query := deck.AutoQuery{RecommendType: "mysekai", WorldBloomEventTurn: &turn, WorldBloomCharacterID: &character}
-	if err := resolveDeckEventAndWorldBloomSelection(context.Background(), &query, newDeckEventCoverageApp(t), renderregion.JP); err != nil {
+	if err := resolveDeckEventAndWorldBloomSelection(context.Background(), &query, appCharacters(newDeckEventCoverageApp(t)), renderregion.JP); err != nil {
 		t.Fatal(err)
 	}
 	if query.EventID == nil || *query.EventID != 100 || query.WorldBloomEventTurn != nil {

@@ -244,15 +244,15 @@ func (s *BindingService) bindingListItemByID(ctx context.Context, platform, plat
 }
 
 // ResolveUserBinding resolves a platform user's active PJSK binding for the given
-// server by combining identity resolution and binding resolution.
-// Returns the haruki user ID and the resolved binding.
+// server by combining identity resolution and binding resolution
+// (AccountView.Resolve). Returns the haruki user ID and the resolved binding;
+// the ID is set even when no binding resolves.
 func (s *BindingService) ResolveUserBinding(ctx context.Context, platform, platformUserID, server string) (int, *ResolvedBinding, error) {
-	harukiUserID, err := s.identity.ResolveOrCreate(ctx, platform, platformUserID)
+	harukiUserID, view, err := s.accountView(ctx, platform, platformUserID)
 	if err != nil {
-		return 0, nil, err
+		return harukiUserID, nil, err
 	}
-	resolver := newBindingResolver(s.pjskDB)
-	binding, err := resolver.Resolve(ctx, harukiUserID, server)
+	binding, err := view.Resolve(server)
 	if err != nil {
 		return harukiUserID, nil, err
 	}
@@ -267,15 +267,11 @@ func (s *BindingService) ResolveUserBindingBySelector(ctx context.Context, platf
 	if err := s.requireReady(platform, platformUserID); err != nil {
 		return 0, nil, err
 	}
-	harukiUserID, err := s.identity.ResolveOrCreate(ctx, platform, platformUserID)
-	if err != nil {
-		return 0, nil, err
-	}
-	items, err := s.List(ctx, platform, platformUserID)
+	harukiUserID, view, err := s.accountView(ctx, platform, platformUserID)
 	if err != nil {
 		return harukiUserID, nil, err
 	}
-	item, err := selectBinding(items, selector, server)
+	item, err := selectBinding(view.Bindings(), selector, server)
 	if err != nil {
 		return harukiUserID, nil, err
 	}

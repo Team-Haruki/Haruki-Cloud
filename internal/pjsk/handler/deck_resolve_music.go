@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/render/deck"
 	"haruki-cloud/internal/pjsk/render/music"
 
@@ -17,20 +16,20 @@ import (
 
 const deckOmakaseMusicID = deck.OmakaseMusicID
 
-func resolveDeckMusicSelection(q *deck.AutoQuery, app *renderapp.App) error {
+func resolveDeckMusicSelection(q *deck.AutoQuery, musicCtrl *music.Controller) error {
 	if q == nil {
 		return nil
 	}
 	if q.MusicID != nil && *q.MusicID == deckOmakaseMusicID {
 		return nil
 	}
-	if app == nil || app.Music == nil {
+	if musicCtrl == nil {
 		return usererror.Misconfigured(errors.New("deck music resolve requires music controller"))
 	}
 	if q.MusicCompare {
-		return resolveAndApplyDeckMusicCompare(q, app)
+		return resolveAndApplyDeckMusicCompare(q, musicCtrl)
 	}
-	result, err := resolveDeckMusicCover(q, app)
+	result, err := resolveDeckMusicCover(q, musicCtrl)
 	if err != nil {
 		return err
 	}
@@ -47,8 +46,8 @@ func resolveDeckMusicSelection(q *deck.AutoQuery, app *renderapp.App) error {
 	return nil
 }
 
-func resolveAndApplyDeckMusicCompare(q *deck.AutoQuery, app *renderapp.App) error {
-	selections, err := resolveDeckMusicCompareSelections(q.Region, q.MusicCompareQueries, app)
+func resolveAndApplyDeckMusicCompare(q *deck.AutoQuery, musicCtrl *music.Controller) error {
+	selections, err := resolveDeckMusicCompareSelections(q.Region, q.MusicCompareQueries, musicCtrl)
 	if err != nil {
 		return err
 	}
@@ -56,22 +55,22 @@ func resolveAndApplyDeckMusicCompare(q *deck.AutoQuery, app *renderapp.App) erro
 	return nil
 }
 
-func resolveDeckMusicCover(q *deck.AutoQuery, app *renderapp.App) (*music.CoverResult, error) {
+func resolveDeckMusicCover(q *deck.AutoQuery, musicCtrl *music.Controller) (*music.CoverResult, error) {
 	if q.MusicID != nil && *q.MusicID > 0 {
-		return app.Music.ResolveMusicCover(music.Query{Query: fmt.Sprintf("music%d", *q.MusicID), Region: q.Region})
+		return musicCtrl.ResolveMusicCover(music.Query{Query: fmt.Sprintf("music%d", *q.MusicID), Region: q.Region})
 	}
 	query := strings.TrimSpace(q.MusicQuery)
 	if query == "" {
 		return nil, nil
 	}
-	return app.Music.ResolveMusicCoverByTitleOrAlias(music.Query{Query: query, Region: q.Region})
+	return musicCtrl.ResolveMusicCoverByTitleOrAlias(music.Query{Query: query, Region: q.Region})
 }
 
-func resolveDeckMusicCompareSelections(region string, queries []string, app *renderapp.App) ([]deck.MusicCompareSelection, error) {
+func resolveDeckMusicCompareSelections(region string, queries []string, musicCtrl *music.Controller) ([]deck.MusicCompareSelection, error) {
 	if len(queries) == 0 {
 		return nil, nil
 	}
-	if app == nil || app.Music == nil {
+	if musicCtrl == nil {
 		return nil, usererror.Misconfigured(errors.New("deck music resolve requires music controller"))
 	}
 
@@ -81,7 +80,7 @@ func resolveDeckMusicCompareSelections(region string, queries []string, app *ren
 		if query == "" {
 			continue
 		}
-		selection, err := resolveDeckMusicCompareSelection(region, query, app)
+		selection, err := resolveDeckMusicCompareSelection(region, query, musicCtrl)
 		if err != nil {
 			return nil, err
 		}
@@ -93,7 +92,7 @@ func resolveDeckMusicCompareSelections(region string, queries []string, app *ren
 	return result, nil
 }
 
-func resolveDeckMusicCompareSelection(region, query string, app *renderapp.App) (deck.MusicCompareSelection, error) {
+func resolveDeckMusicCompareSelection(region, query string, musicCtrl *music.Controller) (deck.MusicCompareSelection, error) {
 	diff, cleaned := extractCompactMusicDifficulty(query)
 	if diff == "" {
 		diff = "master"
@@ -101,7 +100,7 @@ func resolveDeckMusicCompareSelection(region, query string, app *renderapp.App) 
 	if cleaned == "" {
 		return deck.MusicCompareSelection{}, usererror.BadParam(query, i18n.M("deck.compare.music_invalid"))
 	}
-	coverResult, err := app.Music.ResolveMusicCoverByTitleOrAlias(music.Query{Query: cleaned, Region: region})
+	coverResult, err := musicCtrl.ResolveMusicCoverByTitleOrAlias(music.Query{Query: cleaned, Region: region})
 	if err != nil {
 		return deck.MusicCompareSelection{}, err
 	}

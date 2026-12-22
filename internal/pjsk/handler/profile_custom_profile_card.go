@@ -28,7 +28,7 @@ type profileCustomProfileCardParams struct {
 }
 
 func (sekaiHandlers) ProfileCustomProfileCardHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		ParseUIDArg: commandBoolPtr(true),
 		Path:        "profile/custom-profile-card",
 		Commands: []string{
@@ -41,7 +41,7 @@ func (sekaiHandlers) ProfileCustomProfileCardHandle() HarukiSekaiCommandHandler 
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleProfile, profileModeCustomProfileCard, params), nil
 		},
-	}, executeProfile)
+	}, func(fs *commandFamilies) *profileFamily { return fs.profile }, (*profileFamily).executeProfile)
 }
 
 func buildProfileCustomProfileCardParams(ctx HarrukiSekaiHandlerContext) (profileCustomProfileCardParams, error) {
@@ -65,17 +65,17 @@ func buildProfileCustomProfileCardParams(ctx HarrukiSekaiHandlerContext) (profil
 	return params, nil
 }
 
-func executeProfileCustomProfileCard(rc *RequestContext) (onebot11.Message, error) {
-	if rc == nil || rc.App == nil || rc.Cmd == nil {
+func (f *profileFamily) executeProfileCustomProfileCard(rc *RequestContext) (onebot11.Message, error) {
+	if rc == nil || !f.configured || rc.Cmd == nil {
 		return nil, usererror.Misconfigured(errors.New("profile service unavailable"))
 	}
-	if rc.App.SekaiAPI == nil {
+	if !f.hasSekaiAPI {
 		return nil, usererror.Misconfigured(errors.New("sekai api service unavailable"))
 	}
-	if rc.App.Drawing == nil {
+	if f.drawing == nil {
 		return nil, drawing.ErrNotConfigured
 	}
-	if rc.App.Profiles == nil {
+	if f.profiles == nil {
 		return nil, usererror.Misconfigured(errors.New("profile service unavailable: profile controller not configured"))
 	}
 
@@ -83,21 +83,21 @@ func executeProfileCustomProfileCard(rc *RequestContext) (onebot11.Message, erro
 	mergeParams(rc.Cmd.Params, &params)
 
 	region := regionWithDefault(rc.Cmd.Region)
-	target, err := resolveGameTarget(rc.Ctx, params.userQueryParams(), region, rc.Cmd.RegionExplicit, rc.App, accountdata.ExposureProfile)
+	target, err := rc.resolveGameTarget(params.userQueryParams(), region, rc.Cmd.RegionExplicit, accountdata.ExposureProfile)
 	if err != nil {
 		return nil, err
 	}
 	region = resolvedTargetRegion(region, target)
 
-	resp, err := fetchCachedSekaiUserProfile(rc.Ctx, rc.App, region, target.PJSKUserID)
+	resp, err := rc.fetchSekaiProfile(region, target.PJSKUserID)
 	if err != nil {
 		return nil, playerProfileFetchError(err)
 	}
-	if rc.App.Censor != nil {
-		if !rc.App.Censor.CensorName(rc.Ctx, target.HarukiUserID, target.PJSKUserID, resp.User.Name, region) {
+	if f.hasCensor {
+		if !f.censor.CensorName(rc.Ctx, target.HarukiUserID, target.PJSKUserID, resp.User.Name, region) {
 			resp.User.Name = ""
 		}
-		if !rc.App.Censor.CensorShortBio(rc.Ctx, target.HarukiUserID, target.PJSKUserID, resp.UserProfile.Word, region) {
+		if !f.censor.CensorShortBio(rc.Ctx, target.HarukiUserID, target.PJSKUserID, resp.UserProfile.Word, region) {
 			resp.UserProfile.Word = ""
 		}
 	}
@@ -108,7 +108,7 @@ func executeProfileCustomProfileCard(rc *RequestContext) (onebot11.Message, erro
 	if err != nil {
 		return nil, err
 	}
-	profiles := rc.App.Profiles.WithContext(rc.Ctx)
+	profiles := f.profiles.WithContext(rc.Ctx)
 	resources, err := profiles.BuildCustomProfileResources(renderregion.Normalize(region), *card, resp)
 	if err != nil {
 		return nil, usererror.Wrap(usererror.CodeUnavailable, i18n.M("profile.custom_card.failed"), fmt.Errorf("resolve custom profile resources: %w", err))

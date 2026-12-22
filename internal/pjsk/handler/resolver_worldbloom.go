@@ -10,7 +10,6 @@ import (
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/pjsk/eventutil"
 	renderregion "haruki-cloud/internal/pjsk/region"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 	renderevent "haruki-cloud/internal/pjsk/render/event"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 	"haruki-cloud/utils/usererror"
@@ -20,8 +19,8 @@ import (
 // targets (the given event, else the one running now) with its chapters. An
 // explicit future event is refused with deck's EventLockedError until it is
 // released.
-func resolveTrackerWorldBloomEvent(ctx context.Context, app *renderapp.App, region renderregion.Value, eventID int) (*masterdata.Event, []*masterdata.WorldBloom, error) {
-	events := deckEventSelector(app, region)
+func (c *characterResolver) resolveTrackerWorldBloomEvent(ctx context.Context, region renderregion.Value, eventID int) (*masterdata.Event, []*masterdata.WorldBloom, error) {
+	events := c.eventSelector(region)
 	if events.Source == nil {
 		return nil, nil, usererror.Misconfigured(errors.New("sk service unavailable: event master data not configured"))
 	}
@@ -93,9 +92,8 @@ func eventNotFoundInRegionError(region renderregion.Value, eventID int) error {
 	return usererror.New(usererror.CodeNotFound, i18n.M("event.not_found_in_region", i18n.Data{"Region": i18n.RegionLabel(region.String()), "UserID": i18n.UserNumber(eventID)}))
 }
 
-func resolveTrackerWorldBloomChapterSelection(
+func (c *characterResolver) resolveTrackerWorldBloomChapterSelection(
 	ctx context.Context,
-	app *renderapp.App,
 	region renderregion.Value,
 	eventInfo *masterdata.Event,
 	chapters []*masterdata.WorldBloom,
@@ -128,14 +126,14 @@ func resolveTrackerWorldBloomChapterSelection(
 		return nil, usererror.Misuse(i18n.M("sk.wl.chapter_required"))
 	}
 
-	charID, err := resolveGameCharacterIDByQuery(ctx, app, region, charQuery, "sk")
+	charID, err := c.resolveGameCharacterIDByQuery(ctx, region, charQuery, "sk")
 	if err != nil {
 		return nil, err
 	}
 
 	chapter := renderevent.FindChapterByCharacter(chapters, charID)
 	if chapter == nil {
-		return nil, usererror.Invalid(i18n.M("sk.wl.no_character_chapter", i18n.Data{"Event": eventLabel(region.String(), eventID), "Character": characterLabel(ctx, app, charID)}))
+		return nil, usererror.Invalid(i18n.M("sk.wl.no_character_chapter", i18n.Data{"Event": eventLabel(region.String(), eventID), "Character": c.characterLabel(ctx, charID)}))
 	}
 	return chapter, nil
 }

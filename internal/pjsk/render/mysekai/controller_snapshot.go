@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"haruki-cloud/internal/i18n"
@@ -165,16 +166,51 @@ func (c *Controller) SnapshotStatus(region string, now time.Time) (SnapshotStatu
 	return status, nil
 }
 
+// decodeSnapshot returns the decoded document. With a memo (every request
+// controller) the result is shared by all builders of the request: callers
+// must treat it, and everything reachable from it, as read-only.
 func (c *Controller) decodeSnapshot(region string) (map[string]any, renderregion.Value, error) {
-	rawBytes, err := c.snapshotBytes()
-	if err != nil {
-		return nil, renderregion.Unknown, err
-	}
-	merged, err := c.decodeSnapshotBytes(rawBytes)
+	merged, err := c.decodedSnapshot()
 	if err != nil {
 		return nil, renderregion.Unknown, err
 	}
 	return merged, c.resolveRegion(region), nil
+}
+
+// snapshotDecodeMemo holds one successful full decode. Failures are not
+// memoized, so a later builder retries exactly as before.
+type snapshotDecodeMemo struct {
+	mu     sync.Mutex
+	done   bool
+	merged map[string]any
+}
+
+func (c *Controller) decodedSnapshot() (map[string]any, error) {
+	memo := c.decoded
+	if memo == nil {
+		return c.decodeSnapshotOnce()
+	}
+	memo.mu.Lock()
+	defer memo.mu.Unlock()
+	if memo.done {
+		commandtrace.RecordOperation(c.requestCtx, "mysekai.snapshot_decode_reused", 0)
+		return memo.merged, nil
+	}
+	merged, err := c.decodeSnapshotOnce()
+	if err != nil {
+		return nil, err
+	}
+	memo.done = true
+	memo.merged = merged
+	return merged, nil
+}
+
+func (c *Controller) decodeSnapshotOnce() (map[string]any, error) {
+	rawBytes, err := c.snapshotBytes()
+	if err != nil {
+		return nil, err
+	}
+	return c.decodeSnapshotBytes(rawBytes)
 }
 
 // snapshotBytes returns the document to decode. Both decoders only read their

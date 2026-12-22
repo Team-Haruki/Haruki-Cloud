@@ -108,7 +108,11 @@ type RecommendConfig struct {
 	// RegistryURL is the Haruki master registry base URL. When set,
 	// deck-service pulls master data from the registry itself and Cloud only
 	// tracks the published contentHash; MasterdataDir is then optional.
-	RegistryURL   string
+	RegistryURL string
+	// AdminToken is sent as a bearer token on deck-service admin routes
+	// (/update/*), matching the service's DECK_ADMIN_TOKEN. Empty sends no
+	// Authorization header.
+	AdminToken    string
 	Timeout       time.Duration
 	MaxRetries    int
 	RetryWaitTime time.Duration
@@ -122,6 +126,14 @@ type RecommendConfig struct {
 
 type MusicMetaSource interface {
 	Get(region string) []byte
+}
+
+// MusicMetaDigestSource is a MusicMetaSource that already knows the hex
+// SHA-256 of the payload it returns (meta.Loader). The deck engine compares
+// that digest with what a target holds; a source without it is hashed on
+// every request.
+type MusicMetaDigestSource interface {
+	GetWithDigest(region string) ([]byte, string)
 }
 
 type PjskDeckRecommender interface {
@@ -143,6 +155,9 @@ type RecommendRequest struct {
 	MusicMeta         []byte
 	MusicMetaFilePath string
 	BatchOption       []map[string]any
+	// musicMetaDigest is the hex SHA-256 of MusicMeta when its source
+	// already had it; empty means the engine hashes MusicMeta itself.
+	musicMetaDigest string
 }
 
 type RecommendResult struct {
@@ -222,6 +237,7 @@ type RemoteDeckRecommender struct {
 	// Registry mode: the last published contentHash seen for this region
 	// and the ETag of that manifest response (conditional polling).
 	registryURL         string
+	adminToken          string
 	registryContentHash string
 	registryETag        string
 	region              string
@@ -252,6 +268,9 @@ type remoteTargetState struct {
 	consecutiveFailures    atomic.Int64
 	lastFailureAtNanos     atomic.Int64
 	lastHealthProbeAtNanos atomic.Int64
+	// probeInFlight is set while a background health probe of this target
+	// runs (probeTargetInBackground).
+	probeInFlight atomic.Bool
 }
 
 type remoteExecution struct {

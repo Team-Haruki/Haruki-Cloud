@@ -242,7 +242,7 @@ func TestExecuteEducationAreaUsesResolvedRequestContextRegion(t *testing.T) {
 		ImageCache: imagecache.New("https://example.com", cacheDir),
 	}
 
-	rc := &RequestContext{
+	rc := withAppServices(app, &RequestContext{
 		Ctx: ctx,
 		Cmd: &CommandRequest{
 			Module:            parser.ModuleEducation,
@@ -252,16 +252,15 @@ func TestExecuteEducationAreaUsesResolvedRequestContextRegion(t *testing.T) {
 			RequesterPlatform: "qq",
 			RequesterUserID:   "42",
 		},
-		App:            app,
 		Region:         renderregion.CN,
 		RegionStr:      "cn",
 		Platform:       "qq",
 		PlatformUserID: "42",
-	}
+	})
 
-	message, err := executeEducation(rc)
+	message, err := executeEducationOnApp(app, rc)
 	if err != nil {
-		t.Fatalf("executeEducation() error = %v", err)
+		t.Fatalf("executeEducationOnApp() error = %v", err)
 	}
 	if len(message) != 1 || message[0].Type != onebot11.TypeImage {
 		t.Fatalf("unexpected message: %+v", message)
@@ -293,7 +292,11 @@ func TestExecuteEducationAreaRequiresSuiteSnapshotWhenBindingVisible(t *testing.
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	_, err = executeEducation(&RequestContext{
+	app := &renderapp.App{
+		Edu:      education.NewController(nil, nil, nil, renderregion.JP),
+		Bindings: service,
+	}
+	_, err = executeEducationOnApp(app, withAppServices(app, &RequestContext{
 		Ctx: ctx,
 		Cmd: &CommandRequest{
 			Module:            parser.ModuleEducation,
@@ -303,15 +306,11 @@ func TestExecuteEducationAreaRequiresSuiteSnapshotWhenBindingVisible(t *testing.
 			RequesterPlatform: "qq",
 			RequesterUserID:   "42",
 		},
-		App: &renderapp.App{
-			Edu:      education.NewController(nil, nil, nil, renderregion.JP),
-			Bindings: service,
-		},
 		Region:         renderregion.JP,
 		RegionStr:      "jp",
 		Platform:       "qq",
 		PlatformUserID: "42",
-	})
+	}))
 	if err == nil {
 		t.Fatal("expected missing suite snapshot to fail")
 	}
@@ -354,7 +353,7 @@ func TestExecuteEducationAreaFullSkipsBindingAndSnapshot(t *testing.T) {
 		ImageCache: imagecache.New("https://example.com", cacheDir),
 	}
 
-	message, err := executeEducation(&RequestContext{
+	message, err := executeEducationOnApp(app, withAppServices(app, &RequestContext{
 		Ctx: ctx,
 		Cmd: &CommandRequest{
 			Module:            parser.ModuleEducation,
@@ -364,14 +363,13 @@ func TestExecuteEducationAreaFullSkipsBindingAndSnapshot(t *testing.T) {
 			RequesterPlatform: "qq",
 			RequesterUserID:   "42",
 		},
-		App:            app,
 		Region:         renderregion.JP,
 		RegionStr:      "jp",
 		Platform:       "qq",
 		PlatformUserID: "42",
-	})
+	}))
 	if err != nil {
-		t.Fatalf("executeEducation() error = %v", err)
+		t.Fatalf("executeEducationOnApp() error = %v", err)
 	}
 	if len(message) != 1 || message[0].Type != onebot11.TypeImage {
 		t.Fatalf("unexpected message: %+v", message)
@@ -443,15 +441,7 @@ func TestExecuteEducationPowerFallsBackToSuiteSnapshotWhenMySekaiSnapshotUnavail
 		ImageCache: imagecache.New("https://example.com", cacheDir),
 	}
 
-	originalFactory := snapshotProviderFactory
-	snapshotProviderFactory = func(app *renderapp.App) rendersnapshot.HarukiSnapshotProvider {
-		return provider
-	}
-	defer func() {
-		snapshotProviderFactory = originalFactory
-	}()
-
-	rc := &RequestContext{
+	rc := withAppServices(app, &RequestContext{
 		Ctx: ctx,
 		Cmd: &CommandRequest{
 			Module:            parser.ModuleEducation,
@@ -460,16 +450,17 @@ func TestExecuteEducationPowerFallsBackToSuiteSnapshotWhenMySekaiSnapshotUnavail
 			RequesterPlatform: "qq",
 			RequesterUserID:   "42",
 		},
-		App:            app,
 		Region:         renderregion.CN,
 		RegionStr:      "cn",
 		Platform:       "qq",
 		PlatformUserID: "42",
-	}
+	})
 
-	message, err := executeEducation(rc)
+	rc.svc().snapshots.providers = fixedSnapshotProviders(provider)
+
+	message, err := executeEducationOnApp(app, rc)
 	if err != nil {
-		t.Fatalf("executeEducation() error = %v", err)
+		t.Fatalf("executeEducationOnApp() error = %v", err)
 	}
 	if len(message) != 1 || message[0].Type != onebot11.TypeImage {
 		t.Fatalf("unexpected message: %+v", message)
@@ -510,14 +501,7 @@ func TestExecuteEducationAreaPrefersAPIProfileOverSuiteSnapshotProfile(t *testin
 	}))
 	defer server.Close()
 
-	oldBaseURL := config.Cfg.SekaiAPI.BaseURL
-	oldToken := config.Cfg.SekaiAPI.Token
-	config.Cfg.SekaiAPI.BaseURL = server.URL
-	config.Cfg.SekaiAPI.Token = "test-token"
-	defer func() {
-		config.Cfg.SekaiAPI.BaseURL = oldBaseURL
-		config.Cfg.SekaiAPI.Token = oldToken
-	}()
+	sekaiCfg := &config.SekaiAPIConfig{BaseURL: server.URL, Token: "test-token"}
 
 	snapshot := mustBridgeEducationSnapshot(t)
 
@@ -555,7 +539,7 @@ func TestExecuteEducationAreaPrefersAPIProfileOverSuiteSnapshotProfile(t *testin
 		Edu:        controller,
 		Profiles:   profileController,
 		Bindings:   service,
-		SekaiAPI:   sekaiapi.NewSekaiAPIClient(&config.Cfg.SekaiAPI),
+		SekaiAPI:   sekaiapi.NewSekaiAPIClient(sekaiCfg),
 		Snapshots:  rendersnapshot.NewStaticSnapshotProvider(snapshot),
 		ImageCache: imagecache.New("https://example.com", cacheDir),
 	}
@@ -565,7 +549,7 @@ func TestExecuteEducationAreaPrefersAPIProfileOverSuiteSnapshotProfile(t *testin
 		t.Fatalf("marshal params: %v", err)
 	}
 
-	rc := &RequestContext{
+	rc := withAppServices(app, &RequestContext{
 		Ctx: ctx,
 		Cmd: &CommandRequest{
 			Module:            parser.ModuleEducation,
@@ -575,16 +559,15 @@ func TestExecuteEducationAreaPrefersAPIProfileOverSuiteSnapshotProfile(t *testin
 			RequesterPlatform: "qq",
 			RequesterUserID:   "42",
 		},
-		App:            app,
 		Region:         renderregion.CN,
 		RegionStr:      "cn",
 		Platform:       "qq",
 		PlatformUserID: "42",
-	}
+	})
 
-	message, err := executeEducation(rc)
+	message, err := executeEducationOnApp(app, rc)
 	if err != nil {
-		t.Fatalf("executeEducation() error = %v", err)
+		t.Fatalf("executeEducationOnApp() error = %v", err)
 	}
 	if len(message) != 1 || message[0].Type != onebot11.TypeImage {
 		t.Fatalf("unexpected message: %+v", message)
@@ -637,14 +620,14 @@ func mustBridgeEducationSnapshot(t *testing.T) rendersnapshot.Snapshot {
 	if err != nil {
 		t.Fatalf("marshal snapshot: %v", err)
 	}
-	snapshot, err := rendersnapshot.NewFromBytes(nil, nil, renderregion.CN, data, nil, nil)
+	snapshot, err := rendersnapshot.NewFromBytesWithContext(t.Context(), nil, nil, renderregion.CN, data, nil, nil)
 	if err != nil {
-		t.Fatalf("NewFromBytes() error = %v", err)
+		t.Fatalf("NewFromBytesWithContext() error = %v", err)
 	}
 	return snapshot
 }
 
-func newMissionTestRequestContext(t *testing.T, mode string, params any, source *handlerTestEducationSource) *RequestContext {
+func newMissionTestRequestContext(t *testing.T, mode string, params any, source *handlerTestEducationSource) (*renderapp.App, *RequestContext) {
 	t.Helper()
 	ctx := context.Background()
 	service := newHandlerTestBindingServiceWithValidator(t, handlerEducationRegionValidator{})
@@ -663,7 +646,14 @@ func newMissionTestRequestContext(t *testing.T, mode string, params any, source 
 
 	controller := education.NewController(drawing.NewHarukiDrawingClient(server.URL), nil, nil, renderregion.CN)
 	controller.RegisterSource(source)
-	return &RequestContext{
+	app := &renderapp.App{
+		Config:     renderapp.Config{UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true}},
+		Edu:        controller,
+		Bindings:   service,
+		Snapshots:  rendersnapshot.NewStaticSnapshotProvider(mustBridgeEducationSnapshot(t)),
+		ImageCache: imagecache.New("https://example.com", t.TempDir()),
+	}
+	return app, withAppServices(app, &RequestContext{
 		Ctx: ctx,
 		Cmd: &CommandRequest{
 			Module:            parser.ModuleEducation,
@@ -672,18 +662,11 @@ func newMissionTestRequestContext(t *testing.T, mode string, params any, source 
 			RequesterPlatform: "qq",
 			RequesterUserID:   "42",
 		},
-		App: &renderapp.App{
-			Config:     renderapp.Config{UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true}},
-			Edu:        controller,
-			Bindings:   service,
-			Snapshots:  rendersnapshot.NewStaticSnapshotProvider(mustBridgeEducationSnapshot(t)),
-			ImageCache: imagecache.New("https://example.com", t.TempDir()),
-		},
 		Region:         renderregion.CN,
 		RegionStr:      "cn",
 		Platform:       "qq",
 		PlatformUserID: "42",
-	}
+	})
 }
 
 func TestExecuteEducationMissionsFailWhenMasterdataIsUnavailable(t *testing.T) {
@@ -697,9 +680,9 @@ func TestExecuteEducationMissionsFailWhenMasterdataIsUnavailable(t *testing.T) {
 	} {
 		source := newHandlerTestEducationSource(renderregion.CN, 15, "cn_item")
 		source.missionErr = cachefill.Unavailable(errors.New("sql: database is closed"))
-		rc := newMissionTestRequestContext(t, test.mode, test.params, source)
+		app, rc := newMissionTestRequestContext(t, test.mode, test.params, source)
 
-		message, err := executeEducation(rc)
+		message, err := executeEducationOnApp(app, rc)
 		if message != nil || !errors.Is(err, cachefill.ErrUnavailable) {
 			t.Fatalf("%s %+v = %+v, %v; want ErrUnavailable", test.mode, test.params, message, err)
 		}
@@ -709,10 +692,16 @@ func TestExecuteEducationMissionsFailWhenMasterdataIsUnavailable(t *testing.T) {
 
 func TestExecuteEducationCharacterMissionWithoutMissionsIsNotAnOutage(t *testing.T) {
 	source := newHandlerTestEducationSource(renderregion.CN, 15, "cn_item")
-	rc := newMissionTestRequestContext(t, "education-character-mission", education.CharacterMissionQuery{Cid: 5}, source)
+	app, rc := newMissionTestRequestContext(t, "education-character-mission", education.CharacterMissionQuery{Cid: 5}, source)
 
-	_, err := executeEducation(rc)
+	_, err := executeEducationOnApp(app, rc)
 	if err == nil || errors.Is(err, cachefill.ErrUnavailable) || !strings.Contains(testutil.ErrorDetail(err), "character mission data not found") {
 		t.Fatalf("empty mission table error = %v; want the no-missions error", err)
 	}
+}
+
+// executeEducationOnApp runs the education family NewRuntime wires from app
+// on rc, a RequestContext literal built with withAppServices(app, ...).
+func executeEducationOnApp(app *renderapp.App, rc *RequestContext) (onebot11.Message, error) {
+	return appFamilies(app).education.executeEducation(rc)
 }

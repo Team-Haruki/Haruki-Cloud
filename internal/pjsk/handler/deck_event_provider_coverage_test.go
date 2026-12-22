@@ -40,7 +40,7 @@ func newDeckEventCoverageApp(t *testing.T) *renderapp.App {
 func TestDeckWorldBloomEventTurnMetadataWithLocalProvider(t *testing.T) {
 	ctx := context.Background()
 	app := newDeckEventCoverageApp(t)
-	events := deckEventSelector(app, renderregion.JP)
+	events := appCharacters(app).eventSelector(renderregion.JP)
 
 	event, err := events.EventByID(ctx, 100)
 	testutil.Require(t, err == nil, "EventByID = %#v, %v", event, err)
@@ -55,22 +55,22 @@ func TestDeckWorldBloomEventTurnMetadataWithLocalProvider(t *testing.T) {
 	ensureDeckWorldBloomEventTurnMetadata(ctx, events, event, nil, query)
 	testutil.Require(t, query.MetadataWorldBloomEventTurn != nil && *query.MetadataWorldBloomEventTurn == 1, "unit turn metadata = %+v", query)
 
-	testutil.Require(t, deckEventSelector(nil, renderregion.JP).Source == nil, "nil app returned a source")
-	testutil.Require(t, deckEventSelector(&renderapp.App{}, renderregion.JP).Source == nil, "app without providers returned a source")
+	testutil.Require(t, appCharacters(nil).eventSelector(renderregion.JP).Source == nil, "nil app returned a source")
+	testutil.Require(t, appCharacters(&renderapp.App{}).eventSelector(renderregion.JP).Source == nil, "app without providers returned a source")
 }
 
 func TestDeckEventSelectionWithLocalProvider(t *testing.T) {
 	ctx := context.Background()
 	app := newDeckEventCoverageApp(t)
 
-	current, err := deckEventSelector(app, renderregion.JP).PickAutoEvent(ctx, "event")
+	current, err := appCharacters(app).eventSelector(renderregion.JP).PickAutoEvent(ctx, "event")
 	{
 		testutil.Require(t, !(err != nil), "current auto event = %#v, %v", current, err)
 		testutil.Require(t, !(current == nil), "current auto event = %#v, %v", current, err)
 		testutil.Require(t, !(current.ID != 100), "current auto event = %#v, %v", current, err)
 	}
 
-	current, err = deckEventSelector(app, renderregion.JP).PickAutoEvent(ctx, "")
+	current, err = appCharacters(app).eventSelector(renderregion.JP).PickAutoEvent(ctx, "")
 	{
 		testutil.Require(t, !(err != nil), "current-or-next event = %#v, %v", current, err)
 		testutil.Require(t, !(current == nil), "current-or-next event = %#v, %v", current, err)
@@ -79,7 +79,7 @@ func TestDeckEventSelectionWithLocalProvider(t *testing.T) {
 
 	query := &renderdeck.AutoQuery{EventID: drawing.IntPtr(100), RecommendType: "event", WorldBloomCharacterID: drawing.IntPtr(21)}
 	{
-		err := resolveDeckEventAndWorldBloomSelection(ctx, query, app, renderregion.JP)
+		err := resolveDeckEventAndWorldBloomSelection(ctx, query, appCharacters(app), renderregion.JP)
 		testutil.Require(t, !(err != nil), "resolve explicit WL event = %v", err)
 	}
 	{
@@ -90,7 +90,7 @@ func TestDeckEventSelectionWithLocalProvider(t *testing.T) {
 
 	query = &renderdeck.AutoQuery{EventID: drawing.IntPtr(100), RecommendType: "event"}
 	{
-		err := resolveDeckEventAndWorldBloomSelection(ctx, query, app, renderregion.JP)
+		err := resolveDeckEventAndWorldBloomSelection(ctx, query, appCharacters(app), renderregion.JP)
 		testutil.Require(t, !(err != nil), "resolve default WL chapter = %v", err)
 	}
 	{
@@ -101,7 +101,7 @@ func TestDeckEventSelectionWithLocalProvider(t *testing.T) {
 
 	query = &renderdeck.AutoQuery{EventID: drawing.IntPtr(90), RecommendType: "event", WorldBloomCharacterID: drawing.IntPtr(21)}
 	{
-		err := resolveDeckEventAndWorldBloomSelection(ctx, query, app, renderregion.JP)
+		err := resolveDeckEventAndWorldBloomSelection(ctx, query, appCharacters(app), renderregion.JP)
 		testutil.Require(t, !(err != nil), "resolve regular event = %v", err)
 	}
 
@@ -110,7 +110,7 @@ func TestDeckEventSelectionWithLocalProvider(t *testing.T) {
 	turn := 1
 	query = &renderdeck.AutoQuery{RecommendType: "event", WorldBloomEventTurn: &turn, WorldBloomCharacterID: drawing.IntPtr(21)}
 	{
-		err := resolveDeckEventAndWorldBloomSelection(ctx, query, app, renderregion.JP)
+		err := resolveDeckEventAndWorldBloomSelection(ctx, query, appCharacters(app), renderregion.JP)
 		testutil.Require(t, !(err != nil), "resolve WL turn = %v", err)
 	}
 	{
@@ -123,7 +123,7 @@ func TestDeckEventSelectionWithLocalProvider(t *testing.T) {
 	turn = 3
 	query = &renderdeck.AutoQuery{RecommendType: "event", WorldBloomEventTurn: &turn, WorldBloomCharacterID: drawing.IntPtr(21)}
 	{
-		err := resolveDeckEventAndWorldBloomSelection(ctx, query, app, renderregion.JP)
+		err := resolveDeckEventAndWorldBloomSelection(ctx, query, appCharacters(app), renderregion.JP)
 		{
 			testutil.Require(t, !(err != nil), "future simulated WL selection = %+v, %v", query, err)
 			testutil.Require(t, !(query.EventID != nil), "future simulated WL selection = %+v, %v", query, err)

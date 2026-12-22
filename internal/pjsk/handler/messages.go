@@ -9,7 +9,6 @@ import (
 	"haruki-cloud/internal/core/upstreamerr"
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/pjsk/accountdata"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/render/cachefill"
 	rendersnapshot "haruki-cloud/internal/pjsk/render/snapshot"
 	"haruki-cloud/utils/usererror"
@@ -48,17 +47,11 @@ func normalizeBindingLookupError(err error, notBound i18n.Message, tempNotice bo
 	}
 }
 
-// tempBindingNotice reports whether app runs in the temporary environment
-// (App.Config.TempProfile, profile "temp"), whose binding failures all get
-// the temporary-environment notice.
-func tempBindingNotice(app *renderapp.App) bool {
-	return app != nil && app.Config.TempProfile
-}
-
-// tempBindingNotice reports whether rc's App runs in the temporary
-// environment; see the package-level tempBindingNotice.
+// tempBindingNotice reports whether the runtime runs in the temporary
+// environment (pjsk_render temp profile), whose binding failures all get the
+// temporary-environment notice.
 func (rc *RequestContext) tempBindingNotice() bool {
-	return rc != nil && tempBindingNotice(rc.App)
+	return rc != nil && rc.svc().targets.tempBindingNotice()
 }
 
 // bindingRequiredError is the reply when the requester has no usable binding.

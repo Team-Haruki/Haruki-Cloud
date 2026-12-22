@@ -117,22 +117,26 @@ func TestTempProfileUsesTemporaryBindingNotice(t *testing.T) {
 }
 
 func TestTempBindingNoticeFollowsAppConfig(t *testing.T) {
-	if tempBindingNotice(nil) {
+	if appServices(nil).targets.tempBindingNotice() {
 		t.Fatal("a nil App is not the temp environment")
 	}
-	if tempBindingNotice(&renderapp.App{}) {
+	if appServices(&renderapp.App{}).targets.tempBindingNotice() {
 		t.Fatal("the zero Config is not the temp environment")
 	}
 	app := &renderapp.App{Config: renderapp.Config{TempProfile: true}}
-	if !tempBindingNotice(app) {
+	if !appServices(app).targets.tempBindingNotice() {
 		t.Fatal("Config.TempProfile must select the temp notice")
 	}
 	var nilRC *RequestContext
 	if nilRC.tempBindingNotice() || (&RequestContext{}).tempBindingNotice() {
-		t.Fatal("a RequestContext without an App is not the temp environment")
+		t.Fatal("a RequestContext without services is not the temp environment")
 	}
-	if !(&RequestContext{App: app}).tempBindingNotice() {
-		t.Fatal("RequestContext must report its App's temp profile")
+	if !withAppServices(app, &RequestContext{}).tempBindingNotice() {
+		t.Fatal("RequestContext must report its runtime's temp profile")
+	}
+	var nilTargets *targetResolver
+	if nilTargets.tempBindingNotice() {
+		t.Fatal("a nil target resolver is not the temp environment")
 	}
 }
 
@@ -176,11 +180,7 @@ func TestRequireVisibleSuiteSnapshotPropagatesToolboxTypedError(t *testing.T) {
 		t.Fatalf("bind: %v", err)
 	}
 
-	rc := NewRequestContext(ctx, &CommandRequest{
-		Region:            "jp",
-		RequesterPlatform: "qq",
-		RequesterUserID:   "42",
-	}, &renderapp.App{
+	rc := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -188,6 +188,10 @@ func TestRequireVisibleSuiteSnapshotPropagatesToolboxTypedError(t *testing.T) {
 		Snapshots: &runtimeSnapshotProviderStub{
 			err: sekaiapi.ErrInvalidPlatformUser,
 		},
+	}).NewRequestContext(ctx, &CommandRequest{
+		Region:            "jp",
+		RequesterPlatform: "qq",
+		RequesterUserID:   "42",
 	})
 
 	_, _, err := rc.requireVisibleSuiteSnapshot()
@@ -198,15 +202,12 @@ func TestResolveTargetSnapshotWithErrorPreservesToolboxFailure(t *testing.T) {
 	provider := &runtimeSnapshotProviderStub{
 		err: &sekaiapi.ToolboxAPIError{StatusCode: 503, Message: "toolbox service unavailable"},
 	}
-	originalFactory := snapshotProviderFactory
-	snapshotProviderFactory = func(*renderapp.App) rendersnapshot.HarukiSnapshotProvider {
-		return provider
-	}
-	t.Cleanup(func() { snapshotProviderFactory = originalFactory })
+	snapshots := appServices(&renderapp.App{}).snapshots
+	snapshots.providers = fixedSnapshotProviders(provider)
 
-	snap, err := resolveTargetSnapshotWithError(
+	snap, err := snapshots.resolveTargetWithError(
 		context.Background(),
-		&renderapp.App{},
+		nil,
 		"jp",
 		"qq",
 		"42",
@@ -229,11 +230,7 @@ func TestRequireCardCatalogDetailedProfilePropagatesToolboxFailure(t *testing.T)
 		t.Fatalf("bind: %v", err)
 	}
 
-	rc := NewRequestContext(ctx, &CommandRequest{
-		Region:            "jp",
-		RequesterPlatform: "qq",
-		RequesterUserID:   "42",
-	}, &renderapp.App{
+	rc := NewRuntime(&renderapp.App{
 		Config: renderapp.Config{
 			UserSnapshot: renderapp.UserSnapshotConfig{AllowFallback: true},
 		},
@@ -241,6 +238,10 @@ func TestRequireCardCatalogDetailedProfilePropagatesToolboxFailure(t *testing.T)
 		Snapshots: &runtimeSnapshotProviderStub{
 			err: upstreamerr.Transport(upstreamerr.ServiceToolbox, "toolbox: request failed after retries", context.DeadlineExceeded),
 		},
+	}).NewRequestContext(ctx, &CommandRequest{
+		Region:            "jp",
+		RequesterPlatform: "qq",
+		RequesterUserID:   "42",
 	})
 
 	_, err := requireCardCatalogDetailedProfile(rc)

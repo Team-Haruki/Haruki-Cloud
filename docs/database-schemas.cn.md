@@ -124,7 +124,9 @@ Bot 命令调用记录，由 `api/bot/auth/telemetry.go` 的 `RecordCommandLog` 
 | `command` | string(128) | default "" | 命中的命令 |
 | `created_at` | time | immutable | 记录时间 |
 
-索引：`platform`、`pid`、`gid`、`uid`、`command`、`created_at`（各自单列）
+索引：`pid`、`gid`、`uid`、`created_at`（各自单列）。`platform`、`command` 两个单列索引没有读者，已从 schema 移除；ent 自动迁移不会删索引，已有库需手动执行：PostgreSQL（生产）用 `DROP INDEX CONCURRENTLY IF EXISTS commandlog_platform;` 与 `DROP INDEX CONCURRENTLY IF EXISTS commandlog_command;`，MySQL 用 `DROP INDEX commandlog_platform ON command_logs;` 与 `DROP INDEX commandlog_command ON command_logs;`（Cloud 与 Toolbox 的 `ent/bot/schema/commandlog.go` 必须同时去掉这两个索引后再执行，否则另一方的 `Schema.Create` 会重新建回来）。
+
+保留期：API 角色的可写节点每天运行一次 `internal/bot/commandlogs.Retention`，按 `created_at` 从旧到新分批删除早于 `haruki_bot.command_log_retention.days`（默认 180 天，负数关闭）的行，每批 `batch`（默认 5000）行、批间暂停 `batch_pause`（默认 1s）；`node.read_only` 节点不运行。每次运行写一行汇总日志，累计计数见诊断监听 `/debug/vars` 的 `command_log_retention`。
 
 ---
 
@@ -814,6 +816,17 @@ go generate ./ent/users/...
 ```
 
 数据库迁移默认在服务启动时进行：`internal/server/init_database.go` 对每个库调用 `Schema.Create(ctx)` 自动迁移（`database.auto_migrate` / `HARUKI_DB_AUTO_MIGRATE`，默认 `true`）。生产环境把它关掉，改由 **migrate 角色**（`haruki-server migrate` 或 `HARUKI_ROLE=migrate`，`internal/server/run_migrate.go`）在每次部署前执行一次：它按同样的顺序打开各个已配置的库、执行 `Schema.Create` 和 PJSK 的数据步骤，每个库打一行日志后退出。`sekai` 库仍由 `sekai.auto_migrate` 单独控制。
+
+---
+
+## 12. 图片缓存索引（非 Ent）
+
+图片缓存索引库（`pjsk_render.image_cache.pg_url`）不由 Ent 管理，DDL 在 `utils/imagecache/pgstore_ddl.go`，由 API 角色在 `image_cache.render_index.ddl_enabled` 打开时于启动阶段执行（migrate 角色不执行），全部语句可重复执行。三张表：`image_cache_entries`（按内容 hash 去重的对象行：`cdn_path`、`storage_backend`、`media_type`、`size_bytes`、`last_referenced_at`、`writer_node`、`written_at`、`retention_class`）、`render_cache_index`（`request_key` → `content_hash`，`ttl_seconds`、`expires_at`、`last_used_at`）、`image_cache_object_deletions`（对象删除 outbox 与上传意图）。字段语义、发布顺序与 GC 规则见 `docs/storage-migration.cn.md` §3.1、§3.2。
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `image_cache_entries.retention_class` | `TEXT NULL` | 保留类别。`NULL` 为默认保留（`gc_object_retention_days`）；`store_ref` 为不缓存的按用户渲染，未被引用时按 `gc_store_ref_retention` 回收。同一内容多个持有者时取最长的保留（任何一方为 `NULL` 即为 `NULL`）；例外是 Drawing 在普通 artifact 模式下自己写的渲染索引不会清掉已有的 `store_ref`，这类内容在渲染行存在期间不会被选中，渲染行过期后按 `gc_store_ref_retention` 而非 `gc_object_retention_days` 回收。只由 Cloud 写入，Drawing 不读不写；Cloud 专有 DDL，与跨仓库契约 DDL 分开，部分索引 `idx_ice_retention_class` |
+| `render_cache_index.expires_at` | `TIMESTAMPTZ NULL` | `NULL` 表示永不过期（只可能是旧版本写入的行，当前渲染规则全部有限 TTL）；GC 在 `last_used_at` 早于 `gc_object_retention_days` 后删除这类行，部分索引 `idx_rci_never_expires_last_used` |
 
 ---
 

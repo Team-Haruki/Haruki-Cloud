@@ -94,7 +94,7 @@ func (b *Builder) buildEventBrief(eventInfo *masterdata.Event, region renderregi
 		EventTypeName:   b.displayEventType(eventInfo.EventType),
 		StartAt:         eventInfo.StartAt,
 		EndAt:           eventInfo.AggregateAt + 1000,
-		EventBannerPath: assets.ResolveEventBannerPath(b.assets, region.String(), eventInfo.AssetBundleName),
+		EventBannerPath: assets.ResolveEventListBannerPath(b.assets, region.String(), eventInfo.AssetBundleName),
 	}
 
 	cards, err := b.source.GetEventCards(eventInfo.ID)

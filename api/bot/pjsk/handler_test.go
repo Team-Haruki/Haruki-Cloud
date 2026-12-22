@@ -21,6 +21,7 @@ import (
 	botrequestsranking "haruki-cloud/database/bot/requestsranking"
 	pjskenttest "haruki-cloud/database/pjsk/enttest"
 	usersenttest "haruki-cloud/database/users/enttest"
+	botelection "haruki-cloud/internal/bot/election"
 	noiseCrypto "haruki-cloud/internal/core/crypto"
 	"haruki-cloud/internal/core/trustsign"
 	"haruki-cloud/internal/identity"
@@ -656,7 +657,7 @@ func testBotAppWithDependencies(t *testing.T, drawingURL string, bindingService 
 	app := fiber.New()
 	runtime := testRenderApp(t, client)
 	runtime.Bindings = bindingService
-	dispatcher := RegisterPJSKBotRoutes(app, runtime, nil, botDBClient, nil)
+	dispatcher := RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, botDBClient, nil)
 	if dispatcher != nil {
 		t.Cleanup(dispatcher.Close)
 	}
@@ -1163,16 +1164,16 @@ func TestBotEndpointEchoesUserInputWhenEnabled(t *testing.T) {
 }
 
 func TestSharedCommandResultResponseFor(t *testing.T) {
-	plain := encodedBotResponse{HTTPStatus: 200, JSONBody: []byte("plain")}
-	echo := encodedBotResponse{HTTPStatus: 200, JSONBody: []byte("echo")}
-	withEcho := sharedCommandResult{Response: plain, EchoResponse: echo}
-	if got := withEcho.responseFor(BotCommandRequest{}); string(got.JSONBody) != "plain" {
+	plain := botelection.EncodedResponse{HTTPStatus: 200, JSONBody: []byte("plain")}
+	echo := botelection.EncodedResponse{HTTPStatus: 200, JSONBody: []byte("echo")}
+	withEcho := botelection.Result{Response: plain, EchoResponse: echo}
+	if got := responseFor(withEcho, BotCommandRequest{}); string(got.JSONBody) != "plain" {
 		t.Fatalf("default client got %q", got.JSONBody)
 	}
-	if got := withEcho.responseFor(BotCommandRequest{EnableParamEcho: true}); string(got.JSONBody) != "echo" {
+	if got := responseFor(withEcho, BotCommandRequest{EnableParamEcho: true}); string(got.JSONBody) != "echo" {
 		t.Fatalf("echo client got %q", got.JSONBody)
 	}
-	if got := (sharedCommandResult{Response: plain}).responseFor(BotCommandRequest{EnableParamEcho: true}); string(got.JSONBody) != "plain" {
+	if got := responseFor(botelection.Result{Response: plain}, BotCommandRequest{EnableParamEcho: true}); string(got.JSONBody) != "plain" {
 		t.Fatalf("echo client without an echo variant got %q", got.JSONBody)
 	}
 }
@@ -1183,14 +1184,14 @@ func TestSharedCommandResultResponseFor(t *testing.T) {
 func TestFailedSharedBotCommandKeepsBothVariants(t *testing.T) {
 	const secret = "superSECRETparam"
 	err := usererror.BadParam(secret, i18n.M("common.param.uid_digits"))
-	result := failedSharedBotCommand(context.Background(), err, "profile/bind", "/绑定", "/绑定", sharedCommandMetadata{}, false, "execution")
+	result := failedSharedBotCommand(context.Background(), err, "profile/bind", "/绑定", "/绑定", botelection.Metadata{}, false, "execution")
 	if strings.Contains(string(result.Response.JSONBody), secret) || strings.Contains(string(result.Response.MsgPackBody), secret) {
 		t.Fatalf("default reply echoes the parameter: %s", result.Response.JSONBody)
 	}
 	if !strings.Contains(string(result.EchoResponse.JSONBody), secret) || !strings.Contains(string(result.EchoResponse.MsgPackBody), secret) {
 		t.Fatalf("echo reply lost the parameter: %s", result.EchoResponse.JSONBody)
 	}
-	same := failedSharedBotCommand(context.Background(), usererror.ReadOnly(), "profile/bind", "/绑定", "/绑定", sharedCommandMetadata{}, false, "execution")
+	same := failedSharedBotCommand(context.Background(), usererror.ReadOnly(), "profile/bind", "/绑定", "/绑定", botelection.Metadata{}, false, "execution")
 	if len(same.EchoResponse.JSONBody) != 0 {
 		t.Fatalf("a reply without user input needs no echo variant: %s", same.EchoResponse.JSONBody)
 	}
@@ -1203,7 +1204,7 @@ func TestBotEndpointRecordsDistributedStatisticsAndCommandLog(t *testing.T) {
 	app := fiber.New()
 	runtime := testRenderApp(t, nil)
 	runtime.Bindings = testBindingService(t)
-	dispatcher := RegisterPJSKBotRoutes(app, runtime, nil, botClient, nil)
+	dispatcher := RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, botClient, nil)
 	t.Cleanup(dispatcher.Close)
 
 	req := newBotPOSTRequest(botPJSKPath("profile/bind/list"), BotCommandRequest{
@@ -1290,7 +1291,7 @@ func TestResolveBotCommandFallsBackToMessageMatchForCompactTimeZoneCommand(t *te
 	if resolved == nil {
 		t.Fatal("expected command request, got nil")
 	}
-	if resolved.Mode != accountdata.ProfileModeSetTimeZone {
+	if resolved.Mode != "profile-set-timezone" {
 		t.Fatalf("unexpected mode: %s", resolved.Mode)
 	}
 
@@ -1337,7 +1338,7 @@ func TestResolveBotCommandCorrectsShortMatchedCommandToArrestDifficulty(t *testi
 	if resolved == nil {
 		t.Fatal("expected command request, got nil")
 	}
-	if resolved.Mode != accountdata.ProfileModeSetArrestDiff {
+	if resolved.Mode != "profile-set-arrest-difficulty" {
 		t.Fatalf("unexpected mode: %s", resolved.Mode)
 	}
 
@@ -1528,7 +1529,7 @@ func TestBotEndpointSKQueryUsesTrackerPayload(t *testing.T) {
 	runtime := testRenderApp(t, drawing.NewHarukiDrawingClient(srv.URL))
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerSource{}, nil, assets.NewAssetHelper("", nil))
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/query"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/sk",
@@ -1574,7 +1575,7 @@ func TestBotEndpointSKQuerySupportsRegionPrefixedCommand(t *testing.T) {
 	runtime := testRenderApp(t, drawing.NewHarukiDrawingClient(srv.URL))
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerSource{}, nil, assets.NewAssetHelper("", nil))
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/query"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/cnsk",
@@ -1614,7 +1615,7 @@ func TestBotEndpointSKQueryAcceptsBaseMatchedCommandForRegionPrefixedInput(t *te
 	runtime := testRenderApp(t, drawing.NewHarukiDrawingClient(srv.URL))
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerSource{}, nil, assets.NewAssetHelper("", nil))
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/query"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/sk",
@@ -1637,7 +1638,7 @@ func TestBotEndpointMysekaiOverviewAcceptsLegacyResourceEndpoint(t *testing.T) {
 	app := fiber.New()
 	runtime := testRenderApp(t, nil)
 	runtime.MySekai = rendermysekai.NewController(nil, nil, renderregion.JP, nil, rendermysekai.MasterdataOptions{AllowFallback: true})
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("mysekai/resource"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/msa",
@@ -1660,7 +1661,7 @@ func TestBotEndpointMysekaiTalkListAcceptsMSBCommand(t *testing.T) {
 	app := fiber.New()
 	runtime := testRenderApp(t, nil)
 	runtime.MySekai = rendermysekai.NewController(nil, nil, renderregion.JP, nil, rendermysekai.MasterdataOptions{AllowFallback: true})
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("mysekai/talk-list"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/msb",
@@ -1683,7 +1684,7 @@ func TestBotEndpointMysekaiTalkListAcceptsLegacyBlueprintEndpoint(t *testing.T) 
 	app := fiber.New()
 	runtime := testRenderApp(t, nil)
 	runtime.MySekai = rendermysekai.NewController(nil, nil, renderregion.JP, nil, rendermysekai.MasterdataOptions{AllowFallback: true})
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("mysekai/blueprint"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/msb",
@@ -1729,7 +1730,7 @@ func TestBotEndpointSKQueryTreatsRequestServerAsExplicitRegion(t *testing.T) {
 	runtime.Bindings = bindings
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerSource{}, nil, assets.NewAssetHelper("", nil))
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/query"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "en", MatchedCommand: "/sk",
@@ -1775,7 +1776,7 @@ func TestBotEndpointSKLineUsesTrackerPayload(t *testing.T) {
 	runtime := testRenderApp(t, drawing.NewHarukiDrawingClient(srv.URL))
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerSource{}, nil, assets.NewAssetHelper("", nil))
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/line"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/skl",
@@ -1821,7 +1822,7 @@ func TestBotEndpointSKQueryUsesTrackerUIDPayload(t *testing.T) {
 	runtime := testRenderApp(t, drawing.NewHarukiDrawingClient(srv.URL))
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerSource{}, nil, assets.NewAssetHelper("", nil))
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/query"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/sk",
@@ -1867,7 +1868,7 @@ func TestBotEndpointSKQueryRankOneShowsPlayerName(t *testing.T) {
 	runtime := testRenderApp(t, drawing.NewHarukiDrawingClient(srv.URL))
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerSource{}, nil, assets.NewAssetHelper("", nil))
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/query"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/sk",
@@ -1916,7 +1917,7 @@ func TestBotEndpointSKLineUsesTrackerUIDPayload(t *testing.T) {
 	runtime := testRenderApp(t, drawing.NewHarukiDrawingClient(srv.URL))
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerSource{}, nil, assets.NewAssetHelper("", nil))
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/line"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/skl",
@@ -1964,7 +1965,7 @@ func TestBotEndpointSKLineDefaultsToExpandedRanksAndOmitsNames(t *testing.T) {
 	runtime := testRenderApp(t, drawing.NewHarukiDrawingClient(srv.URL))
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerSource{}, nil, assets.NewAssetHelper("", nil))
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/line"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/skl",
@@ -2016,7 +2017,7 @@ func TestBotEndpointSKQueryUsesTrackerAtBindingPayload(t *testing.T) {
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerSource{}, nil, assets.NewAssetHelper("", nil))
 	runtime.Bindings = bindingService
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/query"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/sk",
@@ -2071,7 +2072,7 @@ func TestBotEndpointSKQueryHandlesInlineCQAtInTextSegment(t *testing.T) {
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerSource{}, nil, assets.NewAssetHelper("", nil))
 	runtime.Bindings = bindingService
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/query"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/sk",
@@ -2110,7 +2111,7 @@ func TestBotEndpointSKQueryReturnsTextWhenTrackerQueryFails(t *testing.T) {
 	// Intentionally keep events=nil so /sk without event id triggers tracker-side validation error.
 	setBotTrackerIntegration(runtime.SK, botTrackerSource{}, nil, assets.NewAssetHelper("", nil))
 	runtime.Bindings = bindingService
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/query"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/sk",
@@ -2165,7 +2166,7 @@ func TestBotEndpointSKQueryDefaultsToSelfBinding(t *testing.T) {
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerSource{}, nil, assets.NewAssetHelper("", nil))
 	runtime.Bindings = bindingService
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/query"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/sk",
@@ -2204,7 +2205,7 @@ func TestBotEndpointSKQueryWarnsWhenSelfRecordIsStaleAndTrackerIsHealthy(t *test
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerStaleSelfSource{healthy: true, rank: 101}, nil, assets.NewAssetHelper("", nil))
 	runtime.Bindings = bindingService
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/query"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/sk",
@@ -2243,7 +2244,7 @@ func TestBotEndpointSKQueryDoesNotWarnWhenTrackerStatusIsUnhealthy(t *testing.T)
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerStaleSelfSource{healthy: false, rank: 101}, nil, assets.NewAssetHelper("", nil))
 	runtime.Bindings = bindingService
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/query"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/sk",
@@ -2278,7 +2279,7 @@ func TestBotEndpointSKQueryReturnsFriendlyMessageWhenSelfRankingIsMissing(t *tes
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerMissingUserSource{}, nil, assets.NewAssetHelper("", nil))
 	runtime.Bindings = bindingService
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/query"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/sk",
@@ -2313,7 +2314,7 @@ func TestBotEndpointSKCheckRoomReturnsFriendlyMessageWhenSelfRankingIsMissing(t 
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerMissingUserSource{}, nil, assets.NewAssetHelper("", nil))
 	runtime.Bindings = bindingService
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/check-room"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/cf",
@@ -2348,7 +2349,7 @@ func TestBotEndpointSKCSBReturnsFriendlyMessageWhenSelfRankingIsMissing(t *testi
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerMissingUserSource{}, nil, assets.NewAssetHelper("", nil))
 	runtime.Bindings = bindingService
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/csb"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/csb",
@@ -2394,7 +2395,7 @@ func TestBotEndpointSKCSBDoesNotWarnWhenCurrentSelfRecordStillInRange(t *testing
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerStaleSelfSource{healthy: true, currentInRange: true}, nil, assets.NewAssetHelper("", nil))
 	runtime.Bindings = bindingService
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/csb"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/csb",
@@ -2429,7 +2430,7 @@ func TestBotEndpointSKPlayerTraceReturnsFriendlyMessageWhenSelfRankingIsMissing(
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerMissingUserSource{}, nil, assets.NewAssetHelper("", nil))
 	runtime.Bindings = bindingService
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/player-trace"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/ptr",
@@ -2462,7 +2463,7 @@ func TestBotEndpointSKPlayerTraceReturnsFriendlyMessageWhenDrawingDataIsInsuffic
 	runtime := testRenderApp(t, drawing.NewHarukiDrawingClient(srv.URL))
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerSource{}, nil, assets.NewAssetHelper("", nil))
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/player-trace"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/ptr",
@@ -2497,7 +2498,7 @@ func TestBotEndpointSKQueryRegionPrefixedCommandDoesNotFallbackToTransportServer
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerMissingUserSource{}, nil, assets.NewAssetHelper("", nil))
 	runtime.Bindings = bindingService
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/query"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "cn", MatchedCommand: "/sk",
@@ -2535,7 +2536,7 @@ func TestBotEndpointSKCSBRegionPrefixedCommandDoesNotFallbackToTransportServer(t
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerMissingUserSource{}, nil, assets.NewAssetHelper("", nil))
 	runtime.Bindings = bindingService
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/csb"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "cn", MatchedCommand: "/csb",
@@ -2576,7 +2577,7 @@ func TestBotEndpointSKQueryReturnsTextWhenTargetUserIsHidden(t *testing.T) {
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerSource{}, nil, assets.NewAssetHelper("", nil))
 	runtime.Bindings = bindingService
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/query"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/sk",
@@ -2631,7 +2632,7 @@ func TestBotEndpointSKQueryAllowsHiddenSelfBinding(t *testing.T) {
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerSource{}, nil, assets.NewAssetHelper("", nil))
 	runtime.Bindings = bindingService
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/query"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/sk",
@@ -2658,7 +2659,7 @@ func TestBotEndpointSKSpeedUsesTrackerPayload(t *testing.T) {
 	runtime := testRenderApp(t, drawing.NewHarukiDrawingClient(srv.URL))
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerSource{}, nil, assets.NewAssetHelper("", nil))
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/speed"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/sks",
@@ -2758,7 +2759,7 @@ func TestBotEndpointSKCheckRoomUsesTrackerPayload(t *testing.T) {
 	runtime := testRenderApp(t, drawing.NewHarukiDrawingClient(srv.URL))
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerSource{}, nil, assets.NewAssetHelper("", nil))
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/check-room"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/cf",
@@ -2813,7 +2814,7 @@ func TestBotEndpointSKCheckRoomDefaultsToSelfBinding(t *testing.T) {
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botCSBTrackerSource{}, nil, assets.NewAssetHelper("", nil))
 	runtime.Bindings = bindingService
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/check-room"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/cf",
@@ -2859,7 +2860,7 @@ func TestBotEndpointSKCheckRoomDoesNotWarnWhenCurrentSelfRecordStillInRange(t *t
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerStaleSelfSource{healthy: true, currentInRange: true}, nil, assets.NewAssetHelper("", nil))
 	runtime.Bindings = bindingService
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/check-room"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/cf",
@@ -2905,7 +2906,7 @@ func TestBotEndpointSKCheckRoomLiteUsesFixedRanks(t *testing.T) {
 	runtime := testRenderApp(t, drawing.NewHarukiDrawingClient(srv.URL))
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerSource{}, nil, assets.NewAssetHelper("", nil))
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/check-room"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/cfl",
@@ -2951,7 +2952,7 @@ func TestBotEndpointSKCheckRoomLegacyCSBCompat(t *testing.T) {
 	runtime := testRenderApp(t, drawing.NewHarukiDrawingClient(srv.URL))
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botCSBTrackerSource{}, nil, assets.NewAssetHelper("", nil))
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/check-room"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/csb",
@@ -2997,7 +2998,7 @@ func TestBotEndpointSKRankTraceUsesTrackerPayload(t *testing.T) {
 	runtime := testRenderApp(t, drawing.NewHarukiDrawingClient(srv.URL))
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerSource{}, nil, assets.NewAssetHelper("", nil))
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/rank-trace"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/skt",
@@ -3043,7 +3044,7 @@ func TestBotEndpointSKPlayerTraceSupportsTwoRanks(t *testing.T) {
 	runtime := testRenderApp(t, drawing.NewHarukiDrawingClient(srv.URL))
 	runtime.SK = rendersk.NewController(runtime.Drawing)
 	setBotTrackerIntegration(runtime.SK, botTrackerSource{}, nil, assets.NewAssetHelper("", nil))
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, nil)
 
 	req := newBotPOSTRequest(botPJSKPath("sk/player-trace"), BotCommandRequest{
 		Platform: "qq", PlatformUserID: "12345", Server: "jp", MatchedCommand: "/ptr",
@@ -3261,7 +3262,7 @@ func TestBotManifestEndpointIncludesClientPolicyScopes(t *testing.T) {
 
 func TestBotNilRenderAppSkipsRegistration(t *testing.T) {
 	app := fiber.New()
-	RegisterPJSKBotRoutes(app, nil, nil, nil, nil)
+	RegisterPJSKBotRoutes(t.Context(), app, BotRouteDeps{}, nil, nil, nil)
 
 	req, _ := http.NewRequest(http.MethodGet, "/api/v2/bot/"+testBotID+"/command/manifests", nil)
 	req.Host = "localhost"
@@ -3293,7 +3294,7 @@ func TestBotNoiseIKRoundTrip(t *testing.T) {
 	var client *drawing.HarukiDrawingClient
 	app := fiber.New()
 	runtime := testRenderApp(t, client)
-	RegisterPJSKBotRoutes(app, runtime, nil, nil, serverRing)
+	RegisterPJSKBotRoutes(t.Context(), app, newTestBotRouteDeps(t, runtime), nil, nil, serverRing)
 
 	// Build request payload
 	cmdReq := BotCommandRequest{
@@ -3410,7 +3411,7 @@ func TestBotManifestEndpointIsSignedWhenSignerConfigured(t *testing.T) {
 	}
 	app := fiber.New()
 	runtime := testRenderApp(t, nil)
-	dispatcher := RegisterPJSKBotRoutesWithOptions(context.Background(), app, runtime, nil, botClient, BotRouteOptions{ManifestSigner: signer})
+	dispatcher := RegisterPJSKBotRoutesWithOptions(context.Background(), app, newTestBotRouteDeps(t, runtime), nil, botClient, BotRouteOptions{ManifestSigner: signer})
 	if dispatcher != nil {
 		t.Cleanup(dispatcher.Close)
 	}

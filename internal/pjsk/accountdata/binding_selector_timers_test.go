@@ -32,7 +32,13 @@ func TestBindingSelectorTimerIncludesErrorsAndCancellation(t *testing.T) {
 				t.Fatal("expected selector failure")
 			}
 			operations := trace.Snapshot().Operations
-			if len(operations) != 1 || operations[0].Name != "binding.selector_resolve" || operations[0].Count != 1 {
+			selectorCount := 0
+			for _, op := range operations {
+				if op.Name == "binding.selector_resolve" {
+					selectorCount = op.Count
+				}
+			}
+			if selectorCount != 1 {
 				t.Fatalf("selector statistics: %+v", operations)
 			}
 		})

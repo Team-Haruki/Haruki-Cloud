@@ -30,7 +30,7 @@ func buildDeckParamsWithSelfQuery(ctx HarrukiSekaiHandlerContext, mode string) (
 }
 
 func (sekaiHandlers) EventDeckHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "deck/event",
 		Commands: []string{
 			"/pjsk event card", "/pjsk event deck", "/pjsk deck",
@@ -46,11 +46,11 @@ func (sekaiHandlers) EventDeckHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleDeck, deckEventCommand, params), nil
 		},
-	}, executeDeck)
+	}, func(fs *commandFamilies) *deckFamily { return fs.deck }, (*deckFamily).executeDeck)
 }
 
 func (sekaiHandlers) ChallengeDeckHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "deck/challenge",
 		Commands: []string{
 			"/pjsk challenge card", "/pjsk challenge deck",
@@ -63,11 +63,11 @@ func (sekaiHandlers) ChallengeDeckHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleDeck, deckChallengeCommand, params), nil
 		},
-	}, executeDeck)
+	}, func(fs *commandFamilies) *deckFamily { return fs.deck }, (*deckFamily).executeDeck)
 }
 
 func (sekaiHandlers) NoEventDeckHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "deck/no-event",
 		Commands: []string{
 			"/pjsk no event deck", "/pjsk best deck",
@@ -81,11 +81,11 @@ func (sekaiHandlers) NoEventDeckHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleDeck, deckNoEventCommand, params), nil
 		},
-	}, executeDeck)
+	}, func(fs *commandFamilies) *deckFamily { return fs.deck }, (*deckFamily).executeDeck)
 }
 
 func (sekaiHandlers) BonusDeckHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "deck/bonus",
 		Commands: []string{
 			"/pjsk bonus deck", "/pjsk bonus card",
@@ -99,11 +99,11 @@ func (sekaiHandlers) BonusDeckHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleDeck, deckBonusCommand, params), nil
 		},
-	}, executeDeck)
+	}, func(fs *commandFamilies) *deckFamily { return fs.deck }, (*deckFamily).executeDeck)
 }
 
 func (sekaiHandlers) MysekaiDeckHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "deck/mysekai",
 		Commands: []string{
 			"/mysekai deck", "/pjsk mysekai deck",
@@ -120,11 +120,11 @@ func (sekaiHandlers) MysekaiDeckHandle() HarukiSekaiCommandHandler {
 				Query: p,
 			}), nil
 		},
-	}, executeDeck)
+	}, func(fs *commandFamilies) *deckFamily { return fs.deck }, (*deckFamily).executeDeck)
 }
 
 func (sekaiHandlers) ScoreUpHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "deck/score-up",
 		Commands: []string{
 			"/实效", "/倍率", "/时效", "/pjsk score up",
@@ -154,7 +154,7 @@ func (sekaiHandlers) ScoreUpHandle() HarukiSekaiCommandHandler {
 				Multiplier: scoreUp/100.0 + 1.0,
 			}), nil
 		},
-	}, executeDeck)
+	}, func(fs *commandFamilies) *deckFamily { return fs.deck }, (*deckFamily).executeDeck)
 }
 
 // deckScoreUpParams are the results of /实效, computed when the command is
@@ -179,7 +179,7 @@ type deckUserTargetParams struct {
 	Selector string `json:"selector,omitempty"`
 }
 
-func executeDeck(rc *RequestContext) (message onebot11.Message, err error) {
+func (f *deckFamily) executeDeck(rc *RequestContext) (message onebot11.Message, err error) {
 	defer func() {
 		region := ""
 		mode := ""
@@ -192,12 +192,12 @@ func executeDeck(rc *RequestContext) (message onebot11.Message, err error) {
 		err = normalizeDeckUserFacingErrorForCommand(err, region, mode, rc.tempBindingNotice())
 	}()
 
-	if msg, disabled := deckRecommendDisabledMessage(rc); disabled {
+	if msg, disabled := f.recommendDisabledMessage(rc); disabled {
 		return onebot11.Message{onebot11.Text(msg)}, nil
 	}
 	switch rc.Cmd.Mode {
 	case deckMySekaiCommand:
-		return executeMySekaiDeck(rc)
+		return f.executeMySekaiDeck(rc)
 	case "deck-score-up":
 		var params deckScoreUpParams
 		if err := json.Unmarshal(rc.Cmd.Params, &params); err != nil {
@@ -209,7 +209,7 @@ func executeDeck(rc *RequestContext) (message onebot11.Message, err error) {
 	if !ok {
 		return nil, unsupportedModeError("deck", rc.Cmd.Mode)
 	}
-	return executeStandardDeck(rc, recommendType)
+	return f.executeStandardDeck(rc, recommendType)
 }
 
 func deckRecommendType(mode string) (string, bool) {
@@ -235,12 +235,12 @@ func buildDeckDoneText(query deck.AutoQuery) string {
 	return done.String()
 }
 
-func executeStandardDeck(rc *RequestContext, recommendType string) (onebot11.Message, error) {
+func (f *deckFamily) executeStandardDeck(rc *RequestContext, recommendType string) (onebot11.Message, error) {
 	q := deck.AutoQuery{Region: rc.Cmd.Region, RecommendType: recommendType}
 	mergeParams(rc.Cmd.Params, &q)
 	var targetParams deckUserTargetParams
 	mergeParams(rc.Cmd.Params, &targetParams)
-	detail, snapshot, region, publicResp, err := resolveDeckRenderProfileSnapshotAndPublic(rc, targetParams.Selector)
+	detail, snapshot, region, publicResp, err := f.resolveRenderProfileSnapshotAndPublic(rc, targetParams.Selector, q.UseCurrentDeck)
 	if err != nil {
 		return nil, err
 	}
@@ -249,15 +249,15 @@ func executeStandardDeck(rc *RequestContext, recommendType string) (onebot11.Mes
 		q.Profile = detail
 	}
 	q.PublicProfileResp = publicResp
-	if err := resolveDeckCharacterSelections(rc.Ctx, &q, rc.App); err != nil {
+	if err := resolveDeckCharacterSelections(rc.Ctx, &q, rc.svc().characters); err != nil {
 		return nil, err
 	}
 	applyDefaultChallengeDeckAutoQueryMusic(&q)
-	if err := resolveDeckMusicSelection(&q, rc.App); err != nil {
+	if err := resolveDeckMusicSelection(&q, rc.Music()); err != nil {
 		return nil, err
 	}
 
-	deckCtrl := rc.App.Decks.WithContext(rc.Ctx)
+	deckCtrl := f.decks.WithContext(rc.Ctx)
 	if snapshot != nil {
 		deckCtrl = deckCtrl.WithSnapshot(snapshot)
 	}
@@ -273,47 +273,47 @@ func executeStandardDeck(rc *RequestContext, recommendType string) (onebot11.Mes
 	return append(onebot11.Message{onebot11.Text(buildDeckDoneText(q))}, image...), nil
 }
 
-func executeMySekaiDeck(rc *RequestContext) (onebot11.Message, error) {
+func (f *deckFamily) executeMySekaiDeck(rc *RequestContext) (onebot11.Message, error) {
 	var combined struct {
 		Deck  json.RawMessage `json:"deck"`
 		Query userQueryParams `json:"query"`
 	}
 	mergeParams(rc.Cmd.Params, &combined)
 	regionStr := regionWithDefault(rc.Cmd.Region)
-	if !isMySekaiDeckRegionAllowed(rc.App, rc.Cmd, regionStr) {
-		return rejectCNMySekai(rc)
+	if !rc.svc().mysekaiGate.isDeckRegionAllowed(rc.Cmd, regionStr) {
+		return rc.svc().mysekaiGate.reject(rc)
 	}
 	query := deck.AutoQuery{Region: regionStr, RecommendType: "mysekai"}
 	mergeParams(combined.Deck, &query)
 	if isTheoreticalDeckQuery(query) {
-		return executeTheoreticalMySekaiDeck(rc, query)
+		return f.executeTheoreticalMySekaiDeck(rc, query)
 	}
-	return executeTargetMySekaiDeck(rc, query, combined.Query, regionStr)
+	return f.executeTargetMySekaiDeck(rc, query, combined.Query, regionStr)
 }
 
-func executeTheoreticalMySekaiDeck(rc *RequestContext, query deck.AutoQuery) (onebot11.Message, error) {
+func (f *deckFamily) executeTheoreticalMySekaiDeck(rc *RequestContext, query deck.AutoQuery) (onebot11.Message, error) {
 	if err := prepareMySekaiDeckQuery(rc, &query); err != nil {
 		return nil, err
 	}
-	return renderMySekaiDeck(rc, query, nil)
+	return f.renderMySekaiDeck(rc, query, nil)
 }
 
-func executeTargetMySekaiDeck(rc *RequestContext, query deck.AutoQuery, params userQueryParams, regionStr string) (onebot11.Message, error) {
+func (f *deckFamily) executeTargetMySekaiDeck(rc *RequestContext, query deck.AutoQuery, params userQueryParams, regionStr string) (onebot11.Message, error) {
 	if params.Mode == "" {
 		params.Mode = "self"
 		params.Platform = strings.TrimSpace(rc.Cmd.RequesterPlatform)
 		params.PlatformUserID = strings.TrimSpace(rc.Cmd.RequesterUserID)
 	}
-	target, err := resolveGameTarget(rc.Ctx, params, regionStr, rc.Cmd.RegionExplicit, rc.App, accountdata.ExposureProfile)
+	target, err := rc.resolveGameTarget(params, regionStr, rc.Cmd.RegionExplicit, accountdata.ExposureProfile)
 	if err != nil {
 		return nil, err
 	}
 	regionStr = resolvedTargetRegion(regionStr, target)
-	if !isMySekaiDeckRegionAllowed(rc.App, rc.Cmd, regionStr) {
-		return rejectCNMySekai(rc)
+	if !rc.svc().mysekaiGate.isDeckRegionAllowed(rc.Cmd, regionStr) {
+		return rc.svc().mysekaiGate.reject(rc)
 	}
 	platform, platformUserID := platformCredentials(params)
-	targetSnapshot, err := resolveTargetSnapshotWithError(rc.Ctx, rc.App, regionStr, platform, platformUserID, target.PJSKUserID, false)
+	targetSnapshot, err := rc.svc().snapshots.resolveTargetWithError(rc.Ctx, rc.Assets(), regionStr, platform, platformUserID, target.PJSKUserID, false)
 	if err != nil {
 		return nil, normalizeToolboxDataFetchError(err, "suite", target.Binding, rc.tempBindingNotice())
 	}
@@ -325,20 +325,20 @@ func executeTargetMySekaiDeck(rc *RequestContext, query deck.AutoQuery, params u
 	if err := prepareMySekaiDeckQuery(rc, &query); err != nil {
 		return nil, err
 	}
-	applyMySekaiDeckProfile(rc, &query, target, regionStr, targetSnapshot)
-	return renderMySekaiDeck(rc, query, targetSnapshot)
+	f.applyMySekaiDeckProfile(rc, &query, target, regionStr, targetSnapshot)
+	return f.renderMySekaiDeck(rc, query, targetSnapshot)
 }
 
 func prepareMySekaiDeckQuery(rc *RequestContext, query *deck.AutoQuery) error {
 	explicitEventSelection := hasExplicitMySekaiEventSelection(*query)
-	if err := resolveDeckCharacterSelections(rc.Ctx, query, rc.App); err != nil {
+	if err := resolveDeckCharacterSelections(rc.Ctx, query, rc.svc().characters); err != nil {
 		return err
 	}
 	applyDefaultChallengeDeckAutoQueryMusic(query)
 	if !explicitEventSelection {
 		preserveImplicitMysekaiWorldBloomMetadata(query)
 	}
-	return resolveDeckMusicSelection(query, rc.App)
+	return resolveDeckMusicSelection(query, rc.Music())
 }
 
 func hasExplicitMySekaiEventSelection(query deck.AutoQuery) bool {
@@ -352,26 +352,29 @@ func hasExplicitMySekaiEventSelection(query deck.AutoQuery) bool {
 		strings.TrimSpace(query.WorldBloomCharacterQuery) != ""
 }
 
-func applyMySekaiDeckProfile(rc *RequestContext, query *deck.AutoQuery, target ResolvedGameTarget, regionStr string, targetSnapshot rendersnapshot.Snapshot) {
-	resp := resolveDeckPublicProfileForTarget(rc, target, regionStr)
+func (f *deckFamily) applyMySekaiDeckProfile(rc *RequestContext, query *deck.AutoQuery, target ResolvedGameTarget, regionStr string, targetSnapshot rendersnapshot.Snapshot) {
+	// The snapshot is already resolved, so the profile wait is alone on the
+	// critical path: it gets the soft deadline unless the current deck,
+	// which only the live profile has, is wanted.
+	resp := resolveDeckPublicProfileForTarget(rc, target, regionStr, profileWait{full: query.UseCurrentDeck})
 	if resp == nil {
 		return
 	}
 	query.PublicProfileResp = resp
-	if rc.App.Profiles == nil {
+	if f.profiles == nil {
 		return
 	}
 	profileQuery := profile.Query{Region: regionStr, Visible: target.UIDVisible, BgSettings: target.BgSettings}
 	finishBuild := measurePayloadBuild(rc.Ctx)
-	detail, err := rc.App.Profiles.WithContext(rc.Ctx).BuildDetailedProfileCardFromAPIWithSnapshot(profileQuery, resp, targetSnapshot)
+	detail, err := f.profiles.WithContext(rc.Ctx).BuildDetailedProfileCardFromAPIWithSnapshot(profileQuery, resp, targetSnapshot)
 	finishBuild()
 	if err == nil {
 		query.Profile = detail
 	}
 }
 
-func renderMySekaiDeck(rc *RequestContext, query deck.AutoQuery, targetSnapshot rendersnapshot.Snapshot) (onebot11.Message, error) {
-	deckCtrl := rc.App.Decks.WithContext(rc.Ctx)
+func (f *deckFamily) renderMySekaiDeck(rc *RequestContext, query deck.AutoQuery, targetSnapshot rendersnapshot.Snapshot) (onebot11.Message, error) {
+	deckCtrl := f.decks.WithContext(rc.Ctx)
 	if targetSnapshot != nil {
 		deckCtrl = deckCtrl.WithSnapshot(targetSnapshot)
 	}
@@ -386,14 +389,17 @@ func renderMySekaiDeck(rc *RequestContext, query deck.AutoQuery, targetSnapshot 
 	return append(onebot11.Message{onebot11.Text(buildDeckDoneText(query))}, image...), nil
 }
 
-func deckRecommendDisabledMessage(rc *RequestContext) (string, bool) {
-	if rc == nil || rc.Cmd == nil || rc.App == nil || !isDeckRecommendMode(rc.Cmd.Mode) {
+// recommendDisabledMessage is the reply of a deck recommendation while
+// pjsk_render.deck_recommend.disable is set: the configured reason, or the
+// generic notice. Other deck modes (score up) are never disabled.
+func (f *deckFamily) recommendDisabledMessage(rc *RequestContext) (string, bool) {
+	if rc == nil || rc.Cmd == nil || !isDeckRecommendMode(rc.Cmd.Mode) {
 		return "", false
 	}
-	if !rc.App.Config.DeckRecommend.Disable {
+	if !f.config.recommendDisabled {
 		return "", false
 	}
-	reason := strings.TrimSpace(rc.App.Config.DeckRecommend.DisableReason)
+	reason := strings.TrimSpace(f.config.disableReason)
 	if reason == "" {
 		return i18n.T("deck.disabled"), true
 	}

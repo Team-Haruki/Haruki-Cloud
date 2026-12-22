@@ -328,10 +328,12 @@ func (h *AssetHelper) FirstExisting(relPaths ...string) string {
 	}
 	commandtrace.RecordOperation(h.ctx, "asset.resolve_cache_miss", 0)
 	finishWait := commandtrace.MeasureOperation(h.ctx, "asset.resolve_wait")
+	// Shared work: the singleflight probe serves every waiting requester.
 	detachedHelper := h.WithContext(context.Background())
 	generation := cache.currentGeneration()
 	flightKey := key + "\x00generation=" + strconv.FormatUint(generation, 10)
 	value, _, shared := cache.loads.Do(flightKey, func() (any, error) {
+		// Shared work: a fresh trace so one requester's budget and trace stay its own.
 		sharedCtx, trace := commandtrace.WithNewTrace(context.Background())
 		sharedHelper := detachedHelper.WithContext(sharedCtx)
 		if resolved, ok := cache.lookup(key, time.Now()); ok {
@@ -504,8 +506,10 @@ func (h *AssetHelper) directoryIndex(parent string) (*assetDirectoryIndex, bool)
 	}
 
 	finishWait := commandtrace.MeasureOperation(h.ctx, "asset.directory_wait")
+	// Shared work: the singleflight probe serves every waiting requester.
 	detachedHelper := h.WithContext(context.Background())
 	value, _, shared := cache.loads.Do(parent, func() (any, error) {
+		// Shared work: a fresh trace so one requester's budget and trace stay its own.
 		sharedCtx, trace := commandtrace.WithNewTrace(context.Background())
 		sharedHelper := detachedHelper.WithContext(sharedCtx)
 		complete := func(index *assetDirectoryIndex, err error) assetDirectoryFlightResult {
@@ -1017,6 +1021,39 @@ func ResolveEventBannerPath(helper *AssetHelper, region, assetBundleName string)
 		filepath.Join("event", assetBundleName, "banner.png"),
 		filepath.Join("event_story", assetBundleName, "screen_image", "banner_event_story.png"),
 	)
+}
+
+// ResolveEventListBannerPath is ResolveEventBannerPath for the event list,
+// which must not send a path known to be missing: Drawing would draw a
+// placeholder, and a render with a placeholder is never cached. When every
+// banner candidate is known to be absent (some events, such as test events,
+// ship no home banner), it falls back to the event logo, and to "" (Drawing
+// skips the banner) when the logo is absent too. An unknown answer keeps the
+// banner path so a store hiccup does not drop real banners.
+func ResolveEventListBannerPath(helper *AssetHelper, region, assetBundleName string) string {
+	assetBundleName = strings.TrimSpace(assetBundleName)
+	if assetBundleName == "" {
+		return ""
+	}
+	banner, presence := ResolveRegionAssetPresence(
+		helper,
+		region,
+		filepath.Join("home", "banner", assetBundleName, assetBundleName+".png"),
+		filepath.Join("event", assetBundleName, "banner.png"),
+		filepath.Join("event_story", assetBundleName, "screen_image", "banner_event_story.png"),
+	)
+	if presence != AssetMissing {
+		return banner
+	}
+	logo, logoPresence := ResolveRegionAssetPresence(helper, region, filepath.Join("event", assetBundleName, "logo", "logo.png"))
+	switch logoPresence {
+	case AssetPresent:
+		return logo
+	case AssetMissing:
+		return ""
+	default:
+		return banner
+	}
 }
 
 // StaticImagesDir is the base directory for Drawing API static UI images

@@ -28,6 +28,7 @@ type remoteReadyFlightResult struct {
 }
 
 func (r *RemoteDeckRecommender) Recommend(req RecommendRequest) (*RecommendResult, error) {
+	// Interface adapter: PjskDeckRecommender.Recommend has no context.
 	return r.RecommendContext(context.Background(), req)
 }
 
@@ -44,6 +45,7 @@ func (r *RemoteDeckRecommender) RecommendContext(ctx context.Context, req Recomm
 }
 
 func (r *RemoteDeckRecommender) RecommendBatch(req RecommendRequest) ([]remoteBatchRecommendResult, error) {
+	// Interface adapter: rawBatchChallengeRecommender.RecommendBatch has no context.
 	return r.RecommendBatchContext(context.Background(), req)
 }
 
@@ -125,7 +127,7 @@ func (r *RemoteDeckRecommender) recommendOnExecution(ctx context.Context, exec *
 	if err := r.ensureCircuitClosed(ctx, exec.state); err != nil {
 		return nil, err
 	}
-	if err := r.ensureReady(ctx, exec, req.Region, req.MusicMeta, req.MusicMetaFilePath); err != nil {
+	if err := r.ensureReady(ctx, exec, req.Region, req.MusicMeta, req.musicMetaDigest, req.MusicMetaFilePath); err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
 		}
@@ -200,7 +202,7 @@ func (r *RemoteDeckRecommender) recordRecommendError(ctx context.Context, state 
 func (r *RemoteDeckRecommender) rewarmAndRetry(ctx context.Context, exec *remoteExecution, req RecommendRequest, recommendErr error, rewarmKind remoteRewarmKind) ([]remoteBatchRecommendResult, error) {
 	r.logger.InfoContext(ctx, "deck service rewarming", "error_type", fmt.Sprintf("%T", recommendErr))
 	r.invalidate(exec.state, rewarmKind)
-	if warmErr := r.ensureReady(ctx, exec, req.Region, req.MusicMeta, req.MusicMetaFilePath); warmErr != nil {
+	if warmErr := r.ensureReady(ctx, exec, req.Region, req.MusicMeta, req.musicMetaDigest, req.MusicMetaFilePath); warmErr != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
 		}
@@ -377,7 +379,7 @@ func (r *RemoteDeckRecommender) doRecommendBatch(ctx context.Context, exec *remo
 		key = remoteUserdataDigest(ctx, userData)
 	}
 	for attempt := 0; ; attempt++ {
-		entry, err := r.cachedUserdata(ctx, exec, key, userData)
+		entry, err := r.cachedUserdata(ctx, exec, key, userData, attempt > 0)
 		if err != nil {
 			return nil, err
 		}
@@ -385,6 +387,9 @@ func (r *RemoteDeckRecommender) doRecommendBatch(ctx context.Context, exec *remo
 		if !isMissingUserdataHashError(err) {
 			return results, err
 		}
+		// deck-service no longer holds the hash (idle expiry, restart or
+		// eviction): drop it and upload once more.
+		commandtrace.RecordOperation(ctx, "deck.userdata_remote_miss", 0)
 		exec.state.userdata.invalidate(key, entry)
 		if attempt == 1 {
 			return nil, err
@@ -509,9 +514,12 @@ func (r *RemoteDeckRecommender) doRecommendLegacyOption(ctx context.Context, exe
 	return response.Decks, nil
 }
 
-func (r *RemoteDeckRecommender) ensureReady(ctx context.Context, exec *remoteExecution, region string, musicMeta []byte, musicMetaPath string) error {
+// ensureReady makes exec's target hold the region's masterdata and music
+// metas. musicMetaDigest is the hex SHA-256 of musicMeta when the caller
+// already has it (see MusicMetaDigestSource); empty hashes musicMeta here.
+func (r *RemoteDeckRecommender) ensureReady(ctx context.Context, exec *remoteExecution, region string, musicMeta []byte, musicMetaDigest, musicMetaPath string) error {
 	ctx = normalizeRecommendContext(ctx)
-	region, musicMetaPath, hash, err := r.normalizeReadyInputs(ctx, region, musicMeta, musicMetaPath)
+	region, musicMetaPath, hash, err := r.normalizeReadyInputs(ctx, region, musicMeta, musicMetaDigest, musicMetaPath)
 	if err != nil {
 		return err
 	}
@@ -540,12 +548,18 @@ func (r *RemoteDeckRecommender) ensureReady(ctx context.Context, exec *remoteExe
 	}
 }
 
-func (r *RemoteDeckRecommender) normalizeReadyInputs(ctx context.Context, region string, musicMeta []byte, musicMetaPath string) (string, string, string, error) {
+func (r *RemoteDeckRecommender) normalizeReadyInputs(ctx context.Context, region string, musicMeta []byte, musicMetaDigest, musicMetaPath string) (string, string, string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", "", "", err
 	}
 	musicMetaPath = strings.TrimSpace(musicMetaPath)
-	hash := hashPayload(musicMeta)
+	hash := ""
+	if len(musicMeta) > 0 {
+		hash = musicMetaDigest
+		if hash == "" {
+			hash = hashPayload(musicMeta)
+		}
+	}
 	if err := ctx.Err(); err != nil {
 		return "", "", "", err
 	}
@@ -567,6 +581,7 @@ func remoteStateReady(state *remoteTargetState, hash string) bool {
 }
 
 func (r *RemoteDeckRecommender) runReadyFlight(exec *remoteExecution, region, hash string, musicMeta []byte, musicMetaPath string, leader *remoteReadyFlightToken) remoteReadyFlightResult {
+	// Shared work: the readiness flight serves every waiting requester.
 	detached := logger.WithContextAttrs(context.Background(), slog.Bool("shared_work", true))
 	sharedBase, cancel := context.WithTimeout(detached, r.readySharedTimeout())
 	defer cancel()

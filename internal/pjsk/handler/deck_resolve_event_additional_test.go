@@ -134,13 +134,13 @@ func TestDeckWorldBloomPendingAndCandidateHelpers(t *testing.T) {
 	}
 	query := &renderdeck.AutoQuery{WorldBloomCharacterID: &character}
 	{
-		err := resolveDeckWorldBloomTurnCharacterSelection(context.Background(), query, &renderapp.App{}, renderregion.JP)
+		err := resolveDeckWorldBloomTurnCharacterSelection(context.Background(), query, appCharacters(&renderapp.App{}), renderregion.JP)
 		testutil.Require(t, !(err != nil), "resolved character selection = %v", err)
 	}
 
 	query = &renderdeck.AutoQuery{WorldBloomCharacterQuery: "wl2"}
 	{
-		err := resolveDeckWorldBloomTurnCharacterSelection(context.Background(), query, &renderapp.App{}, renderregion.JP)
+		err := resolveDeckWorldBloomTurnCharacterSelection(context.Background(), query, appCharacters(&renderapp.App{}), renderregion.JP)
 		testutil.Require(t, !(err != nil), "selector character selection = %v", err)
 	}
 
@@ -152,19 +152,19 @@ func TestDeckWorldBloomPendingAndCandidateHelpers(t *testing.T) {
 
 	query = &renderdeck.AutoQuery{}
 	{
-		err := tryResolveDeckMusicQueryAsWorldBloomCharacter(context.Background(), query, &renderapp.App{}, renderregion.JP, chapters)
+		err := tryResolveDeckMusicQueryAsWorldBloomCharacter(context.Background(), query, appCharacters(&renderapp.App{}), renderregion.JP, chapters)
 		testutil.Require(t, !(err != nil), "empty music character query = %v", err)
 	}
 
 	query = &renderdeck.AutoQuery{MusicQuery: "miku"}
 	{
-		err := tryResolveDeckMusicQueryAsWorldBloomCharacter(context.Background(), query, &renderapp.App{}, renderregion.JP, chapters)
+		err := tryResolveDeckMusicQueryAsWorldBloomCharacter(context.Background(), query, appCharacters(&renderapp.App{}), renderregion.JP, chapters)
 		testutil.RequireArgs(t, !(err == nil), "expected missing character resolver error")
 	}
 
 	query = &renderdeck.AutoQuery{MusicQuery: "onlyone"}
 	{
-		err := tryResolveDeckMusicQueryPrefixAsWorldBloomCharacter(context.Background(), query, &renderapp.App{}, renderregion.JP, chapters)
+		err := tryResolveDeckMusicQueryPrefixAsWorldBloomCharacter(context.Background(), query, appCharacters(&renderapp.App{}), renderregion.JP, chapters)
 		{
 			testutil.Require(t, !(err != nil), "single-token prefix query = %+v, %v", query, err)
 			testutil.Require(t, !(query.WorldBloomCharacterID != nil), "single-token prefix query = %+v, %v", query, err)
@@ -173,7 +173,7 @@ func TestDeckWorldBloomPendingAndCandidateHelpers(t *testing.T) {
 
 	query = &renderdeck.AutoQuery{MusicQuery: "miku song"}
 	{
-		err := tryResolveDeckMusicQueryPrefixAsWorldBloomCharacter(context.Background(), query, &renderapp.App{}, renderregion.JP, chapters)
+		err := tryResolveDeckMusicQueryPrefixAsWorldBloomCharacter(context.Background(), query, appCharacters(&renderapp.App{}), renderregion.JP, chapters)
 		testutil.RequireArgs(t, !(err == nil), "expected missing prefix character resolver error")
 	}
 
@@ -222,7 +222,7 @@ func TestDeckEventSelectionGuardAndTimeHelpers(t *testing.T) {
 	}
 	testutil.RequireArgs(t, !(shouldResolveDeckEventByRecommendType("no_event")), "no-event type should not resolve")
 	{
-		_, err := deckEventSelector(nil, renderregion.JP).PickAutoEvent(context.Background(), "event")
+		_, err := appCharacters(nil).eventSelector(renderregion.JP).PickAutoEvent(context.Background(), "event")
 		testutil.RequireArgs(t, !(err == nil), "expected nil app event error")
 	}
 }
@@ -280,7 +280,7 @@ func TestDeckWorldBloomErrorAndClearingHelpers(t *testing.T) {
 
 func TestDeckWorldBloomTurnMetadataGuards(t *testing.T) {
 	ctx := context.Background()
-	events := deckEventSelector(nil, renderregion.JP)
+	events := appCharacters(nil).eventSelector(renderregion.JP)
 
 	query := &renderdeck.AutoQuery{}
 	ensureDeckWorldBloomEventTurnMetadata(ctx, events, nil, nil, nil)
@@ -295,7 +295,7 @@ func TestDeckWorldBloomTurnMetadataGuards(t *testing.T) {
 
 	query = &renderdeck.AutoQuery{WorldBloomEventTurn: drawing.IntPtr(1), WorldBloomCharacterID: drawing.IntPtr(21)}
 	{
-		err := resolveDeckEventAndWorldBloomSelection(ctx, query, &renderapp.App{}, renderregion.JP)
+		err := resolveDeckEventAndWorldBloomSelection(ctx, query, appCharacters(&renderapp.App{}), renderregion.JP)
 		testutil.RequireArgs(t, !(err == nil), "expected missing character event data error")
 	}
 }

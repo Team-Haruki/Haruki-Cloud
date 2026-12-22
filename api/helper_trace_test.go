@@ -22,7 +22,7 @@ func TestWithCacheTraceDistinguishesColdAndCachedResponses(t *testing.T) {
 	t.Cleanup(func() { _ = client.Close() })
 	fetches := 0
 	app, snapshots := responseTraceTestApp(fiber.Config{}, func(c fiber.Ctx) error {
-		return WithCache(c, client, "private-cache-key", func(string) (any, error) {
+		return WithCacheOptions(c, client, "private-cache-key", CacheOptions{FallbackTTL: time.Minute}, func(string) (any, error) {
 			fetches++
 			return fiber.Map{"value": "fresh"}, nil
 		})
@@ -92,7 +92,7 @@ func TestWithCacheTraceFailurePaths(t *testing.T) {
 						return err
 					}
 				}
-				return WithCache(c, tt.client, "failure", func(string) (any, error) {
+				return WithCacheOptions(c, tt.client, "failure", CacheOptions{FallbackTTL: time.Minute}, func(string) (any, error) {
 					fetches++
 					if tt.bypass {
 						return nil, &CacheBypassError{Response: JSONResponse(c, http.StatusNotFound, "missing")}

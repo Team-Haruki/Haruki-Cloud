@@ -189,7 +189,9 @@ func TestStoreRefPathRecordsTheRowAndReturnsTheRef(t *testing.T) {
 		}
 	}
 	adopted := indexer.adopted()
-	want := imagecache.AdoptedObject{Hash: storeRefHash, Group: "pjsk", CDNPath: storeRefPath, MediaType: "image/jpeg", SizeBytes: 270000, WriterNode: "gw-1"}
+	// A store-ref row gets the short store-ref retention.
+	want := imagecache.AdoptedObject{Hash: storeRefHash, Group: "pjsk", CDNPath: storeRefPath, MediaType: "image/jpeg", SizeBytes: 270000, WriterNode: "gw-1",
+		RetentionClass: imagecache.RetentionStoreRef}
 	if len(adopted) != 2 || adopted[0] != want {
 		t.Fatalf("adopted = %+v", adopted)
 	}

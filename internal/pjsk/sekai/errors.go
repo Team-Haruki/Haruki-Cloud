@@ -1,6 +1,7 @@
 package sekai
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -41,6 +42,22 @@ var (
 	// on the nil receiver so existing error-handling paths kick in.
 	ErrClientNotConfigured error = upstreamerr.NewSentinel("", upstreamerr.KindNotConfigured, 0, "sekai client: not configured")
 )
+
+// requestNotSentError marks a failure that happened before any request
+// reached the upstream: the local target pool stayed saturated (or had no
+// healthy target) until the caller's context ended. Its text and unwrap
+// chain are those of the wrapped error.
+type requestNotSentError struct{ err error }
+
+func (e *requestNotSentError) Error() string { return e.err.Error() }
+func (e *requestNotSentError) Unwrap() error { return e.err }
+
+// isRequestNotSent reports whether err failed before a request was sent
+// upstream, so it says nothing about the upstream or the queried player.
+func isRequestNotSent(err error) bool {
+	_, ok := errors.AsType[*requestNotSentError](err)
+	return ok
+}
 
 // APIError is returned for unexpected non-2xx responses that do not map
 // to one of the typed sentinel errors above.

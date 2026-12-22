@@ -265,7 +265,7 @@ func runEventPlannerGoldenCase(t *testing.T, tc eventPlannerGoldenCase) eventPla
 	rc.PlatformUserID = "planner"
 	rc.Cmd.RequesterPlatform = "qq"
 	rc.Cmd.RequesterUserID = "planner"
-	_, err := executeEventPlanner(rc)
+	_, err := appFamilies(app).eventPlanner.executeEventPlanner(rc)
 	if err != nil {
 		result := eventPlannerGoldenResult{Error: err.Error()}
 		if ue, ok := usererror.As(err); ok {

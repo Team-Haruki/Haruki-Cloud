@@ -90,6 +90,7 @@ func cleanMasterdataDir(dir string) string {
 }
 
 func (r *masterdataResolver) Resolve(region renderregion.Value) masterdataSource {
+	// Lifecycle: used by NewController to bind the default region at construction.
 	return r.ResolveContext(context.Background(), region)
 }
 
@@ -281,6 +282,7 @@ func (c *Controller) WithSnapshot(s snapshot.Snapshot) *Controller {
 	}
 	clone := *c
 	clone.snapshot = s
+	clone.decoded = &snapshotDecodeMemo{}
 	return &clone
 }
 
@@ -294,6 +296,7 @@ func (c *Controller) WithMySekaiData(data []byte) *Controller {
 	}
 	clone := *c
 	clone.rawMySekaiJSON = data
+	clone.decoded = &snapshotDecodeMemo{}
 	return &clone
 }
 

@@ -241,7 +241,7 @@ func (lc *localRenderCache) removeEntryLocked(key string, entry *localRenderEntr
 // for placeholderEntryTTL only. The entry is never permanent and a hit never
 // extends it, so the real image is rendered once the asset has arrived.
 func (lc *localRenderCache) setPlaceholder(ctx context.Context, key string, data []byte, ruleTTL time.Duration, infinite bool) {
-	if lc == nil {
+	if lc == nil || renderForeign(ctx) {
 		return
 	}
 	if ruleTTL <= 0 && !infinite {
@@ -274,12 +274,9 @@ func cloneRenderBytes(data []byte) []byte {
 	return append([]byte(nil), data...)
 }
 
-// Render returns cached bytes for identical requests; otherwise calls render() and stores the result.
-// Concurrent calls with the same key are deduplicated via singleflight.
-func (lc *localRenderCache) Render(endpoint string, request any, render func() ([]byte, error)) ([]byte, error) {
-	return lc.RenderContext(context.Background(), endpoint, request, render)
-}
-
+// RenderContext returns cached bytes for identical requests; otherwise calls
+// render() and stores the result. Concurrent calls with the same key are
+// deduplicated via singleflight.
 func (lc *localRenderCache) RenderContext(ctx context.Context, endpoint string, request any, render func() ([]byte, error)) ([]byte, error) {
 	return lc.RenderSharedContext(ctx, endpoint, request, func(context.Context) ([]byte, error) {
 		return render()
@@ -362,10 +359,6 @@ func NewRenderCacheClient(cfg RenderCacheConfig) *RenderCacheClient {
 		client.placeholder.placeholderTTL = client.placeholderTTL
 	}
 	return client
-}
-
-func (c *RenderCacheClient) Render(endpoint string, request any, render func() ([]byte, error)) ([]byte, error) {
-	return c.RenderContext(context.Background(), endpoint, request, render)
 }
 
 func (c *RenderCacheClient) RenderContext(ctx context.Context, endpoint string, request any, render func() ([]byte, error)) ([]byte, error) {

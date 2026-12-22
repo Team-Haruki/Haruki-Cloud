@@ -2,91 +2,31 @@ package handler
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"testing"
-	"time"
 
-	pjskenttest "haruki-cloud/database/pjsk/enttest"
-	"haruki-cloud/ent/pjsk/schema"
 	"haruki-cloud/internal/onebot11"
-	"haruki-cloud/internal/pjsk/accountdata"
-	"haruki-cloud/internal/pjsk/displaytime"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/testutil"
 )
 
-func TestDisplayPreferenceAndTimeBranches(t *testing.T) {
-	ctx := context.Background()
-	{
-		got := resolveHarukiUserChartStyle(ctx, nil, 1)
-		testutil.Require(t, !(got != ""), "nil chart style = %q", got)
-	}
-	{
-
-		got := resolveRequesterHarukiUserChartStyle(ctx, nil, "qq", "1")
-		testutil.Require(t, !(got != ""), "nil requester chart style = %q", got)
-	}
-	{
-
-		got := resolveHarukiUserTimeZone(ctx, nil, 1)
-		testutil.Require(t, !(got != displaytime.DefaultTimeZone), "nil time zone = %q", got)
-	}
-	{
-
-		got := resolveRequesterHarukiUserTimeZone(ctx, nil, "qq", "1")
-		testutil.Require(t, !(got != displaytime.DefaultTimeZone), "nil requester time zone = %q", got)
-	}
-
-	db := pjskenttest.Open(t, "sqlite3", fmt.Sprintf("file:handler_display_%d?mode=memory&cache=shared&_fk=1", time.Now().UnixNano()))
-	t.Cleanup(func() { _ = db.Close() })
-	app := &renderapp.App{PJSK: db}
-	{
-		got := resolveHarukiUserChartStyle(ctx, app, 1)
-		testutil.Require(t, !(got != ""), "missing chart style = %q", got)
-	}
-	{
-
-		got := resolveHarukiUserTimeZone(ctx, app, 1)
-		testutil.Require(t, !(got != displaytime.DefaultTimeZone), "missing settings time zone = %q", got)
-	}
-	{
-
-		err := accountdata.UpsertUserSettings(ctx, db, 1, &schema.UserSettings{ChartStyle: " WHITE ", TimeZone: "Asia/Tokyo"})
-		testutil.RequireArgs(t, !(err != nil), err)
-	}
-	{
-
-		got := resolveHarukiUserChartStyle(ctx, app, 1)
-		testutil.Require(t, !(got != "white"), "stored chart style = %q", got)
-	}
-	{
-
-		got := resolveHarukiUserTimeZone(ctx, app, 1)
-		testutil.Require(t, !(got != "Asia/Tokyo"), "stored time zone = %q", got)
-	}
-
-	_ = resolveRequesterHarukiUserChartStyle(ctx, app, "qq", "1")
-	_ = resolveRequesterHarukiUserTimeZone(ctx, app, "qq", "1")
-}
-
 func TestMySekaiHousingAndMessageBranches(t *testing.T) {
 	{
-		_, err := executeMysekaiHousingSK(nil, "jp")
+		_, err := appFamilies(nil).mysekai.executeMysekaiHousingSK(nil, "jp")
 		testutil.RequireArgs(t, !(err == nil), "nil housing runtime unexpectedly succeeded")
 	}
 
-	rc := &RequestContext{Ctx: context.Background(), Cmd: &CommandRequest{}, App: &renderapp.App{}}
 	{
-		_, err := executeMysekaiHousingSK(rc, "jp")
+		rt := NewRuntime(&renderapp.App{})
+		_, err := rt.families.mysekai.executeMysekaiHousingSK(rt.NewRequestContext(context.Background(), &CommandRequest{}), "jp")
 		testutil.RequireArgs(t, !(err == nil), "missing housing controller unexpectedly succeeded")
 	}
 
 	app, _ := newExecutionCoverageApp(t)
-	rc.App = app
-	rc.Cmd.Params = []byte(`{"region":""}`)
+	rt := NewRuntime(app)
+	rc := rt.NewRequestContext(context.Background(), &CommandRequest{Params: []byte(`{"region":""}`)})
 	{
-		_, err := executeMysekaiHousingSK(rc, "tw")
+		_, err := rt.families.mysekai.executeMysekaiHousingSK(rc, "tw")
 		testutil.RequireArgs(t, !(err == nil), "generic local API unexpectedly returned housing data")
 	}
 

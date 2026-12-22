@@ -581,16 +581,25 @@ func (l *Loader) persist(ctx context.Context, region string, entry *regionEntry)
 // Get returns a copy of the cached music_metas JSON for region.
 // Returns nil if the region has not been loaded yet.
 func (l *Loader) Get(region string) []byte {
+	data, _ := l.GetWithDigest(region)
+	return data
+}
+
+// GetWithDigest returns a copy of the cached music_metas JSON for region and
+// the hex SHA-256 of exactly those bytes, both from the same installed
+// generation, so callers need not hash the payload again. It returns nil and
+// "" if the region has not been loaded yet.
+func (l *Loader) GetWithDigest(region string) ([]byte, string) {
 	if l == nil {
-		return nil
+		return nil, ""
 	}
 	entry := l.entry(region)
 	if entry == nil {
-		return nil
+		return nil, ""
 	}
 	out := make([]byte, len(entry.data))
 	copy(out, entry.data)
-	return out
+	return out, entry.digest
 }
 
 // View returns the current immutable parsed generation for region. Refreshes

@@ -86,7 +86,7 @@ func New(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Client, cfg Config) *Ap
 	gachaController := databaseControllers.gachas
 	honorController := databaseControllers.honors
 	profileController := databaseControllers.profiles
-	framePreferences := playerframe.NewToolboxPreferences(cfg.Toolbox)
+	framePreferences := playerframe.NewToolboxPreferencesWithConfig(cfg.Toolbox, cfg.SponsorFrame)
 	profileController.SetFramePreferences(framePreferences)
 	if profileController != nil {
 		skController.SetPlayerProfileBuilder(profileController)
@@ -179,7 +179,7 @@ func New(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Client, cfg Config) *Ap
 		ImageIndex:         imgStore,
 		Censor:             cfg.CensorService,
 		SekaiAPI:           cfg.SekaiAPI,
-		SekaiProfiles:      sekaiapi.NewProfileCache(cfg.SekaiProfileCacheTTL),
+		SekaiProfiles:      sekaiapi.NewProfileCache(cfg.SekaiProfileCache),
 		Toolbox:            cfg.Toolbox,
 		Tracker:            cfg.Tracker,
 		Stores:             cfg.Stores,
@@ -373,8 +373,8 @@ func newAppDeckController(cardProvider deck.CardSource, eventProvider deck.Event
 		DisableReason: cfg.DeckRecommend.DisableReason, ServiceBaseURL: cfg.DeckRecommend.ServiceBaseURL,
 		Targets: slices.Clone(cfg.DeckRecommend.Targets), SharedResources: cfg.SharedUpstreamResources,
 		MasterdataDir: cfg.DeckRecommend.MasterdataDir, MasterdataRefreshInterval: cfg.DeckRecommend.MasterdataRefreshInterval,
-		RegistryURL: cfg.DeckRecommend.RegistryURL,
-		Timeout:     cfg.DeckRecommend.Timeout, MaxRetries: cfg.DeckRecommend.MaxRetries,
+		RegistryURL: cfg.DeckRecommend.RegistryURL, AdminToken: cfg.DeckRecommend.AdminToken,
+		Timeout: cfg.DeckRecommend.Timeout, MaxRetries: cfg.DeckRecommend.MaxRetries,
 		RetryWaitTime: cfg.DeckRecommend.RetryWaitTime, DefaultAlgs: slices.Clone(cfg.DeckRecommend.DefaultAlgs),
 		Lifecycle: cfg.InitContext,
 	}, cfg.MetaLoader)
@@ -675,6 +675,7 @@ func (a *App) Close() error {
 	if a.lifecycleCancel != nil {
 		a.lifecycleCancel()
 	}
+	// Lifecycle: Close has no caller context; shutdown is bounded by its own timeout.
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	if a.MySekai != nil {

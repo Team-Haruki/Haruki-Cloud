@@ -87,6 +87,7 @@ func TestGCSizeCapRetiresOldestUntilUnderCap(t *testing.T) {
 	mock.ExpectQuery(orphanGarageEntriesSQL).WithArgs(capCutoff, 5).WillReturnRows(rows)
 	expectRetireAt(mock, "a", "a.png", capCutoff)
 	expectRetireAt(mock, "b", "b.png", capCutoff)
+	expectNoIdleRenderRows(mock)
 	mock.ExpectQuery(countObjectDeletesSQL).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 
 	report, err := gc.RunOnce(context.Background())
@@ -129,6 +130,7 @@ func TestGCSizeCapDryRunCountsRetentionCandidatesOnce(t *testing.T) {
 	}
 	mock.ExpectQuery(orphanGarageEntriesSQL).WithArgs(capCutoff, 10).WillReturnRows(rows)
 
+	expectNoIdleRenderRows(mock)
 	report, err := gc.RunOnce(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -149,6 +151,7 @@ func TestGCSizeCapUnderCapSkipsCandidateQuery(t *testing.T) {
 	mock.ExpectQuery(expiredRenderKeysSQL).WillReturnRows(sqlmock.NewRows([]string{"request_key"}))
 	mock.ExpectQuery(orphanGarageEntriesSQL).WillReturnRows(sqlmock.NewRows(orphanColumns))
 	mock.ExpectQuery(garageTotalBytesSQL).WillReturnRows(sqlmock.NewRows([]string{"sum"}).AddRow(int64(100)))
+	expectNoIdleRenderRows(mock)
 	report, err := gc.RunOnce(context.Background())
 	if err != nil || report.TotalBytes != 100 || report.SizeCapExcessBytes != 0 || report.SizeCapEntries != 0 {
 		t.Fatalf("report = %+v err = %v", report, err)
@@ -162,6 +165,7 @@ func TestGCSizeCapDisabledDoesNotMeasure(t *testing.T) {
 	gc, mock, _, _ := newTestGC(t, GCConfig{DryRun: true})
 	mock.ExpectQuery(expiredRenderKeysSQL).WillReturnRows(sqlmock.NewRows([]string{"request_key"}))
 	mock.ExpectQuery(orphanGarageEntriesSQL).WillReturnRows(sqlmock.NewRows(orphanColumns))
+	expectNoIdleRenderRows(mock)
 	if _, err := gc.RunOnce(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -176,6 +180,7 @@ func TestGCSizeCapMeasureFailureFailsCycle(t *testing.T) {
 	mock.ExpectQuery(expiredRenderKeysSQL).WillReturnRows(sqlmock.NewRows([]string{"request_key"}))
 	mock.ExpectQuery(orphanGarageEntriesSQL).WillReturnRows(sqlmock.NewRows(orphanColumns))
 	mock.ExpectQuery(garageTotalBytesSQL).WillReturnError(errors.New("statement timeout"))
+	expectNoIdleRenderRows(mock)
 	if _, err := gc.RunOnce(context.Background()); err == nil || !strings.Contains(err.Error(), "garage total bytes") {
 		t.Fatalf("err = %v", err)
 	}
@@ -193,6 +198,7 @@ func TestGCRetentionPassReportsRetiredBytes(t *testing.T) {
 	sizedOrphanRow(rows, "h", "old.png", 42, gcRetentionCutoff(31))
 	mock.ExpectQuery(orphanGarageEntriesSQL).WithArgs(gcRetentionCutoff(30), 2).WillReturnRows(rows)
 	expectRetireAt(mock, "h", "old.png", gcRetentionCutoff(30))
+	expectNoIdleRenderRows(mock)
 	mock.ExpectQuery(countObjectDeletesSQL).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 	report, err := gc.RunOnce(context.Background())
 	if err != nil || report.OrphanBytes != 42 || report.RetiredBytes != 42 || report.DeletedObjects != 1 {

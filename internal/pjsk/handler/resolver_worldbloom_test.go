@@ -49,14 +49,14 @@ func TestResolveTrackerWorldBloomEventRefusesUnreleasedEvent(t *testing.T) {
 		renderregion.JP: bridgeDeckTestMasterProvider{region: renderregion.JP, events: events},
 	}}
 
-	_, chapters, err := resolveTrackerWorldBloomEvent(ctx, app, renderregion.JP, 802)
+	_, chapters, err := appCharacters(app).resolveTrackerWorldBloomEvent(ctx, renderregion.JP, 802)
 	var locked *renderdeck.EventLockedError
 	testutil.Require(t, errors.As(err, &locked) && locked.EventID == 802, "unreleased WL error = %v", err)
 	testutil.RequireUserError(t, err, usererror.CodeForbidden, "deck.event.locked")
 	testutil.Require(t, chapters == nil, "unreleased WL leaked chapters: %+v", chapters)
 
 	for _, eventID := range []int{801, 803} {
-		eventInfo, chapters, err := resolveTrackerWorldBloomEvent(ctx, app, renderregion.JP, eventID)
+		eventInfo, chapters, err := appCharacters(app).resolveTrackerWorldBloomEvent(ctx, renderregion.JP, eventID)
 		testutil.Require(t, err == nil && eventInfo != nil && eventInfo.ID == eventID && len(chapters) == 1,
 			"released WL %d = %+v, %+v, %v", eventID, eventInfo, chapters, err)
 	}

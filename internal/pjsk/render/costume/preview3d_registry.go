@@ -133,6 +133,7 @@ func (s *Preview3DService) registry(ctx context.Context, endpoint preview3DEndpo
 		if timeout <= 0 {
 			timeout = 45 * time.Second
 		}
+		// Shared work: the singleflight registry load serves every waiting requester.
 		detached := logger.WithContextAttrs(context.Background(), slog.Bool("shared_work", true))
 		sharedBase, cancel := context.WithTimeout(detached, timeout)
 		defer cancel()

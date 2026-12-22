@@ -815,3 +815,53 @@ func operationStatsByName(snapshot commandtrace.Snapshot) map[string]commandtrac
 	}
 	return result
 }
+
+func TestResolveEventListBannerPathFallsBackToLogoThenEmpty(t *testing.T) {
+	tmpDir := t.TempDir()
+	helper := NewAssetHelper(tmpDir, nil)
+	const bundle = "event_cheerfutest3_2026"
+
+	if got := ResolveEventListBannerPath(helper, "jp", bundle); got != "" {
+		t.Fatalf("no banner and no logo: got %q, want empty", got)
+	}
+
+	logoRel := filepath.Join("event", bundle, "logo", "logo.png")
+	logo := filepath.Join(tmpDir, "asset", "jp-assets", "ondemand", logoRel)
+	if err := os.MkdirAll(filepath.Dir(logo), 0o755); err != nil {
+		t.Fatalf("mkdir logo: %v", err)
+	}
+	if err := os.WriteFile(logo, []byte("logo"), 0o644); err != nil {
+		t.Fatalf("write logo: %v", err)
+	}
+	// A fresh helper: the first lookup memoised the misses.
+	helper = NewAssetHelper(tmpDir, nil)
+	want := filepath.ToSlash(filepath.Join("asset", "jp-assets", "ondemand", logoRel))
+	if got := ResolveEventListBannerPath(helper, "jp", bundle); got != want {
+		t.Fatalf("missing banner: got %q, want logo %q", got, want)
+	}
+
+	bannerRel := filepath.Join("home", "banner", bundle, bundle+".png")
+	for _, dir := range []string{"startapp", "ondemand"} {
+		banner := filepath.Join(tmpDir, "asset", "jp-assets", dir, bannerRel)
+		if err := os.MkdirAll(filepath.Dir(banner), 0o755); err != nil {
+			t.Fatalf("mkdir banner: %v", err)
+		}
+		if err := os.WriteFile(banner, []byte("banner"), 0o644); err != nil {
+			t.Fatalf("write banner: %v", err)
+		}
+	}
+	helper = NewAssetHelper(tmpDir, nil)
+	if got, want := ResolveEventListBannerPath(helper, "jp", bundle), ResolveEventBannerPath(helper, "jp", bundle); got != want || !strings.Contains(got, "home/banner") {
+		t.Fatalf("present banner: got %q, want %q", got, want)
+	}
+}
+
+func TestResolveEventListBannerPathKeepsBannerWhenPresenceUnknown(t *testing.T) {
+	const bundle = "event_x"
+	if got, want := ResolveEventListBannerPath(nil, "jp", bundle), ResolveEventBannerPath(nil, "jp", bundle); got != want || got == "" {
+		t.Fatalf("unknown presence: got %q, want banner %q", got, want)
+	}
+	if got := ResolveEventListBannerPath(nil, "jp", "  "); got != "" {
+		t.Fatalf("blank bundle: got %q", got)
+	}
+}

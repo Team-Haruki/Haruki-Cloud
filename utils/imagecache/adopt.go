@@ -25,6 +25,10 @@ type AdoptedObject struct {
 	MediaType  string
 	SizeBytes  int64
 	WriterNode string // image host that accepted the write ("" = none)
+	// RetentionClass is recorded on a new row ("" = default retention,
+	// RetentionStoreRef for a store-ref). AdoptRender ignores it: a render
+	// index row always holds the default retention.
+	RetentionClass string
 }
 
 // AdoptedLocation is where an adopted image is served from.
@@ -92,7 +96,9 @@ func ValidateAdoptedRender(render AdoptedRender) error {
 // AdoptObject records the image_cache_entries row for an object another
 // writer uploaded. It writes the same row as storeHashed, under the same
 // content lock, so retention and GC treat the object like Cloud's own
-// write. It does no object I/O.
+// write, except that obj.RetentionClass is recorded on the row (a store-ref
+// gets the shorter gc_store_ref_retention; see insertRetentionSQL for how a
+// row with several holders keeps the longest). It does no object I/O.
 //
 // If the hash already has a row under another path, that row is kept. Its
 // location is returned and the adopted object is queued for deletion through
@@ -128,10 +134,14 @@ func (s *PGStore) adopt(ctx context.Context, obj AdoptedObject, render *AdoptedR
 	if s == nil {
 		return own, nil
 	}
+	retentionClass := obj.RetentionClass
+	if render != nil {
+		retentionClass = ""
+	}
 	entry := ImageEntry{
 		Hash: obj.Hash, GroupName: obj.Group, CDNPath: obj.CDNPath, StorageBackend: BackendGarage,
 		MediaType: mediaTypeFromPath(obj.CDNPath), SizeBytes: obj.SizeBytes,
-		WriterNode: obj.WriterNode, WrittenAt: now.UTC(),
+		WriterNode: obj.WriterNode, WrittenAt: now.UTC(), RetentionClass: retentionClass,
 	}
 	location := own
 	location.WriterNode = entry.FreshWriterNode(now)
@@ -146,7 +156,7 @@ func (s *PGStore) adopt(ctx context.Context, obj AdoptedObject, render *AdoptedR
 			location = AdoptedLocation{CDNPath: existing.CDNPath, WriterNode: existing.FreshWriterNode(now), Duplicate: true}
 			commandtrace.RecordOperation(ctx, "image.ref_duplicate", 0)
 			if existing.StorageBackend == BackendGarage {
-				if err := index.TouchEntry(ctx, obj.Hash); err != nil {
+				if err := index.touchEntry(ctx, obj.Hash, retentionClass); err != nil {
 					return err
 				}
 			}

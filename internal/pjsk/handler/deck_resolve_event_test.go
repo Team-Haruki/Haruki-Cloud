@@ -51,7 +51,7 @@ func TestResolveDeckCharacterSelectionsFallsBackJPEventRecommendToNoEventDuringP
 		Region:        "jp",
 		RecommendType: "event",
 	}
-	if err := resolveDeckCharacterSelections(ctx, &query, app); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(app)); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.RecommendType != "no_event" {
@@ -107,7 +107,7 @@ func TestResolveDeckCharacterSelectionsFallsBackJPEventRecommendToNoEventBeforeN
 		Region:        "jp",
 		RecommendType: "event",
 	}
-	if err := resolveDeckCharacterSelections(ctx, &query, app); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(app)); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.RecommendType != "no_event" {
@@ -163,7 +163,7 @@ func TestResolveDeckCharacterSelectionsUsesJPNextEventAfterCardRelease(t *testin
 		Region:        "jp",
 		RecommendType: "event",
 	}
-	if err := resolveDeckCharacterSelections(ctx, &query, app); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(app)); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.RecommendType != "event" {
@@ -213,7 +213,7 @@ func TestResolveDeckCharacterSelectionsUsesNextEventOutsideJPDuringPostAggregate
 		Region:        "cn",
 		RecommendType: "event",
 	}
-	if err := resolveDeckCharacterSelections(ctx, &query, app); err != nil {
+	if err := resolveDeckCharacterSelections(ctx, &query, appCharacters(app)); err != nil {
 		t.Fatalf("resolveDeckCharacterSelections() error = %v", err)
 	}
 	if query.RecommendType != "event" {

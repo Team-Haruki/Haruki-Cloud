@@ -110,6 +110,7 @@ sekai:
     pg_restore_path: "pg_restore"
 
 redis:
+  # Live pool stats: /debug/vars "redis_pools" on the diagnostics listener.
   host: "localhost"
   port: 6379
   password: ""
@@ -253,6 +254,17 @@ haruki_bot:
   build_policy_path: ""
   build_policy_mode: ""
   build_policy_root_public_key: ""
+  # command_logs retention, run once per interval on writable API nodes only
+  # (skipped when node.read_only is set). Rows older than `days` are deleted
+  # oldest-first in batches of `batch` with `batch_pause` between batches.
+  # days: 0 = default (180), negative = disabled.
+  # env HARUKI_BOT_COMMAND_LOG_RETENTION_{DAYS,BATCH,BATCH_PAUSE,INTERVAL,INITIAL_DELAY}
+  command_log_retention:
+    days: 180
+    batch: 5000
+    batch_pause: "1s"
+    interval: "24h"
+    initial_delay: "10m"
 
 users_db:
   db_type: "postgres"
@@ -300,7 +312,8 @@ sekai_api:
   token: "your-haruki-sekai-api-token"
   # Retries (same block and defaults for toolbox and tracker): any 5xx answer or transport
   # failure, client timeouts included, is retried up to max_retries times with a backoff from
-  # `wait` growing to `max_wait`; a cancelled caller is never retried. A positive `budget` stops
+  # `wait` growing to `max_wait`; a cancelled caller is never retried, nor is SekaiAPI's 503
+  # "Server under maintenance" (other 503 answers are). A positive `budget` stops
   # starting retries that late after the first attempt (off by default). max_retries < 0
   # disables retries. The defaults below are the behaviour Cloud ran with through 3.7.18.
   # A retry whose longest possible (jittered) backoff, min(max_wait, wait * 2^(attempt-1)),
@@ -317,6 +330,22 @@ sekai_api:
     max_wait: "2s"
     budget: "0s"
     mode: "transient"
+  # In-process cache of public player profiles (/api/<region>/<user id>/profile). Its TTL is
+  # backend.api_cache_ttl (<= 0 disables the whole cache). Failed lookups are cached too: a 404
+  # (no such player) for not_found_ttl, a transport failure, timeout or 5xx (503 maintenance
+  # included) for failure_ttl (capped at api_cache_ttl); meanwhile the same key returns the same
+  # error at once. A lookup that never reached the upstream (local queue full) is not cached.
+  # Commands that can fall back to the suite snapshot wait at most soft_deadline for an uncached
+  # profile (when fetched alongside the snapshot, at least until the snapshot is done + 200 ms);
+  # the shared fetch then finishes in the background (10 s cap) and fills the cache. /profile,
+  # the custom profile card, arrest, MySekai and decks with use_current_deck always wait.
+  # 0 = default; a negative duration turns that feature off (max_entries <= 0 keeps the default).
+  # Env: HARUKI_SEKAI_API_PROFILE_CACHE_MAX_ENTRIES / _NOT_FOUND_TTL / _FAILURE_TTL / _SOFT_DEADLINE.
+  profile_cache:
+    max_entries: 4096             # LRU capacity, failure entries included
+    not_found_ttl: "30m"
+    failure_ttl: "2m"
+    soft_deadline: "1.5s"
 
 toolbox:
   base_url: "https://toolbox.haruki.example.com"
@@ -361,6 +390,11 @@ pjsk_render:
   #     righttop: static_images/custom_frames/my_frame/vertical/frame_righttop.png
   #     leftbottom: static_images/custom_frames/my_frame/vertical/frame_leftbottom.png
   #     rightbottom: static_images/custom_frames/my_frame/vertical/frame_rightbottom.png
+  # Toolbox 赞助头像框查询的缓存（env HARUKI_PJSK_RENDER_SPONSOR_FRAME_{CACHE_TTL,NOT_FOUND_TTL}）。
+  # 失败的查询只缓存 10s（且不超过 not_found_ttl）；单次查询上限 1.5s。
+  sponsor_frame:
+    cache_ttl: "60s"      # 有头像框；也是更换/解绑/封禁/转移生效的最长延迟
+    not_found_ttl: "30s"  # 无头像框；不应超过 cache_ttl
   enabled: true
   drawing_base_url: "http://INTERNAL_IP_1:28000"
   # drawing_targets:
@@ -370,6 +404,10 @@ pjsk_render:
   #   - name: "vm101"
   #     base_url: "http://INTERNAL_IP_3:28000"
   #     concurrency: 8
+  #   - name: "cn04"             # standby: renders only while every primary is cooling down (30s after a
+  #     base_url: "http://INTERNAL_IP_4:28000"  # connection failure) or already tried in this request;
+  #     concurrency: 4           # busy primaries queue instead of spilling onto it. /debug/vars "drawing_backup".
+  #     backup: true             # yaml only (no env). With only backups, they act as primaries.
   # Render cache: hits come from the PostgreSQL render index (image_cache.render_index.lookup_enabled);
   # the SQLite /cache service and its base_url/db_path/gc_interval/require_auth keys were removed.
   drawing_cache:
@@ -482,6 +520,21 @@ pjsk_render:
     mysekai_json: ""
     # music_meta_json is the legacy local fallback path; leave empty when music_meta loader is active
     music_meta_json: ""
+    # 进程内 Toolbox 快照缓存（只影响内存，每次使用仍经 Toolbox 条件读取校验）。
+    # 零或负值取默认；idle_ttl 为空闲 TTL（写入或被使用后刷新）。
+    # env HARUKI_PJSK_RENDER_USER_SNAPSHOT_{PRIVATE_DATA,BUILT}_CACHE_{MAX_BYTES,MAX_ENTRIES,IDLE_TTL}
+    private_data_cache:       # 原始数据，zstd 响应体按压缩字节保存
+      max_bytes: 402653184    # 384 MiB
+      max_entries: 50000
+      idle_ttl: "6h"
+    built_cache:              # 已构建 Snapshot（按源 JSON 1.3 倍估算）
+      max_bytes: 536870912    # 512 MiB
+      max_entries: 2048
+      idle_ttl: "6h"
+    # Toolbox 拒绝答复（未绑定、平台用户无权、账号主被封禁）按完整请求身份
+    # （请求者平台与用户 + 区服 + 数据类型 + 游戏账号 + 字段集/profile）复用的时长；未上传数据
+    # （用户上传后会立即重试）、传输错误与本地错误不缓存。0 = 20s，负值关闭（env HARUKI_PJSK_RENDER_USER_SNAPSHOT_NEGATIVE_CACHE_TTL）
+    negative_cache_ttl: "20s"
   image_cache:
     uri: ""         # CDN base URL for generic image cache, e.g. "https://image-cache.example.com" (env HARUKI_PJSK_RENDER_IMAGE_CACHE_URI)
     dir: ""         # local filesystem directory for cached images (env HARUKI_PJSK_RENDER_IMAGE_CACHE_DIR)
@@ -491,7 +544,8 @@ pjsk_render:
       # true: an unreachable pg_url / failed schema init stops startup; false: ERROR log, dedup off
       # (env HARUKI_PJSK_RENDER_IMAGE_CACHE_RENDER_INDEX_REQUIRE_PG)
       require_pg: false
-      # true: run the render index DDL at startup (widen image_cache_entries, create render_cache_index).
+      # true: run the render index DDL at startup (widen image_cache_entries, create render_cache_index,
+      # add image_cache_entries.retention_class and the GC's two partial indexes, built CONCURRENTLY).
       # The ALTERs take a brief ACCESS EXCLUSIVE lock: enable for an off-peak restart.
       # (env HARUKI_PJSK_RENDER_IMAGE_CACHE_RENDER_INDEX_DDL_ENABLED)
       ddl_enabled: false
@@ -508,18 +562,29 @@ pjsk_render:
     hosts_probe_path: ""        # "" = no prober; e.g. "/" (env HARUKI_PJSK_RENDER_IMAGE_CACHE_HOSTS_PROBE_PATH)
     hosts_probe_interval: "30s" # (env HARUKI_PJSK_RENDER_IMAGE_CACHE_HOSTS_PROBE_INTERVAL)
     # Image cache GC (needs pg_url): phase 1 deletes expired render_cache_index rows, phase 2 deletes
-    # unreferenced garage image_cache_entries rows older than the retention window, then their
-    # recorded cdn_path objects (rows first, objects second). legacy_disk rows and infinite-TTL
-    # render rows are never collected. Enable with gc_dry_run: true, watch one cycle, then flip.
+    # unreferenced garage image_cache_entries rows older than the retention window, phase 3 does the
+    # same for store-ref rows (no-store per-user renders) past gc_store_ref_retention, phase 4 is the
+    # size cap; each retired row's recorded cdn_path object goes after it (rows first, objects second).
+    # Phase 5 deletes render_cache_index rows that never expire (written by older binaries) once unused
+    # for the retention window; their content goes in the next cycle. legacy_disk rows are never
+    # collected. Enable with gc_dry_run: true, watch one cycle, then flip.
     gc_object_delete_enabled: false # turn on only after ALL Cloud/Drawing writers use the lifecycle protocol
     gc_enabled: false             # (env HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_ENABLED)
     gc_dry_run: true              # SELECTs only, logs counts and samples (env HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_DRY_RUN)
     gc_interval: "1h"             # (env HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_INTERVAL)
     gc_batch: 500                 # rows per phase per cycle (env HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_BATCH)
     gc_object_retention_days: 30  # keeps already-sent image links alive (env HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_OBJECT_RETENTION_DAYS)
+    # Retention of an unreferenced store-ref row (a render sent with X-Haruki-Cache-Store: 0 that Drawing
+    # uploaded): its link only has to outlive the bot's delivery. A row a cached render (render_cache_index
+    # row) or a default-retention write also holds is kept by the longest holder. Needs ddl_enabled once
+    # (retention_class column); rows written before that follow gc_object_retention_days.
+    # 0 = default 72h; > 0 is raised to at least 1h; < 0 turns the short retention off.
+    gc_store_ref_retention: "72h" # (env HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_STORE_REF_RETENTION)
     # Optional size cap: when garage rows sum above it, the oldest unreferenced rows (still never one a
     # render_cache_index row points at, never one referenced within gc_size_cap_min_age) are collected
     # ahead of the retention window, at most gc_batch per cycle. Breaks older already-sent links. 0 = no cap.
+    # Recommended production backstop: about 40 GB (40000000000) for the Garage image-cache bucket, with
+    # gc_object_retention_days: 7; the retention passes keep it well below that in normal operation.
     gc_max_total_bytes: 0         # (env HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_MAX_TOTAL_BYTES)
     gc_size_cap_min_age: "24h"    # minimum 2h; effective protection = value - 1h touch throttle (env HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_SIZE_CAP_MIN_AGE)
     legacy_redirect:
@@ -655,6 +720,7 @@ pjsk_render:
     masterdata_dir: "/data/HarukiServices/alpha/Data/master/haruki-sekai-master" # root dir; Cloud will resolve the region subdir (not needed when registry_url is set)
     masterdata_refresh_interval: "5m" # re-check mounted masterdata files (or the registry manifest) and ask deck-service to reload
     registry_url: ""          # Haruki master registry base URL; when set, deck-service pulls master data from it (POST /update/masterdata/registry) and Cloud only tracks the published contentHash
+    admin_token: ""           # bearer token for deck-service /update/* calls; must match one of the service's DECK_ADMIN_TOKEN values. Prefer HARUKI_PJSK_RENDER_DECK_RECOMMEND_ADMIN_TOKEN
     timeout: "10s"
     # Same-target retries of a request the target never received (dial error, refused,
     # connection broken while writing); 502/504 is retried once; timeouts, 503 and other 5xx
@@ -662,7 +728,12 @@ pjsk_render:
     # target instead. 0 = 3, negative disables.
     max_retries: 3
     retry_wait_time: "1s"     # first backoff; doubles per retry up to 8x, jittered
-    default_algs: ["dfs", "ga"]
+    # Algorithms an explicit "all" expands to (dfs is skipped there): dfs, ga, dfs_ga, rl, xbb.
+    # Default (unset or empty) is [xbb]. Requests without an algorithm always run a
+    # single xbb request (bonus target lists run dfs), whatever this list says.
+    # xbb needs deck-service >= 0.8.0 on every target. Production configs that still
+    # list dfs/ga/dfs_ga/rl must change to [xbb] as well.
+    default_algs: ["xbb"]
 
 security:
   # Security events (auth_failed, replay_detected, rate_limited,
@@ -707,7 +778,8 @@ diagnostics:
   # tunnel or a 127.0.0.1-only port publish. Empty disables it.
   # Env: HARUKI_DIAGNOSTICS_LISTEN_ADDR / HARUKI_DIAGNOSTICS_ALLOW_NON_LOOPBACK.
   # Recommended in production: "127.0.0.1:6060" (the repo docker-compose.yml sets it via
-  # HARUKI_DIAGNOSTICS_LISTEN_ADDR). /debug/vars also carries db_pools and
-  # access_log_probes_suppressed.
+  # HARUKI_DIAGNOSTICS_LISTEN_ADDR). /debug/vars also carries db_pools,
+  # access_log_probes_suppressed, log_writers (async log queue depth,
+  # overflow wait and batching counters per sink) and redis_pools.
   listen_addr: ""             # e.g. "127.0.0.1:6060"
   allow_non_loopback: false   # a non-loopback host is refused (logged, service keeps running) unless true

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"haruki-cloud/internal/onebot11"
+
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
 )
@@ -37,7 +39,16 @@ func (s *fakeNonceStore) storeNonce(_ context.Context, key string, _ time.Durati
 }
 
 func replayTestRequest(nonce string, timestamp int64) BotCommandRequest {
-	request := responseElectionTestRequest("replay-guard")
+	request := BotCommandRequest{
+		Platform:        "qq",
+		PlatformUserID:  "user-1",
+		PlatformGroupID: "group-1",
+		SelfID:          "bot-self",
+		Server:          "jp",
+		NotifyEmpty:     true,
+		MatchedCommand:  "/查卡",
+		Message:         onebot11.Message{onebot11.Text("/test replay-guard")},
+	}
 	request.Nonce = nonce
 	request.Timestamp = timestamp
 	return request

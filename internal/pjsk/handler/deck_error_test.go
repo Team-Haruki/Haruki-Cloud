@@ -48,21 +48,17 @@ func deckRemoteError(status int, message string) error {
 }
 
 func TestExecuteDeckReturnsDisabledMessage(t *testing.T) {
-	msg, err := executeDeck(&RequestContext{
-		Ctx: context.Background(),
-		Cmd: &CommandRequest{
-			Module: parser.ModuleDeck,
-			Mode:   "deck-event",
-			Region: "jp",
-		},
-		App: &renderapp.App{
-			Config: renderapp.Config{
-				DeckRecommend: renderapp.DeckRecommendConfig{
-					Disable:       true,
-					DisableReason: "maintenance",
-				},
+	msg, err := runDeck(NewRuntime(&renderapp.App{
+		Config: renderapp.Config{
+			DeckRecommend: renderapp.DeckRecommendConfig{
+				Disable:       true,
+				DisableReason: "maintenance",
 			},
 		},
+	}), context.Background(), &CommandRequest{
+		Module: parser.ModuleDeck,
+		Mode:   "deck-event",
+		Region: "jp",
 	})
 	if err != nil {
 		t.Fatalf("executeDeck returned error: %v", err)
@@ -97,15 +93,15 @@ func (e errString) Error() string {
 }
 
 func TestExecuteDeckReturnsStandardBindingReplayError(t *testing.T) {
-	_, err := executeDeck(NewRequestContext(context.Background(), &CommandRequest{
+	_, err := runDeck(NewRuntime(&renderapp.App{
+		Bindings: newHandlerTestBindingService(t),
+	}), context.Background(), &CommandRequest{
 		Module:            parser.ModuleDeck,
 		Mode:              "deck-event",
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, &renderapp.App{
-		Bindings: newHandlerTestBindingService(t),
-	}))
+	})
 	testutil.RequireUserError(t, err, usererror.CodeSetup, "binding.required")
 }
 
@@ -116,15 +112,15 @@ func TestExecuteDeckReturnsStandardSuiteReplayError(t *testing.T) {
 		t.Fatalf("bind: %v", err)
 	}
 
-	_, err := executeDeck(NewRequestContext(ctx, &CommandRequest{
+	_, err := runDeck(NewRuntime(&renderapp.App{
+		Bindings: service,
+	}), ctx, &CommandRequest{
 		Module:            parser.ModuleDeck,
 		Mode:              "deck-event",
 		Region:            "jp",
 		RequesterPlatform: "qq",
 		RequesterUserID:   "42",
-	}, &renderapp.App{
-		Bindings: service,
-	}))
+	})
 	typed := testutil.RequireUserError(t, err, usererror.CodeSetup, "binding.data.not_found_account")
 	if typed.Message.String() != privateDataNotFoundMessage("suite", &accountdata.ResolvedBinding{
 		Server:     "jp",

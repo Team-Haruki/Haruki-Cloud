@@ -52,6 +52,7 @@ func NewControllerWithConfig(cards CardSource, events EventSource, drawingClient
 			MasterdataDir:             cfg.MasterdataDir,
 			MasterdataRefreshInterval: cfg.MasterdataRefreshInterval,
 			RegistryURL:               strings.TrimSpace(cfg.RegistryURL),
+			AdminToken:                strings.TrimSpace(cfg.AdminToken),
 			Timeout:                   cfg.Timeout,
 			MaxRetries:                cfg.MaxRetries,
 			RetryWaitTime:             cfg.RetryWaitTime,
@@ -247,7 +248,7 @@ func (c *Controller) buildSyntheticAutoRecommendSnapshot(query AutoQuery) (rende
 	if err != nil {
 		return nil, fmt.Errorf("encode synthetic user data: %w", err)
 	}
-	snapshot, err := rendersnapshot.NewFromBytes(nil, c.assets, region, data, nil, nil)
+	snapshot, err := rendersnapshot.NewFromBytesWithContext(c.contextOrBackground(), nil, c.assets, region, data, nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("build synthetic user snapshot: %w", err)
 	}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"haruki-cloud/api"
+	botelection "haruki-cloud/internal/bot/election"
 	"haruki-cloud/internal/observability/commandtrace"
 
 	"github.com/gofiber/fiber/v3"
@@ -21,15 +22,6 @@ type botResponseEnvelope struct {
 	Data       any
 }
 
-// encodedBotResponse contains plaintext wire representations. Noise
-// encryption, when enabled, remains the responsibility of the selected
-// request's secure middleware.
-type encodedBotResponse struct {
-	HTTPStatus  int    `msgpack:"http_status"`
-	JSONBody    []byte `msgpack:"json_body"`
-	MsgPackBody []byte `msgpack:"msgpack_body"`
-}
-
 func newBotResponseEnvelope(status int, message string, data ...any) botResponseEnvelope {
 	var value any
 	if len(data) > 0 {
@@ -42,30 +34,30 @@ func newBotResponseEnvelope(status int, message string, data ...any) botResponse
 	}
 }
 
-func encodeBotResponseEnvelopeContext(ctx context.Context, envelope botResponseEnvelope) (encodedBotResponse, error) {
+func encodeBotResponseEnvelopeContext(ctx context.Context, envelope botResponseEnvelope) (botelection.EncodedResponse, error) {
 	payload := api.BuildResponseMap(envelope.HTTPStatus, envelope.Message, envelope.Data)
 	finishJSON := commandtrace.MeasureOperation(ctx, "response.json_encode")
 	defer finishJSON()
 	jsonBody, err := json.Marshal(payload)
 	finishJSON()
 	if err != nil {
-		return encodedBotResponse{}, fmt.Errorf("encode bot response as JSON: %w", err)
+		return botelection.EncodedResponse{}, fmt.Errorf("encode bot response as JSON: %w", err)
 	}
 	finishMsgPack := commandtrace.MeasureOperation(ctx, "response.msgpack_encode")
 	defer finishMsgPack()
 	msgPackBody, err := msgpack.Marshal(payload)
 	finishMsgPack()
 	if err != nil {
-		return encodedBotResponse{}, fmt.Errorf("encode bot response as MsgPack: %w", err)
+		return botelection.EncodedResponse{}, fmt.Errorf("encode bot response as MsgPack: %w", err)
 	}
-	return encodedBotResponse{
+	return botelection.EncodedResponse{
 		HTTPStatus:  envelope.HTTPStatus,
 		JSONBody:    jsonBody,
 		MsgPackBody: msgPackBody,
 	}, nil
 }
 
-func writeEncodedBotResponse(c fiber.Ctx, response encodedBotResponse) error {
+func writeEncodedBotResponse(c fiber.Ctx, response botelection.EncodedResponse) error {
 	finish := commandtrace.MeasurePhase(c.Context(), "response_encode")
 	defer finish()
 	contentType := api.ContentTypeJSON

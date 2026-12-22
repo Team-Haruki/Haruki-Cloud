@@ -54,6 +54,7 @@ func (s *PGStore) WithContentLock(ctx context.Context, hash string, work func(co
 	scoped := &PGStore{db: s.db, tx: tx}
 	scoped.widened.Store(s.Widened())
 	scoped.metadata.Store(s.metadata.Load())
+	scoped.retention.Store(s.retention.Load())
 	if err = work(ctx, scoped); err != nil {
 		return err
 	}
@@ -79,6 +80,7 @@ func (s *PGStore) probeLifecycleSchema(ctx context.Context) error {
 	if !s.Widened() {
 		s.metadata.Store(false)
 		s.lifecycle.Store(false)
+		s.retention.Store(false)
 		return nil
 	}
 	var ready bool
@@ -87,7 +89,25 @@ func (s *PGStore) probeLifecycleSchema(ctx context.Context) error {
 	}
 	s.metadata.Store(ready)
 	s.lifecycle.Store(ready)
+	retention := false
+	if ready {
+		var one int
+		err := s.executor().QueryRowContext(ctx, retentionProbeSQL).Scan(&one)
+		switch {
+		case err == nil:
+			retention = true
+		case !errors.Is(err, sql.ErrNoRows):
+			return fmt.Errorf("imagecache pgstore: retention probe: %w", err)
+		}
+	}
+	s.retention.Store(retention)
 	return nil
+}
+
+// RetentionClasses reports whether the retention_class column exists, so
+// store-ref rows are stamped and GC runs the store-ref pass.
+func (s *PGStore) RetentionClasses() bool {
+	return s != nil && s.retention.Load()
 }
 
 const inspectLifecycleSQL = `SELECT

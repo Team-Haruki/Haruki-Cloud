@@ -14,7 +14,7 @@ import (
 )
 
 func (sekaiHandlers) EventHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "event/list",
 		Commands: []string{
 			"/pjsk events", "/pjsk_events", "/events", "/活动列表", "/活动一览", "/event-list",
@@ -22,11 +22,11 @@ func (sekaiHandlers) EventHandle() HarukiSekaiCommandHandler {
 		handleFunc: func(ctx HarrukiSekaiHandlerContext) (*CommandRequest, error) {
 			return resolveEventDetailOrList(ctx, true)
 		},
-	}, executeEvent)
+	}, func(fs *commandFamilies) *eventFamily { return fs.event }, (*eventFamily).executeEvent)
 }
 
 func (sekaiHandlers) EventDetailHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "event",
 		Commands: []string{
 			"/pjsk event", "/pjsk_event", "/活动", "/查活动", "/event",
@@ -34,7 +34,7 @@ func (sekaiHandlers) EventDetailHandle() HarukiSekaiCommandHandler {
 		handleFunc: func(ctx HarrukiSekaiHandlerContext) (*CommandRequest, error) {
 			return resolveEventDetailOrList(ctx, false)
 		},
-	}, executeEvent)
+	}, func(fs *commandFamilies) *eventFamily { return fs.event }, (*eventFamily).executeEvent)
 }
 
 func resolveEventDetailOrList(ctx HarrukiSekaiHandlerContext, preferList bool) (*CommandRequest, error) {
@@ -150,7 +150,7 @@ func resolveAmbiguousEventListFilter(args string) (map[string]any, bool) {
 }
 
 func (sekaiHandlers) EventRecordHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		Path: "event/record",
 		Commands: []string{
 			"/pjsk event record", "/pjsk_event_record",
@@ -163,10 +163,10 @@ func (sekaiHandlers) EventRecordHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleEvent, "event-record", params), nil
 		},
-	}, executeEvent)
+	}, func(fs *commandFamilies) *eventFamily { return fs.event }, (*eventFamily).executeEvent)
 }
 
-func executeEvent(rc *RequestContext) (message onebot11.Message, err error) {
+func (f *eventFamily) executeEvent(rc *RequestContext) (message onebot11.Message, err error) {
 	defer func() {
 		region := ""
 		if rc != nil && rc.Cmd != nil {
@@ -178,13 +178,13 @@ func executeEvent(rc *RequestContext) (message onebot11.Message, err error) {
 	region := renderregion.Value(rc.Cmd.Region)
 	switch rc.Cmd.Mode {
 	case "event-planner":
-		return executeEventPlanner(rc)
+		return f.planner.executeEventPlanner(rc)
 	}
 
-	if rc.App.Events == nil {
+	if f.events == nil {
 		return nil, usererror.Misconfigured(errors.New("event service unavailable: sekai client not configured"))
 	}
-	eventCtrl := rc.App.Events.WithContext(rc.Ctx)
+	eventCtrl := f.events.WithContext(rc.Ctx)
 	var data drawing.ImageResult
 	switch rc.Cmd.Mode {
 	case eventDetailCommand:
@@ -198,7 +198,7 @@ func executeEvent(rc *RequestContext) (message onebot11.Message, err error) {
 		data, err = eventCtrl.RenderEventListImage(q)
 	case "event-record":
 		finishBuild := measurePayloadBuild(rc.Ctx)
-		req, buildErr := buildEventRecordFromSnapshot(rc, region)
+		req, buildErr := f.buildEventRecordFromSnapshot(rc, region)
 		finishBuild()
 		if buildErr != nil {
 			return nil, buildErr

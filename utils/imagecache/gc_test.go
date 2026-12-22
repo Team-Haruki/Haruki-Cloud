@@ -40,6 +40,12 @@ func expectLiveRows(mock sqlmock.Sqlmock, hashes string, pairs ...string) {
 	}
 	mock.ExpectQuery(liveEntryPathsSQL).WithArgs(hashes).WillReturnRows(rows)
 }
+
+// expectNoIdleRenderRows expects the last phase's idle never-expiring render
+// row SELECT to find nothing (no DELETE follows an empty selection).
+func expectNoIdleRenderRows(mock sqlmock.Sqlmock) {
+	mock.ExpectQuery(idleNeverExpiringRenderKeysSQL).WillReturnRows(sqlmock.NewRows([]string{"request_key"}))
+}
 func expectContentLock(mock sqlmock.Sqlmock, hash string) {
 	mock.ExpectBegin()
 	mock.ExpectExec(ContentLockSQL).WithArgs(hash).WillReturnResult(sqlmock.NewResult(0, 0))
@@ -78,6 +84,7 @@ func TestGCDryRunWritesNothing(t *testing.T) {
 	gc, mock, objects, _ := newTestGC(t, GCConfig{DryRun: true, ObjectDeleteEnabled: true, Batch: 5})
 	mock.ExpectQuery(expiredRenderKeysSQL).WithArgs(gcTestNow, 5).WillReturnRows(sqlmock.NewRows([]string{"request_key"}).AddRow("old"))
 	mock.ExpectQuery(orphanGarageEntriesSQL).WithArgs(gcRetentionCutoff(30), 5).WillReturnRows(orphanRow(sqlmock.NewRows(orphanColumns), "h", "old.png"))
+	expectNoIdleRenderRows(mock)
 	report, err := gc.RunOnce(context.Background())
 	if err != nil || report.ExpiredRenderRows != 1 || report.OrphanEntries != 1 || len(objects.Calls()) != 0 {
 		t.Fatalf("report=%+v err=%v calls=%v", report, err, objects.Calls())
@@ -89,6 +96,7 @@ func TestGCProtocolGateKeepsObjectsAndRows(t *testing.T) {
 	mock.ExpectQuery(expiredRenderKeysSQL).WillReturnRows(sqlmock.NewRows([]string{"request_key"}).AddRow("old"))
 	mock.ExpectExec(deleteExpiredRenderSQL).WithArgs(`{"old"}`, gcTestNow).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery(orphanGarageEntriesSQL).WillReturnRows(orphanRow(sqlmock.NewRows(orphanColumns), "h", "old.png"))
+	expectNoIdleRenderRows(mock)
 	report, err := gc.RunOnce(context.Background())
 	if err != nil || report.DeletedRenderRows != 1 || report.DeletedEntries != 0 || len(objects.Calls()) != 0 {
 		t.Fatalf("report=%+v err=%v", report, err)
@@ -111,7 +119,7 @@ func TestGCRetirementMustCommitBeforeObjectDelete(t *testing.T) {
 				mock.ExpectCommit()
 			}
 			report := GCReport{}
-			err := gc.collectEntry(context.Background(), ImageEntry{Hash: "h", CDNPath: "old.png"}, gcRetentionCutoff(30), &report)
+			err := gc.collectEntry(context.Background(), ImageEntry{Hash: "h", CDNPath: "old.png"}, gcRetentionCutoff(30), false, &report)
 			if failCommit {
 				if err == nil || len(objects.Calls()) != 0 {
 					t.Fatalf("delete before retirement commit: %v %v", err, objects.Calls())
@@ -132,7 +140,7 @@ func TestGCFailedDeleteSurvivesCollectorRestart(t *testing.T) {
 	mock.ExpectCommit()
 	objects.FailDelete = func(storage.Key) error { return errors.New("quorum unavailable") }
 	report := GCReport{}
-	if err := gc.collectEntry(context.Background(), ImageEntry{Hash: "h", CDNPath: "old.png"}, gcRetentionCutoff(30), &report); err != nil || report.ObjectLeaks != 1 {
+	if err := gc.collectEntry(context.Background(), ImageEntry{Hash: "h", CDNPath: "old.png"}, gcRetentionCutoff(30), false, &report); err != nil || report.ObjectLeaks != 1 {
 		t.Fatalf("report=%+v err=%v", report, err)
 	}
 	// A new instance has no in-memory queue; its bounded SELECT recovers the task.
@@ -155,7 +163,7 @@ func TestGCReReferenceCancelsOldDelete(t *testing.T) {
 	mock.ExpectExec(finishObjectDeleteSQL).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 	report := GCReport{}
-	if err := gc.collectEntry(context.Background(), ImageEntry{Hash: "h", CDNPath: "old.png"}, gcRetentionCutoff(30), &report); err != nil || report.SkippedLiveObjectDeletes != 1 || len(objects.Calls()) != 0 {
+	if err := gc.collectEntry(context.Background(), ImageEntry{Hash: "h", CDNPath: "old.png"}, gcRetentionCutoff(30), false, &report); err != nil || report.SkippedLiveObjectDeletes != 1 || len(objects.Calls()) != 0 {
 		t.Fatalf("report=%+v err=%v", report, err)
 	}
 }
@@ -173,7 +181,7 @@ func TestGCAmbiguousDeleteCannotRemoveReplacementGeneration(t *testing.T) {
 		return nil
 	}
 	report := GCReport{}
-	if err := gc.collectEntry(context.Background(), ImageEntry{Hash: "h", CDNPath: "old.png"}, gcRetentionCutoff(30), &report); err != nil {
+	if err := gc.collectEntry(context.Background(), ImageEntry{Hash: "h", CDNPath: "old.png"}, gcRetentionCutoff(30), false, &report); err != nil {
 		t.Fatal(err)
 	}
 	data, err := objects.Get(context.Background(), "new-generation.png")
@@ -190,7 +198,7 @@ func TestGCDeleteThenCommitFailureLeavesRetrySafe(t *testing.T) {
 	mock.ExpectExec(finishObjectDeleteSQL).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit().WillReturnError(errors.New("lost acknowledgment"))
 	report := GCReport{}
-	if err := gc.collectEntry(context.Background(), ImageEntry{Hash: "h", CDNPath: "old.png"}, gcRetentionCutoff(30), &report); err == nil {
+	if err := gc.collectEntry(context.Background(), ImageEntry{Hash: "h", CDNPath: "old.png"}, gcRetentionCutoff(30), false, &report); err == nil {
 		t.Fatal("commit failure hidden")
 	}
 	if _, err := objects.Stat(context.Background(), "old.png"); !errors.Is(err, storage.ErrNotExist) {

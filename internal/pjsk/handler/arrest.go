@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"context"
 	"strconv"
 	"strings"
 	"time"
@@ -12,9 +11,7 @@ import (
 	"haruki-cloud/internal/pjsk/displaytime"
 	"haruki-cloud/internal/pjsk/parser"
 	renderregion "haruki-cloud/internal/pjsk/region"
-	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/render/common"
-	renderprovider "haruki-cloud/internal/pjsk/render/provider"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/utils/usererror"
 )
@@ -92,7 +89,7 @@ func resolveSelfOnlyQueryParams(ctx HarrukiSekaiHandlerContext) (UserQueryParams
 }
 
 func (sekaiHandlers) ArrestHandle() HarukiSekaiCommandHandler {
-	return bindRequestExecutor(HarukiSekaiCommandHandler{
+	return bindFamily(HarukiSekaiCommandHandler{
 		ParseUIDArg: common.BoolPtr(true),
 		Commands: []string{
 			"/逮捕", "/pjsk逮捕", "/pjsk arrest",
@@ -105,7 +102,7 @@ func (sekaiHandlers) ArrestHandle() HarukiSekaiCommandHandler {
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleArrest, "arrest", p), nil
 		},
-	}, executeArrest)
+	}, func(fs *commandFamilies) *profileFamily { return fs.profile }, (*profileFamily).executeArrest)
 }
 
 func (sekaiHandlers) RegTimeHandle() HarukiSekaiCommandHandler {
@@ -124,13 +121,13 @@ func (sekaiHandlers) RegTimeHandle() HarukiSekaiCommandHandler {
 	}, executeRegTime)
 }
 
-func executeArrest(rc *RequestContext) (onebot11.Message, error) {
+func (f *profileFamily) executeArrest(rc *RequestContext) (onebot11.Message, error) {
 	var p userQueryParams
 	mergeParams(rc.Cmd.Params, &p)
 
 	region := regionWithDefault(rc.Cmd.Region)
 
-	target, err := resolveGameTarget(rc.Ctx, p, region, rc.Cmd.RegionExplicit, rc.App, accountdata.ExposureArrest)
+	target, err := rc.resolveGameTarget(p, region, rc.Cmd.RegionExplicit, accountdata.ExposureArrest)
 	if err != nil {
 		return nil, err
 	}
@@ -139,25 +136,23 @@ func executeArrest(rc *RequestContext) (onebot11.Message, error) {
 	pjskUserID := target.PJSKUserID
 	visible := target.UIDVisible
 
-	resp, err := fetchCachedSekaiUserProfile(rc.Ctx, rc.App, region, pjskUserID)
+	resp, err := rc.fetchSekaiProfile(region, pjskUserID)
 	if err != nil {
 		return nil, playerProfileFetchError(err)
 	}
 
-	if rc.App.Censor != nil {
-		if !rc.App.Censor.CensorName(rc.Ctx, harukiUserID, pjskUserID, resp.User.Name, region) {
+	if f.hasCensor {
+		if !f.censor.CensorName(rc.Ctx, harukiUserID, pjskUserID, resp.User.Name, region) {
 			resp.User.Name = ""
 		}
 	}
 	enabledDiffs := defaultEnabledDiffs()
-	if p.Mode == "self" && harukiUserID > 0 && rc.App.PJSK != nil {
-		if settings, sErr := accountdata.GetUserSettings(rc.Ctx, rc.App.PJSK, harukiUserID); sErr == nil && settings != nil {
-			if stored := accountdata.EnabledDifficulties(settings); len(stored) > 0 {
-				enabledDiffs = stored
-			}
+	if p.Mode == "self" {
+		if stored := rc.svc().prefs.enabledDifficulties(rc.Ctx, harukiUserID); len(stored) > 0 {
+			enabledDiffs = stored
 		}
 	}
-	text := formatArrestText(resp, enabledDiffs, resolveArrestChallengeCharacterName(rc.Ctx, rc.App, resp.UserChallengeLiveSoloResult.CharacterID), visible)
+	text := formatArrestText(resp, enabledDiffs, rc.svc().characters.characterName(rc.Ctx, resp.UserChallengeLiveSoloResult.CharacterID), visible)
 	return onebot11.Message{onebot11.Text(text)}, nil
 }
 
@@ -203,30 +198,6 @@ func formatArrestText(resp *sekaiapi.GetAnotherProfileResponse, diffs []sekaiapi
 	return i18n.LinesText(lines)
 }
 
-// resolveArrestChallengeCharacterName returns the character's full name from
-// the first region provider, in JP, CN, TW, EN, KR order, that knows the
-// character, or "" when none does.
-func resolveArrestChallengeCharacterName(ctx context.Context, app *renderapp.App, characterID int) string {
-	if characterID <= 0 || app == nil {
-		return ""
-	}
-	for _, src := range app.OrderedProviders() {
-		if src.Characters() == nil {
-			continue
-		}
-		character, err := src.Characters().GetByID(ctx, characterID)
-		if err != nil || character == nil {
-			continue
-		}
-		for _, name := range renderprovider.CharacterFullNames(character) {
-			if name != "" {
-				return name
-			}
-		}
-	}
-	return ""
-}
-
 func arrestChallengeCharacterLabel(characterID int, resolvedName string) i18n.Message {
 	if name := strings.TrimSpace(resolvedName); name != "" {
 		return i18n.Verbatim(name)
@@ -244,7 +215,7 @@ func executeRegTime(rc *RequestContext) (onebot11.Message, error) {
 
 	region := regionWithDefault(rc.Cmd.Region)
 
-	target, err := resolveGameTarget(rc.Ctx, p, region, rc.Cmd.RegionExplicit, rc.App, accountdata.ExposureProfile)
+	target, err := rc.resolveGameTarget(p, region, rc.Cmd.RegionExplicit, accountdata.ExposureProfile)
 	if err != nil {
 		return nil, err
 	}
@@ -256,7 +227,7 @@ func executeRegTime(rc *RequestContext) (onebot11.Message, error) {
 		return nil, err
 	}
 
-	timeZone := resolveHarukiUserTimeZone(rc.Ctx, rc.App, target.HarukiUserID)
+	timeZone := rc.svc().prefs.timeZone(rc.Ctx, target.HarukiUserID)
 	loc, _ := displaytime.LoadLocation(timeZone)
 	regTime := time.Unix(ts, 0)
 	text := i18n.T("misc.reg_time.result", i18n.Data{

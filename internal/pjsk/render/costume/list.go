@@ -106,7 +106,7 @@ func (b *costumeListBuild) prepareHairItems() error {
 	if b.controller.preview3D == nil {
 		return errPreview3DDisabled
 	}
-	hairIDs, err := b.controller.preview3D.HairIDsForRole(b.controller.ctx, b.region.String(), b.query.Character3DID)
+	hairIDs, err := b.controller.preview3D.HairIDsForRole(b.controller.contextOrBackground(), b.region.String(), b.query.Character3DID)
 	if err != nil {
 		return err
 	}
@@ -126,7 +126,7 @@ func (b *costumeListBuild) prepareAccessoryItems() error {
 	if b.controller.preview3D == nil {
 		return errPreview3DDisabled
 	}
-	catalog, err := b.controller.preview3D.AccessoryCatalog(b.controller.ctx, b.region.String(), b.query.Character3DID)
+	catalog, err := b.controller.preview3D.AccessoryCatalog(b.controller.contextOrBackground(), b.region.String(), b.query.Character3DID)
 	if err != nil {
 		return err
 	}
@@ -143,7 +143,7 @@ func (b *costumeListBuild) prepareMixedItems() error {
 			return err
 		}
 	}
-	catalog, err := b.controller.preview3D.AccessoryCatalog(b.controller.ctx, b.region.String(), b.query.Character3DID)
+	catalog, err := b.controller.preview3D.AccessoryCatalog(b.controller.contextOrBackground(), b.region.String(), b.query.Character3DID)
 	if err != nil {
 		return err
 	}
@@ -184,7 +184,7 @@ func (b *costumeListBuild) roleComponentItems() ([]*masterdata.Costume3d, []*mas
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	hairIDs, err := b.controller.preview3D.HairIDsForRole(b.controller.ctx, b.region.String(), b.query.Character3DID)
+	hairIDs, err := b.controller.preview3D.HairIDsForRole(b.controller.contextOrBackground(), b.region.String(), b.query.Character3DID)
 	return headItems, hairItems, hairIDs, err
 }
 

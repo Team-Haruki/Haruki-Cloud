@@ -13,6 +13,7 @@ import (
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/accountdata"
 	renderregion "haruki-cloud/internal/pjsk/region"
+	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 )
 
 // The signal fires when getOrBuild has registered its flight and starts waiting.
@@ -69,6 +70,21 @@ func (c *authorizedSnapshotClient) GetSuiteDataFieldsConditionalContext(ctx cont
 
 func (c *authorizedSnapshotClient) GetMySekaiDataConditionalContext(context.Context, string, int64, string, string, int64) ([]byte, bool, error) {
 	return []byte(`{"upload_time":1710000000,"updatedResources":{}}`), false, nil
+}
+
+func (c *authorizedSnapshotClient) GetSuiteDataBodyConditionalContext(ctx context.Context, server string, uid int64, platform, requester string, known int64) (sekaiapi.PrivateDataBody, bool, error) {
+	data, notModified, err := c.GetSuiteDataConditionalContext(ctx, server, uid, platform, requester, known)
+	return sekaiapi.PrivateDataBody{Data: data}, notModified, err
+}
+
+func (c *authorizedSnapshotClient) GetSuiteDataFieldsBodyConditionalContext(ctx context.Context, server string, uid int64, platform, requester string, known int64, fields []string) (sekaiapi.PrivateDataBody, bool, error) {
+	data, notModified, err := c.GetSuiteDataFieldsConditionalContext(ctx, server, uid, platform, requester, known, fields)
+	return sekaiapi.PrivateDataBody{Data: data}, notModified, err
+}
+
+func (c *authorizedSnapshotClient) GetMySekaiDataBodyConditionalContext(ctx context.Context, server string, uid int64, platform, requester string, known int64) (sekaiapi.PrivateDataBody, bool, error) {
+	data, notModified, err := c.GetMySekaiDataConditionalContext(ctx, server, uid, platform, requester, known)
+	return sekaiapi.PrivateDataBody{Data: data}, notModified, err
 }
 
 var errSnapshotAccessRevoked = errors.New("access revoked")
@@ -260,7 +276,7 @@ func TestPrivatePayloadSharingKeepsOwnedBoundariesAndVersions(t *testing.T) {
 	cache := NewPrivateDataCache()
 	source := []byte(`{"upload_time":100,"data":"original"}`)
 	expected := bytes.Clone(source)
-	first, _, err := cache.fetchPayload(suiteKey(), func(int64) ([]byte, bool, error) { return source, false, nil })
+	first, _, err := cache.fetchPayloadContext(t.Context(), suiteKey(), func(int64) ([]byte, bool, error) { return source, false, nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +284,7 @@ func TestPrivatePayloadSharingKeepsOwnedBoundariesAndVersions(t *testing.T) {
 	if &first.data[0] != &source[0] || !bytes.Equal(first.data, expected) || first.uploadTime != 100 {
 		t.Fatal("ingestion did not take ownership of upstream bytes and retain the version")
 	}
-	warm, hit, err := cache.fetchPayload(suiteKey(), func(known int64) ([]byte, bool, error) {
+	warm, hit, err := cache.fetchPayloadContext(t.Context(), suiteKey(), func(known int64) ([]byte, bool, error) {
 		if known != 100 {
 			t.Fatalf("known version = %d", known)
 		}
@@ -277,12 +293,12 @@ func TestPrivatePayloadSharingKeepsOwnedBoundariesAndVersions(t *testing.T) {
 	if err != nil || !hit || &warm.data[0] != &first.data[0] {
 		t.Fatal("warm payload was not shared")
 	}
-	owned := warm.cloneBytes()
+	owned, _ := warm.ownedBytes(t.Context())
 	owned[0] = 'x'
 	if !bytes.Equal(first.data, expected) {
 		t.Fatal("owned bytes mutated the shared payload")
 	}
-	_, _, err = cache.fetchPayload(suiteKey(), func(int64) ([]byte, bool, error) {
+	_, _, err = cache.fetchPayloadContext(t.Context(), suiteKey(), func(int64) ([]byte, bool, error) {
 		return []byte(`{"upload_time":101}`), false, nil
 	})
 	if err != nil || !bytes.Equal(first.data, expected) || first.uploadTime != 100 {

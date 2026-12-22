@@ -156,7 +156,7 @@ func resolveLeaderImagePath(ctx context.Context, sekaiClient *sekaiDB.Client, as
 		return ""
 	}
 	if ctx == nil {
-		ctx = context.TODO()
+		ctx = context.Background()
 	}
 
 	var assetBundleName string

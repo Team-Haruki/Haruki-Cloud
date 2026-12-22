@@ -24,6 +24,13 @@ import (
 
 const drawingMaxResponseBytes = 64 << 20
 
+// drawingIdleConnTimeout keeps pooled Drawing connections shorter-lived than
+// Granian's HTTP/1 idle limit (--http1-header-read-timeout, 30 s by default).
+// With a longer timeout, a connection reused right as Granian closes it fails
+// with EOF. The POST is not replayable, so net/http does not retry it, and the
+// command fails.
+const drawingIdleConnTimeout = 20 * time.Second
+
 const drawingErrorClassificationBytes = 8 << 10
 
 const drawingErrorDetailMaxBytes = 512
@@ -102,7 +109,7 @@ func NewHarukiDrawingClientWithTargetsAndResources(legacyBaseURL string, targets
 }
 
 func newHarukiDrawingClient(strict bool, legacyBaseURL string, targets []upstream.TargetConfig, shared *upstream.SharedResources, options ...ClientOption) *HarukiDrawingClient {
-	resolvedTargets := upstream.ResolveTargets(legacyBaseURL, targets, "drawing")
+	resolvedTargets := resolveDrawingTargets(legacyBaseURL, targets)
 	if strict && len(resolvedTargets) == 0 {
 		return nil
 	}
@@ -114,7 +121,7 @@ func newHarukiDrawingClient(strict bool, legacyBaseURL string, targets []upstrea
 	}
 	client := resty.New().
 		SetResponseBodyLimit(drawingMaxResponseBytes).
-		SetTransport(upstream.NewTunedTransport(upstream.TunedTransportConfig{}))
+		SetTransport(upstream.NewTunedTransport(upstream.TunedTransportConfig{IdleConnTimeout: drawingIdleConnTimeout}))
 	drawingClient := &HarukiDrawingClient{
 		client:            client,
 		baseURL:           baseURL,
@@ -401,6 +408,11 @@ func (c *HarukiDrawingClient) postOnce(requestCtx context.Context, targetBaseURL
 		if ForceRenderFrom(requestCtx) {
 			request.SetHeader(headerRenderForce, "1")
 		}
+	} else if versionFrom(requestCtx).backupUncacheable(targetBaseURL) {
+		// Without a directive Drawing returns plain bytes and never says
+		// no-store, so keep a mismatched backup's image out of the caches here.
+		markRenderNoStore(requestCtx)
+		recordBackupUncacheable(requestCtx)
 	}
 	if requestCtx != nil {
 		request.SetContext(requestCtx)
@@ -496,9 +508,13 @@ func (c *HarukiDrawingClient) acceptStoreRef(endpoint string, d *renderDirective
 	if ref.NodeName == "" {
 		ref.NodeName = node
 	}
+	// A store-ref is a render sent with Cache-Store: 0: its URL only has to
+	// outlive the bot's delivery, so the row gets the short store-ref
+	// retention unless another holder keeps it longer.
 	object := imagecache.AdoptedObject{
 		Hash: ref.Hash, Group: directiveCacheGroup, CDNPath: ref.CDNPath,
 		MediaType: ref.MediaType, SizeBytes: ref.SizeBytes, WriterNode: ref.NodeName,
+		RetentionClass: imagecache.RetentionStoreRef,
 	}
 	if err := validateStoreRef(ref, object, c.artifact.storeRefBucket); err != nil {
 		// No row is written for an object Cloud cannot serve or collect.

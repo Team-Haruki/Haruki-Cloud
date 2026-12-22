@@ -66,35 +66,6 @@ func TestProfileSKLayoutHandleRequiresArgs(t *testing.T) {
 	testutil.RequireUserError(t, err, usererror.CodeUsage, "profile.sk_layout.required")
 }
 
-func TestResolveHarukiUserSKLayoutReadsTheSavedPreference(t *testing.T) {
-	ctx := context.Background()
-	if got := resolveHarukiUserSKLayout(ctx, nil, 1); got != "" {
-		t.Fatalf("nil app layout = %q", got)
-	}
-	if got := resolveRequesterHarukiUserSKLayout(ctx, nil, "qq", "1"); got != "" {
-		t.Fatalf("nil app requester layout = %q", got)
-	}
-
-	db := pjskenttest.Open(t, "sqlite3", fmt.Sprintf("file:handler_sk_layout_%d?mode=memory&cache=shared&_fk=1", time.Now().UnixNano()))
-	t.Cleanup(func() { _ = db.Close() })
-	app := &renderapp.App{PJSK: db}
-	if got := resolveHarukiUserSKLayout(ctx, app, 1); got != "" {
-		t.Fatalf("a user without settings must have no layout, got %q", got)
-	}
-	if err := accountdata.UpsertUserSettings(ctx, db, 1, &schema.UserSettings{SKLayout: " RICH "}); err != nil {
-		t.Fatalf("save settings: %v", err)
-	}
-	if got := resolveHarukiUserSKLayout(ctx, app, 1); got != "rich" {
-		t.Fatalf("stored layout = %q", got)
-	}
-	if err := accountdata.UpsertUserSettings(ctx, db, 1, &schema.UserSettings{SKLayout: "something-else"}); err != nil {
-		t.Fatalf("save settings: %v", err)
-	}
-	if got := resolveHarukiUserSKLayout(ctx, app, 1); got != "" {
-		t.Fatalf("an unknown stored value must read as no preference, got %q", got)
-	}
-}
-
 func TestApplyRequesterSKLayoutKeepsAnExplicitLayout(t *testing.T) {
 	rc := &RequestContext{Ctx: context.Background()}
 
@@ -141,12 +112,11 @@ func TestApplyRequesterSKLayoutKeepsASavedClassicChoice(t *testing.T) {
 	if harukiUserID <= 0 {
 		t.Fatalf("bound requester has no haruki user id: %d", harukiUserID)
 	}
-	rc := &RequestContext{
+	rc := withAppServices(&renderapp.App{PJSK: pjskClient, Bindings: service}, &RequestContext{
 		Ctx:            ctx,
-		App:            &renderapp.App{PJSK: pjskClient, Bindings: service},
 		Platform:       "qq",
 		PlatformUserID: "42",
-	}
+	})
 
 	// Bound, nothing saved: the default.
 	unset := sk.TrackerRankQuery{}

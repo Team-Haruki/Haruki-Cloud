@@ -93,6 +93,17 @@ func TestApplyProfileDefaultsDoesNotOverrideExplicit(t *testing.T) {
 
 }
 
+func TestApplyProfileDefaultsDeckRecommendAlgorithms(t *testing.T) {
+	cfg := &Config{Profile: ProfileProduction}
+	ApplyProfileDefaults(cfg)
+	testutil.Check(t, slices.Equal(cfg.PJSKRender.DeckRecommend.DefaultAlgs, []string{"xbb"}), "default_algs = %v, want [xbb]", cfg.PJSKRender.DeckRecommend.DefaultAlgs)
+
+	cfg = &Config{Profile: ProfileProduction}
+	cfg.PJSKRender.DeckRecommend.DefaultAlgs = []string{"rl", "dfs_ga"}
+	ApplyProfileDefaults(cfg)
+	testutil.Check(t, slices.Equal(cfg.PJSKRender.DeckRecommend.DefaultAlgs, []string{"rl", "dfs_ga"}), "explicit default_algs overridden: %v", cfg.PJSKRender.DeckRecommend.DefaultAlgs)
+}
+
 func TestEnforceProfilePolicyProductionForcesInsecureOff(t *testing.T) {
 	cfg := &Config{
 		Profile: ProfileProduction,
@@ -489,6 +500,27 @@ func TestApplyEnvOverridesPJSKRenderAssetProbe(t *testing.T) {
 	testutil.Require(t, cfg.PJSKRender.AssetProbe.Timeout == 1500*time.Millisecond, "unexpected asset probe timeout: %v", cfg.PJSKRender.AssetProbe.Timeout)
 }
 
+func TestApplyEnvOverridesPJSKRenderToolboxCaches(t *testing.T) {
+	t.Setenv("HARUKI_PJSK_RENDER_USER_SNAPSHOT_PRIVATE_DATA_CACHE_MAX_BYTES", "268435456")
+	t.Setenv("HARUKI_PJSK_RENDER_USER_SNAPSHOT_PRIVATE_DATA_CACHE_MAX_ENTRIES", "1000")
+	t.Setenv("HARUKI_PJSK_RENDER_USER_SNAPSHOT_PRIVATE_DATA_CACHE_IDLE_TTL", "3h")
+	t.Setenv("HARUKI_PJSK_RENDER_USER_SNAPSHOT_BUILT_CACHE_MAX_BYTES", "1073741824")
+	t.Setenv("HARUKI_PJSK_RENDER_USER_SNAPSHOT_BUILT_CACHE_MAX_ENTRIES", "512")
+	t.Setenv("HARUKI_PJSK_RENDER_USER_SNAPSHOT_BUILT_CACHE_IDLE_TTL", "90m")
+
+	t.Setenv("HARUKI_PJSK_RENDER_USER_SNAPSHOT_NEGATIVE_CACHE_TTL", "-1s")
+	t.Setenv("HARUKI_PJSK_RENDER_SPONSOR_FRAME_CACHE_TTL", "10m")
+	t.Setenv("HARUKI_PJSK_RENDER_SPONSOR_FRAME_NOT_FOUND_TTL", "2m")
+
+	cfg := &Config{}
+	testutil.Require(t, ApplyEnvOverrides(cfg) == nil, "ApplyEnvOverrides failed")
+	testutil.Require(t, cfg.PJSKRender.SponsorFrame == SponsorFrameConfig{CacheTTL: 10 * time.Minute, NotFoundTTL: 2 * time.Minute}, "unexpected sponsor frame: %+v", cfg.PJSKRender.SponsorFrame)
+	testutil.Require(t, cfg.PJSKRender.UserSnapshot.NegativeCacheTTL == -time.Second, "unexpected negative cache ttl: %v", cfg.PJSKRender.UserSnapshot.NegativeCacheTTL)
+	raw, built := cfg.PJSKRender.UserSnapshot.PrivateDataCache, cfg.PJSKRender.UserSnapshot.BuiltCache
+	testutil.Require(t, raw == SnapshotCacheConfig{MaxBytes: 256 << 20, MaxEntries: 1000, IdleTTL: 3 * time.Hour}, "unexpected private data cache: %+v", raw)
+	testutil.Require(t, built == SnapshotCacheConfig{MaxBytes: 1 << 30, MaxEntries: 512, IdleTTL: 90 * time.Minute}, "unexpected built cache: %+v", built)
+}
+
 func TestApplyEnvOverridesPJSKRenderImageCacheAndDrawing(t *testing.T) {
 	t.Setenv("HARUKI_PJSK_RENDER_IMAGE_CACHE_URI", "https://image-cache.example")
 	t.Setenv("HARUKI_PJSK_RENDER_IMAGE_CACHE_DIR", "/data/imagecache")
@@ -808,7 +840,7 @@ func TestImageCacheGCAndLegacyRedirectConfig(t *testing.T) {
 	testutil.Require(t, ApplyEnvOverrides(cfg) == nil, "ApplyEnvOverrides failed")
 	gc := cfg.PJSKRender.ImageCache.GC
 	testutil.Require(t, !gc.Enabled && gc.DryRun == nil && gc.DryRunEnabled() && gc.Interval == 0 && gc.Batch == 0 && gc.ObjectRetentionDays == 0 &&
-		gc.MaxTotalBytes == 0 && gc.SizeCapMinAge == 0,
+		gc.MaxTotalBytes == 0 && gc.SizeCapMinAge == 0 && gc.StoreRefRetention == 0,
 		"gc defaults = %+v", gc)
 	testutil.Require(t, !cfg.PJSKRender.ImageCache.LegacyRedirect.Enabled, "legacy redirect defaults on")
 
@@ -819,20 +851,21 @@ func TestImageCacheGCAndLegacyRedirectConfig(t *testing.T) {
 	t.Setenv("HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_OBJECT_RETENTION_DAYS", "45")
 	t.Setenv("HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_MAX_TOTAL_BYTES", "5000000000000")
 	t.Setenv("HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_SIZE_CAP_MIN_AGE", "6h")
+	t.Setenv("HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_STORE_REF_RETENTION", "48h")
 	t.Setenv("HARUKI_PJSK_RENDER_IMAGE_CACHE_LEGACY_REDIRECT_ENABLED", "true")
 	cfg = &Config{}
 	testutil.Require(t, ApplyEnvOverrides(cfg) == nil, "ApplyEnvOverrides failed")
 	gc = cfg.PJSKRender.ImageCache.GC
 	testutil.Require(t, gc.Enabled && !gc.DryRunEnabled() && gc.Interval == 15*time.Minute && gc.Batch == 250 && gc.ObjectRetentionDays == 45 &&
-		gc.MaxTotalBytes == 5_000_000_000_000 && gc.SizeCapMinAge == 6*time.Hour,
+		gc.MaxTotalBytes == 5_000_000_000_000 && gc.SizeCapMinAge == 6*time.Hour && gc.StoreRefRetention == 48*time.Hour,
 		"gc env = %+v", gc)
 	testutil.Require(t, cfg.PJSKRender.ImageCache.LegacyRedirect.Enabled, "legacy redirect env ignored")
 
 	var decoded PJSKRenderConfig
-	err := yaml.Unmarshal([]byte("image_cache:\n  gc_enabled: true\n  gc_dry_run: true\n  gc_interval: 2h\n  gc_batch: 10\n  gc_object_retention_days: 7\n  gc_max_total_bytes: 1073741824\n  gc_size_cap_min_age: 12h\n  legacy_redirect:\n    enabled: true\n"), &decoded)
+	err := yaml.Unmarshal([]byte("image_cache:\n  gc_enabled: true\n  gc_dry_run: true\n  gc_interval: 2h\n  gc_batch: 10\n  gc_object_retention_days: 7\n  gc_max_total_bytes: 1073741824\n  gc_size_cap_min_age: 12h\n  gc_store_ref_retention: 30m\n  legacy_redirect:\n    enabled: true\n"), &decoded)
 	gc = decoded.ImageCache.GC
 	testutil.Require(t, err == nil && gc.Enabled && gc.DryRunEnabled() && gc.DryRun != nil && gc.Interval == 2*time.Hour && gc.Batch == 10 && gc.ObjectRetentionDays == 7 &&
-		gc.MaxTotalBytes == 1<<30 && gc.SizeCapMinAge == 12*time.Hour,
+		gc.MaxTotalBytes == 1<<30 && gc.SizeCapMinAge == 12*time.Hour && gc.StoreRefRetention == 30*time.Minute,
 		"yaml gc = %+v, %v", gc, err)
 	testutil.Require(t, decoded.ImageCache.LegacyRedirect.Enabled, "yaml legacy redirect ignored")
 
@@ -1020,4 +1053,13 @@ func TestDrawingArtifactCacheRefDefaultsYAMLAndEnv(t *testing.T) {
 	testutil.Require(t, ApplyEnvOverrides(cfg) == nil, "ApplyEnvOverrides failed")
 	got = cfg.PJSKRender.DrawingArtifact.EffectiveCacheRefPaths()
 	testutil.Require(t, len(got) == 2 && got[1] == "api/pjsk/profile", "env list = %v", got)
+}
+
+func TestDrawingTargetsParseTheBackupFlag(t *testing.T) {
+	var decoded PJSKRenderConfig
+	err := yaml.Unmarshal([]byte("drawing_targets:\n  - name: cn01\n    base_url: http://cn01:28000\n    concurrency: 8\n  - name: cn04\n    base_url: http://cn04:28000\n    concurrency: 4\n    backup: true\n"), &decoded)
+	targets := decoded.DrawingTargets
+	testutil.Require(t, err == nil && len(targets) == 2 && targets[0].Name == "cn01" && !targets[0].Backup &&
+		targets[1].Name == "cn04" && targets[1].Backup && targets[1].Concurrency == 4,
+		"drawing_targets = %+v, %v", targets, err)
 }

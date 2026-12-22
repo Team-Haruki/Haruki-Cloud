@@ -91,6 +91,14 @@ func envInt64(name string, dst *int64) {
 	}
 }
 
+// envSnapshotCache applies the <prefix>_MAX_BYTES / _MAX_ENTRIES / _IDLE_TTL
+// overrides of one snapshot cache.
+func envSnapshotCache(prefix string, dst *SnapshotCacheConfig) {
+	envInt64(prefix+"_MAX_BYTES", &dst.MaxBytes)
+	envInt(prefix+"_MAX_ENTRIES", &dst.MaxEntries)
+	envDuration(prefix+"_IDLE_TTL", &dst.IdleTTL)
+}
+
 // envFloat overrides dst with the float value of the named env var if set and valid.
 func envFloat(name string, dst *float64) {
 	if v := os.Getenv(name); v != "" {
@@ -499,6 +507,11 @@ func ApplyEnvOverrides(cfg *Config) error {
 	envStr("HARUKI_DIAGNOSTICS_LISTEN_ADDR", &cfg.Diagnostics.ListenAddr)
 	envBool("HARUKI_DIAGNOSTICS_ALLOW_NON_LOOPBACK", &cfg.Diagnostics.AllowNonLoopback)
 	envDuration("HARUKI_BOT_RESPONSE_ELECTION_WINDOW", &cfg.HarukiBotDB.ResponseElectionWindow)
+	envInt("HARUKI_BOT_COMMAND_LOG_RETENTION_DAYS", &cfg.HarukiBotDB.CommandLogRetention.Days)
+	envInt("HARUKI_BOT_COMMAND_LOG_RETENTION_BATCH", &cfg.HarukiBotDB.CommandLogRetention.Batch)
+	envDuration("HARUKI_BOT_COMMAND_LOG_RETENTION_BATCH_PAUSE", &cfg.HarukiBotDB.CommandLogRetention.BatchPause)
+	envDuration("HARUKI_BOT_COMMAND_LOG_RETENTION_INTERVAL", &cfg.HarukiBotDB.CommandLogRetention.Interval)
+	envDuration("HARUKI_BOT_COMMAND_LOG_RETENTION_INITIAL_DELAY", &cfg.HarukiBotDB.CommandLogRetention.InitialDelay)
 	envBool("HARUKI_BOT_RESPONSE_ELECTION_ROSTER", &cfg.HarukiBotDB.ResponseElectionRoster)
 	envBool("HARUKI_BOT_ALLOW_REQUESTS_WITHOUT_NONCE", &cfg.HarukiBotDB.AllowRequestsWithoutNonce)
 	envDuration("HARUKI_BOT_REQUEST_NONCE_WINDOW", &cfg.HarukiBotDB.RequestNonceWindow)
@@ -508,6 +521,10 @@ func ApplyEnvOverrides(cfg *Config) error {
 	envStr("HARUKI_SEKAI_API_BACKUP_BASE_URL", &cfg.SekaiAPI.BackupBaseURL)
 	envStr("HARUKI_SEKAI_API_TOKEN", &cfg.SekaiAPI.Token)
 	envRetry("HARUKI_SEKAI_API", &cfg.SekaiAPI.Retry)
+	envInt("HARUKI_SEKAI_API_PROFILE_CACHE_MAX_ENTRIES", &cfg.SekaiAPI.ProfileCache.MaxEntries)
+	envDuration("HARUKI_SEKAI_API_PROFILE_CACHE_NOT_FOUND_TTL", &cfg.SekaiAPI.ProfileCache.NotFoundTTL)
+	envDuration("HARUKI_SEKAI_API_PROFILE_CACHE_FAILURE_TTL", &cfg.SekaiAPI.ProfileCache.FailureTTL)
+	envDuration("HARUKI_SEKAI_API_PROFILE_CACHE_SOFT_DEADLINE", &cfg.SekaiAPI.ProfileCache.SoftDeadline)
 
 	// Toolbox
 	envStr("HARUKI_TOOLBOX_BASE_URL", &cfg.Toolbox.BaseURL)
@@ -604,6 +621,7 @@ func ApplyEnvOverrides(cfg *Config) error {
 	envInt("HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_OBJECT_RETENTION_DAYS", &cfg.PJSKRender.ImageCache.GC.ObjectRetentionDays)
 	envInt64("HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_MAX_TOTAL_BYTES", &cfg.PJSKRender.ImageCache.GC.MaxTotalBytes)
 	envDuration("HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_SIZE_CAP_MIN_AGE", &cfg.PJSKRender.ImageCache.GC.SizeCapMinAge)
+	envDuration("HARUKI_PJSK_RENDER_IMAGE_CACHE_GC_STORE_REF_RETENTION", &cfg.PJSKRender.ImageCache.GC.StoreRefRetention)
 	envBool("HARUKI_PJSK_RENDER_IMAGE_CACHE_LEGACY_REDIRECT_ENABLED", &cfg.PJSKRender.ImageCache.LegacyRedirect.Enabled)
 	envStr("HARUKI_PJSK_RENDER_ASSETS_BASE_URL", &cfg.PJSKRender.AssetDirs.AssetsBaseURL)
 	if err := envStringSlice("HARUKI_PJSK_RENDER_ASSETS_BASE_URLS", &cfg.PJSKRender.AssetDirs.AssetsBaseURLs); err != nil {
@@ -630,6 +648,11 @@ func ApplyEnvOverrides(cfg *Config) error {
 	envDuration("HARUKI_PJSK_RENDER_ASSET_PROBE_REQUEST_BUDGET", &cfg.PJSKRender.AssetProbe.RequestBudget)
 	envInt("HARUKI_PJSK_RENDER_ASSET_PROBE_REQUEST_MAX_STORE_CALLS", &cfg.PJSKRender.AssetProbe.RequestMaxStoreCalls)
 	envInt("HARUKI_PJSK_RENDER_ASSET_PROBE_REQUEST_CONCURRENCY", &cfg.PJSKRender.AssetProbe.RequestConcurrency)
+	envDuration("HARUKI_PJSK_RENDER_SPONSOR_FRAME_CACHE_TTL", &cfg.PJSKRender.SponsorFrame.CacheTTL)
+	envDuration("HARUKI_PJSK_RENDER_SPONSOR_FRAME_NOT_FOUND_TTL", &cfg.PJSKRender.SponsorFrame.NotFoundTTL)
+	envSnapshotCache("HARUKI_PJSK_RENDER_USER_SNAPSHOT_PRIVATE_DATA_CACHE", &cfg.PJSKRender.UserSnapshot.PrivateDataCache)
+	envSnapshotCache("HARUKI_PJSK_RENDER_USER_SNAPSHOT_BUILT_CACHE", &cfg.PJSKRender.UserSnapshot.BuiltCache)
+	envDuration("HARUKI_PJSK_RENDER_USER_SNAPSHOT_NEGATIVE_CACHE_TTL", &cfg.PJSKRender.UserSnapshot.NegativeCacheTTL)
 	envDuration("HARUKI_PJSK_RENDER_MUSIC_META_REFRESH_INTERVAL", &cfg.PJSKRender.MusicMeta.RefreshInterval)
 	envStr("HARUKI_PJSK_RENDER_MUSIC_META_OUTPUT_DIR", &cfg.PJSKRender.MusicMeta.OutputDir)
 	envStr("HARUKI_PJSK_RENDER_MUSIC_META_SOURCE", &cfg.PJSKRender.MusicMeta.Source)
@@ -653,6 +676,7 @@ func ApplyEnvOverrides(cfg *Config) error {
 	envStr("HARUKI_PJSK_RENDER_DECK_RECOMMEND_MASTERDATA_DIR", &cfg.PJSKRender.DeckRecommend.MasterdataDir)
 	envDuration("HARUKI_PJSK_RENDER_DECK_RECOMMEND_MASTERDATA_REFRESH_INTERVAL", &cfg.PJSKRender.DeckRecommend.MasterdataRefreshInterval)
 	envStr("HARUKI_PJSK_RENDER_DECK_RECOMMEND_REGISTRY_URL", &cfg.PJSKRender.DeckRecommend.RegistryURL)
+	envStr("HARUKI_PJSK_RENDER_DECK_RECOMMEND_ADMIN_TOKEN", &cfg.PJSKRender.DeckRecommend.AdminToken)
 	envBool("HARUKI_PJSK_RENDER_DECK_RECOMMEND_DISABLE", &cfg.PJSKRender.DeckRecommend.Disable)
 	envStr("HARUKI_PJSK_RENDER_DECK_RECOMMEND_DISABLE_REASON", &cfg.PJSKRender.DeckRecommend.DisableReason)
 	envBool("HARUKI_PJSK_RENDER_LOCAL_MASTERDATA_ENABLED", &cfg.PJSKRender.LocalMasterdata.Enabled)
@@ -862,6 +886,31 @@ type UserSnapshotConfig struct {
 	UserJSON      string `yaml:"user_json"`
 	MusicMetaJSON string `yaml:"music_meta_json"`
 	MySekaiJSON   string `yaml:"mysekai_json"`
+	// PrivateDataCache bounds the process-wide Toolbox private-data cache
+	// (compressed bodies); BuiltCache bounds the built-snapshot memo.
+	PrivateDataCache SnapshotCacheConfig `yaml:"private_data_cache"`
+	BuiltCache       SnapshotCacheConfig `yaml:"built_cache"`
+	// NegativeCacheTTL reuses a Toolbox private-data denial (unbound, invalid
+	// platform user, banned owner; never not-uploaded) for the same requester
+	// and account; 0 = 20s, negative disables.
+	NegativeCacheTTL time.Duration `yaml:"negative_cache_ttl"`
+}
+
+// SponsorFrameConfig is pjsk_render.sponsor_frame: how long Toolbox
+// sponsor-frame answers are reused. Zero or negative fields select the
+// defaults (60s with a frame, 30s without one); failed lookups are kept 10s at
+// most and never longer than NotFoundTTL.
+type SponsorFrameConfig struct {
+	CacheTTL    time.Duration `yaml:"cache_ttl"`
+	NotFoundTTL time.Duration `yaml:"not_found_ttl"`
+}
+
+// SnapshotCacheConfig bounds one process-wide snapshot cache. Zero or
+// negative fields select the cache's defaults.
+type SnapshotCacheConfig struct {
+	MaxBytes   int64         `yaml:"max_bytes"`
+	MaxEntries int           `yaml:"max_entries"`
+	IdleTTL    time.Duration `yaml:"idle_ttl"` // dropped this long after the last store or use
 }
 
 type DeckRecommendConfig struct {
@@ -873,6 +922,7 @@ type DeckRecommendConfig struct {
 	MasterdataDir             string                  `yaml:"masterdata_dir"`
 	MasterdataRefreshInterval time.Duration           `yaml:"masterdata_refresh_interval"`
 	RegistryURL               string                  `yaml:"registry_url"` // Haruki master registry base URL; when set, deck-service loads master data from it and masterdata_dir is not needed
+	AdminToken                string                  `yaml:"admin_token"`  // bearer token for deck-service /update/* (its DECK_ADMIN_TOKEN); empty sends no Authorization header
 	Timeout                   time.Duration           `yaml:"timeout"`
 	MaxRetries                int                     `yaml:"max_retries"`
 	RetryWaitTime             time.Duration           `yaml:"retry_wait_time"`
@@ -917,9 +967,11 @@ type ImageCacheConfig struct {
 
 // ImageCacheGCConfig is pjsk_render.image_cache.gc_*. Collection deletes
 // expired render_cache_index rows, then unreferenced garage
-// image_cache_entries rows past the retention window (and, with
-// gc_max_total_bytes, the oldest unreferenced rows over the size cap), then
-// their objects.
+// image_cache_entries rows past the retention window, unreferenced store-ref
+// rows past gc_store_ref_retention (and, with gc_max_total_bytes, the oldest
+// unreferenced rows over the size cap), then their objects, and finally
+// render_cache_index rows that never expire and were unused for the
+// retention window.
 type ImageCacheGCConfig struct {
 	// Enable physical deletes only after every Cloud/Drawing writer uses the shared lifecycle protocol.
 	ObjectDeleteEnabled bool `yaml:"gc_object_delete_enabled"`
@@ -935,6 +987,11 @@ type ImageCacheGCConfig struct {
 	// a render_cache_index row references.
 	MaxTotalBytes int64         `yaml:"gc_max_total_bytes"`
 	SizeCapMinAge time.Duration `yaml:"gc_size_cap_min_age"` // 0 = default (24h), floor 2h (1h touch throttle + 1h margin)
+	// StoreRefRetention keeps an unreferenced store-ref row (a no-store
+	// per-user render Drawing uploaded) this long after its last reference.
+	// 0 = default (72h); a positive value below 1h is raised to 1h; < 0
+	// turns the short retention off (gc_object_retention_days applies).
+	StoreRefRetention time.Duration `yaml:"gc_store_ref_retention"`
 }
 
 // DryRunEnabled reports gc_dry_run, defaulting to true.
@@ -1056,6 +1113,13 @@ func DefaultDrawingArtifactStoreRefUncachedPaths() []string {
 	return []string{"api/pjsk/event/detail"}
 }
 
+// DefaultDeckRecommendAlgorithms is the deck_recommend.default_algs default:
+// the algorithms an explicit "all" expands to. Requests without an algorithm
+// run xbb regardless of this list.
+func DefaultDeckRecommendAlgorithms() []string {
+	return []string{"xbb"}
+}
+
 // DefaultDrawingArtifactNoStorePaths are the per-user renders whose render
 // index rows were almost never reused (2026-10-01: sk 1/543, mysekai
 // map/resource/talk-list/music-record/door-upgrade 1/215, deck 0/37,
@@ -1156,6 +1220,7 @@ type MySekaiCNWhitelistEntry struct {
 
 type PJSKRenderConfig struct {
 	PlayerFrameOverrides      []PlayerFrameOverride           `yaml:"player_frame_overrides"`
+	SponsorFrame              SponsorFrameConfig              `yaml:"sponsor_frame"`
 	AssetIndex                AssetIndexConfig                `yaml:"asset_index"`
 	DrawingCacheVersions      DrawingCacheVersionsConfig      `yaml:"drawing_cache_versions"`
 	CachePersistenceNamespace string                          `yaml:"cache_persistence_namespace"`
@@ -1280,6 +1345,26 @@ type HarukiBotDBConfig struct {
 	// a release key the root delegated through the keyset at TrustKeysetPath.
 	// Without it the file is trusted as-is (host filesystem integrity only).
 	BuildPolicyRootPublicKey string `yaml:"build_policy_root_public_key"`
+	// CommandLogRetention prunes old command_logs rows on writable API nodes.
+	CommandLogRetention CommandLogRetentionConfig `yaml:"command_log_retention"`
+}
+
+// CommandLogRetentionConfig is haruki_bot.command_log_retention. The job
+// deletes command_logs rows older than Days in batches, once per Interval,
+// on writable API nodes only (never on node.read_only).
+type CommandLogRetentionConfig struct {
+	// Days keeps this many days of command logs. 0 = default (180);
+	// negative disables the job.
+	Days int `yaml:"days"`
+	// Batch is the row count of one DELETE. 0 = default (5000), max 10000.
+	Batch int `yaml:"batch"`
+	// BatchPause is the sleep between batches. 0 = default (1s).
+	BatchPause time.Duration `yaml:"batch_pause"`
+	// Interval is the time between runs. 0 = default (24h).
+	Interval time.Duration `yaml:"interval"`
+	// InitialDelay is the wait before the first run after startup.
+	// 0 = default (10m).
+	InitialDelay time.Duration `yaml:"initial_delay"`
 }
 
 // SecurityConfig tunes security event alerting (login failures, replays,
@@ -1397,6 +1482,25 @@ type SekaiAPIConfig struct {
 	Token         string                  `yaml:"token"`
 	Targets       []upstream.TargetConfig `yaml:"targets"`
 	Retry         UpstreamRetryConfig     `yaml:"retry"`
+	// ProfileCache tunes the in-process public profile cache, whose TTL is
+	// backend.api_cache_ttl.
+	ProfileCache SekaiProfileCacheConfig `yaml:"profile_cache"`
+}
+
+// SekaiProfileCacheConfig tunes the SekaiAPI public profile cache. Zero
+// picks the default of each field; a negative duration turns the feature
+// off (max_entries <= 0 keeps the default).
+type SekaiProfileCacheConfig struct {
+	// MaxEntries bounds the cached profiles and failures (LRU). Default 4096.
+	MaxEntries int `yaml:"max_entries"`
+	// NotFoundTTL caches a 404 (no such player). Default 30m.
+	NotFoundTTL time.Duration `yaml:"not_found_ttl"`
+	// FailureTTL caches a transport failure, timeout or 5xx answer.
+	// Default 2m, capped at backend.api_cache_ttl.
+	FailureTTL time.Duration `yaml:"failure_ttl"`
+	// SoftDeadline is how long commands that can fall back to the suite
+	// snapshot wait for an uncached profile. Default 1.5s.
+	SoftDeadline time.Duration `yaml:"soft_deadline"`
 }
 
 // uniqueTargetNames renames every repeat of a target name to "<name>#<n>"
@@ -1642,6 +1746,10 @@ func ApplyProfileDefaults(cfg *Config) {
 	}
 	if cfg.Backend.AliasAPINotFoundCacheTTL == 0 {
 		cfg.Backend.AliasAPINotFoundCacheTTL = DefaultAliasAPINotFoundCacheTTL
+	}
+
+	if len(cfg.PJSKRender.DeckRecommend.DefaultAlgs) == 0 {
+		cfg.PJSKRender.DeckRecommend.DefaultAlgs = DefaultDeckRecommendAlgorithms()
 	}
 
 	// Absent (nil) keeps the default list; an explicit [] disables it.

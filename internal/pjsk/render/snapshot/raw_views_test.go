@@ -315,3 +315,28 @@ func BenchmarkServiceRawValue(b *testing.B) {
 		}
 	}
 }
+
+// RawTopLevelView shares the memoized index of a built Service, indexes any
+// other snapshot from its raw bytes, and reports missing data.
+func TestRawTopLevelViewSharesTheMemoizedIndex(t *testing.T) {
+	service := &Service{rawJSON: []byte(`{"a":[1],"b":2}`), views: newRawViews()}
+	first, err := RawTopLevelView(service)
+	if err != nil || string(first["a"]) != "[1]" || string(first["b"]) != "2" {
+		t.Fatalf("RawTopLevelView() = %v, %v", first, err)
+	}
+	second, err := service.RawTopLevelView()
+	if err != nil || reflect.ValueOf(first).Pointer() != reflect.ValueOf(second).Pointer() {
+		t.Fatal("RawTopLevelView rebuilt the memoized index")
+	}
+	if _, err := RawTopLevelView(nil); err == nil {
+		t.Fatal("nil snapshot accepted")
+	}
+	if _, err := (&Service{}).RawTopLevelView(); err == nil {
+		t.Fatal("empty snapshot accepted")
+	}
+	wrapped := struct{ Snapshot }{service}
+	index, err := RawTopLevelView(wrapped)
+	if err != nil || string(index["b"]) != "2" {
+		t.Fatalf("fallback index = %v, %v", index, err)
+	}
+}

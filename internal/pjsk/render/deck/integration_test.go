@@ -1,6 +1,7 @@
 package deck
 
 import (
+	"context"
 	json "haruki-cloud/internal/jsonutil"
 	"os"
 	"path/filepath"
@@ -32,7 +33,7 @@ func TestBuildAutoRecommendRequestWithDeckServiceIntegration(t *testing.T) {
 	if input.serviceURL == "" || input.userJSON == "" || input.masterdataRoot == "" || input.musicMetaJSON == "" {
 		t.Skip("set HARUKI_DECK_SERVICE_URL, HARUKI_TEST_USER_JSON, HARUKI_DECK_MASTERDATA_DIR, HARUKI_TEST_MUSIC_META_JSON to run integration test")
 	}
-	request, err := buildIntegrationRequest(input, RecommendConfig{
+	request, err := buildIntegrationRequest(t.Context(), input, RecommendConfig{
 		Enabled:        true,
 		ServiceBaseURL: input.serviceURL,
 		MasterdataDir:  input.masterdataRoot,
@@ -77,14 +78,14 @@ func loadIntegrationTestInput() integrationTestInput {
 	return input
 }
 
-func buildIntegrationRequest(input integrationTestInput, cfg RecommendConfig) (*drawing.DeckRequest, error) {
+func buildIntegrationRequest(ctx context.Context, input integrationTestInput, cfg RecommendConfig) (*drawing.DeckRequest, error) {
 	cardSource, eventSource, err := loadIntegrationSources(input.masterdataRoot, "jp")
 	if err != nil {
 		return nil, err
 	}
 	integrationCards, _ := cardSource.(*integrationCardSource)
 
-	snap := snapshot.NewLocalFileService(nil, assets.NewAssetHelper("", nil), snapshot.LocalFileConfig{
+	snap := snapshot.NewLocalFileServiceWithContext(ctx, nil, assets.NewAssetHelper("", nil), snapshot.LocalFileConfig{
 		DefaultRegion: renderregion.JP,
 		UserJSON:      input.userJSON,
 		MusicMetaJSON: input.musicMetaJSON,

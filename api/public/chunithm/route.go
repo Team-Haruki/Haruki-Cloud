@@ -15,6 +15,8 @@ type CacheConfig struct {
 	// TTL is backend.api_cache_ttl: the lifetime of a cached 200 response,
 	// also the (capped) negative TTL of an empty alias lookup.
 	TTL time.Duration
+	// FallbackTTL is backend.api_cache_ttl, used when TTL <= 0.
+	FallbackTTL time.Duration
 }
 
 func RegisterChunithmRoutes(app fiber.Router, mainClient *maindb.Client, musicClient *music.Client, redisClient *redis.Client, cache CacheConfig) {

@@ -54,7 +54,7 @@ func NewDefaultSnapshotFactory(sekaiClient *sekaiDB.Client, assetHelper *assets.
 
 func (f *DefaultSnapshotFactory) Build(ctx context.Context, input BuildInput) (Snapshot, error) {
 	if ctx == nil {
-		ctx = context.TODO()
+		ctx = context.Background()
 	}
 	finishBuild := commandtrace.MeasureOperation(ctx, "snapshot.build")
 	defer finishBuild()

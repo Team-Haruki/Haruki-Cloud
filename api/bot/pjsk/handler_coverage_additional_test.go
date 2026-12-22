@@ -13,6 +13,7 @@ import (
 	"haruki-cloud/api"
 	botauth "haruki-cloud/api/bot/auth"
 	usersenttest "haruki-cloud/database/users/enttest"
+	botelection "haruki-cloud/internal/bot/election"
 	"haruki-cloud/internal/commandregistry"
 	"haruki-cloud/internal/i18n"
 	json "haruki-cloud/internal/jsonutil"
@@ -29,13 +30,12 @@ import (
 
 func TestHandlerEncodingAndPureHelperBranches(t *testing.T) {
 	testSharedCommandEncodingAndValidation(t)
-	testExplicitProfileRegionSynchronization(t)
 	testBotCommandTextAndCompatibilityHelpers(t)
 }
 
 func testSharedCommandEncodingAndValidation(t *testing.T) {
 	t.Helper()
-	metadata := sharedCommandMetadata{Command: "/coverage", Outcome: "ok"}
+	metadata := botelection.Metadata{Command: "/coverage", Outcome: "ok"}
 	result := encodeSharedCommandResult(
 		context.Background(),
 		newBotResponseEnvelope(fiber.StatusOK, api.ResponseOK, make(chan int)),
@@ -63,60 +63,6 @@ func testSharedCommandEncodingAndValidation(t *testing.T) {
 	}
 	if isExpectedCommandError(nil) || isExpectedCommandError(errors.New("unexpected")) {
 		t.Fatal("nil and generic errors must not be expected command errors")
-	}
-}
-
-func testExplicitProfileRegionSynchronization(t *testing.T) {
-	t.Helper()
-	syncExplicitRegionToProfileParams(nil, "jp")
-	invalidRegion := &pjskhandler.CommandRequest{Mode: accountdata.ProfileModeBindList, Params: []byte(`{"platform":"qq","platform_user_id":"1"}`)}
-	syncExplicitRegionToProfileParams(invalidRegion, "invalid")
-	unknownMode := &pjskhandler.CommandRequest{Mode: "other", Params: []byte(`{"unchanged":true}`)}
-	syncExplicitRegionToProfileParams(unknownMode, "jp")
-	if string(unknownMode.Params) != `{"unchanged":true}` {
-		t.Fatalf("unknown mode params changed: %s", unknownMode.Params)
-	}
-
-	badBinding := &pjskhandler.CommandRequest{Mode: accountdata.ProfileModeBindList, Params: []byte(`{`)}
-	syncExplicitRegionToProfileParams(badBinding, "en")
-	if string(badBinding.Params) != "{" {
-		t.Fatalf("invalid binding params changed: %s", badBinding.Params)
-	}
-	bindingRaw, err := json.Marshal(accountdata.ProfileBindingCommandParams{
-		Platform: "qq", PlatformUserID: "1", Server: "jp",
-	})
-	if err != nil {
-		t.Fatalf("marshal binding params: %v", err)
-	}
-	binding := &pjskhandler.CommandRequest{Mode: accountdata.ProfileModeDefaultSet, Params: bindingRaw}
-	syncExplicitRegionToProfileParams(binding, "en")
-	decodedBinding, err := accountdata.DecodeProfileBindingParams(binding.Params)
-	if err != nil {
-		t.Fatalf("decode synchronized binding params: %v", err)
-	}
-	if decodedBinding.Server != "en" || decodedBinding.Scope != "en" {
-		t.Fatalf("synchronized binding params = %+v", decodedBinding)
-	}
-
-	badSettings := &pjskhandler.CommandRequest{Mode: accountdata.ProfileModeHideID, Params: []byte(`{`)}
-	syncExplicitRegionToProfileParams(badSettings, "tw")
-	if string(badSettings.Params) != "{" {
-		t.Fatalf("invalid settings params changed: %s", badSettings.Params)
-	}
-	settingsRaw, err := json.Marshal(accountdata.ProfileSettingsCommandParams{
-		Platform: "qq", PlatformUserID: "1", Server: "jp",
-	})
-	if err != nil {
-		t.Fatalf("marshal settings params: %v", err)
-	}
-	settings := &pjskhandler.CommandRequest{Mode: accountdata.ProfileModeShowID, Params: settingsRaw}
-	syncExplicitRegionToProfileParams(settings, "cn")
-	decodedSettings, err := accountdata.DecodeProfileSettingsParams(settings.Params)
-	if err != nil {
-		t.Fatalf("decode synchronized settings params: %v", err)
-	}
-	if decodedSettings.Server != "cn" || !decodedSettings.RegionExplicit {
-		t.Fatalf("synchronized settings params = %+v", decodedSettings)
 	}
 }
 
@@ -262,6 +208,11 @@ func TestVerifyBotOwnerNotBannedFailureAndPassThroughBranches(t *testing.T) {
 	if err := usersClient.Close(); err != nil {
 		t.Fatalf("close users client: %v", err)
 	}
+	// A fresh ban service: the first one answers from its owner ban cache.
+	app = fiber.New()
+	app.Get("/bot/:botId", verifyBotOwnerNotBanned(botClient, accountdata.NewBanService(usersClient)), func(c fiber.Ctx) error {
+		return c.SendStatus(fiber.StatusNoContent)
+	})
 	response, err := app.Test(httptest.NewRequest(http.MethodGet, fmt.Sprintf("/bot/%d", botID), nil))
 	if err != nil {
 		t.Fatalf("closed users DB request: %v", err)
@@ -335,7 +286,7 @@ func postBotHandlerStatus(t *testing.T, handler fiber.Handler, body []byte) int 
 
 func testBotHandlerDecodeError(t *testing.T) {
 	t.Helper()
-	handler := makeBotHandler(&renderapp.App{}, nil, nil, nil, "event/detail", []string{"/ok"})
+	handler := makeBotHandler(pjskhandler.NewRuntime(&renderapp.App{}), nil, nil, nil, "event/detail", []string{"/ok"})
 	if got := postBotHandlerStatus(t, handler, []byte(`{`)); got != fiber.StatusBadRequest {
 		t.Fatalf("decode error status = %d", got)
 	}
@@ -348,7 +299,7 @@ func testBotHandlerCommandNotAllowed(t *testing.T, request BotCommandRequest) {
 	if err != nil {
 		t.Fatalf("marshal bad command: %v", err)
 	}
-	handler := makeBotHandler(&renderapp.App{}, nil, nil, nil, "event/detail", []string{"/ok"})
+	handler := makeBotHandler(pjskhandler.NewRuntime(&renderapp.App{}), nil, nil, nil, "event/detail", []string{"/ok"})
 	if got := postBotHandlerStatus(t, handler, body); got != fiber.StatusBadRequest {
 		t.Fatalf("disallowed command status = %d", got)
 	}
@@ -356,9 +307,9 @@ func testBotHandlerCommandNotAllowed(t *testing.T, request BotCommandRequest) {
 
 func testBotHandlerReplayRejected(t *testing.T, requestBody []byte) {
 	t.Helper()
-	election := &responseElectionCoverageStub{}
+	election := &coordinatorStub{}
 	replay := newTestReplayGuard(&fakeNonceStore{}, true, time.Now())
-	handler := makeBotHandler(&renderapp.App{}, election, nil, replay, "event/detail", []string{"/ok"})
+	handler := makeBotHandler(pjskhandler.NewRuntime(&renderapp.App{}), election, nil, replay, "event/detail", []string{"/ok"})
 	if got := postBotHandlerStatus(t, handler, requestBody); got != fiber.StatusOK || election.called != 0 {
 		t.Fatalf("replay status/election calls = %d/%d", got, election.called)
 	}
@@ -366,8 +317,8 @@ func testBotHandlerReplayRejected(t *testing.T, requestBody []byte) {
 
 func testBotHandlerInvisibleDecision(t *testing.T, requestBody []byte, reason string) {
 	t.Helper()
-	election := &responseElectionCoverageStub{decision: responseElectionDecision{reason: reason}}
-	handler := makeBotHandler(&renderapp.App{}, election, nil, nil, "event/detail", []string{"/ok"})
+	election := &coordinatorStub{decision: botelection.NewDecision(false, botelection.Result{}, reason)}
+	handler := makeBotHandler(pjskhandler.NewRuntime(&renderapp.App{}), election, nil, nil, "event/detail", []string{"/ok"})
 	if got := postBotHandlerStatus(t, handler, requestBody); got != fiber.StatusOK || election.called != 1 {
 		t.Fatalf("invisible status/election calls = %d/%d", got, election.called)
 	}
@@ -382,14 +333,11 @@ func testBotHandlerClosedTelemetry(t *testing.T, requestBody []byte) {
 	if err != nil {
 		t.Fatalf("encode visible response: %v", err)
 	}
-	election := &responseElectionCoverageStub{decision: responseElectionDecision{
-		visible: true,
-		result: sharedCommandResult{
-			Response: encoded,
-			Metadata: sharedCommandMetadata{Command: "/ok", CommandPath: "event/detail", Outcome: "ok"},
-		},
-	}}
-	handler := makeBotHandler(&renderapp.App{}, election, telemetry, nil, "event/detail", []string{"/ok"})
+	election := &coordinatorStub{decision: botelection.NewDecision(true, botelection.Result{
+		Response: encoded,
+		Metadata: botelection.Metadata{Command: "/ok", CommandPath: "event/detail", Outcome: "ok"},
+	}, "")}
+	handler := makeBotHandler(pjskhandler.NewRuntime(&renderapp.App{}), election, telemetry, nil, "event/detail", []string{"/ok"})
 	if got := postBotHandlerStatus(t, handler, requestBody); got != fiber.StatusOK {
 		t.Fatalf("visible response status = %d", got)
 	}
@@ -401,8 +349,8 @@ func TestBotRouteDispatchersCloseAllComponents(t *testing.T) {
 	t.Cleanup(func() { _ = client.Close() })
 	botClient := newBotCommandTestClient(t, "dispatcher_close_coverage")
 	dispatchers := &BotRouteDispatchers{
-		guard:     NewRequestGuard(client),
-		election:  NewResponseElectionCoordinator(context.Background(), client, time.Millisecond, true),
+		guard:     botelection.NewGuard(client),
+		election:  botelection.NewCoordinator(context.Background(), client, time.Millisecond, botelection.Options{LogPanicStack: true}),
 		telemetry: botauth.NewCommandTelemetryDispatcher(botClient),
 	}
 	dispatchers.Close()
@@ -455,3 +403,18 @@ func TestBotCommandMatchFallbackBranches(t *testing.T) {
 		t.Fatalf("missing command error = %v", err)
 	}
 }
+
+// coordinatorStub is a botelection.Election that returns decision and counts
+// its calls.
+type coordinatorStub struct {
+	decision botelection.Decision
+	called   int
+	closed   int
+}
+
+func (s *coordinatorStub) Coordinate(context.Context, botelection.Request, func(context.Context) botelection.Result) botelection.Decision {
+	s.called++
+	return s.decision
+}
+
+func (s *coordinatorStub) Close() { s.closed++ }

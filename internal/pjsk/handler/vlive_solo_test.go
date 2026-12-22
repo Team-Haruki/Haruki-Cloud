@@ -37,9 +37,10 @@ func newVLiveSoloTestApp(t *testing.T, lives []*rendervlive.Live, paths *[]strin
 
 func runVLiveQuery(t *testing.T, app *renderapp.App, query string) onebot11.Message {
 	t.Helper()
-	message, err := executeVLive(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	message, err := rt.families.vlive.executeVLive(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleVLive, Mode: "vlive-list", Region: "jp", Query: query,
-	}, app))
+	}))
 	if err != nil {
 		t.Fatalf("executeVLive(%q): %v", query, err)
 	}
@@ -79,9 +80,10 @@ func TestExecuteVLiveDetailRendersSoloGroup(t *testing.T) {
 	}
 	// An unknown Live is a typed not-found error, so the reply layer can
 	// hide the query when the client did not enable parameter echo.
-	_, err := executeVLive(NewRequestContext(context.Background(), &CommandRequest{
+	rt := NewRuntime(app)
+	_, err := rt.families.vlive.executeVLive(rt.NewRequestContext(context.Background(), &CommandRequest{
 		Module: parser.ModuleVLive, Mode: "vlive-list", Region: "jp", Query: "999",
-	}, app))
+	}))
 	typed := testutil.RequireUserError(t, err, usererror.CodeNotFound, "vlive.solo.not_found")
 	if got := typed.Message.Data["UserQuery"]; got != i18n.UserText("999") {
 		t.Fatalf("not-found query = %v", got)

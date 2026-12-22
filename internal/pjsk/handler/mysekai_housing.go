@@ -9,11 +9,11 @@ import (
 	"haruki-cloud/utils/usererror"
 )
 
-func executeMysekaiHousingSK(rc *RequestContext, region string) (onebot11.Message, error) {
-	if rc == nil || rc.App == nil || rc.App.MySekai == nil {
+func (f *mysekaiFamily) executeMysekaiHousingSK(rc *RequestContext, region string) (onebot11.Message, error) {
+	if rc == nil || f.mysekai == nil {
 		return nil, usererror.Misconfigured(errors.New("mysekai service unavailable: mysekai controller is not configured"))
 	}
-	if rc.App.SekaiAPI == nil {
+	if f.sekaiAPI == nil {
 		return nil, usererror.Misconfigured(errors.New("sekai api client is not configured"))
 	}
 
@@ -23,8 +23,8 @@ func executeMysekaiHousingSK(rc *RequestContext, region string) (onebot11.Messag
 		query.Region = regionWithDefault(region)
 	}
 
-	apiClient := rc.App.SekaiAPI.WithContext(rc.Ctx)
-	controller := rc.App.MySekai.WithContext(rc.Ctx)
+	apiClient := f.sekaiAPI.WithContext(rc.Ctx)
+	controller := f.mysekai.WithContext(rc.Ctx)
 	result, err := controller.BuildHousingCompetitionLine(rc.Ctx, apiClient, query)
 	if err != nil {
 		return nil, err

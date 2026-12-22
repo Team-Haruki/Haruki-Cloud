@@ -2,6 +2,7 @@ package snapshot
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/accountdata"
 	renderregion "haruki-cloud/internal/pjsk/region"
+	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 )
 
 type MySekaiPayloadProvider interface {
@@ -19,6 +21,7 @@ type ToolboxMySekaiPayloadProvider struct {
 	bindings     bindingLookup
 	client       privateDataClient
 	privateCache *PrivateDataCache
+	denials      *PrivateDataDenialCache
 }
 
 func NewToolboxMySekaiPayloadProvider(bindings bindingLookup, client privateDataClient) *ToolboxMySekaiPayloadProvider {
@@ -37,6 +40,17 @@ func (p *ToolboxMySekaiPayloadProvider) WithPrivateDataCache(cache *PrivateDataC
 		return nil
 	}
 	p.privateCache = cache
+	return p
+}
+
+// WithDenialCache attaches the process-wide cache of Toolbox denials, shared
+// with the snapshot provider (both key mysekai reads identically). A nil
+// cache asks Toolbox every time.
+func (p *ToolboxMySekaiPayloadProvider) WithDenialCache(cache *PrivateDataDenialCache) *ToolboxMySekaiPayloadProvider {
+	if p == nil {
+		return nil
+	}
+	p.denials = cache
 	return p
 }
 
@@ -64,25 +78,41 @@ func (p *ToolboxMySekaiPayloadProvider) Resolve(ctx context.Context, selector Se
 		return nil, fmt.Errorf("snapshot: invalid bound pjsk user id %q: %w", binding.PJSKUserID, err)
 	}
 
+	requestKey := privateDataCacheKey{Server: binding.Server, DataType: "mysekai", UserID: uid, Platform: platform, PlatformUserID: imUserID}
+	data, err := p.read(ctx, requestKey)
+	if errors.Is(err, errCachedBodyUndecodable) {
+		// The undecodable cached body is dropped; read it again in full.
+		commandtrace.RecordOperation(ctx, "snapshot.raw_cache_corrupt_refetch", 0)
+		data, err = p.read(ctx, requestKey)
+	}
+	return data, err
+}
+
+// read fetches the MySekai payload for key and copies it out.
+func (p *ToolboxMySekaiPayloadProvider) read(ctx context.Context, key privateDataCacheKey) ([]byte, error) {
 	finishFetch := commandtrace.MeasureOperation(ctx, "snapshot.private_data")
-	payload, _, err := p.privateCache.fetchPayloadContext(
-		ctx,
-		PrivateDataKey{Server: binding.Server, DataType: "mysekai", UID: uid},
-		func(knownUploadTime int64) ([]byte, bool, error) {
-			return p.client.GetMySekaiDataConditionalContext(ctx, binding.Server, uid, platform, imUserID, knownUploadTime)
-		},
-	)
+	payload, _, err := p.denials.fetch(ctx, key, func() (privateDataPayload, error) {
+		payload, _, err := p.privateCache.fetchPayloadWithFallback(
+			ctx,
+			PrivateDataKey{Server: key.Server, DataType: key.DataType, UID: key.UserID},
+			0,
+			func(knownUploadTime int64) (sekaiapi.PrivateDataBody, bool, error) {
+				return p.client.GetMySekaiDataBodyConditionalContext(ctx, key.Server, key.UserID, key.Platform, key.PlatformUserID, knownUploadTime)
+			},
+		)
+		return payload, err
+	})
 	finishFetch()
 	if err != nil {
 		return nil, err
 	}
-	if len(payload.data) == 0 {
+	if payload.size() == 0 {
 		return nil, ErrSnapshotUnavailable
 	}
 	finishCopy := commandtrace.MeasureOperation(ctx, "snapshot.payload_copy")
-	data := payload.cloneBytes()
+	data, err := payload.ownedBytes(ctx)
 	finishCopy()
-	return data, nil
+	return data, err
 }
 
 type FallbackMySekaiPayloadProvider struct {

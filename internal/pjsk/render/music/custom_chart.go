@@ -29,6 +29,7 @@ type customChartEntry struct {
 	MusicID             int
 	Difficulty          string
 	PlayLevel           int
+	IsPlus              bool
 	UserName            string
 	Description         string
 	PreviewStartTimeSec float64
@@ -214,10 +215,7 @@ func (c *Controller) buildCustomMusicChartRequest(query ChartQuery, source DataS
 		diff = "master"
 	}
 
-	playLevel := any(entry.PlayLevel)
-	if entry.PlayLevel <= 0 {
-		playLevel = "?"
-	}
+	playLevel := ChartLevel{Number: entry.PlayLevel, IsPlus: entry.IsPlus}
 
 	title := buildCustomChartTitle(builder.buildDisplayMusicTitle(musicInfo, region), entry.Title)
 
@@ -230,7 +228,7 @@ func (c *Controller) buildCustomMusicChartRequest(query ChartQuery, source DataS
 		Title:                title,
 		Artist:               artist,
 		Difficulty:           diff,
-		PlayLevel:            playLevel,
+		PlayLevel:            playLevel.chartValue(),
 		Skill:                query.Skill,
 		JacketPath:           jacketPath,
 		ChartJSON:            &chartJSON,
@@ -289,12 +287,7 @@ func (c *Controller) buildCustomMusicDetailRequest(query Query, source DataSourc
 	if diff == "" {
 		diff = "master"
 	}
-	req.Difficulty = drawing.DifficultyInfo{
-		Level:     []int{entry.PlayLevel},
-		NoteCount: []int{stats.NoteCount},
-		HasAppend: diff == "append",
-		Order:     []string{diff},
-	}
+	req.Difficulty = ChartLevel{Number: entry.PlayLevel, IsPlus: entry.IsPlus}.difficultyInfo(diff, stats.NoteCount)
 	req.Alias = nil
 	req.LeaderboardMatrix = nil
 	req.LeaderboardMusicNum = nil
@@ -307,6 +300,7 @@ func (c *Controller) buildCustomMusicDetailRequest(query Query, source DataSourc
 		Description:         entry.Description,
 		Difficulty:          diff,
 		PlayLevel:           entry.PlayLevel,
+		IsPlus:              entry.IsPlus,
 		NoteCount:           stats.NoteCount,
 		BPM:                 stats.BPM,
 		PublishedAt:         entry.PublishedAt,
@@ -393,6 +387,7 @@ func customChartEntryFromPublishedResponse(value *sekaiapi.UserCustomMusicScoreP
 		MusicID:             value.MusicID,
 		Difficulty:          strings.TrimSpace(value.MusicDifficultyType),
 		PlayLevel:           value.PlayLevel,
+		IsPlus:              value.IsPlus,
 		UserName:            strings.TrimSpace(value.UserName),
 		Description:         strings.TrimSpace(value.Description),
 		PreviewStartTimeSec: value.PreviewStartTimeSec,

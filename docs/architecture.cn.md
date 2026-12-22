@@ -782,6 +782,8 @@ Toolbox 对私有数据读取的拒绝答复（`ErrAccountBindingNotFound`、`Er
 
 registry 轮询循环每轮先读 sekai 库的 `master_ingest_version`（ingest 服务写入，状态为 ok 的 contentHash）：第一次观察到的 hash 记为缓存当前所持版本（第一次观察时 hash 未知，例如 Cloud 在 ingest 进行中启动，则记为未知，之后第一次读到 hash 即重置）；此后 hash 变化即重置该区服（`ingest_changed`）。registry 指针变化触发的立即重置和 settle 跟进重置在执行前都比较该 hash，与缓存所持版本相同则跳过（日志 `masterdata cache reset skipped`）；hash 未知（无原始连接池、表不存在、ingest 非 ok 状态）时按原逻辑重置。每次重置后会在后台异步重新加载该区服的索引。
 
+升级曲目难度读取端前，在主数据源库和所有读取库先补齐 `musicdifficulties.is_plus`（可空布尔值），用新映射重新导入曲目难度。启用 `sekai.remote_sync` 时，发布快照前在源库逐区服核对谱面和 `musicDifficulties.json` 的 `isPlus`，恢复后在目标库再核对一次。缺列的快照会使查询失败，未回填的快照会把带加号的谱面当作普通等级。旧服源文件未提供该字段时可保留空值。回滚到旧快照前先退回兼容旧表的读取端。
+
 `sekai.remote_sync` 调用 pg_dump / pg_restore 时，连接串里的密码不进 argv（argv 经 ps 和 `/proc/<pid>/cmdline` 对本机其他用户可见）：去掉 password 后的连接串经 `--dbname` 传入，密码写进一个仅在该命令运行期间存在的 0600 临时 passfile，并通过 `PGPASSFILE` 交给子进程（同时清除继承的 `PGPASSWORD`）；连接串本身不含密码时子进程原样继承环境。后台循环在 render runtime 构建之后启动（初始同步仍在 Sekai 客户端初始化之前执行），每次 pg_restore 成功后调用 `App.ResetMasterdataCaches`：无条件重置每个区服的 provider 缓存（含 MySekai 经 provider 读取的 DB 表）以及 MySekai 的 registry/本地文件缓存、库存控制器的整表缓存（日志 reason 为 `remote_sync`），并在后台重新加载索引；registry 轮询循环运行时，该次重置读到的 ingest hash 会记为缓存所持版本，轮询不会对同一变化再重置一次。未配置 registry URL 的节点也依靠这条路径刷新缓存。
 
 HTTP 监听建立后（fiber OnListen 钩子），各区服的卡牌索引和相关小表在后台预热，预热不阻塞就绪，并发上限为 2 个区服，与重置后的重新加载共用同一个名额。

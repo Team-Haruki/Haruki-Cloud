@@ -235,10 +235,10 @@ func testInvalidMusicLevelTokens(t *testing.T) {
 			t.Errorf("parseMusicListRangeToken(%q) unexpectedly succeeded", token)
 		}
 	}
-	if _, ok := parseMusicListExactLevelToken("0"); ok {
+	if _, ok := rendermusic.ParseChartLevel("0"); ok {
 		t.Fatal("zero exact level unexpectedly succeeded")
 	}
-	if _, ok := parseMusicListExactLevelToken("bad"); ok {
+	if _, ok := rendermusic.ParseChartLevel("bad"); ok {
 		t.Fatal("invalid exact level unexpectedly succeeded")
 	}
 }
@@ -251,8 +251,8 @@ func testMusicLevelBoundaries(t *testing.T) {
 	if got, ok := parseMusicListLevelToken(">0"); !ok || got["level_min"] != 1 {
 		t.Fatalf("greater-than parser = %v %v", got, ok)
 	}
-	if left, right, ok := parseMusicListRangeToken("【30～28】"); !ok || left != 30 || right != 28 {
-		t.Fatalf("range parser = %d %d %v", left, right, ok)
+	if left, right, ok := parseMusicListRangeToken("【30～28】"); !ok || left.Number != 30 || right.Number != 28 {
+		t.Fatalf("range parser = %v %v %v", left, right, ok)
 	}
 	for _, token := range []string{"-", "~", "～", ",", "，", "..", "到", "至"} {
 		if !isMusicListRangeSeparatorToken(token) {

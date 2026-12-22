@@ -2,7 +2,7 @@ package music
 
 import (
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -116,7 +116,7 @@ func groupEligibleMusicAchievements(achievements []userMusicAchievement, validMu
 	return grouped
 }
 
-func calculateMissingMusicRewards(validMusicIDs map[int]struct{}, achievementsByMusic map[int]map[int]struct{}, builder *Builder) (int, map[string]map[int]int) {
+func calculateMissingMusicRewards(validMusicIDs map[int]struct{}, achievementsByMusic map[int]map[int]struct{}, builder *Builder) (int, map[string]map[ChartLevel]int) {
 	rankRewards := 0
 	comboRewards := emptyDetailComboRewardTotals()
 	for musicID := range validMusicIDs {
@@ -129,8 +129,8 @@ func calculateMissingMusicRewards(validMusicIDs map[int]struct{}, achievementsBy
 	return rankRewards, comboRewards
 }
 
-func emptyDetailComboRewardTotals() map[string]map[int]int {
-	return map[string]map[int]int{
+func emptyDetailComboRewardTotals() map[string]map[ChartLevel]int {
+	return map[string]map[ChartLevel]int{
 		"hard":   {},
 		"expert": {},
 		"master": {},
@@ -148,22 +148,22 @@ func missingRankRewardTotal(achievements map[int]struct{}) int {
 	return total
 }
 
-func addMissingComboRewards(totals map[string]map[int]int, diffInfo *drawing.DifficultyInfo, achievements map[int]struct{}) {
+func addMissingComboRewards(totals map[string]map[ChartLevel]int, diffInfo *drawing.DifficultyInfo, achievements map[int]struct{}) {
 	for _, diff := range []string{"hard", "expert", "master", "append"} {
-		level := difficultyLevelFromInfo(diffInfo, diff)
-		if level > 0 {
+		level := chartLevelFromInfo(diffInfo, diff)
+		if level.Number > 0 {
 			totals[diff][level] += missingComboRewardTotal(diff, achievements)
 		}
 	}
 }
 
-func formatDetailComboRewards(totals map[string]map[int]int) map[string][]drawing.MusicComboReward {
+func formatDetailComboRewards(totals map[string]map[ChartLevel]int) map[string][]drawing.MusicComboReward {
 	out := make(map[string][]drawing.MusicComboReward, len(totals))
 	for _, diff := range []string{"hard", "expert", "master", "append"} {
 		levels := sortedRewardLevels(totals[diff])
 		items := make([]drawing.MusicComboReward, 0, len(levels))
 		for _, level := range levels {
-			items = append(items, drawing.MusicComboReward{Level: level, Reward: totals[diff][level]})
+			items = append(items, drawing.MusicComboReward{Level: level.Number, IsPlus: level.IsPlus, Reward: totals[diff][level]})
 		}
 		out[diff] = items
 	}
@@ -345,15 +345,18 @@ func musicRewardAvailableNow(source DataSource, musicID int, now int64, region r
 }
 
 func difficultyLevelFromInfo(info *drawing.DifficultyInfo, diff string) int {
-	if info == nil {
-		return 0
-	}
-	for idx, name := range info.Order {
-		if strings.EqualFold(strings.TrimSpace(name), diff) && idx < len(info.Level) {
-			return info.Level[idx]
+	return chartLevelFromInfo(info, diff).Number
+}
+
+func chartLevelFromInfo(info *drawing.DifficultyInfo, diff string) ChartLevel {
+	if info != nil {
+		for idx, name := range info.Order {
+			if strings.EqualFold(strings.TrimSpace(name), diff) && idx < len(info.Level) {
+				return levelAt(info, idx)
+			}
 		}
 	}
-	return 0
+	return ChartLevel{}
 }
 
 func missingComboRewardTotal(diff string, achievements map[int]struct{}) int {
@@ -371,15 +374,15 @@ func missingComboRewardTotal(diff string, achievements map[int]struct{}) int {
 	return total
 }
 
-func sortedRewardLevels(levelRewards map[int]int) []int {
-	levels := make([]int, 0, len(levelRewards))
+func sortedRewardLevels(levelRewards map[ChartLevel]int) []ChartLevel {
+	levels := make([]ChartLevel, 0, len(levelRewards))
 	for level, reward := range levelRewards {
 		if reward <= 0 {
 			continue
 		}
 		levels = append(levels, level)
 	}
-	sort.Ints(levels)
+	slices.SortFunc(levels, ChartLevel.Compare)
 	return levels
 }
 

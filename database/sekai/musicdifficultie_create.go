@@ -75,6 +75,20 @@ func (_c *MusicdifficultieCreate) SetNillablePlayLevel(v *int64) *Musicdifficult
 	return _c
 }
 
+// SetIsPlus sets the "is_plus" field.
+func (_c *MusicdifficultieCreate) SetIsPlus(v bool) *MusicdifficultieCreate {
+	_c.mutation.SetIsPlus(v)
+	return _c
+}
+
+// SetNillableIsPlus sets the "is_plus" field if the given value is not nil.
+func (_c *MusicdifficultieCreate) SetNillableIsPlus(v *bool) *MusicdifficultieCreate {
+	if v != nil {
+		_c.SetIsPlus(*v)
+	}
+	return _c
+}
+
 // SetTotalNoteCount sets the "total_note_count" field.
 func (_c *MusicdifficultieCreate) SetTotalNoteCount(v int64) *MusicdifficultieCreate {
 	_c.mutation.SetTotalNoteCount(v)
@@ -187,6 +201,10 @@ func (_c *MusicdifficultieCreate) createSpec() (*Musicdifficultie, *sqlgraph.Cre
 	if value, ok := _c.mutation.PlayLevel(); ok {
 		_spec.SetField(musicdifficultie.FieldPlayLevel, field.TypeInt64, value)
 		_node.PlayLevel = value
+	}
+	if value, ok := _c.mutation.IsPlus(); ok {
+		_spec.SetField(musicdifficultie.FieldIsPlus, field.TypeBool, value)
+		_node.IsPlus = value
 	}
 	if value, ok := _c.mutation.TotalNoteCount(); ok {
 		_spec.SetField(musicdifficultie.FieldTotalNoteCount, field.TypeInt64, value)

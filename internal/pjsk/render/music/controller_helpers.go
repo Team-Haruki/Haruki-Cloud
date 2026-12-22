@@ -1,8 +1,9 @@
 package music
 
 import (
+	"maps"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -160,7 +161,7 @@ func (c *Controller) buildUserProgressCounts(source DataSource, builder *Builder
 }
 
 func (c *Controller) buildProgressCountsFromResults(source DataSource, builder *Builder, diff string, userResults map[int]string) []drawing.PlayProgressCount {
-	countMap := make(map[int]*drawing.PlayProgressCount)
+	countMap := make(map[ChartLevel]*drawing.PlayProgressCount)
 	now := time.Now().UnixMilli()
 	for _, musicInfo := range source.GetMusics() {
 		if musicInfo == nil || musicInfo.PublishedAt > now {
@@ -170,12 +171,12 @@ func (c *Controller) buildProgressCountsFromResults(source DataSource, builder *
 			continue
 		}
 		level := builder.GetDifficultyLevel(musicInfo.ID, diff)
-		if level == 0 {
+		if level.Number == 0 {
 			continue
 		}
 		entry := countMap[level]
 		if entry == nil {
-			entry = &drawing.PlayProgressCount{Level: level}
+			entry = &drawing.PlayProgressCount{Level: level.Number, IsPlus: level.IsPlus}
 			countMap[level] = entry
 		}
 		entry.Total++
@@ -196,16 +197,12 @@ func (c *Controller) buildProgressCountsFromResults(source DataSource, builder *
 	return flattenProgressCounts(countMap)
 }
 
-func flattenProgressCounts(countMap map[int]*drawing.PlayProgressCount) []drawing.PlayProgressCount {
+func flattenProgressCounts(countMap map[ChartLevel]*drawing.PlayProgressCount) []drawing.PlayProgressCount {
 	if len(countMap) == 0 {
 		return nil
 	}
 
-	levels := make([]int, 0, len(countMap))
-	for level := range countMap {
-		levels = append(levels, level)
-	}
-	sort.Ints(levels)
+	levels := slices.SortedFunc(maps.Keys(countMap), ChartLevel.Compare)
 
 	counts := make([]drawing.PlayProgressCount, 0, len(levels))
 	for _, level := range levels {

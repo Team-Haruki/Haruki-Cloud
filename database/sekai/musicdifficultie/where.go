@@ -73,6 +73,11 @@ func PlayLevel(v int64) predicate.Musicdifficultie {
 	return predicate.Musicdifficultie(sql.FieldEQ(FieldPlayLevel, v))
 }
 
+// IsPlus applies equality check predicate on the "is_plus" field. It's identical to IsPlusEQ.
+func IsPlus(v bool) predicate.Musicdifficultie {
+	return predicate.Musicdifficultie(sql.FieldEQ(FieldIsPlus, v))
+}
+
 // TotalNoteCount applies equality check predicate on the "total_note_count" field. It's identical to TotalNoteCountEQ.
 func TotalNoteCount(v int64) predicate.Musicdifficultie {
 	return predicate.Musicdifficultie(sql.FieldEQ(FieldTotalNoteCount, v))
@@ -311,6 +316,26 @@ func PlayLevelIsNil() predicate.Musicdifficultie {
 // PlayLevelNotNil applies the NotNil predicate on the "play_level" field.
 func PlayLevelNotNil() predicate.Musicdifficultie {
 	return predicate.Musicdifficultie(sql.FieldNotNull(FieldPlayLevel))
+}
+
+// IsPlusEQ applies the EQ predicate on the "is_plus" field.
+func IsPlusEQ(v bool) predicate.Musicdifficultie {
+	return predicate.Musicdifficultie(sql.FieldEQ(FieldIsPlus, v))
+}
+
+// IsPlusNEQ applies the NEQ predicate on the "is_plus" field.
+func IsPlusNEQ(v bool) predicate.Musicdifficultie {
+	return predicate.Musicdifficultie(sql.FieldNEQ(FieldIsPlus, v))
+}
+
+// IsPlusIsNil applies the IsNil predicate on the "is_plus" field.
+func IsPlusIsNil() predicate.Musicdifficultie {
+	return predicate.Musicdifficultie(sql.FieldIsNull(FieldIsPlus))
+}
+
+// IsPlusNotNil applies the NotNil predicate on the "is_plus" field.
+func IsPlusNotNil() predicate.Musicdifficultie {
+	return predicate.Musicdifficultie(sql.FieldNotNull(FieldIsPlus))
 }
 
 // TotalNoteCountEQ applies the EQ predicate on the "total_note_count" field.

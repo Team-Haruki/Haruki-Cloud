@@ -94,6 +94,7 @@ func TestBuildCustomMusicChartRequestUsesDirectPublishedIDWithoutSnapshot(t *tes
 			MusicID:                47,
 			MusicDifficultyType:    "master",
 			PlayLevel:              31,
+			IsPlus:                 true,
 			UserCustomMusicScoreInfoJSON: &sekaiapi.UserCustomMusicScoreInfo{
 				MusicID:                  47,
 				Title:                    "Direct Custom",
@@ -119,7 +120,7 @@ func TestBuildCustomMusicChartRequestUsesDirectPublishedIDWithoutSnapshot(t *tes
 	if req.Title != "メルト/Direct Custom" || req.Artist != "Maker/_g5yakrvqobnfq6hafdob7ed8jwm" {
 		t.Fatalf("unexpected custom chart meta: title=%q artist=%q", req.Title, req.Artist)
 	}
-	if req.Difficulty != "master" || req.PlayLevel != 31 {
+	if req.Difficulty != "master" || req.PlayLevel != "31+" {
 		t.Fatalf("unexpected difficulty meta: difficulty=%q playLevel=%#v", req.Difficulty, req.PlayLevel)
 	}
 }
@@ -228,6 +229,7 @@ func TestBuildCustomMusicDetailRequestUsesDirectPublishedID(t *testing.T) {
 			MusicID:                47,
 			MusicDifficultyType:    "master",
 			PlayLevel:              31,
+			IsPlus:                 true,
 			CustomMusicScoreTags:   []int{9, 6, 4},
 			Description:            "hello chart",
 			PreviewStartTimeSec:    12.5,
@@ -258,6 +260,9 @@ func TestBuildCustomMusicDetailRequestUsesDirectPublishedID(t *testing.T) {
 	}
 	if req.CustomChartInfo.NoteCount != 2050 || req.CustomChartInfo.BPM != "180 / 210" {
 		t.Fatalf("unexpected custom chart stats: %+v", req.CustomChartInfo)
+	}
+	if !req.CustomChartInfo.IsPlus || !reflect.DeepEqual(req.Difficulty.IsPlus, []bool{true}) {
+		t.Fatalf("custom chart lost its plus flag: %+v", req)
 	}
 	if len(req.Difficulty.Level) != 1 || req.Difficulty.Level[0] != 31 || req.Difficulty.NoteCount[0] != 2050 {
 		t.Fatalf("unexpected difficulty: %+v", req.Difficulty)

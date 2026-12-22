@@ -24,6 +24,8 @@ type Musicdifficultie struct {
 	MusicDifficulty string `json:"music_difficulty,omitempty"`
 	// PlayLevel holds the value of the "play_level" field.
 	PlayLevel int64 `json:"play_level,omitempty"`
+	// IsPlus holds the value of the "is_plus" field.
+	IsPlus bool `json:"is_plus,omitempty"`
 	// TotalNoteCount holds the value of the "total_note_count" field.
 	TotalNoteCount int64 `json:"total_note_count,omitempty"`
 	// ReleaseConditionID holds the value of the "release_condition_id" field.
@@ -38,6 +40,8 @@ func (*Musicdifficultie) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
+		case musicdifficultie.FieldIsPlus:
+			values[i] = new(sql.NullBool)
 		case musicdifficultie.FieldID, musicdifficultie.FieldGameID, musicdifficultie.FieldMusicID, musicdifficultie.FieldPlayLevel, musicdifficultie.FieldTotalNoteCount, musicdifficultie.FieldReleaseConditionID:
 			values[i] = new(sql.NullInt64)
 		case musicdifficultie.FieldMusicDifficulty, musicdifficultie.FieldServerRegion:
@@ -86,6 +90,12 @@ func (_m *Musicdifficultie) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field play_level", values[i])
 			} else if value.Valid {
 				_m.PlayLevel = value.Int64
+			}
+		case musicdifficultie.FieldIsPlus:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field is_plus", values[i])
+			} else if value.Valid {
+				_m.IsPlus = value.Bool
 			}
 		case musicdifficultie.FieldTotalNoteCount:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
@@ -152,6 +162,9 @@ func (_m *Musicdifficultie) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("play_level=")
 	builder.WriteString(fmt.Sprintf("%v", _m.PlayLevel))
+	builder.WriteString(", ")
+	builder.WriteString("is_plus=")
+	builder.WriteString(fmt.Sprintf("%v", _m.IsPlus))
 	builder.WriteString(", ")
 	builder.WriteString("total_note_count=")
 	builder.WriteString(fmt.Sprintf("%v", _m.TotalNoteCount))

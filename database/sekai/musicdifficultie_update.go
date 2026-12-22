@@ -128,6 +128,26 @@ func (_u *MusicdifficultieUpdate) ClearPlayLevel() *MusicdifficultieUpdate {
 	return _u
 }
 
+// SetIsPlus sets the "is_plus" field.
+func (_u *MusicdifficultieUpdate) SetIsPlus(v bool) *MusicdifficultieUpdate {
+	_u.mutation.SetIsPlus(v)
+	return _u
+}
+
+// SetNillableIsPlus sets the "is_plus" field if the given value is not nil.
+func (_u *MusicdifficultieUpdate) SetNillableIsPlus(v *bool) *MusicdifficultieUpdate {
+	if v != nil {
+		_u.SetIsPlus(*v)
+	}
+	return _u
+}
+
+// ClearIsPlus clears the value of the "is_plus" field.
+func (_u *MusicdifficultieUpdate) ClearIsPlus() *MusicdifficultieUpdate {
+	_u.mutation.ClearIsPlus()
+	return _u
+}
+
 // SetTotalNoteCount sets the "total_note_count" field.
 func (_u *MusicdifficultieUpdate) SetTotalNoteCount(v int64) *MusicdifficultieUpdate {
 	_u.mutation.ResetTotalNoteCount()
@@ -270,6 +290,12 @@ func (_u *MusicdifficultieUpdate) sqlSave(ctx context.Context) (_node int, err e
 	if _u.mutation.PlayLevelCleared() {
 		_spec.ClearField(musicdifficultie.FieldPlayLevel, field.TypeInt64)
 	}
+	if value, ok := _u.mutation.IsPlus(); ok {
+		_spec.SetField(musicdifficultie.FieldIsPlus, field.TypeBool, value)
+	}
+	if _u.mutation.IsPlusCleared() {
+		_spec.ClearField(musicdifficultie.FieldIsPlus, field.TypeBool)
+	}
 	if value, ok := _u.mutation.TotalNoteCount(); ok {
 		_spec.SetField(musicdifficultie.FieldTotalNoteCount, field.TypeInt64, value)
 	}
@@ -409,6 +435,26 @@ func (_u *MusicdifficultieUpdateOne) AddPlayLevel(v int64) *MusicdifficultieUpda
 // ClearPlayLevel clears the value of the "play_level" field.
 func (_u *MusicdifficultieUpdateOne) ClearPlayLevel() *MusicdifficultieUpdateOne {
 	_u.mutation.ClearPlayLevel()
+	return _u
+}
+
+// SetIsPlus sets the "is_plus" field.
+func (_u *MusicdifficultieUpdateOne) SetIsPlus(v bool) *MusicdifficultieUpdateOne {
+	_u.mutation.SetIsPlus(v)
+	return _u
+}
+
+// SetNillableIsPlus sets the "is_plus" field if the given value is not nil.
+func (_u *MusicdifficultieUpdateOne) SetNillableIsPlus(v *bool) *MusicdifficultieUpdateOne {
+	if v != nil {
+		_u.SetIsPlus(*v)
+	}
+	return _u
+}
+
+// ClearIsPlus clears the value of the "is_plus" field.
+func (_u *MusicdifficultieUpdateOne) ClearIsPlus() *MusicdifficultieUpdateOne {
+	_u.mutation.ClearIsPlus()
 	return _u
 }
 
@@ -583,6 +629,12 @@ func (_u *MusicdifficultieUpdateOne) sqlSave(ctx context.Context) (_node *Musicd
 	}
 	if _u.mutation.PlayLevelCleared() {
 		_spec.ClearField(musicdifficultie.FieldPlayLevel, field.TypeInt64)
+	}
+	if value, ok := _u.mutation.IsPlus(); ok {
+		_spec.SetField(musicdifficultie.FieldIsPlus, field.TypeBool, value)
+	}
+	if _u.mutation.IsPlusCleared() {
+		_spec.ClearField(musicdifficultie.FieldIsPlus, field.TypeBool)
 	}
 	if value, ok := _u.mutation.TotalNoteCount(); ok {
 		_spec.SetField(musicdifficultie.FieldTotalNoteCount, field.TypeInt64, value)

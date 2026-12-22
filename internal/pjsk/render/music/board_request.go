@@ -49,6 +49,7 @@ type musicBoardRow struct {
 	MusicID           int
 	Difficulty        string
 	Level             int
+	IsPlus            bool
 	MusicTitle        string
 	MusicCoverPath    string
 	SoloPt            *float64
@@ -157,6 +158,7 @@ func selectMusicBoardSpecRows(rows []musicBoardRow, specs []musicBoardSpec) ([]m
 }
 
 func filterMusicBoardRows(rows []musicBoardRow, excludedRanks map[int]struct{}, query musicBoardResolvedQuery) []musicBoardRow {
+	bounds, filterLevel := ParseLevelComparison(query.LevelFilter)
 	filtered := make([]musicBoardRow, 0, len(rows))
 	for _, row := range rows {
 		if _, exists := excludedRanks[row.Rank]; exists {
@@ -165,7 +167,7 @@ func filterMusicBoardRows(rows []musicBoardRow, excludedRanks map[int]struct{}, 
 		if len(query.DiffFilter) > 0 && !common.ContainsString(query.DiffFilter, row.Difficulty) {
 			continue
 		}
-		if matchesMusicBoardLevelFilter(row.Level, query.LevelFilter) {
+		if !filterLevel || bounds.Contains(ChartLevel{Number: row.Level, IsPlus: row.IsPlus}) {
 			filtered = append(filtered, row)
 		}
 	}
@@ -207,6 +209,7 @@ func musicBoardDrawingItems(rows []musicBoardRow, liveType string) []drawing.Mus
 			MusicID:              row.MusicID,
 			Difficulty:           row.Difficulty,
 			Level:                row.Level,
+			IsPlus:               row.IsPlus,
 			MusicTitle:           row.MusicTitle,
 			MusicCoverPath:       row.MusicCoverPath,
 			LiveTypePt:           selectMusicBoardLiveValue(row, liveType, "pt"),

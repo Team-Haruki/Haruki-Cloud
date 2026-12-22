@@ -4,7 +4,6 @@ import (
 	"math"
 	"slices"
 	"sort"
-	"strings"
 )
 
 func weightedMusicBoardSkill(skillScores []float64, sortedSkills []float64, leaderSkill float64) float64 {
@@ -195,44 +194,4 @@ func derefMusicBoardFloat(value *float64) float64 {
 		return 0
 	}
 	return *value
-}
-
-func matchesMusicBoardLevelFilter(level int, filter string) bool {
-	filter = strings.TrimSpace(filter)
-	if filter == "" {
-		return true
-	}
-
-	var op, value string
-	switch {
-	case strings.HasPrefix(filter, "<="), strings.HasPrefix(filter, ">="), strings.HasPrefix(filter, "=="):
-		op, value = filter[:2], filter[2:]
-	case strings.HasPrefix(filter, "<"), strings.HasPrefix(filter, ">"), strings.HasPrefix(filter, "="):
-		op, value = filter[:1], filter[1:]
-	default:
-		return true
-	}
-
-	target := 0
-	for _, ch := range strings.TrimSpace(value) {
-		if ch < '0' || ch > '9' {
-			return true
-		}
-		target = target*10 + int(ch-'0')
-	}
-
-	switch op {
-	case "<":
-		return level < target
-	case ">":
-		return level > target
-	case "<=":
-		return level <= target
-	case ">=":
-		return level >= target
-	case "=", "==":
-		return level == target
-	default:
-		return true
-	}
 }

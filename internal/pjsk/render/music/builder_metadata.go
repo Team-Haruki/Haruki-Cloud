@@ -13,54 +13,39 @@ import (
 
 func (b *Builder) buildDifficultyInfo(musicID int) (*drawing.DifficultyInfo, error) {
 	difficulties, err := b.source.GetMusicDifficulties(musicID)
-	if err != nil {
-		return &drawing.DifficultyInfo{
-			Level:     []int{0, 0, 0, 0, 0},
-			NoteCount: []int{0, 0, 0, 0, 0},
-			HasAppend: false,
-			Order:     []string{"easy", "normal", "hard", "expert", "master"},
-		}, nil
-	}
-
-	type stats struct {
-		level int
-		notes int
-	}
-	diffMap := make(map[string]stats, len(difficulties))
-	for _, diff := range difficulties {
-		key := strings.ToLower(strings.TrimSpace(diff.MusicDifficulty))
-		diffMap[key] = stats{level: diff.PlayLevel, notes: diff.TotalNoteCount}
-	}
-
-	baseOrder := []string{"easy", "normal", "hard", "expert", "master"}
-	levels := make([]int, 0, len(baseOrder)+1)
-	notes := make([]int, 0, len(baseOrder)+1)
-	order := make([]string, 0, len(baseOrder)+1)
-	for _, diff := range baseOrder {
-		if item, ok := diffMap[diff]; ok {
-			levels = append(levels, item.level)
-			notes = append(notes, item.notes)
-		} else {
-			levels = append(levels, 0)
-			notes = append(notes, 0)
+	byDifficulty := make(map[string]*masterdata.MusicDifficulty, len(difficulties))
+	if err == nil {
+		for _, diff := range difficulties {
+			if diff != nil {
+				byDifficulty[strings.ToLower(strings.TrimSpace(diff.MusicDifficulty))] = diff
+			}
 		}
-		order = append(order, diff)
 	}
 
-	hasAppend := false
-	if item, ok := diffMap["append"]; ok {
-		hasAppend = true
-		levels = append(levels, item.level)
-		notes = append(notes, item.notes)
+	order := []string{"easy", "normal", "hard", "expert", "master"}
+	hasAppend := byDifficulty["append"] != nil
+	if hasAppend {
 		order = append(order, "append")
 	}
-
-	return &drawing.DifficultyInfo{
-		Level:     levels,
-		NoteCount: notes,
+	info := &drawing.DifficultyInfo{
+		Level:     make([]int, len(order)),
+		NoteCount: make([]int, len(order)),
 		HasAppend: hasAppend,
 		Order:     order,
-	}, nil
+	}
+	for index, name := range order {
+		if diff := byDifficulty[name]; diff != nil {
+			info.Level[index] = diff.PlayLevel
+			info.NoteCount[index] = diff.TotalNoteCount
+			if diff.IsPlus {
+				if info.IsPlus == nil {
+					info.IsPlus = make([]bool, len(order))
+				}
+				info.IsPlus[index] = true
+			}
+		}
+	}
+	return info, nil
 }
 
 func (b *Builder) buildVocalInfo(musicID int, region renderregion.Value) (*drawing.MusicVocalInfo, error) {

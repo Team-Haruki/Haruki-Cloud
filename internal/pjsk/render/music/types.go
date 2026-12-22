@@ -115,6 +115,7 @@ type NoteCountMatch struct {
 	Music          *masterdata.Music
 	Difficulty     string
 	PlayLevel      int
+	IsPlus         bool
 	TotalNoteCount int
 }
 
@@ -181,6 +182,7 @@ type ListItemQuery struct {
 	MusicID    int    `json:"music_id"`
 	Difficulty string `json:"difficulty,omitempty"`
 	Level      int    `json:"level,omitempty"`
+	IsPlus     bool   `json:"is_plus,omitempty"`
 }
 
 type ChartQuery struct {
@@ -206,8 +208,11 @@ type ListQuery struct {
 	Difficulty      string                              `json:"difficulty"`
 	ResultFilter    string                              `json:"result_filter,omitempty"`
 	Level           int                                 `json:"level,omitempty"`
+	LevelPlus       bool                                `json:"level_plus,omitempty"`
 	LevelMin        int                                 `json:"level_min,omitempty"`
+	LevelMinPlus    bool                                `json:"level_min_plus,omitempty"`
 	LevelMax        int                                 `json:"level_max,omitempty"`
+	LevelMaxPlus    bool                                `json:"level_max_plus,omitempty"`
 	Region          string                              `json:"region"`
 	IncludeLeaks    bool                                `json:"include_leaks,omitempty"`
 	UserResults     map[int]string                      `json:"user_results,omitempty"`

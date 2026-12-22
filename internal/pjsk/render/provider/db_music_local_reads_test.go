@@ -12,7 +12,7 @@ func TestDBMusicLocalHitsDoNotWriteThroughTheDatabaseCaches(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	writeTestFile(t, root, "musics.json", `[{"id":1,"title":"a","publishedAt":1},{"id":2,"title":"b","publishedAt":2}]`)
-	writeTestFile(t, root, "musicDifficulties.json", `[{"id":10,"musicId":1,"musicDifficulty":"master","playLevel":30}]`)
+	writeTestFile(t, root, "musicDifficulties.json", `[{"id":10,"musicId":1,"musicDifficulty":"master","playLevel":30,"isPlus":true}]`)
 	writeTestFile(t, root, "outsideCharacters.json", `[{"id":3,"name":"Outside"}]`)
 
 	p := &dbMusicProvider{region: renderregion.JP, local: &localMusicProvider{store: newLocalStore(root)}}
@@ -21,7 +21,7 @@ func TestDBMusicLocalHitsDoNotWriteThroughTheDatabaseCaches(t *testing.T) {
 	got, err := p.GetByID(ctx, 1)
 	testutil.Require(t, err == nil && got.Title == "a", "local music = %+v, %v", got, err)
 	diffs, err := p.GetDifficulties(ctx, 1)
-	testutil.Require(t, err == nil && len(diffs) == 1, "local difficulties = %+v, %v", diffs, err)
+	testutil.Require(t, err == nil && len(diffs) == 1 && diffs[0].PlayLevel == 30 && diffs[0].IsPlus, "local difficulties = %+v, %v", diffs, err)
 	name, err := p.GetOutsideCharacterByID(ctx, 3)
 	testutil.Require(t, err == nil && name == "Outside", "local outside character = %q, %v", name, err)
 

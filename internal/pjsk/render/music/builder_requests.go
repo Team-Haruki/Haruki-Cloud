@@ -73,36 +73,9 @@ func (b *Builder) BuildMusicBriefListRequest(musicIDs []int, difficulty string, 
 
 	items := make([]drawing.MusicBriefList, 0, len(musicIDs))
 	for _, musicID := range musicIDs {
-		musicInfo, err := b.source.GetMusicByID(musicID)
-		if err != nil || musicInfo == nil {
-			continue
+		if item, _, ok := b.buildMusicBriefListItem(BriefListItemQuery{MusicID: musicID, Difficulty: diff}, region); ok {
+			items = append(items, item)
 		}
-		level := b.GetDifficultyLevel(musicInfo.ID, diff)
-		if level == 0 {
-			continue
-		}
-		item := drawing.MusicBriefList{
-			ID:              musicInfo.ID,
-			Level:           level,
-			MusicJacketPath: b.BuildMusicJacketPath(musicInfo.AssetBundleName, region),
-			MusicInfo: drawing.MusicMD{
-				ID:           musicInfo.ID,
-				Title:        b.buildDisplayMusicTitle(musicInfo, region),
-				Composer:     musicInfo.Composer,
-				Lyricist:     musicInfo.Lyricist,
-				Arranger:     musicInfo.Arranger,
-				Categories:   b.buildCategories(musicInfo.ID),
-				ReleaseAt:    musicInfo.PublishedAt,
-				IsFullLength: musicInfo.IsFullLength,
-			},
-			Difficulty: drawing.DifficultyInfo{
-				Level:     []int{level},
-				NoteCount: []int{0},
-				HasAppend: strings.EqualFold(diff, "append"),
-				Order:     []string{diff},
-			},
-		}
-		items = append(items, item)
 	}
 	if len(items) == 0 {
 		return nil, notfound.Music("")
@@ -170,7 +143,8 @@ func (b *Builder) buildMusicBriefListItem(query BriefListItemQuery, region rende
 	}
 	return drawing.MusicBriefList{
 		ID:              musicInfo.ID,
-		Level:           level,
+		Level:           level.Number,
+		IsPlus:          level.IsPlus,
 		MusicJacketPath: b.BuildMusicJacketPath(musicInfo.AssetBundleName, region),
 		MusicInfo: drawing.MusicMD{
 			ID:           musicInfo.ID,
@@ -186,37 +160,27 @@ func (b *Builder) buildMusicBriefListItem(query BriefListItemQuery, region rende
 	}, diff, true
 }
 
-func (b *Builder) buildBriefListDifficulty(musicID int, raw string) (drawing.DifficultyInfo, string, int, bool) {
-	diff := strings.TrimSpace(raw)
-	if diff == "" {
+func (b *Builder) buildBriefListDifficulty(musicID int, raw string) (drawing.DifficultyInfo, string, ChartLevel, bool) {
+	if strings.TrimSpace(raw) == "" {
 		info, err := b.buildDifficultyInfo(musicID)
 		if err != nil {
-			return drawing.DifficultyInfo{}, "", 0, false
+			return drawing.DifficultyInfo{}, "", ChartLevel{}, false
 		}
-		return *info, "", maxMusicDifficultyLevel(info.Level), true
+		var highest ChartLevel
+		for index := range info.Level {
+			if level := levelAt(info, index); level.Compare(highest) > 0 {
+				highest = level
+			}
+		}
+		return *info, "", highest, true
 	}
-	diff = normalizeDifficulty(diff)
+	diff := normalizeDifficulty(raw)
 	level := b.GetDifficultyLevel(musicID, diff)
-	if level == 0 {
-		return drawing.DifficultyInfo{}, "", 0, false
-	}
-	info := drawing.DifficultyInfo{
-		Level:     []int{level},
-		NoteCount: []int{0},
-		HasAppend: strings.EqualFold(diff, "append"),
-		Order:     []string{diff},
-	}
-	return info, diff, level, true
+	return level.difficultyInfo(diff, 0), diff, level, level.Number > 0
 }
 
-func maxMusicDifficultyLevel(levels []int) int {
-	maxLevel := 0
-	for _, level := range levels {
-		if level > maxLevel {
-			maxLevel = level
-		}
-	}
-	return maxLevel
+func levelAt(info *drawing.DifficultyInfo, index int) ChartLevel {
+	return ChartLevel{Number: info.Level[index], IsPlus: index < len(info.IsPlus) && info.IsPlus[index]}
 }
 
 func (b *Builder) BuildMusicChartRequest(query ChartQuery, music *masterdata.Music, region renderregion.Value) (*drawing.GenerateMusicChartRequest, error) {
@@ -227,7 +191,7 @@ func (b *Builder) BuildMusicChartRequest(query ChartQuery, music *masterdata.Mus
 	diff := normalizeDifficulty(query.Difficulty)
 
 	playLevel := b.GetDifficultyLevel(music.ID, diff)
-	if playLevel == 0 {
+	if playLevel.Number == 0 {
 		return nil, usererror.New(usererror.CodeNotFound, i18n.M("music.no_chart_difficulty", i18n.Data{"Difficulty": i18n.DifficultyLabel(diff)}))
 	}
 
@@ -242,7 +206,7 @@ func (b *Builder) BuildMusicChartRequest(query ChartQuery, music *masterdata.Mus
 		Title:                b.buildDisplayMusicTitle(music, region),
 		Artist:               b.BuildChartArtist(music),
 		Difficulty:           diff,
-		PlayLevel:            playLevel,
+		PlayLevel:            playLevel.chartValue(),
 		Skill:                query.Skill,
 		JacketPath:           jacketPath,
 		SusPath:              susPath,

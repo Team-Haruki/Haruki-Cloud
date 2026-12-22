@@ -159,8 +159,12 @@ func TestRewardsEligibilityAndFormattingHelpers(t *testing.T) {
 	testutil.RequireArgs(t, !(missingComboRewardTotal("append", nil) != 15), "append shard reward total mismatch")
 	{
 
-		got := sortedRewardLevels(map[int]int{30: 0, 29: 10, 28: -1, 31: 20})
-		testutil.Require(t, reflect.DeepEqual(got, []int{29, 31}), "sorted reward levels = %v", got)
+		got := sortedRewardLevels(map[ChartLevel]int{
+			{Number: 30}: 0, {Number: 29}: 10, {Number: 28}: -1,
+			{Number: 31}: 20, {Number: 29, IsPlus: true}: 5,
+		})
+		want := []ChartLevel{{Number: 29}, {Number: 29, IsPlus: true}, {Number: 31}}
+		testutil.Require(t, reflect.DeepEqual(got, want), "sorted reward levels = %v", got)
 	}
 	{
 		testutil.RequireArgs(t, !(formatEstimatedReward(10, 3) != "30 (10×3)"), "reward estimate formatting mismatch")

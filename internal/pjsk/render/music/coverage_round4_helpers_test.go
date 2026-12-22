@@ -292,7 +292,8 @@ func testMusicBoardLevelFilters(t *testing.T) {
 		"<10": false, ">10": false, "=9": false,
 	}
 	for filter, want := range filters {
-		if got := matchesMusicBoardLevelFilter(10, filter); got != want {
+		bounds, ok := ParseLevelComparison(filter)
+		if got := !ok || bounds.Contains(ChartLevel{Number: 10}); got != want {
 			t.Errorf("level filter %q = %v, want %v", filter, got, want)
 		}
 	}

@@ -49,6 +49,7 @@ type MusicBoardItem struct {
 	MusicID              int      `json:"music_id"`
 	Difficulty           string   `json:"difficulty"`
 	Level                int      `json:"level"`
+	IsPlus               bool     `json:"is_plus,omitempty"`
 	MusicTitle           string   `json:"music_title"`
 	MusicCoverPath       string   `json:"music_cover_path"`
 	LiveTypePt           *float64 `json:"live_type_pt,omitempty"`

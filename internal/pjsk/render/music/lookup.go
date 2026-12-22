@@ -104,6 +104,6 @@ func appendNoteCountMatch(matches []NoteCountMatch, musicInfo *masterdata.Music,
 		return matches
 	}
 	return append(matches, NoteCountMatch{
-		Music: musicInfo, Difficulty: difficulty, PlayLevel: item.PlayLevel, TotalNoteCount: item.TotalNoteCount,
+		Music: musicInfo, Difficulty: difficulty, PlayLevel: item.PlayLevel, IsPlus: item.IsPlus, TotalNoteCount: item.TotalNoteCount,
 	})
 }

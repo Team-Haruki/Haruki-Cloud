@@ -29,10 +29,50 @@ type mySekaiRenderContextOptions struct {
 	// profilePrefetch carries the SekaiAPI profile fetch started next to the
 	// snapshot or payload fetch; it is set internally, never by callers.
 	profilePrefetch *sekaiProfilePrefetch
-	// suiteProfile is the target's profile card built from the uploaded suite
-	// data, or nil when there is none to use. It fetches the suite once, on
-	// first use; like profilePrefetch it is set internally.
-	suiteProfile func() *drawing.ProfileCardRequest
+	// suiteProfile looks up the profile card in the target's suite data; like
+	// profilePrefetch it is set internally.
+	suiteProfile *suiteProfileLookup
+}
+
+// suiteProfileLookup reads a profile card from suite data at most once, when
+// it is first needed.
+type suiteProfileLookup struct {
+	load   func() *drawing.ProfileCardRequest
+	cancel context.CancelFunc
+	once   sync.Once
+	done   chan struct{}
+	card   *drawing.ProfileCardRequest
+}
+
+// newSuiteProfileLookup prepares a lookup by load, whose context release
+// cancels. The caller must release it.
+func newSuiteProfileLookup(ctx context.Context, load func(context.Context) *drawing.ProfileCardRequest) *suiteProfileLookup {
+	ctx, cancel := context.WithCancel(ctx)
+	return &suiteProfileLookup{
+		load:   func() *drawing.ProfileCardRequest { return load(ctx) },
+		cancel: cancel,
+		done:   make(chan struct{}),
+	}
+}
+
+// start runs the lookup in the background unless it already ran. card may be
+// read once the returned channel is closed; nil means no suite data to use.
+func (l *suiteProfileLookup) start() <-chan struct{} {
+	l.once.Do(func() {
+		go func() {
+			defer close(l.done)
+			l.card = l.load()
+		}()
+	})
+	return l.done
+}
+
+// release cancels the lookup and returns once its goroutine is done. A
+// lookup that never started stays unstarted.
+func (l *suiteProfileLookup) release() {
+	l.cancel()
+	l.once.Do(func() { close(l.done) })
+	<-l.done
 }
 
 func (d *mysekaiData) resolvePayloadBySelector(ctx context.Context, selector snapshot.Selector, preferGlobalDefault bool) ([]byte, error) {
@@ -100,13 +140,17 @@ func (d *mysekaiData) resolveRenderContextWithOptions(
 	}
 
 	platform, platformUserID := platformCredentials(params)
-	opts.suiteProfile = sync.OnceValue(func() *drawing.ProfileCardRequest {
+	opts.suiteProfile = newSuiteProfileLookup(ctx, func(ctx context.Context) *drawing.ProfileCardRequest {
+		if !hasUsableSuiteData(target.Binding) {
+			return nil
+		}
 		snap, err := svc.snapshots.resolveTargetWithSuiteFields(ctx, requestAssets, regionStr, platform, platformUserID, target.PJSKUserID, false, suiteProfileFields())
 		if err != nil || snap == nil {
 			return nil
 		}
 		return snap.ProfileCard(renderregion.Normalize(regionStr))
 	})
+	defer opts.suiteProfile.release()
 	if handled, preferredResult, preferredErr := d.tryPreferredPayload(ctx, svc, result, target, platform, platformUserID, regionStr, opts); handled {
 		return preferredResult, preferredErr
 	}
@@ -228,17 +272,30 @@ func resolveMySekaiProfile(
 	if !opts.NeedProfile {
 		return nil
 	}
+	useSuite := func(cause error) bool {
+		card := mySekaiSuiteProfile(target, regionStr, snap, opts, cause)
+		if card == nil {
+			return false
+		}
+		result.Profile = card
+		commandtrace.RecordOperation(ctx, "mysekai.profile_from_suite", 0)
+		return true
+	}
 	if !opts.profilePrefetch.doneWithin(svc.sekaiProfiles.softDeadline()) {
-		card := mySekaiSuiteProfile(ctx, target, regionStr, snap, opts, sekaiapi.ErrProfileSoftTimeout)
-		if card != nil && !opts.profilePrefetch.finished() {
-			result.Profile = card
+		if snap == nil {
+			// Whichever comes first: the public profile is still the better card.
+			select {
+			case <-opts.suiteProfile.start():
+			case <-opts.profilePrefetch.done:
+			}
+		}
+		if !opts.profilePrefetch.finished() && useSuite(sekaiapi.ErrProfileSoftTimeout) {
 			return nil
 		}
 	}
 	profile, err := svc.publicProfiles.profileCardForTargetWithPrefetch(ctx, target, regionStr, snap, opts.profilePrefetch)
 	if err != nil {
-		if card := mySekaiSuiteProfile(ctx, target, regionStr, snap, opts, err); card != nil {
-			result.Profile = card
+		if useSuite(err) {
 			return nil
 		}
 		return normalizeSekaiAPIFetchError(err)
@@ -255,7 +312,6 @@ func resolveMySekaiProfile(
 // profile is missing. It is nil when cause is not an outage of the game data
 // service, or when there is no suite data to use.
 func mySekaiSuiteProfile(
-	ctx context.Context,
 	target ResolvedGameTarget,
 	regionStr string,
 	snap snapshot.Snapshot,
@@ -278,14 +334,14 @@ func mySekaiSuiteProfile(
 	if snap != nil {
 		card = snap.ProfileCard(renderregion.Normalize(regionStr))
 	} else if opts.suiteProfile != nil {
-		card = opts.suiteProfile()
+		<-opts.suiteProfile.start()
+		card = opts.suiteProfile.card
 	}
 	card = forceMySekaiProfileBindingID(card, target, regionStr)
 	if card == nil {
 		return nil
 	}
 	card.ErrorMessage = new(notice.String())
-	commandtrace.RecordOperation(ctx, "mysekai.profile_from_suite", 0)
 	return card
 }
 

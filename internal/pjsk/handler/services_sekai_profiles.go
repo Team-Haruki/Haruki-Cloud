@@ -19,7 +19,8 @@ type sekaiProfileFetcher struct {
 // fetch reads the public profile of userID in region, waiting for an
 // uncached profile as long as the fetch takes. Callers that show the
 // profile itself and have nothing to fall back to (/profile, the custom
-// profile card, arrest, MySekai) use it.
+// profile card, arrest) use it. MySekai starts it with prefetch and decides
+// there how long to wait.
 func (f *sekaiProfileFetcher) fetch(ctx context.Context, region, userID string) (*sekaiapi.GetAnotherProfileResponse, error) {
 	if f == nil || f.client == nil {
 		return nil, sekaiapi.ErrClientNotConfigured
@@ -71,14 +72,26 @@ func (f *sekaiProfileFetcher) fetchWait(ctx context.Context, region, userID stri
 // sekaiProfilePrefetch is a fetch started ahead of the step that consumes
 // it, so it overlaps another upstream fetch.
 type sekaiProfilePrefetch struct {
-	done chan struct{}
-	resp *sekaiapi.GetAnotherProfileResponse
-	err  error
+	startedAt time.Time
+	cancel    context.CancelFunc
+	done      chan struct{}
+	resp      *sekaiapi.GetAnotherProfileResponse
+	err       error
 }
 
-// prefetch starts fetch in the background.
+// softDeadline is how long callers with a fallback wait for a profile; 0
+// means as long as the fetch takes.
+func (f *sekaiProfileFetcher) softDeadline() time.Duration {
+	if f == nil {
+		return 0
+	}
+	return f.cache.SoftDeadline()
+}
+
+// prefetch starts fetch in the background. The caller must release it.
 func (f *sekaiProfileFetcher) prefetch(ctx context.Context, region, userID string) *sekaiProfilePrefetch {
-	prefetch := &sekaiProfilePrefetch{done: make(chan struct{})}
+	ctx, cancel := context.WithCancel(ctx)
+	prefetch := &sekaiProfilePrefetch{startedAt: time.Now(), cancel: cancel, done: make(chan struct{})}
 	go func() {
 		defer close(prefetch.done)
 		prefetch.resp, prefetch.err = f.fetch(ctx, region, userID)
@@ -90,4 +103,43 @@ func (f *sekaiProfileFetcher) prefetch(ctx context.Context, region, userID strin
 func (p *sekaiProfilePrefetch) wait() (*sekaiapi.GetAnotherProfileResponse, error) {
 	<-p.done
 	return p.resp, p.err
+}
+
+// doneWithin waits for the fetch until d after its start and reports whether
+// it finished; d <= 0 waits as long as the fetch takes. A nil prefetch is
+// done.
+func (p *sekaiProfilePrefetch) doneWithin(d time.Duration) bool {
+	if p == nil {
+		return true
+	}
+	if d <= 0 {
+		<-p.done
+		return true
+	}
+	timer := time.NewTimer(time.Until(p.startedAt.Add(d)))
+	defer timer.Stop()
+	select {
+	case <-p.done:
+		return true
+	case <-timer.C:
+		return p.finished()
+	}
+}
+
+// finished reports whether the fetch is over, without waiting.
+func (p *sekaiProfilePrefetch) finished() bool {
+	select {
+	case <-p.done:
+		return true
+	default:
+		return false
+	}
+}
+
+// release stops waiting for the fetch and returns once its goroutine is
+// done. A fetch shared through the profile cache goes on and fills the cache
+// for the next command.
+func (p *sekaiProfilePrefetch) release() {
+	p.cancel()
+	<-p.done
 }

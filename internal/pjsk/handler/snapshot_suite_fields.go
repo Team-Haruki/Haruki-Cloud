@@ -20,7 +20,12 @@ func mysekaiSuiteFields(mode string) []string {
 	default:
 		return nil
 	}
-	// Public profiles fall back to Suite cards/decks and read Suite frames. These
-	// also retain the factory's identity, leader image and data-source metadata.
-	return append(fields, "userGamedata", "userProfile", "userDecks", "userCards", "userPlayerFrames", "now", "upload_time")
+	return append(fields, suiteProfileFields()...)
+}
+
+// suiteProfileFields are the Suite fields a profile card needs. Public
+// profiles fall back to Suite cards/decks and read Suite frames. These also
+// retain the factory's identity, leader image and data-source metadata.
+func suiteProfileFields() []string {
+	return []string{"userGamedata", "userProfile", "userDecks", "userCards", "userPlayerFrames", "now", "upload_time"}
 }

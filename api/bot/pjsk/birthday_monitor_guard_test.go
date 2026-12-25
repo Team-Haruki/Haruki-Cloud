@@ -342,6 +342,9 @@ func TestBirthdayMonitorSeparatesRefusalsFromFailures(t *testing.T) {
 	body, logged = f.tracedMonitor(t, f.request)
 	testutil.Require(t, strings.Contains(body, i18n.T("subscription.birthday.sync_failed")), "failure reply = %s", body)
 	requireBirthdayMonitorLog(t, logged, "birthday monitor upsert failed", "error", "unavailable subscription.birthday.sync_failed")
+
+	_, logged = newBirthdayGuardFixture(t, "cn").tracedMonitor(t, f.request)
+	requireBirthdayMonitorLog(t, logged, "birthday monitor upsert rejected", "rejected", subscription.ErrRegionNotAllowed.Error())
 }
 
 func requireBirthdayMonitorLog(t *testing.T, logged, msg, outcome, reason string) {

@@ -501,7 +501,7 @@ domain ∈ { "haruki-cloud/keyset/v1", "haruki-cloud/manifest/v1", "haruki-cloud
      三次提醒（`Runtime.RejectCNMySekaiReply`）；render 遇到未放行的国服事件返回空消息；
      取消与 ack 不受限，旧的国服订阅仍可取消
    - 结果归类：订阅/取消失败时与注册表指令一样区分（`recordBirthdayMonitorFailure`）：
-     用户自己能处理的（账号未验证、参数写错等）记为 `rejected`，其余记为 `error`，日志都带原因
+     用户自己能处理的（账号未验证、参数写错等）和国服烤森策略的拒绝记为 `rejected`，其余记为 `error`，日志都带原因
 
 代表性端点包括：
 

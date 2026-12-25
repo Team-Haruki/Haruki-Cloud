@@ -179,7 +179,7 @@ func (r *deckEventSelectionResolver) resolveFinaleSelection() (bool, error) {
 		eventInfo, err := r.events.FinaleEventByTurn(r.ctx, turn)
 		if err != nil {
 			var futureTurnErr *deck.FutureWorldBloomFinaleTurnError
-			if errors.As(err, &futureTurnErr) && shouldKeepDeckWorldBloomSimulationSelection(q) {
+			if errors.As(err, &futureTurnErr) && canSimulateDeckWorldBloomTurn(q, turn) {
 				return true, prepareDeckWorldBloomFinaleSimulation(q, turn)
 			}
 			return true, err
@@ -207,7 +207,7 @@ func (r *deckEventSelectionResolver) resolveTurnSelection() (bool, error) {
 	eventInfo, err := r.events.EventByTurnSelection(r.ctx, q)
 	if err != nil {
 		var futureTurnErr *deck.FutureWorldBloomTurnError
-		if errors.As(err, &futureTurnErr) && shouldKeepDeckWorldBloomSimulationSelection(q) {
+		if errors.As(err, &futureTurnErr) && canSimulateDeckWorldBloomTurn(q, turn) {
 			return true, nil
 		}
 		return true, err
@@ -632,6 +632,12 @@ func missingDeckWorldBloomChapterError(q *deck.AutoQuery, eventID int) error {
 	default:
 		return usererror.Misuse(i18n.M("deck.wl.chapter_required", i18n.Data{"UserEventID": i18n.UserNumber(eventID)}))
 	}
+}
+
+// canSimulateDeckWorldBloomTurn reports whether a turn past the listed events
+// can go to deck-service as a simulation.
+func canSimulateDeckWorldBloomTurn(q *deck.AutoQuery, turn int) bool {
+	return turn <= deck.MaxSimulatedWorldBloomTurn && shouldKeepDeckWorldBloomSimulationSelection(q)
 }
 
 func shouldKeepDeckWorldBloomSimulationSelection(q *deck.AutoQuery) bool {

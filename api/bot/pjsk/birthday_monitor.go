@@ -1,6 +1,7 @@
 package pjsk
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -175,12 +176,7 @@ func makeBirthdayMonitorHandler(deps BotRouteDeps, guard botelection.RequestGuar
 			_, err := service.Cancel(requestCtx, req.Platform, req.PlatformUserID, req.PlatformGroupID, botID, req.SelfID, req.Server, regionExplicit, text)
 			finishExecute()
 			if err != nil {
-				setCommandTraceOutcome(c, "error", err)
-				logger.WarnContext(requestCtx, "birthday monitor cancel failed",
-					"command_path", birthdayMonitorCommandPath,
-					"command", traceCommand,
-					"error_type", fmt.Sprintf("%T", err),
-				)
+				recordBirthdayMonitorFailure(requestCtx, c, "cancel", traceCommand, err)
 				return botResponse(c, fiber.StatusOK, api.ResponseOK, onebot11.Message{onebot11.Text(commandErrorReply(requestCtx, err, birthdayMonitorCommandPath, helpCommand))})
 			}
 			setCommandTraceOutcome(c, "ok", nil)
@@ -190,16 +186,11 @@ func makeBirthdayMonitorHandler(deps BotRouteDeps, guard botelection.RequestGuar
 		result, err := service.CreateOrUpdate(requestCtx, req.Platform, req.PlatformUserID, req.PlatformGroupID, botID, req.SelfID, req.Server, regionExplicit, text, req.NotifyEmpty)
 		finishExecute()
 		if errors.Is(err, subscription.ErrRegionNotAllowed) {
-			setCommandTraceOutcome(c, "rejected", nil)
+			recordBirthdayMonitorFailure(requestCtx, c, "upsert", traceCommand, err)
 			return botResponse(c, fiber.StatusOK, api.ResponseOK, rt.RejectCNMySekaiReply(requestCtx, req.Platform, req.PlatformUserID))
 		}
 		if err != nil {
-			setCommandTraceOutcome(c, "error", err)
-			logger.WarnContext(requestCtx, "birthday monitor upsert failed",
-				"command_path", birthdayMonitorCommandPath,
-				"command", traceCommand,
-				"error_type", fmt.Sprintf("%T", err),
-			)
+			recordBirthdayMonitorFailure(requestCtx, c, "upsert", traceCommand, err)
 			return botResponse(c, fiber.StatusOK, api.ResponseOK, onebot11.Message{onebot11.Text(commandErrorReply(requestCtx, err, birthdayMonitorCommandPath, helpCommand))})
 		}
 
@@ -208,6 +199,27 @@ func makeBirthdayMonitorHandler(deps BotRouteDeps, guard botelection.RequestGuar
 		setCommandTraceOutcome(c, "ok", nil)
 		return botResponseWithActions(c, fiber.StatusOK, api.ResponseOK, visible, actions)
 	}
+}
+
+// recordBirthdayMonitorFailure classifies a failed subscribe or cancel the way
+// failedSharedBotCommand does for registry commands: a refusal the requester
+// can act on (unverified account, bad parameter) or the CN MySekai policy is
+// "rejected", anything else an error. Both log the reason, since neither
+// reaches the command trace.
+func recordBirthdayMonitorFailure(ctx context.Context, c fiber.Ctx, action, command string, err error) {
+	attrs := []any{
+		"command_path", birthdayMonitorCommandPath,
+		"command", command,
+		"error_type", fmt.Sprintf("%T", err),
+		"error_message", usererror.RedactForLog(usererror.LogText(err), usererror.DefaultLogMessageLimit),
+	}
+	if isExpectedCommandError(err) || errors.Is(err, subscription.ErrRegionNotAllowed) {
+		setCommandTraceOutcome(c, "rejected", err)
+		logger.InfoContext(ctx, "birthday monitor "+action+" rejected", attrs...)
+		return
+	}
+	setCommandTraceOutcome(c, "error", err)
+	logger.WarnContext(ctx, "birthday monitor "+action+" failed", attrs...)
 }
 
 // errBirthdayRenderNotConfigured is the logged cause when the birthday

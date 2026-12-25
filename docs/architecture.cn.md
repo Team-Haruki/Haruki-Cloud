@@ -500,6 +500,8 @@ domain ∈ { "haruki-cloud/keyset/v1", "haruki-cloud/manifest/v1", "haruki-cloud
      `Runtime.MySekaiRegionAllowed` / `MySekaiRegionPolicy` 只读 App 配置），未放行的国服账号不建订阅，回复与其他烤森指令共用
      三次提醒（`Runtime.RejectCNMySekaiReply`）；render 遇到未放行的国服事件返回空消息；
      取消与 ack 不受限，旧的国服订阅仍可取消
+   - 结果归类：订阅/取消失败时与注册表指令一样区分（`recordBirthdayMonitorFailure`）：
+     用户自己能处理的（账号未验证、参数写错等）和国服烤森策略的拒绝记为 `rejected`，其余记为 `error`，日志都带原因
 
 代表性端点包括：
 
@@ -900,7 +902,7 @@ internal/pjsk/handler/            # PJSK 功能命令（已扁平化，无子包
 - 测试：命令族与服务的单元测试用假实现加 `newTestRequestContext(ctx, cmd, opts...)`（`runtime_testhelpers_test.go`）；分发测试用 `NewRuntime(&renderapp.App{...}).Execute`，或 `rt.families.x.executeY(rt.NewRequestContext(...))`。
 
 **活动主数据路径：** handler 中与活动相关的代码（组卡活动选择 `deck_resolve_event.go`、冲榜 World Link 选择 `resolver_worldbloom.go`/`sk.go`、活动记录 `event_record_builder.go`）不再直接查询 ent，也不 import `database/sekai`；全部经区服 provider（`provider.RegionSet.ForRegion(region)`，组卡与冲榜经 `characterResolver.eventSelector`）的 `MasterDataProvider`（`Events()`、`Education()`）读取，类型统一为 `render/masterdata`。区服没有 provider 时，组卡活动选择的数据查询全部失败，冲榜 World Link 选择与活动记录返回 Misconfigured。逻辑分工：
-- `render/deck/event_selection.go`：`EventSelector` 负责组卡活动选择的数据部分，即自动选当前/下一期活动、未发布活动的锁定判断（JP 看活动卡是否已发布，其他区服看 `GetPublishedEventIDs`）、World Link 第 N 期（按角色、按团体、终章）与期数计算，以及 `EventLockedError`、`FutureWorldBloomTurnError`、`FutureWorldBloomFinaleTurnError`。handler 只保留角色/曲名查询解析和 `AutoQuery` 的规范化。
+- `render/deck/event_selection.go`：`EventSelector` 负责组卡活动选择的数据部分，即自动选当前/下一期活动、未发布活动的锁定判断（JP 看活动卡是否已发布，其他区服看 `GetPublishedEventIDs`）、World Link 第 N 期（按角色、按团体、终章）与期数计算，以及 `EventLockedError`、`FutureWorldBloomTurnError`、`FutureWorldBloomFinaleTurnError`。还没有活动数据的期数会作为模拟活动交给 deck-service，它最多算到第 `MaxSimulatedWorldBloomTurn`（3）期，章节和终章相同；更大的期数由 handler 直接回复该角色、团体或终章目前的期数。handler 只保留角色/曲名查询解析和 `AutoQuery` 的规范化。
 - `render/event/worldbloom.go`：World Link 章节通用规则（默认章节、最近已开始章节、按章节号/角色查找、终章判断、`wl<N>` 解析）和活动标签 `Label`，组卡和冲榜共用。
 - `render/event/record.go`：`BuildRecordHistories` 根据快照和 `GetRankingRecords`/资源宝箱构建活动记录的普通活动行与 World Link 章节行（排名边界过滤、称号回填档位、排序、区服排名说明）；handler 只负责解析快照、选 provider 和生成名片头部。
 - `render/deck/event_planner.go`：活动规划（`/活动规划`）的计算全部在 `deck.Controller.BuildEventPlannerRequest`：按组卡查询定活动（指定活动、属性/团体/World Link 期数的模拟活动、或当前排名开放的活动）、目标 PT（直接给出，或经 tracker 读 T 名榜线；World Link 活动默认读章节榜，`总榜` 读全活动榜）、当前 PT（直接给出，或经 tracker 按绑定 UID 查询，查不到按 0 计并给出提示）、每日所需 PT、曲目列表（显式曲目、组卡查询的曲目，或默认的虾/龙/野车）、逐曲组卡推荐和火数行，最后组装 `drawing.EventPlannerRequest`，出图经 `RenderEventPlannerImage`。它只经 `EventPlannerSources` 读数据：区服 provider 的 `Events()`、绑定了请求 ctx 的 tracker、以及曲名解析回调（复用组卡的 `resolveDeckMusicSelection`）；时间可由 `Now` 注入。handler 的 `event_planner.go` 只保留触发词、参数解析（目标/当前 PT、火数、曲目、组卡选项）、按参数构造基础 `AutoQuery`、角色查询解析（与组卡共用 `resolveDeckCharacterSelections`）和 provider 选择；`handler/testdata/event_planner_payload.golden.json` 固定了端到端的 Drawing 请求与错误文案。

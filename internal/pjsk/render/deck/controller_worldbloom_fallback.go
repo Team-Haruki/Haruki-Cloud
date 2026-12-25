@@ -48,7 +48,7 @@ func buildWorldBloomSimulationFallback(query AutoQuery, option map[string]any, r
 		return AutoQuery{}, nil, false
 	}
 	turn := worldBloomSimulationTurn(query)
-	if turn <= 0 {
+	if turn <= 0 || turn > MaxSimulatedWorldBloomTurn {
 		return AutoQuery{}, nil, false
 	}
 	charID := worldBloomSimulationCharacterID(query, option)

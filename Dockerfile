@@ -2,7 +2,7 @@
 # never picks up a different image silently; Dependabot (docker) bumps both. The
 # golang version matches the toolchain line in go.mod.
 # ── Build stage ──────────────────────────────────────────────────────────────
-FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:5f45016684b61f62471a0fb44e9f5db16a4583df2cd2897c8e601123415c124d AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS builder
 
 WORKDIR /build
 # Modules in their own layer: it only changes with go.mod/go.sum, and CI keeps it in the
@@ -22,7 +22,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     go build -ldflags="-w -s -X haruki-cloud/version.Version=${VERSION}" -o haruki-server .
 
 # ── Runtime stage ─────────────────────────────────────────────────────────────
-FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 RUN apk add --no-cache ca-certificates postgresql-client tzdata \
     && addgroup -S -g 10001 haruki \

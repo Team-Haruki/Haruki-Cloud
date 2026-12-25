@@ -9,14 +9,23 @@ import (
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/render/deck"
 	"haruki-cloud/internal/pjsk/render/provider"
+	"haruki-cloud/internal/testutil"
+	"haruki-cloud/utils/usererror"
 )
 
-func TestMysekaiSimulationCommandsResolveWithoutCurrentEvent(t *testing.T) {
+// newSingleWorldBloomApp has one World Link event, with a Miku chapter and no
+// finale.
+func newSingleWorldBloomApp(t *testing.T) *renderapp.App {
+	t.Helper()
 	root := t.TempDir()
 	writeJSONFile(t, root+"/events.json", []map[string]any{{"id": 140, "eventType": "world_bloom", "unit": "piapro"}})
 	writeJSONFile(t, root+"/worldBlooms.json", []map[string]any{{"id": 1, "eventId": 140, "gameCharacterId": 21, "worldBloomChapterType": "normal", "chapterNo": 1}})
 	source := provider.NewLocalProvider(root, renderregion.JP)
-	app := &renderapp.App{Provider: source, Providers: map[renderregion.Value]provider.MasterDataProvider{renderregion.JP: source}}
+	return &renderapp.App{Provider: source, Providers: map[renderregion.Value]provider.MasterDataProvider{renderregion.JP: source}}
+}
+
+func TestMysekaiSimulationCommandsResolveWithoutCurrentEvent(t *testing.T) {
+	app := newSingleWorldBloomApp(t)
 	for _, args := range []string{"me ln", "me mmj", "me vbs", "me ws", "me 25h", "me vs", "wl3 miku", "wl3 终章 miku"} {
 		t.Run(args, func(t *testing.T) {
 			h := sekaiHandlers{}.MysekaiDeckHandle()
@@ -66,6 +75,45 @@ func TestMysekaiSimulationCommandsResolveWithoutCurrentEvent(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// deck-service simulates turns up to MaxSimulatedWorldBloomTurn. A later turn
+// without its event gets the available turns, not a service failure.
+func TestDeckWorldBloomTurnPastSimulationLimitIsRefused(t *testing.T) {
+	app := newSingleWorldBloomApp(t)
+	character := 21
+	chapter := func(recommendType string, turn int) deck.AutoQuery {
+		return deck.AutoQuery{RecommendType: recommendType, WorldBloomEventTurn: &turn, WorldBloomCharacterID: &character}
+	}
+	finale := func(recommendType string, turn int) deck.AutoQuery {
+		return deck.AutoQuery{RecommendType: recommendType, WorldBloomFinaleTurn: &turn, ForcedLeaderCharacterID: &character}
+	}
+	unit := func(recommendType string, turn int) deck.AutoQuery {
+		return deck.AutoQuery{RecommendType: recommendType, WorldBloomEventTurn: &turn, EventUnit: "piapro"}
+	}
+	for _, tc := range []struct {
+		name      string
+		query     func(string, int) deck.AutoQuery
+		messageID string
+	}{
+		{"chapter by character", chapter, "deck.wl.future_turn_character"},
+		{"chapter by unit", unit, "deck.wl.future_turn_unit"},
+		{"finale", finale, "deck.wl.future_finale"},
+	} {
+		for _, recommendType := range []string{"event", "mysekai"} {
+			t.Run(tc.name+"/"+recommendType, func(t *testing.T) {
+				resolve := func(turn int) (deck.AutoQuery, error) {
+					query := tc.query(recommendType, turn)
+					err := resolveDeckEventAndWorldBloomSelection(context.Background(), &query, appCharacters(app), renderregion.JP)
+					return query, err
+				}
+				query, err := resolve(deck.MaxSimulatedWorldBloomTurn)
+				testutil.Require(t, err == nil && query.EventID == nil, "last simulated turn = %+v, %v", query, err)
+				_, err = resolve(deck.MaxSimulatedWorldBloomTurn + 1)
+				testutil.RequireUserError(t, err, usererror.CodeInput, tc.messageID)
+			})
+		}
 	}
 }
 

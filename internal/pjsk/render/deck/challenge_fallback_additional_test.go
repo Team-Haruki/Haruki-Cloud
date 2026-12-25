@@ -151,6 +151,9 @@ func assertWorldBloomFallbackBranches(t *testing.T) (AutoQuery, map[string]any) 
 	if _, _, ok := buildWorldBloomSimulationFallback(AutoQuery{WorldBloomEventTurn: deckIntPtr(2), WorldBloomCharacterID: deckIntPtr(1)}, option, "event"); ok {
 		t.Fatal("early turn without unit fallback should fail")
 	}
+	if _, _, ok := buildWorldBloomSimulationFallback(AutoQuery{EventUnit: "idol", WorldBloomEventTurn: deckIntPtr(MaxSimulatedWorldBloomTurn + 1), WorldBloomCharacterID: deckIntPtr(5)}, option, "event"); ok {
+		t.Fatal("turn past the simulation limit fallback should fail")
+	}
 	turn := 3
 	character := 6
 	metadataQuery := AutoQuery{MetadataWorldBloomEventTurn: &turn, MetadataWorldBloomCharacterID: &character}

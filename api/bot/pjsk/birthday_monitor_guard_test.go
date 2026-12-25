@@ -1,11 +1,13 @@
 package pjsk
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +26,7 @@ import (
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/internal/pjsk/subscription"
 	"haruki-cloud/internal/testutil"
+	"haruki-cloud/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -293,4 +296,60 @@ func TestBirthdayMonitorRenderAppliesCNMySekaiPolicy(t *testing.T) {
 	renderApp.Config.AllowCNMySekai = []harukiConfig.MySekaiCNWhitelistEntry{{Platform: "qq", GroupID: sub.PlatformGroupID, BotID: "bot-1"}}
 	_, body = birthdayHandlerRequest(t, register(renderApp), http.MethodPost, "/bots/bot-1/render", request, fiber.MIMEApplicationJSON)
 	testutil.Require(t, strings.Contains(string(body), subscription.EmptyBirthdayMonitorMessage), "allowlisted CN render body=%s", body)
+}
+
+// tracedMonitor sends req through the command trace and returns the reply and
+// the log it left.
+func (f *birthdayGuardFixture) tracedMonitor(t *testing.T, req BotCommandRequest) (string, string) {
+	t.Helper()
+	var output bytes.Buffer
+	logger.SetGlobalFileWriter(&output)
+	defer logger.SetGlobalFileWriter(os.Stdout)
+	app := fiber.New()
+	app.Post("/api/v2/bot/:botId/pjsk/mysekai/birthday-monitor", newCommandTraceMiddleware(false),
+		makeBirthdayMonitorHandler(newTestBotRouteDeps(t, f.app), &birthdayMonitorTestGuard{allow: true}, nil))
+	resp, body := birthdayHandlerRequest(t, app, http.MethodPost, "/api/v2/bot/66666666/pjsk/mysekai/birthday-monitor", req, fiber.MIMEApplicationJSON)
+	testutil.Require(t, resp.StatusCode == fiber.StatusOK, "monitor status=%d body=%s", resp.StatusCode, body)
+	return string(body), output.String()
+}
+
+// A refusal the requester can act on is "rejected" with its reason, as for
+// registry commands; only real failures count as errors.
+func TestBirthdayMonitorSeparatesRefusalsFromFailures(t *testing.T) {
+	ctx := context.Background()
+	f := newBirthdayGuardFixture(t, "jp")
+
+	cancel := f.request
+	cancel.MatchedCommand = "/烤森生日取消监听"
+	cancel.Message = onebot11.Message{onebot11.Text("/烤森生日取消监听")}
+	body, logged := f.tracedMonitor(t, cancel)
+	testutil.Require(t, strings.Contains(body, i18n.T("subscription.birthday.none_active")), "cancel reply = %s", body)
+	requireBirthdayMonitorLog(t, logged, "birthday monitor cancel rejected", "rejected", "not_found subscription.birthday.none_active")
+
+	err := f.pjsk.UserBinding.Update().SetVerified(false).Exec(ctx)
+	testutil.Require(t, err == nil, "unverify birthday binding: %v", err)
+	body, logged = f.tracedMonitor(t, f.request)
+	testutil.Require(t, strings.Contains(body, i18n.T("subscription.birthday.unverified")), "unverified reply = %s", body)
+	requireBirthdayMonitorLog(t, logged, "birthday monitor upsert rejected", "rejected", "setup subscription.birthday.unverified")
+
+	err = f.pjsk.UserBinding.Update().SetVerified(true).Exec(ctx)
+	testutil.Require(t, err == nil, "verify birthday binding: %v", err)
+	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "refused", http.StatusBadRequest)
+	}))
+	t.Cleanup(broken.Close)
+	f.app.Toolbox = sekaiapi.NewToolboxClient(&harukiConfig.ToolboxConfig{BaseURL: broken.URL, APIToken: "test"})
+	body, logged = f.tracedMonitor(t, f.request)
+	testutil.Require(t, strings.Contains(body, i18n.T("subscription.birthday.sync_failed")), "failure reply = %s", body)
+	requireBirthdayMonitorLog(t, logged, "birthday monitor upsert failed", "error", "unavailable subscription.birthday.sync_failed")
+
+	_, logged = newBirthdayGuardFixture(t, "cn").tracedMonitor(t, f.request)
+	requireBirthdayMonitorLog(t, logged, "birthday monitor upsert rejected", "rejected", subscription.ErrRegionNotAllowed.Error())
+}
+
+func requireBirthdayMonitorLog(t *testing.T, logged, msg, outcome, reason string) {
+	t.Helper()
+	testutil.Require(t, strings.Contains(logged, `msg="`+msg+`"`), "log misses %q: %s", msg, logged)
+	testutil.Require(t, strings.Contains(logged, `error_message="`+reason), "log misses reason %q: %s", reason, logged)
+	testutil.Require(t, strings.Contains(logged, "outcome="+outcome), "trace outcome is not %q: %s", outcome, logged)
 }

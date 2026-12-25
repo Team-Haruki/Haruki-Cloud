@@ -20,6 +20,11 @@ import (
 // WorldBloomFinaleEventID is the event of the first World Link finale.
 const WorldBloomFinaleEventID = 180
 
+// MaxSimulatedWorldBloomTurn is the last World Link turn deck-service can
+// simulate, chapters and finales alike. It refuses later turns, so those need
+// their event in the master data.
+const MaxSimulatedWorldBloomTurn = 3
+
 // EventMasterSource is the event master data deck event selection reads;
 // provider.EventProvider satisfies it.
 type EventMasterSource interface {

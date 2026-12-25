@@ -222,3 +222,11 @@ other = "Lv.{{.Level}}"
 [profile.image.mysekai_level]
 description = "图片：个人信息卡片上烤森等级的标签。占位符：Level=烤森等级。"
 other = "烤森 Lv.{{.Level}}"
+
+[profile.image.suite_after_timeout]
+description = "图片：烤森类图片（/msam 等）的个人信息卡片上的提示：读取玩家公开信息超时，卡片改用用户上传的抓包数据。"
+other = "连接游戏数据服务超时，个人信息改为读取抓包数据"
+
+[profile.image.suite_after_unavailable]
+description = "图片：烤森类图片（/msam 等）的个人信息卡片上的提示：游戏数据服务连接失败或返回错误，读取不到玩家公开信息，卡片改用用户上传的抓包数据。"
+other = "游戏数据服务暂时不可用，个人信息改为读取抓包数据"

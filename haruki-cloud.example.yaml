@@ -254,6 +254,14 @@ haruki_bot:
   build_policy_path: ""
   build_policy_mode: ""
   build_policy_root_public_key: ""
+  # Official QQ bots (platform qqbot): self_id must be an AppID registered for
+  # the calling bot in the bot_app table, and the user and group must belong to
+  # that app. off | log-only | enforce (empty = log-only: failures are logged
+  # and the request runs). Register every AppID named in the
+  # "official bot request failed the app check" log lines before enforcing.
+  qqbot_app_check_mode: ""
+  # Bot IDs that stay in log-only while the mode is enforce.
+  qqbot_app_check_log_only_bots: []
   # command_logs retention, run once per interval on writable API nodes only
   # (skipped when node.read_only is set). Rows older than `days` are deleted
   # oldest-first in batches of `batch` with `batch_pause` between batches.

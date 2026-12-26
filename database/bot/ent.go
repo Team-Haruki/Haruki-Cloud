@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"haruki-cloud/database/bot/botapp"
 	"haruki-cloud/database/bot/commandlog"
 	"haruki-cloud/database/bot/commandmanifest"
 	"haruki-cloud/database/bot/dailyrequests"
@@ -78,6 +79,7 @@ var (
 func checkColumn(t, c string) error {
 	initCheck.Do(func() {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
+			botapp.Table:          botapp.ValidColumn,
 			commandlog.Table:      commandlog.ValidColumn,
 			commandmanifest.Table: commandmanifest.ValidColumn,
 			dailyrequests.Table:   dailyrequests.ValidColumn,

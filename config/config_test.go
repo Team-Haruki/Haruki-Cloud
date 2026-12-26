@@ -1063,3 +1063,17 @@ func TestDrawingTargetsParseTheBackupFlag(t *testing.T) {
 		targets[1].Name == "cn04" && targets[1].Backup && targets[1].Concurrency == 4,
 		"drawing_targets = %+v, %v", targets, err)
 }
+
+func TestQQBotAppCheckConfig(t *testing.T) {
+	var cfg Config
+	err := yaml.Unmarshal([]byte("haruki_bot:\n  qqbot_app_check_mode: enforce\n  qqbot_app_check_log_only_bots: [11111111, \"22222222\"]\n"), &cfg)
+	testutil.Require(t, err == nil, "unmarshal: %v", err)
+	testutil.Require(t, cfg.HarukiBotDB.QQBotAppCheckMode == "enforce", "yaml mode = %q", cfg.HarukiBotDB.QQBotAppCheckMode)
+	testutil.Require(t, slices.Equal(cfg.HarukiBotDB.QQBotAppCheckLogOnlyBots, []string{"11111111", "22222222"}), "yaml bots = %q", cfg.HarukiBotDB.QQBotAppCheckLogOnlyBots)
+
+	t.Setenv("HARUKI_BOT_QQBOT_APP_CHECK_MODE", "log-only")
+	t.Setenv("HARUKI_BOT_QQBOT_APP_CHECK_LOG_ONLY_BOTS", "33333333, 44444444")
+	testutil.Require(t, ApplyEnvOverrides(&cfg) == nil, "ApplyEnvOverrides failed")
+	testutil.Check(t, cfg.HarukiBotDB.QQBotAppCheckMode == "log-only", "env mode = %q", cfg.HarukiBotDB.QQBotAppCheckMode)
+	testutil.Check(t, slices.Equal(cfg.HarukiBotDB.QQBotAppCheckLogOnlyBots, []string{"33333333", "44444444"}), "env bots = %q", cfg.HarukiBotDB.QQBotAppCheckLogOnlyBots)
+}

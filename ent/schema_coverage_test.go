@@ -14,6 +14,7 @@ import (
 
 func TestHandwrittenEntSchemasBuildTheirDescriptors(t *testing.T) {
 	schemas := []any{
+		botschema.BotApp{},
 		botschema.CommandLog{},
 		botschema.CommandManifest{},
 		botschema.DailyRequests{},

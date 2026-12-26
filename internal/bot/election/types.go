@@ -20,6 +20,10 @@ type Request struct {
 	// EventTime is the platform event timestamp (unix seconds); 0 keeps the
 	// legacy short dedup window.
 	EventTime int64
+	// Policy names the rules the command runs under when they can change its
+	// result. Requests with different policies are never the same command. Blank
+	// is the ordinary policy.
+	Policy string
 	// BotID is the candidate bot. Blank runs the command directly, without
 	// an election.
 	BotID string

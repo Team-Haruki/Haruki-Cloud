@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"flag"
 	"fmt"
 	"os"
@@ -59,7 +60,11 @@ func TestProvisionBotSuccessfulLifecycle(t *testing.T) {
 		t.Fatalf("credential was not reset: %#v", existing)
 	}
 
+	registerProvisionTestApp(t, dsn, existing.BotID)
 	runProvisionMain(t, "--config", configPath, "--qq", "10001", "--rebind", "--bot-id", "23456789")
+	if botID := provisionTestAppBotID(t, dsn); botID != 23456789 {
+		t.Fatalf("the app still belongs to bot %d", botID)
+	}
 	existing = queryProvisionTestUser(t, dsn, 10001)
 	if existing.BotID != 23456789 {
 		t.Fatalf("rebound user = %#v", existing)
@@ -70,6 +75,39 @@ func TestProvisionBotSuccessfulLifecycle(t *testing.T) {
 	existing = queryProvisionTestUser(t, dsn, 10001)
 	if existing.BotID != 34567890 || existing.Credential == secondHash {
 		t.Fatalf("forced rebound user = %#v", existing)
+	}
+}
+
+// A rebind that cannot move the apps must leave the bot as it was, so that it
+// can be run again.
+func TestFailedRebindChangesNothing(t *testing.T) {
+	for _, force := range []bool{false, true} {
+		t.Run(fmt.Sprintf("force=%t", force), func(t *testing.T) {
+			dsn := fmt.Sprintf("file:%s?_fk=1", filepath.Join(t.TempDir(), "bot.db"))
+			createProvisionTestDatabase(t, dsn)
+			client, err := botDB.Open("sqlite3", dsn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.Close()
+			client.User.Create().SetOwnerUserID(10001).SetBotID(12345678).SetCredential("old").ExecX(t.Context())
+			raw, err := sql.Open("sqlite3", dsn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer raw.Close()
+			if _, err := raw.ExecContext(t.Context(), "DROP TABLE bot_app"); err != nil {
+				t.Fatal(err)
+			}
+
+			options := provisionOptions{qq: 10001, explicitID: 23456789, rebind: true, force: force}
+			if err := provisionBot(t.Context(), client, "secret", options); err == nil {
+				t.Fatal("the rebind reported success")
+			}
+			if got := client.User.Query().OnlyX(t.Context()); got.BotID != 12345678 || got.Credential != "old" {
+				t.Fatalf("user after the failed rebind = %+v", got)
+			}
+		})
 	}
 }
 
@@ -97,6 +135,32 @@ func queryProvisionTestUser(t *testing.T, dsn string, qq int64) *botDB.User {
 		t.Fatalf("query provisioned user: %v", err)
 	}
 	return existing
+}
+
+func registerProvisionTestApp(t *testing.T, dsn string, botID int) {
+	t.Helper()
+	client, err := botDB.Open("sqlite3", dsn)
+	if err != nil {
+		t.Fatalf("open bot database: %v", err)
+	}
+	defer client.Close()
+	if err := client.BotApp.Create().SetBotID(botID).SetPlatform("qqbot").SetAppID("100").Exec(context.Background()); err != nil {
+		t.Fatalf("register app: %v", err)
+	}
+}
+
+func provisionTestAppBotID(t *testing.T, dsn string) int {
+	t.Helper()
+	client, err := botDB.Open("sqlite3", dsn)
+	if err != nil {
+		t.Fatalf("open bot database: %v", err)
+	}
+	defer client.Close()
+	app, err := client.BotApp.Query().Only(context.Background())
+	if err != nil {
+		t.Fatalf("query registered app: %v", err)
+	}
+	return app.BotID
 }
 
 func TestValidateProvisionOptions(t *testing.T) {

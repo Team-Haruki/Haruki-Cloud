@@ -42,8 +42,9 @@ func (f *profileFamily) executeConnection(rc *RequestContext) (onebot11.Message,
 type legacyGrantWatchKey struct{}
 
 // prepareConnections binds the accounts of an official-bot user who just
-// connected, before the region and the binding are resolved, and watches the command's private reads for old grants. It does nothing while
-// connections are off.
+// connected, before the region and the binding are resolved, and watches the
+// command's private reads for old grants. It does nothing while connections are
+// off.
 func (rt *Runtime) prepareConnections(ctx context.Context, resolved *CommandRequest) context.Context {
 	if rt.connections == nil || resolved.RequesterPlatform != qqbot.Platform ||
 		resolved.Mode == accountdata.ProfileModeLink || resolved.Mode == accountdata.ProfileModeUnlink {

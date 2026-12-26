@@ -344,8 +344,15 @@ func TestHelpDocExamplesExtraction(t *testing.T) {
 // skipped by the caller.
 var catalogCommandPattern = regexp.MustCompile(`(?:^|[\s“「（，、：；])(/[^\s“”「」，。、；：（）{}]+)(\{)?`)
 
+// clientCommands are the commands HarukiClient answers itself, so Cloud does
+// not register them.
+var clientCommands = []string{
+	"/查qid", // shows an official-bot user their QID
+}
+
 // TestCatalogCommandsAreRegistered checks that every slash command a catalog
-// message tells users to send is registered, like the help documents.
+// message tells users to send is registered, like the help documents, or is
+// answered by the client.
 func TestCatalogCommandsAreRegistered(t *testing.T) {
 	var findings []string
 	for _, entry := range i18n.Entries(i18n.DefaultLocale) {
@@ -354,7 +361,7 @@ func TestCatalogCommandsAreRegistered(t *testing.T) {
 			if match[2] != "" || command == "/" {
 				continue
 			}
-			if !helpDocTriggerResolves(command) {
+			if !slices.Contains(clientCommands, command) && !helpDocTriggerResolves(command) {
 				findings = append(findings, entry.ID+"\t"+command)
 			}
 		}

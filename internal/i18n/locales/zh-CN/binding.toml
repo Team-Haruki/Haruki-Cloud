@@ -57,6 +57,14 @@ other = "没有找到有效的{{.Data}}，请先在 Haruki 工具箱注册账号
 description = "需要私有数据的指令，但该账号没有有效数据。占位符：Account=账号显示名，例如“[日服(JP)] 123***789”；Data=数据名称（binding.data_kind.*）；ToolboxLink=工具箱地址（binding.toolbox_link）。"
 other = "{{.Account}} 没有找到有效的{{.Data}}，请先在 Haruki 工具箱注册账号、绑定 QQ 号和游戏账号，再上传自己的数据\n{{.ToolboxLink}}"
 
+[binding.data.not_found_qqbot]
+description = "binding.data.not_found 在 QQ 官方机器人里的写法：官方机器人的用户没有 QQ 号，要在工具箱授权自己的 QID。占位符：Data=数据名称（binding.data_kind.*）；ToolboxLink=工具箱地址（binding.toolbox_link）。"
+other = "没有找到有效的{{.Data}}，请先在 Haruki 工具箱绑定 QQ 号和游戏账号并上传自己的数据，再在“允许其他 QQ 查询我的数据”中添加你的 QID\n发送 /查qid 可以查看你的 QID\n{{.ToolboxLink}}"
+
+[binding.data.not_found_account_qqbot]
+description = "binding.data.not_found_account 在 QQ 官方机器人里的写法。占位符：Account=账号显示名，例如“[日服(JP)] 123***789”；Data=数据名称（binding.data_kind.*）；ToolboxLink=工具箱地址（binding.toolbox_link）。"
+other = "{{.Account}} 没有找到有效的{{.Data}}，请先在 Haruki 工具箱绑定 QQ 号和游戏账号并上传自己的数据，再在“允许其他 QQ 查询我的数据”中添加你的 QID\n发送 /查qid 可以查看你的 QID\n{{.ToolboxLink}}"
+
 [binding.data.hidden_suite]
 description = "用户自己隐藏了该账号的抓包数据，相关指令无法使用。占位符：Account=账号显示名，例如“[日服(JP)] 123***789”，或 binding.current_account。"
 other = "你已隐藏 {{.Account}} 的抓包数据，请先发送 /展示抓包 恢复展示"
@@ -76,6 +84,14 @@ other = "当前 QQ 号没有在工具箱完成绑定，或无权访问该{{.Data
 [binding.toolbox.access_denied_account]
 description = "工具箱拒绝了这个 QQ 号对某个账号数据的访问。占位符：Account=账号显示名，例如“[日服(JP)] 123***789”；Data=数据名称（binding.data_kind.*）；ToolboxLink=工具箱地址（binding.toolbox_link）。"
 other = "当前 QQ 号没有在工具箱完成绑定，或无权访问 {{.Account}} 的{{.Data}}，请先在 Haruki 工具箱绑定当前 QQ 号\n如果这不是你要查询的账号，可以修改默认绑定或解绑该账号\n{{.ToolboxLink}}"
+
+[binding.toolbox.access_denied_qqbot]
+description = "binding.toolbox.access_denied 在 QQ 官方机器人里的写法：工具箱没有授权这个 QID。占位符：Data=数据名称（binding.data_kind.*）；ToolboxLink=工具箱地址（binding.toolbox_link）。"
+other = "当前 QID 没有在工具箱获得授权，或无权访问该{{.Data}}，请先在 Haruki 工具箱的“允许其他 QQ 查询我的数据”中添加当前 QID\n发送 /查qid 可以查看你的 QID\n{{.ToolboxLink}}"
+
+[binding.toolbox.access_denied_account_qqbot]
+description = "binding.toolbox.access_denied_account 在 QQ 官方机器人里的写法：工具箱没有授权这个 QID。占位符：Account=账号显示名，例如“[日服(JP)] 123***789”；Data=数据名称（binding.data_kind.*）；ToolboxLink=工具箱地址（binding.toolbox_link）。"
+other = "当前 QID 没有在工具箱获得授权，或无权访问 {{.Account}} 的{{.Data}}，请先在 Haruki 工具箱的“允许其他 QQ 查询我的数据”中添加当前 QID\n发送 /查qid 可以查看你的 QID\n如果这不是你要查询的账号，可以修改默认绑定或解绑该账号\n{{.ToolboxLink}}"
 
 [binding.toolbox.owner_banned]
 description = "工具箱报告该游戏账号的工具箱账号已被封禁。占位符：Data=数据名称（binding.data_kind.*）。"

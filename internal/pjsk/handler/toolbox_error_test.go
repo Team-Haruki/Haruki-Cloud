@@ -110,7 +110,7 @@ func TestTempProfileUsesTemporaryBindingNotice(t *testing.T) {
 		})
 	}
 
-	title := cardCatalogSnapshotErrorTitle(sekaiapi.ErrInvalidPlatformUser, nil, true)
+	title := cardCatalogSnapshotErrorTitle(sekaiapi.ErrInvalidPlatformUser, nil, true, "qq")
 	if !strings.Contains(title, firstLine(i18n.T("binding.temp_environment"))) {
 		t.Fatalf("card catalog notice under the temp profile = %q", title)
 	}
@@ -263,7 +263,7 @@ func TestCardCatalogSnapshotErrorTitleDistinguishesUpstreamFailure(t *testing.T)
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := cardCatalogSnapshotErrorTitle(tt.err, nil, false); got != tt.want {
+			if got := cardCatalogSnapshotErrorTitle(tt.err, nil, false, "qq"); got != tt.want {
 				t.Fatalf("cardCatalogSnapshotErrorTitle() = %q, want %q", got, tt.want)
 			}
 		})

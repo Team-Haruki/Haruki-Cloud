@@ -133,6 +133,7 @@ func TestUpstreamCodeContract(t *testing.T) {
 		{ServiceToolbox, "link_code_invalid", KindLinkCodeInvalid},
 		{ServiceToolbox, "link_code_used", KindLinkCodeUsed},
 		{ServiceToolbox, "too_many_connections", KindTooManyConnections},
+		{ServiceToolbox, "connection_not_found", KindConnectionNotFound},
 		{ServiceToolbox, "rate_limited", KindRateLimited},
 	}
 	for _, tc := range cases {

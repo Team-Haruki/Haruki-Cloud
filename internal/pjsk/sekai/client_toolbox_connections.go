@@ -96,7 +96,7 @@ func (c *HarukiToolboxClient) ConfirmLegacyGrants(ctx context.Context, platform,
 }
 
 // ListConnections returns the connections and old grants of an identity, the
-// most recently confirmed first.
+// most recently confirmed first and unconfirmed old grants last.
 func (c *HarukiToolboxClient) ListConnections(ctx context.Context, platform, platformUserID string) ([]ToolboxConnection, error) {
 	var answer struct {
 		Items []ToolboxConnection `json:"items"`
@@ -108,7 +108,9 @@ func (c *HarukiToolboxClient) ListConnections(ctx context.Context, platform, pla
 }
 
 // Disconnect revokes one connection of an identity by the ID ListConnections
-// gave. Success means the connection is gone, also when it was gone before.
+// gave. Success means the connection is gone, also when it was gone before. An
+// old grant that was confirmed meanwhile has a new ID and gives
+// upstreamerr.KindConnectionNotFound.
 func (c *HarukiToolboxClient) Disconnect(ctx context.Context, platform, platformUserID, id string) error {
 	request := struct {
 		Platform       string `json:"platform"`

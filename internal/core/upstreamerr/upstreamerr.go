@@ -83,6 +83,9 @@ const (
 	KindLinkCodeUsed    Kind = "link_code_used"
 	// KindTooManyConnections: the identity has as many connections as allowed.
 	KindTooManyConnections Kind = "too_many_connections"
+	// KindConnectionNotFound: an old grant was confirmed meanwhile and is now a
+	// connection with another ID, so nothing was disconnected.
+	KindConnectionNotFound Kind = "connection_not_found"
 
 	// Game data service.
 	KindPlayerNotFound Kind = "player_not_found"

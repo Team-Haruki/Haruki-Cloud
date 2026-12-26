@@ -26,6 +26,7 @@ const (
 	ToolboxCodeLinkCodeInvalid     = "link_code_invalid"
 	ToolboxCodeLinkCodeUsed        = "link_code_used"
 	ToolboxCodeTooManyConnections  = "too_many_connections"
+	ToolboxCodeConnectionNotFound  = "connection_not_found"
 	ToolboxCodeRateLimited         = "rate_limited"
 )
 
@@ -39,6 +40,7 @@ var codeRules = map[Service]map[string]Kind{
 		ToolboxCodeLinkCodeInvalid:     KindLinkCodeInvalid,
 		ToolboxCodeLinkCodeUsed:        KindLinkCodeUsed,
 		ToolboxCodeTooManyConnections:  KindTooManyConnections,
+		ToolboxCodeConnectionNotFound:  KindConnectionNotFound,
 		ToolboxCodeRateLimited:         KindRateLimited,
 	},
 	ServiceRender: {

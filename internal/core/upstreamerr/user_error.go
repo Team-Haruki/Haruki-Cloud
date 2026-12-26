@@ -60,6 +60,8 @@ func userErrorFor(class Class, cause error) *usererror.Error {
 		return usererror.Wrap(usererror.CodeInput, i18n.M("connection.link.code_used"), cause)
 	case KindTooManyConnections:
 		return usererror.Wrap(usererror.CodeInput, i18n.M("connection.link.too_many"), cause)
+	case KindConnectionNotFound:
+		return usererror.Wrap(usererror.CodeNotFound, i18n.M("connection.unlink.changed"), cause)
 
 	case KindPlayerNotFound:
 		return usererror.Wrap(usererror.CodeNotFound, i18n.M("upstream.game_data.player_not_found"), cause)

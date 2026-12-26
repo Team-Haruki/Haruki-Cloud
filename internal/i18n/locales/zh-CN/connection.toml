@@ -89,6 +89,10 @@ other = "你关联了多个工具箱账号，请在私聊里发送 /取消关联
 description = "/取消关联 后面的编号不是正整数时的原因（common.bad_param 的 Reason）。"
 other = "请写列表里的编号，例如 /取消关联 2"
 
+[connection.unlink.changed]
+description = "/取消关联 时选中的旧授权刚被确认成新的连接，编号已经变了：没有取消任何连接，需要重新选择。"
+other = "这个关联刚刚更新过，没有取消。请重新发送 /取消关联 选择"
+
 [connection.unlink.done]
 description = "群聊里 /取消关联 成功，不显示授权人。"
 other = "已取消关联，不能再查询对方的抓包数据。已绑定的游戏账号会保留，可以发送 /解绑 移除"

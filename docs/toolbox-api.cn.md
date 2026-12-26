@@ -476,7 +476,7 @@ Toolbox 另有按用户放行的开关，没有放行的用户不受影响。
 | `POST /api/private/connection-links/claim` | `/关联 <短码>`：把短码交给当前聊天身份，返回确认码 |
 | `POST /api/private/connections/confirm-legacy` | `/关联`：确认授权给当前 QID 的旧授权，可以重复执行 |
 | `GET /api/private/connections` | 列出当前聊天身份的连接 |
-| `POST /api/private/connections/disconnect` | `/取消关联`：撤销一个连接 |
+| `POST /api/private/connections/disconnect` | `/取消关联`：撤销一个连接。200 表示这个编号的连接已经不在了；404 `connection_not_found` 表示旧授权刚被确认、换了编号，要重新选 |
 
 - 只有 QQ 官方机器人使用这些接口；普通 QQ 只回复到网页操作。请求必须通过 AppID 核对
   （`qqbot.VerifiedApp`），`qqbot_app_check_mode` 是 `off` 或 `log-only` 时也一样，没有登记就拒绝。

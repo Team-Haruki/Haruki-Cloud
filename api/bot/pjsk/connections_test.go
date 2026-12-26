@@ -29,7 +29,9 @@ import (
 type fakeToolbox struct {
 	mu sync.Mutex
 	// refuse is the error code of the next claims, "" to accept them.
-	refuse      string
+	refuse string
+	// replaced makes the next disconnect find its old grant confirmed.
+	replaced    bool
 	status      int
 	legacy      int
 	confirmed   int
@@ -68,6 +70,10 @@ func (f *fakeToolbox) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/private/connections":
 		answer(http.StatusOK, map[string]any{"items": f.connections})
 	case "/api/private/connections/disconnect":
+		if f.replaced {
+			answer(http.StatusNotFound, map[string]any{"code": "connection_not_found"})
+			return
+		}
 		kept := f.connections[:0:0]
 		for _, connection := range f.connections {
 			if connection["id"] != body["id"] {
@@ -256,6 +262,11 @@ func TestUnlinkListsConnectionsOnlyInPrivate(t *testing.T) {
 	if got := unlink("/取消关联 2", false); got != i18n.T("connection.unlink.done_owner", i18n.Data{"Owner": "希***"}) || toolbox.connections[0]["id"] != "a" {
 		t.Fatalf("reply = %q, left %v", got, toolbox.connections)
 	}
+	toolbox.replaced = true
+	if got := unlink("/取消关联", true); got != i18n.T("connection.unlink.changed") || len(toolbox.connections) != 1 {
+		t.Fatalf("grant confirmed meanwhile: %q", got)
+	}
+	toolbox.replaced = false
 	if got := unlink("/取消关联", true); got != i18n.T("connection.unlink.done") || len(toolbox.connections) != 0 {
 		t.Fatalf("reply = %q, left %v", got, toolbox.connections)
 	}

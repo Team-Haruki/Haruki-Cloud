@@ -61,5 +61,5 @@ func (rt *Runtime) Execute(ctx context.Context, resolved *CommandRequest) (messa
 	if err != nil {
 		return nil, withPlatformWording(resolved.RequesterPlatform, WrapDomainError(err, rt.tempNotice))
 	}
-	return message, nil
+	return rt.withLegacyGrantReminder(runtime.Context, resolved, message), nil
 }

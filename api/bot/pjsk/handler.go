@@ -170,9 +170,9 @@ func RegisterPJSKBotRoutesWithOptions(initCtx context.Context, app *fiber.App, d
 	bot := app.Group(botRouteBase+"/:botId", newCommandTraceMiddleware(logPanicStack))
 	ownerGuard := botOwnerGuardMiddleware(deps.OwnerBans, botDBClient)
 
-	preview3DEnabled := deps.Preview3DEnabled
+	features := routeFeatures{Preview3D: deps.Preview3DEnabled, Connections: deps.ConnectionsEnabled}
 	manifestChain := append(ownerGuard, buildManifestHandler(botDBClient, manifestSettings{
-		Preview3DEnabled:          preview3DEnabled,
+		Features:                  features,
 		LatestHarukiClientVersion: opts.LatestHarukiClientVersion,
 		Profile:                   string(opts.Profile),
 	}, opts.ManifestSigner))
@@ -205,7 +205,7 @@ func RegisterPJSKBotRoutesWithOptions(initCtx context.Context, app *fiber.App, d
 	}
 	pjsk.Use(verifyOfficialBotApp(opts.AppCheck))
 	registerBirthdayMonitorRoutes(pjsk, app, deps, guard, replay, opts.InternalAuth)
-	if !registerBotCommandRoutes(pjsk, rt, commandElection, telemetry, replay, preview3DEnabled) {
+	if !registerBotCommandRoutes(pjsk, rt, commandElection, telemetry, replay, features) {
 		// Keep the retired endpoint alive so older manifests can continue posting
 		// /msb until they refresh to the canonical mysekai/talk-list path.
 		pjsk.Post("/mysekai/blueprint", makeBotHandler(rt, commandElection, telemetry, replay, "mysekai/blueprint", nil))
@@ -280,11 +280,11 @@ func registerBotCommandRoutes(
 	election botelection.Election,
 	telemetry *botauth.CommandTelemetryDispatcher,
 	replay *replayGuard,
-	preview3DEnabled bool,
+	features routeFeatures,
 ) bool {
 	hasMysekaiBlueprintRoute := false
 	for _, route := range pjskhandler.Commands().ListBotRoutes() {
-		if !botRouteEnabled(route.Path, preview3DEnabled) {
+		if !features.enabled(route.Path) {
 			continue
 		}
 		router.Post("/"+route.Path, makeBotHandler(rt, election, telemetry, replay, route.Path, route.Commands))
@@ -324,12 +324,26 @@ func verifyBotOwnerNotBanned(botDBClient *botDB.Client, checker ownerBanChecker)
 	}
 }
 
-func botRouteEnabled(path string, preview3DEnabled bool) bool {
-	// Older releases persist this retired route in command_manifests.
-	if path == "admin/kill" {
+// routeFeatures are the optional route groups. The routes of a group that is
+// off are neither registered nor listed in the command manifest.
+type routeFeatures struct {
+	// Preview3D opens the costume routes.
+	Preview3D bool
+	// Connections opens /关联 and /取消关联.
+	Connections bool
+}
+
+func (f routeFeatures) enabled(path string) bool {
+	switch {
+	case path == "admin/kill":
+		// Older releases persist this retired route in command_manifests.
 		return false
+	case path == "profile/link", path == "profile/unlink":
+		return f.Connections
+	case strings.HasPrefix(path, "costume/"):
+		return f.Preview3D
 	}
-	return preview3DEnabled || !strings.HasPrefix(path, "costume/")
+	return true
 }
 
 // makeBotHandler returns a POST-only fiber.Handler that validates the matched
@@ -1128,7 +1142,7 @@ func (m *manifestCache) get(now time.Time, build func() ([]byte, string), encode
 // message for the 500 response.
 // manifestSettings are the route options the command manifest reflects.
 type manifestSettings struct {
-	Preview3DEnabled          bool
+	Features                  routeFeatures
 	LatestHarukiClientVersion string
 	Profile                   string
 }
@@ -1144,7 +1158,7 @@ func buildManifestPayload(ctx context.Context, botDBClient *botDB.Client, settin
 	clientPolicyScopes := commandManifestClientPolicyScopes()
 	entries := make([]ManifestEntry, 0, len(rows))
 	for _, r := range rows {
-		if !botRouteEnabled(r.CommandPath, settings.Preview3DEnabled) {
+		if !settings.Features.enabled(r.CommandPath) {
 			continue
 		}
 		entries = append(entries, ManifestEntry{

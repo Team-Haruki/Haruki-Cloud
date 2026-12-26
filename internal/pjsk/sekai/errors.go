@@ -15,6 +15,25 @@ import (
 // errorBody is the shape of all non-2xx JSON responses from the APIs.
 type errorBody struct {
 	Message string `json:"message"`
+	// UpdatedData carries the Toolbox's structured error code, when it sends
+	// one.
+	UpdatedData json.RawMessage `json:"updatedData"`
+}
+
+// parseErrorCode extracts "updatedData.code" from a Toolbox error body, or
+// "" without one.
+func parseErrorCode(body []byte) string {
+	var eb errorBody
+	if err := json.Unmarshal(body, &eb); err != nil || len(eb.UpdatedData) == 0 {
+		return ""
+	}
+	var data struct {
+		Code string `json:"code"`
+	}
+	if err := json.Unmarshal(eb.UpdatedData, &data); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(data.Code)
 }
 
 // parseMessage extracts the "message" field from a JSON error body.
@@ -122,16 +141,35 @@ var (
 	ErrAccountOwnerBanned error = upstreamerr.NewSentinel(upstreamerr.ServiceToolbox, upstreamerr.KindOwnerBanned, http.StatusForbidden, "forbidden: account owner is banned")
 )
 
+// toolboxRefusal is a 403 on a private read with a structured code. It
+// matches ErrInvalidPlatformUser, so code that only asks whether the read was
+// refused needs no change, and keeps the reason as its kind.
+type toolboxRefusal struct {
+	kind upstreamerr.Kind
+}
+
+func (e *toolboxRefusal) Error() string { return "toolbox api: read refused: " + string(e.kind) }
+func (e *toolboxRefusal) UpstreamService() upstreamerr.Service {
+	return upstreamerr.ServiceToolbox
+}
+func (e *toolboxRefusal) UpstreamKind() upstreamerr.Kind { return e.kind }
+func (e *toolboxRefusal) UpstreamStatus() int            { return http.StatusForbidden }
+func (e *toolboxRefusal) UpstreamMessage() string        { return "" }
+func (e *toolboxRefusal) Is(target error) bool           { return target == ErrInvalidPlatformUser }
+
 // ToolboxAPIError is returned for unexpected non-2xx responses that do not map
 // to one of the typed sentinel errors above.
 type ToolboxAPIError struct {
 	StatusCode int
 	Message    string
+	// Code is the structured code of the answer, "" for most errors.
+	Code string
 }
 
 func (e *ToolboxAPIError) UpstreamService() upstreamerr.Service { return upstreamerr.ServiceToolbox }
 func (e *ToolboxAPIError) UpstreamStatus() int                  { return e.StatusCode }
 func (e *ToolboxAPIError) UpstreamMessage() string              { return e.Message }
+func (e *ToolboxAPIError) UpstreamCode() string                 { return e.Code }
 
 func (e *ToolboxAPIError) Error() string {
 	if shouldHideAPIErrorMessage(e.Message) {

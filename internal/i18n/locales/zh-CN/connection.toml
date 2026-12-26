@@ -1,0 +1,118 @@
+# “连接”：用户在工具箱里允许某个聊天身份查看自己的游戏账号。这里是机器人对 /关联、/取消关联 的回复，
+# 以及旧授权的提醒。回复里不写网址：QQ 官方机器人的消息带网址可能被拦截。
+
+[connection.link.confirm_number]
+description = "QQ 官方机器人里发送 /关联 <短码> 成功后的回复，用户要把确认码填回工具箱网页。占位符：Number=4 位确认码；Minutes=剩余有效分钟数。"
+other = "确认码 {{.Number}}\n请回到工具箱网页输入，{{.Minutes}} 分钟内有效。如果不是你本人在操作，请忽略"
+
+[connection.link.qq_use_web]
+description = "在普通 QQ 机器人里发送 /关联（有没有短码都一样）：添加 QQ 不需要短码。"
+other = "添加 QQ 不用短码，请在 Haruki 工具箱的“HarukiBot 数据授权”里选择 QQ，直接填写号码"
+
+[connection.link.code_invalid]
+description = "/关联 后面的内容不是短码，或短码不存在、已过期。"
+other = "短码无效或已过期，请在工具箱网页重新获取"
+
+[connection.link.code_used]
+description = "/关联 的短码已经被别的聊天身份领取，工具箱把整个请求作废。"
+other = "这个短码已经被使用，本次关联已取消。请在工具箱网页重新获取，建议在私聊里发送"
+
+[connection.link.too_many]
+description = "/关联 时，当前聊天身份的连接数量已经达到工具箱的上限。"
+other = "当前账号的关联数量已达上限，请先发送 /取消关联 减少一个"
+
+[connection.link.result]
+description = "QQ 官方机器人里发送 /关联（不带短码）的结果。占位符：Lines=一行或多行结果，取自本文件的 connection.link.*。"
+other = "{{.Lines}}"
+
+[connection.link.legacy_confirmed]
+description = "/关联（不带短码）确认了旧授权。占位符：Count=这次确认的授权人数。"
+other = "已确认 {{.Count}} 个旧授权，以后照常使用。授权人可以在工具箱里修改允许查看的账号"
+
+[connection.link.legacy_already_confirmed]
+description = "/关联（不带短码）时，旧授权以前已经确认过，也没有新绑定的账号。"
+other = "旧授权已经确认过，不用再操作"
+
+[connection.link.imported]
+description = "/关联（不带短码）自动绑定了工具箱里确认过的游戏账号。占位符：Count=新绑定的账号数量。"
+other = "已绑定 {{.Count}} 个游戏账号，发送 /绑定列表 查看"
+
+[connection.link.import_truncated]
+description = "/关联（不带短码）一次能绑定的账号有上限，还有账号没有绑定。"
+other = "还有账号没有绑定，再发送一次 /关联 继续"
+
+[connection.link.import_banned]
+description = "/关联（不带短码）跳过了被封禁的游戏账号。占位符：Count=跳过的账号数量。"
+other = "有 {{.Count}} 个游戏账号已被封禁，没有绑定"
+
+[connection.link.import_failed]
+description = "/关联（不带短码）已经确认了旧授权，但绑定游戏账号时失败。"
+other = "游戏账号暂时没有绑定成功，请稍后再发送一次 /关联"
+
+[connection.link.nothing_new]
+description = "/关联（不带短码）时，可以自动绑定的账号都已经绑定过。"
+other = "没有新的游戏账号需要绑定，发送 /绑定列表 查看已绑定的账号"
+
+[connection.link.how_to]
+description = "/关联（不带短码）时，当前聊天身份没有任何授权，说明怎么开始。"
+other = "你还没有关联工具箱账号。请在 Haruki 工具箱的“HarukiBot 数据授权”里添加 QQ 官方机器人，取得短码后发送 /关联 <短码>"
+
+[connection.unlink.qq_use_web]
+description = "在普通 QQ 机器人里发送 /取消关联：QQ 的连接只能在网页取消。"
+other = "请在 Haruki 工具箱的“HarukiBot 数据授权”里取消对当前 QQ 号的授权"
+
+[connection.unlink.none]
+description = "/取消关联 时没有任何连接。"
+other = "当前没有关联工具箱账号"
+
+[connection.unlink.list]
+description = "私聊里发送 /取消关联，但有多个连接，让用户选一个。占位符：Lines=每个连接一行（connection.unlink.list_line 或 list_line_legacy）。"
+other = "你关联了多个工具箱账号：\n{{.Lines}}\n发送 /取消关联 <编号> 取消其中一个"
+
+[connection.unlink.list_line]
+description = "/取消关联 列表里的一行。占位符：Number=编号；Owner=工具箱用户名（已打码），或 connection.unlink.owner_unknown；Count=允许查看的游戏账号数量。"
+other = "{{.Number}}. {{.Owner}}：{{.Count}} 个游戏账号"
+
+[connection.unlink.list_line_legacy]
+description = "/取消关联 列表里还没有确认的旧授权。占位符：Number=编号；Owner=工具箱用户名（已打码），或 connection.unlink.owner_unknown；Count=允许查看的游戏账号数量。"
+other = "{{.Number}}. {{.Owner}}：{{.Count}} 个游戏账号（旧授权，还没有确认）"
+
+[connection.unlink.owner_unknown]
+description = "/取消关联 的列表和结果里，工具箱没有给出用户名时的称呼。"
+other = "未命名的工具箱用户"
+
+[connection.unlink.choose_in_private]
+description = "群聊里发送 /取消关联，但有多个连接：列表会显示授权人，不能发在群里。"
+other = "你关联了多个工具箱账号，请在私聊里发送 /取消关联 查看并选择"
+
+[connection.unlink.number_format]
+description = "/取消关联 后面的编号不是正整数时的原因（common.bad_param 的 Reason）。"
+other = "请写列表里的编号，例如 /取消关联 2"
+
+[connection.unlink.list_expired]
+description = "/取消关联 <编号>，但用户没有看过列表，或列表已经过期：编号按上次显示的列表计算，不能猜。占位符：Minutes=编号的有效分钟数。"
+other = "编号在看到列表后 {{.Minutes}} 分钟内有效，请先在私聊里发送 /取消关联 查看"
+
+[connection.unlink.changed]
+description = "/取消关联 时选中的旧授权刚被确认成新的连接，编号已经变了：没有取消任何连接，需要重新选择。"
+other = "这个关联刚刚更新过，没有取消。请重新发送 /取消关联 选择"
+
+[connection.unlink.done]
+description = "群聊里 /取消关联 成功，不显示授权人。"
+other = "已取消关联，不能再查询对方的抓包数据。已绑定的游戏账号会保留，可以发送 /解绑 移除"
+
+[connection.unlink.done_owner]
+description = "私聊里 /取消关联 成功。占位符：Owner=工具箱用户名（已打码），或 connection.unlink.owner_unknown。"
+other = "已取消和 {{.Owner}} 的关联，不能再查询对方的抓包数据。已绑定的游戏账号会保留，可以发送 /解绑 移除"
+
+[connection.param_name.number]
+description = "参数名：/取消关联 的编号，用在“超出范围”的错误里。"
+other = "编号"
+
+[connection.legacy.reminder]
+description = "QQ 官方机器人：这次查询用的是还没有确认的旧授权，附在正常结果后面，每人几天最多一次。停用日期还没有确定。"
+other = "你正在使用旧版授权，请发送 /关联 确认，否则以后会停用"
+
+[connection.legacy.reminder_until]
+description = "同 connection.legacy.reminder，停用时间已经确定。占位符：Until=停用时间（format.time.datetime）。"
+other = "你正在使用旧版授权，请在 {{.Until}} 前发送 /关联 确认，否则到期后不能查询抓包数据"

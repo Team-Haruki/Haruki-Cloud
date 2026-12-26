@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"haruki-cloud/internal/onebot11"
+	"haruki-cloud/internal/pjsk/connection"
 	renderassets "haruki-cloud/internal/pjsk/render/assets"
 	rendermusic "haruki-cloud/internal/pjsk/render/music"
 )
@@ -26,8 +27,10 @@ type Runtime struct {
 	forceCooldown time.Duration
 	// tempNotice selects the temporary-environment binding notice.
 	tempNotice bool
-	services   *requestServices
-	families   *commandFamilies
+	// connections runs the connection commands; nil while connections are off.
+	connections *connection.Service
+	services    *requestServices
+	families    *commandFamilies
 }
 
 // requestServices are the shared, typed services request code reaches through

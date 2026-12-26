@@ -19,6 +19,8 @@ type BotRouteDeps struct {
 	ReadOnly bool
 	// Preview3DEnabled exposes the costume (3D preview) routes.
 	Preview3DEnabled bool
+	// ConnectionsEnabled exposes /关联 and /取消关联.
+	ConnectionsEnabled bool
 	// OwnerBans rejects bots whose owner is globally banned. Nil disables
 	// the owner guard; it must be an untyped nil, never a typed-nil pointer.
 	OwnerBans ownerBanChecker

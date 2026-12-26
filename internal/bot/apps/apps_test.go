@@ -11,6 +11,7 @@ import (
 	"time"
 
 	botenttest "haruki-cloud/database/bot/enttest"
+	"haruki-cloud/internal/core/qqbot"
 	"haruki-cloud/utils/logger"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -41,7 +42,7 @@ func TestParseMode(t *testing.T) {
 
 func TestCheckRules(t *testing.T) {
 	source := fixedSource(map[string]App{
-		"100": {BotID: 11111111, Enabled: true},
+		"100": {BotID: 11111111, Name: "Bot", Enabled: true},
 		"200": {BotID: 22222222, Enabled: true},
 		"300": {BotID: 11111111},
 	})
@@ -81,11 +82,20 @@ func TestCheckRules(t *testing.T) {
 			if tc.want == "" && (got.Scope == nil || got.Scope.AppID != "100" || !got.Scope.Enforce) {
 				t.Fatalf("enforce scope = %+v", got.Scope)
 			}
+			if tc.want == "" && (got.Scope.App == nil || *got.Scope.App != qqbot.App{ID: "100", BotID: botID, Name: "Bot"}) {
+				t.Fatalf("verified app = %+v", got.Scope.App)
+			}
 			requireOnlyReason(t, out, tc.want)
 
 			logOnly := NewChecker(source, ModeLogOnly, nil)
-			if got := logOnly.Check(t.Context(), tc.req); got.Refused || got.Scope != nil && got.Scope.Enforce {
+			got = logOnly.Check(t.Context(), tc.req)
+			if got.Refused || got.Scope != nil && got.Scope.Enforce {
 				t.Fatalf("log-only: %+v", got)
+			}
+			// A request that only runs because failures are just logged proves
+			// no app.
+			if verified := got.Scope != nil && got.Scope.App != nil; verified != (tc.want == "") {
+				t.Fatalf("log-only: verified app = %t", verified)
 			}
 			requireOnlyReason(t, out, tc.want)
 		})
@@ -212,7 +222,7 @@ func TestRegistryLoadIsSharedAndSurvivesItsCaller(t *testing.T) {
 func TestDatabaseSourceReadsRowsAddedWithPlainSQL(t *testing.T) {
 	client := botenttest.Open(t, "sqlite3", "file:bot_apps?mode=memory&cache=shared&_fk=1")
 	t.Cleanup(func() { _ = client.Close() })
-	client.BotApp.Create().SetBotID(11111111).SetPlatform("qqbot").SetAppID("100").ExecX(t.Context())
+	client.BotApp.Create().SetBotID(11111111).SetPlatform("qqbot").SetAppID("100").SetDisplayName("Bot").ExecX(t.Context())
 	client.BotApp.Create().SetBotID(11111111).SetPlatform("qqbot").SetAppID("300").SetEnabled(false).ExecX(t.Context())
 	client.BotApp.Create().SetBotID(11111111).SetPlatform("other").SetAppID("400").ExecX(t.Context())
 	if err := client.BotApp.Create().SetBotID(22222222).SetPlatform("qqbot").SetAppID("100").Exec(t.Context()); err == nil {
@@ -222,7 +232,7 @@ func TestDatabaseSourceReadsRowsAddedWithPlainSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(apps) != 2 || apps["100"] != (App{BotID: 11111111, Enabled: true}) || apps["300"] != (App{BotID: 11111111}) {
+	if len(apps) != 2 || apps["100"] != (App{BotID: 11111111, Name: "Bot", Enabled: true}) || apps["300"] != (App{BotID: 11111111}) {
 		t.Fatalf("apps = %+v", apps)
 	}
 }

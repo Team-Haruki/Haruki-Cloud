@@ -17,9 +17,10 @@ func newBotRouteDeps(renderRuntime *renderapp.App) botPJSK.BotRouteDeps {
 	}
 	handlerRuntime := pjskhandler.NewRuntime(renderRuntime)
 	deps := botPJSK.BotRouteDeps{
-		Commands:         handlerRuntime,
-		ReadOnly:         renderRuntime.Config.ReadOnly,
-		Preview3DEnabled: renderRuntime.Config.Preview3D.Enabled,
+		Commands:           handlerRuntime,
+		ReadOnly:           renderRuntime.Config.ReadOnly,
+		Preview3DEnabled:   renderRuntime.Config.Preview3D.Enabled,
+		ConnectionsEnabled: renderRuntime.Toolbox.ConnectionsEnabled(),
 		Birthday: botPJSK.BirthdayDeps{
 			Subscriptions: newBirthdayToolboxService(renderRuntime, handlerRuntime),
 			Events:        newBirthdayDBService(renderRuntime),

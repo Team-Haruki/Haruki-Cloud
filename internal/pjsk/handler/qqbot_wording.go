@@ -47,6 +47,8 @@ func qqBotWording(message i18n.Message) (i18n.Message, bool) {
 		return i18n.M("binding.toolbox.access_denied_account_qqbot", i18n.Data{"Account": account, "Data": data, "ToolboxLink": link}), true
 	case "upstream.toolbox.access_denied":
 		return i18n.M("upstream.toolbox.access_denied_qqbot"), true
+	case "upstream.toolbox.connection_required":
+		return i18n.M("upstream.toolbox.connection_required_qqbot"), true
 	}
 	return i18n.Message{}, false
 }

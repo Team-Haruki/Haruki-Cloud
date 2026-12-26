@@ -49,6 +49,29 @@ type Scope struct {
 	// Enforce refuses identities outside the scope. Without it they are only
 	// logged.
 	Enforce bool
+	// App is the registered app the request comes from. It is nil when the
+	// request failed the check and runs only because failures are just logged.
+	App *App
+}
+
+// App is a registered app, as the registry describes it.
+type App struct {
+	ID string
+	// BotID is the bot the app is registered for.
+	BotID string
+	// Name is the display name given at registration.
+	Name string
+}
+
+// VerifiedApp returns the registered app the request of ctx comes from. ok is
+// false when nothing proves which app that is: no official-bot request, or
+// one that failed the check.
+func VerifiedApp(ctx context.Context) (app App, ok bool) {
+	scope, scoped := ScopeFrom(ctx)
+	if !scoped || scope.App == nil {
+		return App{}, false
+	}
+	return *scope.App, true
 }
 
 type scopeKey struct{}

@@ -537,6 +537,8 @@ domain ∈ { "haruki-cloud/keyset/v1", "haruki-cloud/manifest/v1", "haruki-cloud
 | POST | `/api/v2/bot/:botId/pjsk/event` | 活动详情类路径之一 |
 | POST | `/api/v2/bot/:botId/pjsk/profile/bind` | 账号绑定 / 绑定列表 |
 | POST | `/api/v2/bot/:botId/pjsk/profile/unbind` | 账号解绑 |
+| POST | `/api/v2/bot/:botId/pjsk/profile/link` | `/关联`（`toolbox.connections_enabled` 打开时才注册） |
+| POST | `/api/v2/bot/:botId/pjsk/profile/unlink` | `/取消关联`（同上） |
 | POST | `/api/v2/bot/:botId/pjsk/profile/default` | 设置默认绑定 |
 | POST | `/api/v2/bot/:botId/pjsk/profile/default/clear` | 取消默认绑定 |
 

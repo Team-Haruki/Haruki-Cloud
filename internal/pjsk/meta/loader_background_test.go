@@ -150,10 +150,11 @@ func TestLoaderStartServesPersistedThenSwapsInRemote(t *testing.T) {
 		}
 		return true
 	})
-	stored, err := memory.Get(context.Background(), "music_metas-cn.json")
-	if err != nil || !bytes.Contains(stored, []byte(`"tap_count":2`)) {
-		t.Fatalf("remote payload not persisted: %q, %v", stored, err)
-	}
+	// A region is served before it is written to the store.
+	waitFor(t, "persisted remote payload", func() bool {
+		stored, err := memory.Get(context.Background(), "music_metas-cn.json")
+		return err == nil && bytes.Contains(stored, []byte(`"tap_count":2`))
+	})
 	if !strings.Contains(output.String(), "music metadata loaded from persisted copy") ||
 		!strings.Contains(output.String(), "music metadata updated") {
 		t.Fatalf("source changes were not logged:\n%s", output.String())

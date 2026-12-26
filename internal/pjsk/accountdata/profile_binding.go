@@ -19,6 +19,9 @@ const (
 	ProfileModeDefaultSet   = "profile-default-set"
 	ProfileModeDefaultClear = "profile-default-clear"
 	ProfileModeQueryUID     = "profile-query-uid"
+	// ProfileModeLink and ProfileModeUnlink are run by package connection.
+	ProfileModeLink   = "profile-link"
+	ProfileModeUnlink = "profile-unlink"
 )
 
 type ProfileBindingCommandParams struct {

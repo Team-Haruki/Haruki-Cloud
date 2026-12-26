@@ -49,6 +49,8 @@ func (rt *Runtime) prepare(ctx context.Context, resolved *CommandRequest) (runti
 		return nil, reply, nil
 	}
 
+	ctx = rt.prepareConnections(ctx, resolved)
+
 	finishRegion := commandtrace.MeasureOperation(ctx, "runtime.region_resolve")
 	resolved.Region = rt.svc().targets.regionFromDefaultBinding(ctx, resolved)
 	finishRegion()

@@ -8,6 +8,18 @@ import (
 	"haruki-cloud/database/bot"
 )
 
+// The BotAppFunc type is an adapter to allow the use of ordinary
+// function as BotApp mutator.
+type BotAppFunc func(context.Context, *bot.BotAppMutation) (bot.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f BotAppFunc) Mutate(ctx context.Context, m bot.Mutation) (bot.Value, error) {
+	if mv, ok := m.(*bot.BotAppMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *bot.BotAppMutation", m)
+}
+
 // The CommandLogFunc type is an adapter to allow the use of ordinary
 // function as CommandLog mutator.
 type CommandLogFunc func(context.Context, *bot.CommandLogMutation) (bot.Value, error)

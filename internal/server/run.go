@@ -107,6 +107,7 @@ func Run(ctx context.Context) {
 		ManifestSigner: manifestSigner,
 		SessionPolicy:  sessionPolicyFor(buildPolicy),
 		Security:       securityMonitor,
+		AppCheck:       initQQBotAppCheck(mainLogger, botDBClient),
 
 		RequestNonceWindow:        harukiConfig.Cfg.HarukiBotDB.RequestNonceWindow,
 		AllowRequestsWithoutNonce: harukiConfig.Cfg.HarukiBotDB.AllowRequestsWithoutNonce,

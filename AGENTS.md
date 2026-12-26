@@ -70,6 +70,7 @@ Haruki-Cloud/
 ├── internal/
 │   ├── archtest/           # layering guard test over the `go list` import graph + pinned import aliases + handler wiring + election placement + config.Cfg readers + context roots (§3 Layering rules)
 │   ├── bot/election/       # bot response election + request guard (Redis scripts, keys, roster); frozen dual-run contract, see ContractParts
+│   ├── bot/apps/           # official QQ bot AppID check (bot_app table; off / log-only / enforce)
 │   ├── bot/commandlogs/    # command_logs retention job (daily batched delete on writable API nodes)
 │   ├── cachepersist/       # bounded background writer for rebuildable cache snapshots
 │   ├── cluster/            # read-only write guard (EnsureWritable/ErrReadOnly); node.read_only is read once in internal/server and injected
@@ -77,6 +78,7 @@ Haruki-Cloud/
 │   ├── core/authban/       # AuthV3 login IP ban after repeated failures (docs/build-policy.cn.md)
 │   ├── core/buildpolicy/   # AuthV3 client build allowlist / revocations (docs/build-policy.cn.md)
 │   ├── core/crypto/        # Noise protocol helpers
+│   ├── core/qqbot/         # QID format and the per-request app scope; every platform identity -> data lookup calls CheckIdentity
 │   ├── core/dbpool/        # database/sql pool sizing / recycling
 │   ├── core/secevent/      # security event funnel + threshold alerts
 │   ├── core/trustsign/     # detached-payload Ed25519 signing contract (shared with Haruki-Client)

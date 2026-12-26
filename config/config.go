@@ -506,6 +506,10 @@ func ApplyEnvOverrides(cfg *Config) error {
 	}
 	envStr("HARUKI_DIAGNOSTICS_LISTEN_ADDR", &cfg.Diagnostics.ListenAddr)
 	envBool("HARUKI_DIAGNOSTICS_ALLOW_NON_LOOPBACK", &cfg.Diagnostics.AllowNonLoopback)
+	envStr("HARUKI_BOT_QQBOT_APP_CHECK_MODE", &cfg.HarukiBotDB.QQBotAppCheckMode)
+	if err := envStringSlice("HARUKI_BOT_QQBOT_APP_CHECK_LOG_ONLY_BOTS", &cfg.HarukiBotDB.QQBotAppCheckLogOnlyBots); err != nil {
+		return err
+	}
 	envDuration("HARUKI_BOT_RESPONSE_ELECTION_WINDOW", &cfg.HarukiBotDB.ResponseElectionWindow)
 	envInt("HARUKI_BOT_COMMAND_LOG_RETENTION_DAYS", &cfg.HarukiBotDB.CommandLogRetention.Days)
 	envInt("HARUKI_BOT_COMMAND_LOG_RETENTION_BATCH", &cfg.HarukiBotDB.CommandLogRetention.Batch)
@@ -1345,6 +1349,13 @@ type HarukiBotDBConfig struct {
 	// a release key the root delegated through the keyset at TrustKeysetPath.
 	// Without it the file is trusted as-is (host filesystem integrity only).
 	BuildPolicyRootPublicKey string `yaml:"build_policy_root_public_key"`
+	// QQBotAppCheckMode checks requests of official QQ bots against the apps
+	// registered in bot_app: "off", "log-only" or "enforce". Empty means
+	// "log-only": failures are logged and the request runs.
+	QQBotAppCheckMode string `yaml:"qqbot_app_check_mode"`
+	// QQBotAppCheckLogOnlyBots are bot IDs that stay in log-only while the
+	// mode is enforce.
+	QQBotAppCheckLogOnlyBots []string `yaml:"qqbot_app_check_log_only_bots"`
 	// CommandLogRetention prunes old command_logs rows on writable API nodes.
 	CommandLogRetention CommandLogRetentionConfig `yaml:"command_log_retention"`
 }

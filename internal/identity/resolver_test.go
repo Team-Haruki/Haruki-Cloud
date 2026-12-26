@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -11,6 +12,9 @@ import (
 	usersenttest "haruki-cloud/database/users/enttest"
 	"haruki-cloud/database/users/hook"
 	"haruki-cloud/database/users/user"
+	"haruki-cloud/internal/core/qqbot"
+	"haruki-cloud/internal/testutil"
+	"haruki-cloud/utils/usererror"
 
 	_ "github.com/mattn/go-sqlite3"
 )
@@ -131,5 +135,21 @@ func TestResolveOrCreateReadOnlyRefusesCreate(t *testing.T) {
 	resolver.SetReadOnly(true)
 	if _, err := resolver.ResolveOrCreate(context.Background(), "qq", "40004"); err == nil {
 		t.Fatal("expected read-only resolver to refuse creating a user")
+	}
+}
+
+func TestResolveOrCreateRefusesUsersOfAnotherOfficialBot(t *testing.T) {
+	client := openUsersClient(t)
+	resolver := NewResolver(client)
+	id := strings.Repeat("0a", 32)
+	ctx := qqbot.WithScope(t.Context(), qqbot.Scope{AppID: "100", Enforce: true})
+
+	if _, err := resolver.ResolveOrCreate(ctx, "qqbot", id+"_100"); err != nil {
+		t.Fatalf("user of the request's app: %v", err)
+	}
+	_, err := resolver.ResolveOrCreate(ctx, "qqbot", id+"_200")
+	testutil.RequireUserError(t, err, usererror.CodeForbidden, "binding.target_other_bot")
+	if n := client.User.Query().CountX(t.Context()); n != 1 {
+		t.Fatalf("%d users, want 1: a refused identity must not be created", n)
 	}
 }

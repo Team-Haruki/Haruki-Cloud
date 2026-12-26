@@ -15,7 +15,7 @@
 //	--bot-id   explicit bot_id to assign (8-digit int); random if omitted
 //	--force    reset credential if the user already exists
 //	--rebind   change bot_id of an existing owner to the value given by --bot-id,
-//	           cascading the update to all associated records (e.g. requests_ranking)
+//	           cascading the update to all associated records (requests_ranking, bot_app)
 package main
 
 import (
@@ -33,6 +33,7 @@ import (
 
 	harukiConfig "haruki-cloud/config"
 	botDB "haruki-cloud/database/bot"
+	"haruki-cloud/database/bot/botapp"
 	"haruki-cloud/database/bot/requestsranking"
 	"haruki-cloud/database/bot/user"
 )
@@ -131,7 +132,7 @@ func rebindProvisionedBot(ctx context.Context, client *botDB.Client, existing *b
 	if _, err := client.User.UpdateOneID(existing.ID).SetBotID(newBotID).Save(ctx); err != nil {
 		return fmt.Errorf("update user: %w", err)
 	}
-	affected, err := cascadeRankingBotID(ctx, client, oldBotID, newBotID)
+	affected, err := cascadeBotID(ctx, client, oldBotID, newBotID)
 	if err != nil {
 		return err
 	}
@@ -153,7 +154,7 @@ func rebindWithCredentialReset(ctx context.Context, client *botDB.Client, existi
 	if _, err := client.User.UpdateOneID(existing.ID).SetBotID(newBotID).SetCredential(hashedCredential).Save(ctx); err != nil {
 		return fmt.Errorf("update user: %w", err)
 	}
-	affected, err := cascadeRankingBotID(ctx, client, oldBotID, newBotID)
+	affected, err := cascadeBotID(ctx, client, oldBotID, newBotID)
 	if err != nil {
 		return err
 	}
@@ -227,13 +228,16 @@ func selectProvisionedBotID(ctx context.Context, client *botDB.Client, explicitI
 	return explicitID, nil
 }
 
-func cascadeRankingBotID(ctx context.Context, client *botDB.Client, oldBotID int, newBotID int) (int, error) {
+func cascadeBotID(ctx context.Context, client *botDB.Client, oldBotID int, newBotID int) (int, error) {
 	affected, err := client.RequestsRanking.Update().
 		Where(requestsranking.BotIDEQ(oldBotID)).
 		SetBotID(newBotID).
 		Save(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("cascade update requests_ranking: %w", err)
+	}
+	if err := client.BotApp.Update().Where(botapp.BotIDEQ(oldBotID)).SetBotID(newBotID).Exec(ctx); err != nil {
+		return 0, fmt.Errorf("cascade update bot_app: %w", err)
 	}
 	return affected, nil
 }

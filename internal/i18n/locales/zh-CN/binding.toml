@@ -9,6 +9,10 @@ other = "未找到绑定的游戏账号，请先发送 /绑定 <游戏 UID> 绑�
 description = "当前 Bot 运行在临时环境（没有绑定信息）时，所有需要绑定的指令都回复这一句。"
 other = "当前运行的 HarukiBot 是临时环境，没有绑定信息，如需使用请重新绑定"
 
+[binding.target_other_bot]
+description = "在 QQ 官方机器人里查询的用户（例如 @群友）属于另一个机器人：同一个人在每个官方机器人里的 QID 都不同，不能跨机器人查询。"
+other = "这个用户不属于当前机器人，无法查询"
+
 [binding.target_not_bound]
 description = "查询 @群友的数据，但该用户没有绑定游戏账号。"
 other = "该用户没有绑定游戏账号"

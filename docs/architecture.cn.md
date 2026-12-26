@@ -89,6 +89,7 @@ Haruki-Cloud/
 │
 ├── internal/                     # ── 内部业务逻辑（不对外暴露） ──
 │   ├── archtest/                 #   分层守护测试（go list 导入图、import 别名、handler 装配、选举位置、config.Cfg 读取位置、context 根，见 §2.1）
+│   ├── bot/apps/                 #   QQ 官方机器人的 AppID 核对（bot_app 表；off / log-only / enforce）
 │   ├── bot/election/             #   Bot 多实例响应选举与请求守卫（Redis 脚本、key、roster、共享结果编码；双跑期间冻结的契约见 ContractParts）
 │   ├── cluster/                  #   只读写保护（EnsureWritable）；node.read_only 只在 internal/server 读取后注入
 │   ├── commandregistry/          #   统一命令注册表（Registry 值：trie + bot route；PJSK 命令表见 pjsk/handler.Commands()）
@@ -270,6 +271,8 @@ haruki_bot:                # Bot 管理数据库 + Bot 通道配置
   trust_keyset_path: ""      # 离线签名的 keyset 文件，原样服务于 GET /api/v3/trust/keyset
   response_election_window: 0 # 多 bot 响应选举窗口
   response_election_roster: false
+  qqbot_app_check_mode: ""   # QQ 官方机器人的 AppID 核对：off | log-only | enforce；空 = log-only
+  qqbot_app_check_log_only_bots: [] # enforce 时仍只记日志的 bot_id
   allow_requests_without_nonce: false # 默认强制 timestamp/nonce；true 仅作应急回退
   request_nonce_window: 0
 
@@ -365,6 +368,26 @@ GET  /api/v2/bot/:botId/command/manifests （无请求体，不在 Noise 之内�
 Noise 通道内的回复由 `internal/middleware/secure` 加密；加密失败时（例如回复超过单条
 Noise 消息的 65535 字节上限）丢弃 handler 写入的明文响应体及描述它的头，只返回带通用
 状态文本的 500，明文回复不会落到加密通道上。
+
+#### QQ 官方机器人的 AppID 核对
+
+QQ 官方机器人的用户和群没有 QQ 号，只有 QID：`<64 位十六进制>_<AppID>`，由客户端上报。
+会话校验只能证明 `bot_id`，所以 `platform=qqbot` 的指令请求还要核对（`verifyOfficialBotApp`，
+在会话与封禁校验之后、去重和选举之前）：
+
+1. `self_id` 是 AppID，在 Bot 数据库的 `bot_app` 表里登记给当前 `bot_id`，并且已启用；
+2. `platform_user_id` 是 QID，后缀等于 `self_id`；群聊的 `platform_group_id` 同样；
+3. 指令里提到的其他用户（例如 @群友）也必须属于这个 AppID。核对通过的 AppID 以 `qqbot.Scope`
+   随请求传递，`identity.Resolver` 和 `HarukiToolboxClient` 在用平台身份取数据之前调用
+   `qqbot.CheckIdentity`。新增“用平台身份取数据”的入口时也必须调用它。指令执行使用分离的
+   上下文，`runBotResponseElection` 会把 Scope 重新放进去。
+
+`haruki_bot.qqbot_app_check_mode`：`off` 不核对；`log-only`（默认）只写日志
+`official bot request failed the app check`（含 `bot_id`、AppID 和原因，不含用户和群，同一情况每小时一条），
+请求照常执行；`enforce` 以 HTTP 200 回复“这个机器人还没有登记，请联系 Bot 管理员”。
+切到 `enforce` 之前，先登记日志里出现的 AppID。个别机器人需要放宽时，把它的 `bot_id` 加进
+`qqbot_app_check_log_only_bots`。登记表缓存 30 秒；读取失败时继续用上一次的结果，从未读到过时
+`enforce` 会暂时拒绝请求。生日监听的推送渲染被拒绝时不回复，ack 不核对。
 
 ### 4.3 无鉴权 — 公开接口
 

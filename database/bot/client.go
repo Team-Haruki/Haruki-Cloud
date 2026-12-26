@@ -11,6 +11,7 @@ import (
 
 	"haruki-cloud/database/bot/migrate"
 
+	"haruki-cloud/database/bot/botapp"
 	"haruki-cloud/database/bot/commandlog"
 	"haruki-cloud/database/bot/commandmanifest"
 	"haruki-cloud/database/bot/dailyrequests"
@@ -28,6 +29,8 @@ type Client struct {
 	config
 	// Schema is the client for creating, migrating and dropping schema.
 	Schema *migrate.Schema
+	// BotApp is the client for interacting with the BotApp builders.
+	BotApp *BotAppClient
 	// CommandLog is the client for interacting with the CommandLog builders.
 	CommandLog *CommandLogClient
 	// CommandManifest is the client for interacting with the CommandManifest builders.
@@ -51,6 +54,7 @@ func NewClient(opts ...Option) *Client {
 
 func (c *Client) init() {
 	c.Schema = migrate.NewSchema(c.driver)
+	c.BotApp = NewBotAppClient(c.config)
 	c.CommandLog = NewCommandLogClient(c.config)
 	c.CommandManifest = NewCommandManifestClient(c.config)
 	c.DailyRequests = NewDailyRequestsClient(c.config)
@@ -149,6 +153,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 	return &Tx{
 		ctx:             ctx,
 		config:          cfg,
+		BotApp:          NewBotAppClient(cfg),
 		CommandLog:      NewCommandLogClient(cfg),
 		CommandManifest: NewCommandManifestClient(cfg),
 		DailyRequests:   NewDailyRequestsClient(cfg),
@@ -174,6 +179,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 	return &Tx{
 		ctx:             ctx,
 		config:          cfg,
+		BotApp:          NewBotAppClient(cfg),
 		CommandLog:      NewCommandLogClient(cfg),
 		CommandManifest: NewCommandManifestClient(cfg),
 		DailyRequests:   NewDailyRequestsClient(cfg),
@@ -186,7 +192,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 // Debug returns a new debug-client. It's used to get verbose logging on specific operations.
 //
 //	client.Debug().
-//		CommandLog.
+//		BotApp.
 //		Query().
 //		Count(ctx)
 func (c *Client) Debug() *Client {
@@ -209,7 +215,7 @@ func (c *Client) Close() error {
 // In order to add hooks to a specific client, call: `client.Node.Use(...)`.
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
-		c.CommandLog, c.CommandManifest, c.DailyRequests, c.HourlyRequests,
+		c.BotApp, c.CommandLog, c.CommandManifest, c.DailyRequests, c.HourlyRequests,
 		c.RequestsRanking, c.User,
 	} {
 		n.Use(hooks...)
@@ -220,7 +226,7 @@ func (c *Client) Use(hooks ...Hook) {
 // In order to add interceptors to a specific client, call: `client.Node.Intercept(...)`.
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
-		c.CommandLog, c.CommandManifest, c.DailyRequests, c.HourlyRequests,
+		c.BotApp, c.CommandLog, c.CommandManifest, c.DailyRequests, c.HourlyRequests,
 		c.RequestsRanking, c.User,
 	} {
 		n.Intercept(interceptors...)
@@ -230,6 +236,8 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 // Mutate implements the ent.Mutator interface.
 func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 	switch m := m.(type) {
+	case *BotAppMutation:
+		return c.BotApp.mutate(ctx, m)
 	case *CommandLogMutation:
 		return c.CommandLog.mutate(ctx, m)
 	case *CommandManifestMutation:
@@ -244,6 +252,139 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.User.mutate(ctx, m)
 	default:
 		return nil, fmt.Errorf("bot: unknown mutation type %T", m)
+	}
+}
+
+// BotAppClient is a client for the BotApp schema.
+type BotAppClient struct {
+	config
+}
+
+// NewBotAppClient returns a client for the BotApp from the given config.
+func NewBotAppClient(c config) *BotAppClient {
+	return &BotAppClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `botapp.Hooks(f(g(h())))`.
+func (c *BotAppClient) Use(hooks ...Hook) {
+	c.hooks.BotApp = append(c.hooks.BotApp, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `botapp.Intercept(f(g(h())))`.
+func (c *BotAppClient) Intercept(interceptors ...Interceptor) {
+	c.inters.BotApp = append(c.inters.BotApp, interceptors...)
+}
+
+// Create returns a builder for creating a BotApp entity.
+func (c *BotAppClient) Create() *BotAppCreate {
+	mutation := newBotAppMutation(c.config, OpCreate)
+	return &BotAppCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of BotApp entities.
+func (c *BotAppClient) CreateBulk(builders ...*BotAppCreate) *BotAppCreateBulk {
+	return &BotAppCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *BotAppClient) MapCreateBulk(slice any, setFunc func(*BotAppCreate, int)) *BotAppCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &BotAppCreateBulk{err: fmt.Errorf("calling to BotAppClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*BotAppCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &BotAppCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for BotApp.
+func (c *BotAppClient) Update() *BotAppUpdate {
+	mutation := newBotAppMutation(c.config, OpUpdate)
+	return &BotAppUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *BotAppClient) UpdateOne(_m *BotApp) *BotAppUpdateOne {
+	mutation := newBotAppMutation(c.config, OpUpdateOne, withBotApp(_m))
+	return &BotAppUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *BotAppClient) UpdateOneID(id int) *BotAppUpdateOne {
+	mutation := newBotAppMutation(c.config, OpUpdateOne, withBotAppID(id))
+	return &BotAppUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for BotApp.
+func (c *BotAppClient) Delete() *BotAppDelete {
+	mutation := newBotAppMutation(c.config, OpDelete)
+	return &BotAppDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *BotAppClient) DeleteOne(_m *BotApp) *BotAppDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *BotAppClient) DeleteOneID(id int) *BotAppDeleteOne {
+	builder := c.Delete().Where(botapp.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &BotAppDeleteOne{builder}
+}
+
+// Query returns a query builder for BotApp.
+func (c *BotAppClient) Query() *BotAppQuery {
+	return &BotAppQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeBotApp},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a BotApp entity by its id.
+func (c *BotAppClient) Get(ctx context.Context, id int) (*BotApp, error) {
+	return c.Query().Where(botapp.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *BotAppClient) GetX(ctx context.Context, id int) *BotApp {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *BotAppClient) Hooks() []Hook {
+	return c.hooks.BotApp
+}
+
+// Interceptors returns the client interceptors.
+func (c *BotAppClient) Interceptors() []Interceptor {
+	return c.inters.BotApp
+}
+
+func (c *BotAppClient) mutate(ctx context.Context, m *BotAppMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&BotAppCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&BotAppUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&BotAppUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&BotAppDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("bot: unknown BotApp mutation op: %q", m.Op())
 	}
 }
 
@@ -1048,11 +1189,11 @@ func (c *UserClient) mutate(ctx context.Context, m *UserMutation) (Value, error)
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		CommandLog, CommandManifest, DailyRequests, HourlyRequests, RequestsRanking,
-		User []ent.Hook
+		BotApp, CommandLog, CommandManifest, DailyRequests, HourlyRequests,
+		RequestsRanking, User []ent.Hook
 	}
 	inters struct {
-		CommandLog, CommandManifest, DailyRequests, HourlyRequests, RequestsRanking,
-		User []ent.Interceptor
+		BotApp, CommandLog, CommandManifest, DailyRequests, HourlyRequests,
+		RequestsRanking, User []ent.Interceptor
 	}
 )

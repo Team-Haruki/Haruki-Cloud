@@ -10,6 +10,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"haruki-cloud/api"
 	publicPJSK "haruki-cloud/api/public/pjsk"
+	botapps "haruki-cloud/internal/bot/apps"
 	"haruki-cloud/internal/core/authban"
 	"haruki-cloud/internal/core/buildpolicy"
 	"haruki-cloud/internal/core/secevent"
@@ -36,6 +37,7 @@ import (
 	"haruki-cloud/utils/censor"
 	harukiLogger "haruki-cloud/utils/logger"
 
+	botDB "haruki-cloud/database/bot"
 	censorDB "haruki-cloud/database/censor"
 	pjskDB "haruki-cloud/database/pjsk"
 	sekaiDB "haruki-cloud/database/sekai"
@@ -783,6 +785,23 @@ func initBuildPolicy(mainLogger *harukiLogger.Logger) *buildpolicy.Store {
 			"signed_by", doc.SignedBy)
 	}
 	return store
+}
+
+// initQQBotAppCheck builds the check of official-bot requests against the
+// apps registered in the Bot database, or nil when it is off.
+func initQQBotAppCheck(mainLogger *harukiLogger.Logger, client *botDB.Client) *botapps.Checker {
+	botCfg := harukiConfig.Cfg.HarukiBotDB
+	mode, err := botapps.ParseMode(botCfg.QQBotAppCheckMode)
+	if err != nil {
+		fatalStartup(mainLogger, "invalid qqbot_app_check_mode; want off, log-only or enforce")
+	}
+	if client == nil || mode == botapps.ModeOff {
+		mainLogger.Warn("official bot requests are not checked against registered apps")
+		return nil
+	}
+	mainLogger.Info("official bot requests are checked against registered apps",
+		"mode", string(mode), "log_only_bots", len(botCfg.QQBotAppCheckLogOnlyBots))
+	return botapps.NewChecker(botapps.DatabaseSource(client), mode, botCfg.QQBotAppCheckLogOnlyBots)
 }
 
 // sessionPolicyFor converts a possibly-nil store into the api.SessionPolicy

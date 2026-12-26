@@ -59,7 +59,11 @@ func TestProvisionBotSuccessfulLifecycle(t *testing.T) {
 		t.Fatalf("credential was not reset: %#v", existing)
 	}
 
+	registerProvisionTestApp(t, dsn, existing.BotID)
 	runProvisionMain(t, "--config", configPath, "--qq", "10001", "--rebind", "--bot-id", "23456789")
+	if botID := provisionTestAppBotID(t, dsn); botID != 23456789 {
+		t.Fatalf("the app still belongs to bot %d", botID)
+	}
 	existing = queryProvisionTestUser(t, dsn, 10001)
 	if existing.BotID != 23456789 {
 		t.Fatalf("rebound user = %#v", existing)
@@ -97,6 +101,32 @@ func queryProvisionTestUser(t *testing.T, dsn string, qq int64) *botDB.User {
 		t.Fatalf("query provisioned user: %v", err)
 	}
 	return existing
+}
+
+func registerProvisionTestApp(t *testing.T, dsn string, botID int) {
+	t.Helper()
+	client, err := botDB.Open("sqlite3", dsn)
+	if err != nil {
+		t.Fatalf("open bot database: %v", err)
+	}
+	defer client.Close()
+	if err := client.BotApp.Create().SetBotID(botID).SetPlatform("qqbot").SetAppID("100").Exec(context.Background()); err != nil {
+		t.Fatalf("register app: %v", err)
+	}
+}
+
+func provisionTestAppBotID(t *testing.T, dsn string) int {
+	t.Helper()
+	client, err := botDB.Open("sqlite3", dsn)
+	if err != nil {
+		t.Fatalf("open bot database: %v", err)
+	}
+	defer client.Close()
+	app, err := client.BotApp.Query().Only(context.Background())
+	if err != nil {
+		t.Fatalf("query registered app: %v", err)
+	}
+	return app.BotID
 }
 
 func TestValidateProvisionOptions(t *testing.T) {

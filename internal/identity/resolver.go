@@ -12,6 +12,7 @@ import (
 	usersdb "haruki-cloud/database/users"
 	"haruki-cloud/database/users/user"
 	"haruki-cloud/internal/cluster"
+	"haruki-cloud/internal/core/qqbot"
 )
 
 // Resolver resolves an IM identity to a haruki_user_id.
@@ -36,6 +37,9 @@ func (r *Resolver) SetReadOnly(readOnly bool) {
 // ResolveOrCreate returns the haruki_user_id for (platform, userID).
 // If no matching record exists, a new user is inserted with a generated
 // 6-digit ID and the resolved ID is returned.
+//
+// Inside an official-bot request (qqbot.Scope) an identity of another app is
+// refused with a user error, before anything is read or created.
 func (r *Resolver) ResolveOrCreate(ctx context.Context, platform, userID string) (int, error) {
 	u, err := r.ResolveOrCreateUser(ctx, platform, userID)
 	if err != nil {
@@ -47,6 +51,9 @@ func (r *Resolver) ResolveOrCreate(ctx context.Context, platform, userID string)
 // ResolveOrCreateUser is ResolveOrCreate returning the whole users row, so a
 // caller that also needs the ban fields reads the row once.
 func (r *Resolver) ResolveOrCreateUser(ctx context.Context, platform, userID string) (*usersdb.User, error) {
+	if err := qqbot.CheckIdentity(ctx, platform, userID); err != nil {
+		return nil, err
+	}
 	existing, err := r.lookup(ctx, platform, userID)
 	if err != nil {
 		return nil, err

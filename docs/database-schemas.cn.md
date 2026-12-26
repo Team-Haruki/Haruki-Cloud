@@ -12,7 +12,7 @@
 
 | 模块 | Schema 目录 | 生成目录 | 数据库 | 表数量 |
 |------|-------------|----------|--------|--------|
-| **bot** | `ent/bot/schema/` | `database/bot/` | MySQL | 6 |
+| **bot** | `ent/bot/schema/` | `database/bot/` | MySQL | 7 |
 | **censor** | `ent/censor/schema/` | `database/censor/` | MySQL | 4 |
 | **chunithm/maindb** | `ent/chunithm/maindb/schema/` | `database/chunithm/maindb/` | MySQL/PostgreSQL | 3 |
 | **chunithm/music** | `ent/chunithm/music/schema/` | `database/chunithm/music/` | MySQL/PostgreSQL | 3 |
@@ -127,6 +127,25 @@ Bot 命令调用记录，由 `api/bot/auth/telemetry.go` 的 `RecordCommandLog` 
 索引：`pid`、`gid`、`uid`、`created_at`（各自单列）。`platform`、`command` 两个单列索引没有读者，已从 schema 移除；ent 自动迁移不会删索引，已有库需手动执行：PostgreSQL（生产）用 `DROP INDEX CONCURRENTLY IF EXISTS commandlog_platform;` 与 `DROP INDEX CONCURRENTLY IF EXISTS commandlog_command;`，MySQL 用 `DROP INDEX commandlog_platform ON command_logs;` 与 `DROP INDEX commandlog_command ON command_logs;`（Cloud 与 Toolbox 的 `ent/bot/schema/commandlog.go` 必须同时去掉这两个索引后再执行，否则另一方的 `Schema.Create` 会重新建回来）。
 
 保留期：API 角色的可写节点每天运行一次 `internal/bot/commandlogs.Retention`，按 `created_at` 从旧到新分批删除早于 `haruki_bot.command_log_retention.days`（默认 180 天，负数关闭）的行，每批 `batch`（默认 5000）行、批间暂停 `batch_pause`（默认 1s）；`node.read_only` 节点不运行。每次运行写一行汇总日志，累计计数见诊断监听 `/debug/vars` 的 `command_log_retention`。
+
+### 3.7 `bot_app` 表
+
+平台应用（QQ 官方机器人的 AppID）登记给哪个 Bot。一个 Bot 可以有多个应用，一个应用只属于一个 Bot。Cloud 只读，用法见 [architecture.cn.md](architecture.cn.md) 第 4.2 节“QQ 官方机器人的 AppID 核对”。
+
+| 字段 | 类型 | 约束 | 说明 |
+|------|------|------|------|
+| `id` | auto | PK | 自动主键 |
+| `bot_id` | int | NOT NULL | Bot 数字 ID（`user.bot_id`） |
+| `platform` | string(32) | NOT NULL | 请求里的平台，目前只有 `qqbot` |
+| `app_id` | string(32) | NOT NULL | 平台上的应用 ID |
+| `display_name` | string(128) | default "" | 显示给用户的机器人名称 |
+| `enabled` | bool | default true | 停用后，这个应用的请求不通过核对 |
+| `note` | string(256) | default "" | 备注 |
+| `created_at` | time | immutable, default now | 登记时间 |
+
+唯一索引：`(platform, app_id)`；普通索引：`bot_id`。
+
+手动登记：`INSERT INTO bot_app (bot_id, platform, app_id, display_name) VALUES (<bot_id>, 'qqbot', '<AppID>', '<名称>');`，30 秒内生效。`scripts/provision_bot --rebind` 更换 `bot_id` 时会一起更新这张表。
 
 ---
 

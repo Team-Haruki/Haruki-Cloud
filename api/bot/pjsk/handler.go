@@ -19,9 +19,11 @@ import (
 	botDB "haruki-cloud/database/bot"
 	"haruki-cloud/database/bot/commandmanifest"
 	botuser "haruki-cloud/database/bot/user"
+	botapps "haruki-cloud/internal/bot/apps"
 	botelection "haruki-cloud/internal/bot/election"
 	"haruki-cloud/internal/commandregistry"
 	"haruki-cloud/internal/core/crypto"
+	"haruki-cloud/internal/core/qqbot"
 	"haruki-cloud/internal/core/secevent"
 	"haruki-cloud/internal/core/trustsign"
 	"haruki-cloud/internal/i18n"
@@ -79,6 +81,9 @@ type BotRouteOptions struct {
 	SessionPolicy api.SessionPolicy
 	// Security receives replay and revocation events.
 	Security secevent.Reporter
+	// AppCheck checks official-bot requests against the registered apps. Nil
+	// checks nothing.
+	AppCheck *botapps.Checker
 
 	// RequestNonceWindow and AllowRequestsWithoutNonce are
 	// harukibot_db.request_nonce_window / allow_requests_without_nonce: the
@@ -198,6 +203,7 @@ func RegisterPJSKBotRoutesWithOptions(initCtx context.Context, app *fiber.App, d
 	for _, guard := range ownerGuard {
 		pjsk.Use(guard)
 	}
+	pjsk.Use(verifyOfficialBotApp(opts.AppCheck))
 	registerBirthdayMonitorRoutes(pjsk, app, deps, guard, replay, opts.InternalAuth)
 	if !registerBotCommandRoutes(pjsk, rt, commandElection, telemetry, replay, preview3DEnabled) {
 		// Keep the retired endpoint alive so older manifests can continue posting
@@ -410,10 +416,15 @@ func runBotResponseElection(
 ) botelection.Decision {
 	request := electionRequest(req)
 	request.BotID = botID
+	// The shared execution runs on a detached context.
+	scope, scoped := qqbot.ScopeFrom(ctx)
 	finishElection := commandtrace.MeasurePhase(ctx, "response_election")
 	// Without an election (no Redis) the command runs directly; the panic log
 	// then omits the stack.
 	decision := botelection.Coordinate(ctx, election, request, func(executionCtx context.Context) botelection.Result {
+		if scoped {
+			executionCtx = qqbot.WithScope(executionCtx, scope)
+		}
 		return executeSharedBotCommand(executionCtx, rt, expectedPath, traceCommand, allowCompatReroute, req, botID)
 	}, botelection.Options{PanicResult: sharedCommandPanicResult})
 	finishElection()

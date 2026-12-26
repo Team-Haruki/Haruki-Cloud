@@ -35,23 +35,23 @@ type schemaMigration struct {
 func schemaMigrations() []schemaMigration {
 	return []schemaMigration{
 		{name: "Users", enabled: usersDBConfigured, run: migrateClient(openUsersClient, func(ctx context.Context, _ *harukiLogger.Logger, c *usersDB.Client) error {
-			return c.Schema.Create(ctx)
+			return c.Schema.Create(ctx, keepUnknownSchema)
 		})},
 		{name: "Chunithm main", enabled: func() bool { return harukiConfig.Cfg.Chunithm.Enabled }, run: migrateClient(openChunithmMainClient, func(ctx context.Context, _ *harukiLogger.Logger, c *chunithmMainDB.Client) error {
-			return c.Schema.Create(ctx)
+			return c.Schema.Create(ctx, keepUnknownSchema)
 		})},
 		{name: "Chunithm music", enabled: func() bool { return harukiConfig.Cfg.Chunithm.Enabled }, run: migrateClient(openChunithmMusicClient, func(ctx context.Context, _ *harukiLogger.Logger, c *chunithmMusicDB.Client) error {
-			return c.Schema.Create(ctx)
+			return c.Schema.Create(ctx, keepUnknownSchema)
 		})},
 		{name: "PJSK", enabled: func() bool { return harukiConfig.Cfg.PJSK.Enabled }, run: migratePJSK},
 		{name: "Sekai", enabled: func() bool { return harukiConfig.Cfg.Sekai.Enabled && harukiConfig.Cfg.Sekai.AutoMigrate }, run: migrateClient(openSekaiClient, func(ctx context.Context, _ *harukiLogger.Logger, c *sekaiDB.Client) error {
-			return c.Schema.Create(ctx)
+			return c.Schema.Create(ctx, keepUnknownSchema)
 		})},
 		{name: "Censor", enabled: censorDBConfigured, run: migrateClient(openCensorClient, func(ctx context.Context, _ *harukiLogger.Logger, c *censorDB.Client) error {
-			return c.Schema.Create(ctx)
+			return c.Schema.Create(ctx, keepUnknownSchema)
 		})},
 		{name: "Bot", enabled: func() bool { return true }, run: migrateClient(openBotClient, func(ctx context.Context, _ *harukiLogger.Logger, c *botDB.Client) error {
-			return c.Schema.Create(ctx)
+			return c.Schema.Create(ctx, keepUnknownSchema)
 		})},
 	}
 }

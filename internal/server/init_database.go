@@ -163,11 +163,15 @@ func initChunithmIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logger,
 	ctx = ensureContext(ctx)
 
 	chunithmMainClient := initDBClient(ctx, mainLogger, "Chunithm main", openChunithmMainClient,
-		func(c *chunithmMainDB.Client, ctx context.Context) error { return c.Schema.Create(ctx) },
+		func(c *chunithmMainDB.Client, ctx context.Context) error {
+			return c.Schema.Create(ctx, keepUnknownSchema)
+		},
 	)
 
 	chunithmMusicClient := initDBClient(ctx, mainLogger, "Chunithm music", openChunithmMusicClient,
-		func(c *chunithmMusicDB.Client, ctx context.Context) error { return c.Schema.Create(ctx) },
+		func(c *chunithmMusicDB.Client, ctx context.Context) error {
+			return c.Schema.Create(ctx, keepUnknownSchema)
+		},
 	)
 
 	publicChunithm.RegisterChunithmRoutes(app, chunithmMainClient, chunithmMusicClient, redisClient, publicChunithm.CacheConfig{
@@ -185,7 +189,7 @@ func initUsers(ctx context.Context, mainLogger *harukiLogger.Logger) *usersDB.Cl
 	ctx = ensureContext(ctx)
 
 	return initDBClient(ctx, mainLogger, "Users", openUsersClient,
-		func(c *usersDB.Client, ctx context.Context) error { return c.Schema.Create(ctx) },
+		func(c *usersDB.Client, ctx context.Context) error { return c.Schema.Create(ctx, keepUnknownSchema) },
 	)
 }
 
@@ -221,7 +225,7 @@ func initPJSKIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logger, app
 // migratePJSKSchema is the PJSK database's auto-migrate: Schema.Create plus
 // the idempotent data steps that must follow it.
 func migratePJSKSchema(ctx context.Context, logger *harukiLogger.Logger, client *pjskDB.Client, drv *entsql.Driver) error {
-	if err := client.Schema.Create(ctx); err != nil {
+	if err := client.Schema.Create(ctx, keepUnknownSchema); err != nil {
 		return err
 	}
 	return migratePJSKData(ctx, logger, drv)
@@ -256,7 +260,7 @@ func initSekaiIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logger) *s
 	}
 	client := sekaiDB.NewClient(sekaiDB.Driver(drv))
 	if harukiConfig.Cfg.Sekai.AutoMigrate {
-		if err := client.Schema.Create(ctx); err != nil {
+		if err := client.Schema.Create(ctx, keepUnknownSchema); err != nil {
 			fatalStartup(mainLogger, "failed to create Sekai DB schema", "error_type", fmt.Sprintf("%T", err))
 		}
 	} else {
@@ -270,7 +274,7 @@ func initBot(ctx context.Context, mainLogger *harukiLogger.Logger, app *fiber.Ap
 	ctx = ensureContext(ctx)
 
 	botDBClient := initDBClient(ctx, mainLogger, "Bot", openBotClient,
-		func(c *botDB.Client, ctx context.Context) error { return c.Schema.Create(ctx) },
+		func(c *botDB.Client, ctx context.Context) error { return c.Schema.Create(ctx, keepUnknownSchema) },
 	)
 
 	botAuth.RegisterBotRoutesWithOptions(app, botDBClient, redisClient, authOpts)

@@ -59,7 +59,7 @@ func (rt *Runtime) Execute(ctx context.Context, resolved *CommandRequest) (messa
 		message, err = resolved.executor(runtime)
 	}()
 	if err != nil {
-		return nil, WrapDomainError(err, rt.tempNotice)
+		return nil, withPlatformWording(resolved.RequesterPlatform, WrapDomainError(err, rt.tempNotice))
 	}
 	return message, nil
 }

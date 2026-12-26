@@ -46,7 +46,7 @@ func resolveCardCatalogTitle(rc *RequestContext) *string {
 	snap := rc.ResolveSnapshot(false)
 	if snap == nil {
 		if snapshotErr := rc.SnapshotError(false); snapshotErr != nil {
-			return stringPtr(cardCatalogSnapshotErrorTitle(snapshotErr, binding, rc.tempBindingNotice()))
+			return stringPtr(cardCatalogSnapshotErrorTitle(snapshotErr, binding, rc.tempBindingNotice(), rc.Platform))
 		}
 		return stringPtr(i18n.T("card.catalog_notice.no_suite"))
 	}
@@ -57,11 +57,11 @@ func resolveCardCatalogTitle(rc *RequestContext) *string {
 	return nil
 }
 
-func cardCatalogSnapshotErrorTitle(err error, binding *accountdata.ResolvedBinding, tempNotice bool) string {
+func cardCatalogSnapshotErrorTitle(err error, binding *accountdata.ResolvedBinding, tempNotice bool, platform string) string {
 	if errors.Is(err, sekaiapi.ErrGameDataNotFound) || errors.Is(err, sekaiapi.ErrAccountBindingNotFound) {
 		return i18n.T("card.catalog_notice.no_suite")
 	}
-	typed, ok := usererror.As(normalizeToolboxDataFetchError(err, privateDataSuite, binding, tempNotice))
+	typed, ok := usererror.As(withPlatformWording(platform, normalizeToolboxDataFetchError(err, privateDataSuite, binding, tempNotice)))
 	if !ok || typed.Code != usererror.CodeSetup && typed.Code != usererror.CodeForbidden {
 		return i18n.T("card.catalog_notice.suite_unavailable")
 	}

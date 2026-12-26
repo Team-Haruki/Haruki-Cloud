@@ -26,6 +26,10 @@ other = "工具箱里还没有这个账号的数据，请先在 Haruki 工具箱
 description = "工具箱拒绝了这个 QQ 号对数据的访问：QQ 号没有在工具箱绑定，或无权访问该账号（通用回复）。"
 other = "当前 QQ 号没有在工具箱完成绑定，或无权访问该账号的数据，请先在 Haruki 工具箱绑定当前 QQ 号"
 
+[upstream.toolbox.access_denied_qqbot]
+description = "upstream.toolbox.access_denied 在 QQ 官方机器人里的写法：工具箱没有授权这个 QID（通用回复）。"
+other = "当前 QID 没有在工具箱获得授权，或无权访问该账号的数据，请先在 Haruki 工具箱的“允许其他 QQ 查询我的数据”中添加当前 QID\n发送 /查qid 可以查看你的 QID"
+
 [upstream.toolbox.owner_banned]
 description = "工具箱报告该游戏账号的所有者已被封禁（通用回复）。"
 other = "该账号的工具箱账号已被封禁，无法获取数据"

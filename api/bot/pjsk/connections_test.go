@@ -257,6 +257,9 @@ func TestUnlinkListsConnectionsOnlyInPrivate(t *testing.T) {
 		t.Helper()
 		return replyText(appCheckPost(t, app, "profile/unlink", connectionRequest(text, inGroup)))
 	}
+	if got := unlink("/取消关联 1", false); got != i18n.T("connection.unlink.list_expired", i18n.Data{"Minutes": 10}) || len(toolbox.connections) != 2 {
+		t.Fatalf("a number without a list: %q", got)
+	}
 	if got := unlink("/取消关联", true); got != i18n.T("connection.unlink.choose_in_private") || strings.Contains(got, "星") {
 		t.Fatalf("group reply = %q", got)
 	}
@@ -269,6 +272,8 @@ func TestUnlinkListsConnectionsOnlyInPrivate(t *testing.T) {
 	if len(toolbox.connections) != 2 {
 		t.Fatalf("a wrong number disconnected something: %v", toolbox.connections)
 	}
+	// The Toolbox lists the newest first: the number still means what was shown.
+	toolbox.connections[0], toolbox.connections[1] = toolbox.connections[1], toolbox.connections[0]
 	if got := unlink("/取消关联 2", false); got != i18n.T("connection.unlink.done_owner", i18n.Data{"Owner": "希***"}) || toolbox.connections[0]["id"] != "a" {
 		t.Fatalf("reply = %q, left %v", got, toolbox.connections)
 	}
@@ -315,22 +320,18 @@ func TestFirstCommandBindsConfirmedAccounts(t *testing.T) {
 		return replyText(appCheckPost(t, app, "profile/bind/list", connectionRequest("/绑定列表", false)))
 	}
 	none := i18n.T("binding.none")
-	for range 2 {
-		if got := list(); got != none {
-			t.Fatalf("list = %q, want %q", got, none)
-		}
-	}
-	if n := toolbox.count("/api/private/game-binding"); n != 1 {
-		t.Fatalf("an empty answer was asked for %d times, want 1", n)
-	}
 	toolbox.bindings = []map[string]any{{"server": "jp", "gameUserId": "10001", "source": "link_code"}}
-	// Claiming a code forgets the empty answer.
+	// Someone who did not just connect is left alone: they may have removed the
+	// binding on purpose.
+	if got := list(); got != none || toolbox.count("/api/private/game-binding") != 0 {
+		t.Fatalf("list = %q, want %q", got, none)
+	}
 	appCheckPost(t, app, "profile/link", connectionRequest("/关联 BCDFGHJK", false))
-	if got := list(); got == none || toolbox.count("/api/private/game-binding") != 2 {
+	if got := list(); got == none || toolbox.count("/api/private/game-binding") != 1 {
 		t.Fatalf("list = %q", got)
 	}
 	list()
-	if toolbox.count("/api/private/game-binding") != 2 {
+	if toolbox.count("/api/private/game-binding") != 1 {
 		t.Fatal("a user with bindings was looked up again")
 	}
 }

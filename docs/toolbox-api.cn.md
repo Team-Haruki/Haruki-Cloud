@@ -479,13 +479,16 @@ Toolbox 另有按用户放行的开关，没有放行的用户不受影响。
 | `POST /api/private/connections/disconnect` | `/取消关联`：撤销一个连接。200 表示这个编号的连接已经不在了；404 `connection_not_found` 表示旧授权刚被确认、换了编号，要重新选 |
 
 - 只有 QQ 官方机器人使用这些接口；普通 QQ 只回复到网页操作。请求必须通过 AppID 核对
-  （`qqbot.VerifiedApp`），`qqbot_app_check_mode` 是 `off` 或 `log-only` 时也一样，没有登记就拒绝。
+  （`qqbot.VerifiedApp`），没有登记就拒绝，`log-only` 时也一样。所以 `qqbot_app_check_mode` 必须是
+  `log-only` 或 `enforce`：`off` 时完全不核对，已登记的机器人也会被拒绝。
   `identity_group` 固定为 `qqbot:<AppID>`。
 - 响应的数据在 `updatedData` 里。错误码在 `updatedData.code`，读私有数据被拒绝（403）时也会带。
   错误码列在 `internal/core/upstreamerr/contract.go`；没有错误码时按 `message` 判断。
 - `GET /api/private/game-binding` 的每一项带 `source`。`BindingService.ImportConfirmed` 只绑定
   `link_code` 和 `qq_mail`，也就是聊天身份自己确认过的账号；其他来源由对方单方面填写，不自动绑定。
-  触发时机：发送 `/关联`（不带短码），以及官方机器人用户没有任何绑定时发送任意指令（查不到时记住 60 秒）。
+  触发时机：发送 `/关联`（不带短码）；或者领取短码后 24 小时内、还没有任何绑定时发送其他指令。
+  其他用户不会自动绑定，解绑过的账号不会自己回来。
+- `/取消关联 <编号>` 的编号对应 10 分钟内上次显示的列表，Cloud 记住当时的 `id`；没有列表时要求重新查看。
 - 读私有数据的 200 和 304 响应可能带 `X-Haruki-Grant: legacy`，表示靠没有确认的旧授权放行；
   `X-Haruki-Grant-Until` 是停用时间。发指令的人用自己的身份读取时，回复末尾附一句提醒：
   每人 7 天最多一次，停用前 14 天内改为 3 天一次。只附在纯文字或单张图片的回复上。

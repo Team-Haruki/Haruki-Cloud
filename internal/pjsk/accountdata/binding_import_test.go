@@ -9,6 +9,8 @@ import (
 	"haruki-cloud/internal/identity"
 	"haruki-cloud/internal/pjsk/accountdata"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
+	"haruki-cloud/internal/testutil"
+	"haruki-cloud/utils/usererror"
 )
 
 type fixedToolboxBindings struct {
@@ -132,7 +134,6 @@ func TestImportConfirmedIsBounded(t *testing.T) {
 func TestImportConfirmedWritesNothingOnAReadOnlyNode(t *testing.T) {
 	service, _ := newImportService(t, sekaiapi.UserGameBinding{Server: "jp", GameUserID: "200", Source: "link_code"})
 	service.SetReadOnly(true)
-	if _, err := service.ImportConfirmed(t.Context(), "qqbot", "u"); err == nil {
-		t.Fatal("a read-only node imported accounts")
-	}
+	_, err := service.ImportConfirmed(t.Context(), "qqbot", "u")
+	testutil.RequireUserError(t, err, usererror.CodeReadOnly, "common.read_only")
 }

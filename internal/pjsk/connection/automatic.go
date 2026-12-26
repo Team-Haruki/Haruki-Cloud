@@ -4,26 +4,23 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
-	"sync"
 	"time"
 
 	"github.com/redis/go-redis/v9"
 
 	"haruki-cloud/internal/core/qqbot"
+	"haruki-cloud/internal/core/upstreamerr"
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/displaytime"
-	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/utils/logger"
 	"haruki-cloud/utils/usererror"
 )
 
 const (
-	// unboundTTL is how long "nothing to bind" is remembered for an identity
-	// without bindings.
-	unboundTTL        = time.Minute
-	unboundMaxEntries = 10_000
+	// linkedTTL is how long a claimed short code makes Cloud look for accounts to
+	// bind.
+	linkedTTL = 24 * time.Hour
 	// importTimeout bounds the automatic import. The command that triggered it
 	// may not need an account at all.
 	importTimeout = 2 * time.Second
@@ -36,30 +33,52 @@ const (
 	reminderLateWindow   = 14 * 24 * time.Hour
 )
 
-// ImportUnbound binds the confirmed accounts of an official-bot user who has no
-// binding yet, so the first command after connecting just works. Failures are
-// logged: the command itself then answers as for any user without a binding.
-func (s *Service) ImportUnbound(ctx context.Context, platform, userID string) {
-	if s == nil || platform != qqbot.Platform || userID == "" || s.unbound.known(userID) {
+// ImportLinked binds the confirmed accounts of an official-bot user who claimed
+// a short code and has no binding yet, so the first command after connecting
+// just works. It does nothing for anyone else: a user who removed their last
+// binding must not get it back. Failures are logged: the command itself then
+// answers as for any user without a binding.
+func (s *Service) ImportLinked(ctx context.Context, platform, userID string) {
+	if s == nil || platform != qqbot.Platform {
+		return
+	}
+	confirmableUntil, waiting := s.linked.get(userID)
+	if !waiting {
+		return
+	}
+	if _, ok := qqbot.VerifiedApp(ctx); !ok {
 		return
 	}
 	bindings, err := s.accounts.List(ctx, platform, userID)
-	if err != nil || len(bindings) > 0 {
+	if err != nil {
 		return
 	}
-	finish := commandtrace.MeasureOperation(ctx, "connection.import_unbound")
+	if len(bindings) > 0 {
+		s.linked.remove(userID)
+		return
+	}
+	finish := commandtrace.MeasureOperation(ctx, "connection.import_linked")
 	defer finish()
 	importCtx, cancel := context.WithTimeout(ctx, importTimeout)
 	defer cancel()
+	asked := s.linked.now()
 	result, err := s.accounts.ImportConfirmed(importCtx, platform, userID)
-	if result.Added > 0 {
+	if err != nil && !nothingToBind(err) {
+		logger.WarnContext(ctx, "accounts of a newly connected official-bot user could not be looked up",
+			"error", usererror.RedactForLog(usererror.LogText(err), usererror.DefaultLogMessageLimit))
 		return
 	}
-	s.unbound.remember(userID)
-	if err != nil && !errors.Is(err, sekaiapi.ErrInvalidPlatformUser) {
-		logger.WarnContext(ctx, "accounts of an unbound official-bot user could not be looked up",
-			"error", usererror.RedactForLog(usererror.LogText(err), usererror.DefaultLogMessageLimit))
+	// Until the confirmation number expires, "nothing" may only mean that the
+	// user has not entered it yet.
+	if result.Added > 0 || !asked.Before(confirmableUntil) {
+		s.linked.remove(userID)
 	}
+}
+
+// nothingToBind reports whether err only says that nobody lets the identity see
+// an account. Other refusals name a step the user has to take.
+func nothingToBind(err error) bool {
+	return upstreamerr.Is(err, upstreamerr.KindAccessDenied) || upstreamerr.Is(err, upstreamerr.KindConnectionRequired)
 }
 
 // ReminderLimiter lets an action through at most once per interval.
@@ -102,68 +121,27 @@ func NewRedisReminderLimiter(client *redis.Client) ReminderLimiter {
 	return redisReminderLimiter{client: client}
 }
 
+// allowReminderScript stores the time, not a bare lock with the interval as its
+// TTL, so a shorter interval applies to identities reminded under the longer
+// one. It is a script so that two commands at once remind only once.
+// KEYS[1] the identity; ARGV: now, interval and lifetime of the key in seconds.
+var allowReminderScript = redis.NewScript(`
+local last = tonumber(redis.call("GET", KEYS[1]) or "")
+if last and tonumber(ARGV[1]) - last < tonumber(ARGV[2]) then
+    return 0
+end
+redis.call("SET", KEYS[1], ARGV[1], "EX", ARGV[3])
+return 1
+`)
+
 func (l redisReminderLimiter) Allow(ctx context.Context, key string, interval time.Duration) bool {
-	// The key stores the time, not a bare lock with the interval as its TTL, so
-	// a shorter interval applies to identities reminded under the longer one.
-	key = reminderKeyPrefix + key
-	last, err := l.client.Get(ctx, key).Int64()
-	if err != nil && !errors.Is(err, redis.Nil) {
-		return false
-	}
-	now := time.Now()
-	if err == nil && now.Sub(time.Unix(last, 0)) < interval {
-		return false
-	}
-	return l.client.Set(ctx, key, now.Unix(), reminderInterval).Err() == nil
+	allowed, err := allowReminderScript.Run(ctx, l.client, []string{reminderKeyPrefix + key},
+		time.Now().Unix(), int64(interval/time.Second), int64(reminderInterval/time.Second)).Int64()
+	return err == nil && allowed == 1
 }
 
 // identityKey hides the identity in stored keys.
 func identityKey(userID string) string {
 	sum := sha256.Sum256([]byte(userID))
 	return hex.EncodeToString(sum[:])
-}
-
-// unboundCache remembers identities the Toolbox had no accounts for.
-type unboundCache struct {
-	mu    sync.Mutex
-	now   func() time.Time
-	until map[string]time.Time
-}
-
-func newUnboundCache() *unboundCache {
-	return &unboundCache{now: time.Now, until: make(map[string]time.Time)}
-}
-
-func (c *unboundCache) known(userID string) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	until, ok := c.until[userID]
-	if ok && !c.now().Before(until) {
-		delete(c.until, userID)
-		return false
-	}
-	return ok
-}
-
-func (c *unboundCache) remember(userID string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	now := c.now()
-	if len(c.until) >= unboundMaxEntries {
-		for id, until := range c.until {
-			if !now.Before(until) {
-				delete(c.until, id)
-			}
-		}
-		if len(c.until) >= unboundMaxEntries {
-			clear(c.until)
-		}
-	}
-	c.until[userID] = now.Add(unboundTTL)
-}
-
-func (c *unboundCache) forget(userID string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	delete(c.until, userID)
 }

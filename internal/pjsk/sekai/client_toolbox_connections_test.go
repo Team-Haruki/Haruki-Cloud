@@ -94,6 +94,13 @@ func TestLegacyGrantWatchSeesOnlyTheRequestersReads(t *testing.T) {
 	if _, used := read("someone-else", 0); used {
 		t.Fatal("the grant of a mentioned user was recorded")
 	}
+	ctx, watch := WithLegacyGrantWatch(t.Context(), "qqbot", "me")
+	if _, err := client.GetPrivateDataValueContext(ctx, "jp", ToolboxDataTypeSuite, 1, "qqbot", "me", "upload_time"); err != nil {
+		t.Fatal(err)
+	}
+	if _, used := watch.Used(); !used {
+		t.Fatal("a read of single fields did not record the old grant")
+	}
 	headers["X-Haruki-Grant-Until"] = until.Format(time.RFC3339)
 	status = http.StatusNotModified
 	if got, used := read("me", 5); !used || !got.Equal(until) {

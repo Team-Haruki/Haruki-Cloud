@@ -10,9 +10,9 @@ package connection
 
 import (
 	"context"
-	"errors"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"haruki-cloud/internal/core/qqbot"
@@ -51,12 +51,22 @@ type Service struct {
 	toolbox  Toolbox
 	accounts Accounts
 	limiter  ReminderLimiter
-	unbound  *unboundCache
+	// linked holds the identities that claimed a short code and wait for their
+	// accounts, with the time until which the claim can be confirmed.
+	linked *expiringMap[time.Time]
+	// shown holds the list a user chooses from by number. The Toolbox orders
+	// connections by time, so the same number can mean another one a minute
+	// later.
+	shown *expiringMap[[]sekaiapi.ToolboxConnection]
 }
 
 // New returns the service. limiter may be nil: then no reminders are sent.
 func New(toolbox Toolbox, accounts Accounts, limiter ReminderLimiter) *Service {
-	return &Service{toolbox: toolbox, accounts: accounts, limiter: limiter, unbound: newUnboundCache()}
+	return &Service{
+		toolbox: toolbox, accounts: accounts, limiter: limiter,
+		linked: newExpiringMap[time.Time](linkedTTL),
+		shown:  newExpiringMap[[]sekaiapi.ToolboxConnection](shownTTL),
+	}
 }
 
 const (
@@ -66,6 +76,8 @@ const (
 	maxCodeLength = 16
 	// maxAppNameBytes is the Toolbox's limit for a display name.
 	maxAppNameBytes = 128
+	// shownTTL is how long the numbers of a list can be used.
+	shownTTL = 10 * time.Minute
 )
 
 // Link answers /关联. With a short code it claims the link request; without
@@ -96,8 +108,7 @@ func (s *Service) Link(ctx context.Context, requester Requester, args string) (i
 	if err != nil {
 		return i18n.Message{}, userError(err)
 	}
-	// The next command should find the accounts, not the remembered "none".
-	s.unbound.forget(requester.UserID)
+	s.linked.put(requester.UserID, s.linked.now().Add(time.Duration(claimed.ExpiresIn)*time.Second))
 	return i18n.M("connection.link.confirm_number", i18n.Data{
 		"Number":  claimed.ConfirmNumber,
 		"Minutes": max(1, claimed.ExpiresIn/60),
@@ -111,8 +122,7 @@ func (s *Service) syncIdentity(ctx context.Context, requester Requester, app sek
 		return i18n.Message{}, userError(err)
 	}
 	imported, err := s.accounts.ImportConfirmed(ctx, requester.Platform, requester.UserID)
-	if errors.Is(err, sekaiapi.ErrInvalidPlatformUser) {
-		// Nobody lets this identity see an account.
+	if nothingToBind(err) {
 		imported, err = accountdata.ImportResult{}, nil
 	}
 	if err != nil && grants.Confirmed == 0 {
@@ -132,7 +142,7 @@ func (s *Service) syncIdentity(ctx context.Context, requester Requester, app sek
 		lines = append(lines, i18n.M("connection.link.import_failed"))
 	}
 	if imported.Added > 0 {
-		s.unbound.forget(requester.UserID)
+		s.linked.remove(requester.UserID)
 		lines = append(lines, i18n.M("connection.link.imported", i18n.Data{"Count": imported.Added}))
 	}
 	if imported.Truncated {
@@ -150,8 +160,8 @@ func (s *Service) syncIdentity(ctx context.Context, requester Requester, app sek
 	return i18n.M("connection.link.how_to"), nil
 }
 
-// Unlink answers /取消关联. number picks one of several connections, as listed
-// in a direct message.
+// Unlink answers /取消关联. number picks one of several connections from the list
+// last shown to the user in a direct message.
 func (s *Service) Unlink(ctx context.Context, requester Requester, number string) (i18n.Message, error) {
 	if requester.Platform != qqbot.Platform {
 		return i18n.M("connection.unlink.qq_use_web"), nil
@@ -167,6 +177,16 @@ func (s *Service) Unlink(ctx context.Context, requester Requester, number string
 		}
 		index = parsed
 	}
+	if index > 0 {
+		shown, ok := s.shown.get(requester.UserID)
+		switch {
+		case !ok:
+			return i18n.M("connection.unlink.list_expired", i18n.Data{"Minutes": int(shownTTL / time.Minute)}), nil
+		case index > len(shown):
+			return i18n.Message{}, usererror.OutOfRange(i18n.M("connection.param_name.number"), 1, len(shown))
+		}
+		return s.disconnect(ctx, requester, shown[index-1])
+	}
 	connections, err := s.toolbox.ListConnections(ctx, requester.Platform, requester.UserID)
 	if err != nil {
 		return i18n.Message{}, userError(err)
@@ -174,19 +194,22 @@ func (s *Service) Unlink(ctx context.Context, requester Requester, number string
 	switch {
 	case len(connections) == 0:
 		return i18n.M("connection.unlink.none"), nil
-	case index > len(connections):
-		return i18n.Message{}, usererror.OutOfRange(i18n.M("connection.param_name.number"), 1, len(connections))
-	case index == 0 && len(connections) > 1:
+	case len(connections) > 1:
 		if requester.InGroup {
 			// The list names who gave access.
 			return i18n.M("connection.unlink.choose_in_private"), nil
 		}
+		s.shown.put(requester.UserID, connections)
 		return connectionList(connections), nil
-	case index == 0:
-		index = 1
 	}
-	chosen := connections[index-1]
+	return s.disconnect(ctx, requester, connections[0])
+}
+
+func (s *Service) disconnect(ctx context.Context, requester Requester, chosen sekaiapi.ToolboxConnection) (i18n.Message, error) {
 	if err := s.toolbox.Disconnect(ctx, requester.Platform, requester.UserID, chosen.ID); err != nil {
+		if upstreamerr.Is(err, upstreamerr.KindConnectionNotFound) {
+			s.shown.remove(requester.UserID)
+		}
 		return i18n.Message{}, userError(err)
 	}
 	if requester.InGroup {

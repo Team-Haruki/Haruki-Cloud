@@ -536,6 +536,7 @@ func (c *HarukiToolboxClient) GetPrivateDataValueContext(ctx context.Context, se
 	}
 
 	if resp.StatusCode() == http.StatusOK {
+		noteLegacyGrant(ctx, resp.Header(), platform, platformUserID)
 		return c.decompressContext(ctx, resp)
 	}
 	return nil, c.mapPrivateDataStatusError(ctx, resp)

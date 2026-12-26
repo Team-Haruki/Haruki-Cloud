@@ -1,11 +1,13 @@
 package qqbot
 
 import (
+	"bytes"
 	"context"
 	"strings"
 	"testing"
 
 	"haruki-cloud/internal/testutil"
+	"haruki-cloud/utils/logger"
 	"haruki-cloud/utils/usererror"
 )
 
@@ -67,5 +69,21 @@ func TestCheckIdentityWithoutContext(t *testing.T) {
 	var ctx context.Context
 	if err := CheckIdentity(ctx, Platform, hash+"_1"); err != nil {
 		t.Fatalf("CheckIdentity() = %v", err)
+	}
+}
+
+func TestLogOnlyMismatchIsLoggedOnceAndWithoutTheUser(t *testing.T) {
+	var out bytes.Buffer
+	previous := logger.DefaultLogger
+	logger.SetDefaultLogger(logger.NewLogger("test", "INFO", &out))
+	t.Cleanup(func() { logger.SetDefaultLogger(previous) })
+	ctx := WithScope(context.Background(), Scope{AppID: "71"})
+	for range 3 {
+		if err := CheckIdentity(ctx, Platform, hash+"_72"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if text := out.String(); strings.Count(text, "identity_app_id=72") != 1 || strings.Contains(text, hash) {
+		t.Fatalf("log = %q", text)
 	}
 }

@@ -22,6 +22,7 @@ func TestResponseElectionIdentityIncludesRequestSemantics(t *testing.T) {
 		{name: "group", mutate: func(req *Request) { req.PlatformGroupID = "group-2" }},
 		{name: "user", mutate: func(req *Request) { req.PlatformUserID = "user-2" }},
 		{name: "matched command", mutate: func(req *Request) { req.MatchedCommand = "/另一条指令" }},
+		{name: "policy", mutate: func(req *Request) { req.Policy = "enforce" }},
 		{name: "arguments", mutate: func(req *Request) { req.Message[0] = onebot11.Text("/查卡 1002") }},
 	}
 	for _, test := range tests {

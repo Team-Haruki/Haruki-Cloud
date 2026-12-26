@@ -10,6 +10,7 @@ import (
 
 	botDB "haruki-cloud/database/bot"
 	"haruki-cloud/database/bot/botapp"
+	"haruki-cloud/internal/core/loglimit"
 	"haruki-cloud/internal/core/qqbot"
 	"haruki-cloud/utils/logger"
 )
@@ -21,6 +22,9 @@ const (
 	// registryRetry is the wait after a failed load. Meanwhile the previous
 	// registry stays in use.
 	registryRetry = 5 * time.Second
+	// registryLogInterval is how often a failing load is logged; it is retried
+	// more often.
+	registryLogInterval = time.Minute
 	// registryLoadTimeout bounds one load.
 	registryLoadTimeout = 3 * time.Second
 )
@@ -54,6 +58,7 @@ type registry struct {
 	source Source
 	now    func() time.Time
 	load   singleflight.Group
+	logged *loglimit.Limiter
 
 	mu sync.Mutex
 	// apps is nil until the first load succeeds.
@@ -65,7 +70,7 @@ type registry struct {
 }
 
 func newRegistry(source Source) *registry {
-	return &registry{source: source, now: time.Now}
+	return &registry{source: source, now: time.Now, logged: loglimit.New(registryLogInterval, 1, nil)}
 }
 
 // lookup returns the app registered as appID. It fails only when the
@@ -116,8 +121,10 @@ func (r *registry) refresh(ctx context.Context) {
 	if err != nil {
 		r.err = err
 		r.next = r.now().Add(registryRetry)
-		logger.WarnContext(ctx, "official bot app registry could not be read",
-			"error_type", fmt.Sprintf("%T", err), "using_previous", r.apps != nil)
+		if r.logged.Allow("") {
+			logger.WarnContext(ctx, "official bot app registry could not be read",
+				"error_type", fmt.Sprintf("%T", err), "using_previous", r.apps != nil)
+		}
 		return
 	}
 	if apps == nil {

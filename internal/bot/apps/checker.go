@@ -11,9 +11,9 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
+	"haruki-cloud/internal/core/loglimit"
 	"haruki-cloud/internal/core/qqbot"
 	"haruki-cloud/utils/logger"
 )
@@ -88,10 +88,7 @@ type Checker struct {
 	mode     Mode
 	// logOnlyBots stay in ModeLogOnly while the mode is ModeEnforce.
 	logOnlyBots map[string]struct{}
-	now         func() time.Time
-
-	mu     sync.Mutex
-	logged map[string]time.Time
+	logged      *loglimit.Limiter
 }
 
 // NewChecker returns the checker for mode, or nil when there is nothing to
@@ -109,8 +106,7 @@ func NewChecker(source Source, mode Mode, logOnlyBots []string) *Checker {
 		registry:    newRegistry(source),
 		mode:        mode,
 		logOnlyBots: exempt,
-		now:         time.Now,
-		logged:      make(map[string]time.Time),
+		logged:      loglimit.New(logInterval, maxLoggedFailures, nil),
 	}
 }
 
@@ -175,19 +171,7 @@ func (c *Checker) failure(ctx context.Context, req Request, userAppID string) st
 // is logged once per logInterval.
 func (c *Checker) logFailure(ctx context.Context, req Request, userAppID, reason string, refused bool) {
 	selfID := loggableAppID(req.SelfID)
-	key := strings.Join([]string{req.BotID, reason, selfID, userAppID}, "\x00")
-	now := c.now()
-	c.mu.Lock()
-	last, seen := c.logged[key]
-	due := !seen || now.Sub(last) >= logInterval
-	if due {
-		if len(c.logged) >= maxLoggedFailures {
-			clear(c.logged)
-		}
-		c.logged[key] = now
-	}
-	c.mu.Unlock()
-	if !due {
+	if !c.logged.Allow(strings.Join([]string{req.BotID, reason, selfID, userAppID}, "\x00")) {
 		return
 	}
 	logger.WarnContext(ctx, "official bot request failed the app check",

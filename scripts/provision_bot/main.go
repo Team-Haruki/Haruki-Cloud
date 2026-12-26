@@ -129,10 +129,7 @@ func rebindProvisionedBot(ctx context.Context, client *botDB.Client, existing *b
 	if options.force {
 		return rebindWithCredentialReset(ctx, client, existing, signingToken, options, oldBotID, newBotID)
 	}
-	if _, err := client.User.UpdateOneID(existing.ID).SetBotID(newBotID).Save(ctx); err != nil {
-		return fmt.Errorf("update user: %w", err)
-	}
-	affected, err := cascadeBotID(ctx, client, oldBotID, newBotID)
+	affected, err := moveBotID(ctx, client, existing, newBotID, "")
 	if err != nil {
 		return err
 	}
@@ -151,16 +148,14 @@ func rebindWithCredentialReset(ctx context.Context, client *botDB.Client, existi
 	if err != nil {
 		return fmt.Errorf("hash credential: %w", err)
 	}
-	if _, err := client.User.UpdateOneID(existing.ID).SetBotID(newBotID).SetCredential(hashedCredential).Save(ctx); err != nil {
-		return fmt.Errorf("update user: %w", err)
-	}
-	affected, err := cascadeBotID(ctx, client, oldBotID, newBotID)
-	if err != nil {
-		return err
-	}
+	// Signed first: once the credential is replaced, the token must be printed.
 	token, err := signJWT(newBotID, plainCredential, signingToken)
 	if err != nil {
 		return fmt.Errorf("sign JWT: %w", err)
+	}
+	affected, err := moveBotID(ctx, client, existing, newBotID, hashedCredential)
+	if err != nil {
+		return err
 	}
 	fmt.Printf("(bot_id changed %d → %d, credential reset, %d ranking rows updated)\n", oldBotID, newBotID, affected)
 	fmt.Printf("QQ号:       %d\n", options.qq)
@@ -226,6 +221,37 @@ func selectProvisionedBotID(ctx context.Context, client *botDB.Client, explicitI
 		return 0, fmt.Errorf("bot_id %d is already assigned to another user", explicitID)
 	}
 	return explicitID, nil
+}
+
+// moveBotID gives existing the ID newBotID, moves the records that name the old
+// ID, and replaces the credential unless hashedCredential is empty. It does all
+// of it or nothing: a half-moved bot could not be moved again, and its apps
+// would stay with whoever gets the old ID next.
+func moveBotID(ctx context.Context, client *botDB.Client, existing *botDB.User, newBotID int, hashedCredential string) (affected int, err error) {
+	tx, err := client.Tx(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("begin transaction: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			_ = tx.Rollback()
+		}
+	}()
+	update := tx.User.UpdateOneID(existing.ID).SetBotID(newBotID)
+	if hashedCredential != "" {
+		update.SetCredential(hashedCredential)
+	}
+	if err := update.Exec(ctx); err != nil {
+		return 0, fmt.Errorf("update user: %w", err)
+	}
+	affected, err = cascadeBotID(ctx, tx.Client(), existing.BotID, newBotID)
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("commit: %w", err)
+	}
+	return affected, nil
 }
 
 func cascadeBotID(ctx context.Context, client *botDB.Client, oldBotID int, newBotID int) (int, error) {

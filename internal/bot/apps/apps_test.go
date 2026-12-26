@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"log/slog"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	botenttest "haruki-cloud/database/bot/enttest"
+	"haruki-cloud/utils/logger"
 
 	_ "github.com/mattn/go-sqlite3"
 )
@@ -72,6 +72,7 @@ func TestCheckRules(t *testing.T) {
 		{"disabled app", app("300"), reasonDisabled},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			out := captureLog(t)
 			enforce := NewChecker(source, ModeEnforce, nil)
 			got := enforce.Check(t.Context(), tc.req)
 			if got.Refused != (tc.want != "") || got.Unavailable {
@@ -80,33 +81,41 @@ func TestCheckRules(t *testing.T) {
 			if tc.want == "" && (got.Scope == nil || got.Scope.AppID != "100" || !got.Scope.Enforce) {
 				t.Fatalf("enforce scope = %+v", got.Scope)
 			}
-			requireOnlyReason(t, enforce, tc.want)
+			requireOnlyReason(t, out, tc.want)
 
 			logOnly := NewChecker(source, ModeLogOnly, nil)
 			if got := logOnly.Check(t.Context(), tc.req); got.Refused || got.Scope != nil && got.Scope.Enforce {
 				t.Fatalf("log-only: %+v", got)
 			}
-			requireOnlyReason(t, logOnly, tc.want)
+			requireOnlyReason(t, out, tc.want)
 		})
 	}
 }
 
-// requireOnlyReason checks that the checker logged reason and nothing else.
-func requireOnlyReason(t *testing.T, c *Checker, reason string) {
+// captureLog returns the lines the package logs during the test.
+func captureLog(t *testing.T) *bytes.Buffer {
 	t.Helper()
+	var out bytes.Buffer
+	previous := logger.DefaultLogger
+	logger.SetDefaultLogger(logger.NewLogger("test", "INFO", &out))
+	t.Cleanup(func() { logger.SetDefaultLogger(previous) })
+	return &out
+}
+
+// requireOnlyReason checks that out holds one failure with reason and nothing
+// else, and empties it. A blank reason means nothing was logged.
+func requireOnlyReason(t *testing.T, out *bytes.Buffer, reason string) {
+	t.Helper()
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	out.Reset()
 	if reason == "" {
-		if len(c.logged) != 0 {
-			t.Fatalf("logged %v", c.logged)
+		if lines[0] != "" {
+			t.Fatalf("logged %q", lines)
 		}
 		return
 	}
-	if len(c.logged) != 1 {
-		t.Fatalf("logged %d failures, want 1", len(c.logged))
-	}
-	for key := range c.logged {
-		if !strings.Contains(key, "\x00"+reason+"\x00") {
-			t.Fatalf("logged %q, want reason %s", key, reason)
-		}
+	if len(lines) != 1 || !strings.Contains(lines[0], "reason="+reason+" ") {
+		t.Fatalf("logged %q, want one line with reason %s", lines, reason)
 	}
 }
 
@@ -219,35 +228,38 @@ func TestDatabaseSourceReadsRowsAddedWithPlainSQL(t *testing.T) {
 }
 
 func TestFailureLogNamesTheAppAndNeverTheUser(t *testing.T) {
-	var out bytes.Buffer
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&out, nil)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
-
-	now := time.Unix(1_700_000_000, 0)
+	out := captureLog(t)
 	c := NewChecker(fixedSource(nil), ModeLogOnly, nil)
-	c.now = func() time.Time { return now }
 	for range 3 {
 		c.Check(t.Context(), validRequest())
 	}
-	if c.logged[strings.Join([]string{botID, reasonUnregistered, "100", "100"}, "\x00")] != now {
-		t.Fatalf("logged = %v", c.logged)
+	text := out.String()
+	for _, want := range []string{"bot_id=" + botID, "self_id=100", "user_app_id=100"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the log lacks %s: %s", want, text)
+		}
 	}
-	if strings.Contains(out.String(), hash) {
-		t.Fatalf("the log names a user: %s", out.String())
+	if strings.Contains(text, hash) {
+		t.Fatalf("the log names a user: %s", text)
 	}
+	requireOnlyReason(t, out, reasonUnregistered)
 	for raw, want := range map[string]string{"": "", " 100 ": "100", "10a": "invalid", strings.Repeat("1", 21): "invalid"} {
 		if got := loggableAppID(raw); got != want {
 			t.Errorf("loggableAppID(%q) = %q, want %q", raw, got, want)
 		}
 	}
-	for i := range maxLoggedFailures + 5 {
-		req := validRequest()
-		req.SelfID = strings.Repeat("1", 1+i%20) + strings.Repeat("2", i/20%20)
-		req.BotID = strings.Repeat("9", 1+i%7) + strings.Repeat("8", i/400)
-		c.Check(t.Context(), req)
+}
+
+func TestFailingRegistryIsLoggedRarely(t *testing.T) {
+	out := captureLog(t)
+	now := time.Unix(1_700_000_000, 0)
+	c := NewChecker(func(context.Context) (map[string]App, error) { return nil, errors.New("down") }, ModeLogOnly, nil)
+	c.registry.now = func() time.Time { return now }
+	for range 5 {
+		c.Check(t.Context(), validRequest())
+		now = now.Add(registryRetry)
 	}
-	if len(c.logged) > maxLoggedFailures {
-		t.Fatalf("%d remembered failures", len(c.logged))
+	if n := strings.Count(out.String(), "registry could not be read"); n != 1 {
+		t.Fatalf("logged %d times, want 1:\n%s", n, out)
 	}
 }

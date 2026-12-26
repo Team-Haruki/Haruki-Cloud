@@ -13,7 +13,9 @@ import (
 	"context"
 	"regexp"
 	"strings"
+	"time"
 
+	"haruki-cloud/internal/core/loglimit"
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/utils/logger"
 	"haruki-cloud/utils/usererror"
@@ -66,6 +68,10 @@ func ScopeFrom(ctx context.Context) (scope Scope, ok bool) {
 	return scope, ok
 }
 
+// loggedTargets keeps the log-only warnings of CheckIdentity to one per hour
+// and pair of apps. The app of the identity comes from the client.
+var loggedTargets = loglimit.New(time.Hour, 1024, nil)
+
 // CheckIdentity returns a user error when (platform, userID) is outside the
 // scope of ctx. It allows everything without a scope, and identities of
 // other platforms always. A scope that does not enforce logs instead.
@@ -79,9 +85,11 @@ func CheckIdentity(ctx context.Context, platform, userID string) error {
 		return nil
 	}
 	if !scope.Enforce {
-		// Never the identity itself: it names a person.
-		logger.WarnContext(ctx, "official bot request reads an identity of another app",
-			"request_app_id", scope.AppID, "identity_app_id", appID, "identity_valid", valid)
+		if loggedTargets.Allow(scope.AppID + "\x00" + appID) {
+			// Never the identity itself: it names a person.
+			logger.WarnContext(ctx, "official bot request reads an identity of another app",
+				"request_app_id", scope.AppID, "identity_app_id", appID, "identity_valid", valid)
+		}
 		return nil
 	}
 	return usererror.Forbidden(i18n.M("binding.target_other_bot"))

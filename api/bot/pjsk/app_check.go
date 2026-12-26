@@ -33,7 +33,7 @@ func verifyOfficialBotApp(checker *botapps.Checker) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		// Ack only stops redelivery, so it skips this check like the ban and
 		// region checks.
-		if checker == nil || strings.HasSuffix(c.Path(), "/"+birthdayMonitorCommandPath+"/ack") {
+		if checker == nil || isRoutePath(c, birthdayMonitorCommandPath+"/ack") {
 			return c.Next()
 		}
 		var identity requestIdentityEnvelope
@@ -61,10 +61,16 @@ func verifyOfficialBotApp(checker *botapps.Checker) fiber.Handler {
 	}
 }
 
+// isRoutePath reports whether the request is for path under /pjsk. The router
+// ignores letter case and a trailing slash, so this does too.
+func isRoutePath(c fiber.Ctx, path string) bool {
+	return strings.HasSuffix(strings.ToLower(strings.TrimRight(c.Path(), "/")), "/"+path)
+}
+
 // appCheckReply is the reply to a refused request. A push render stays
 // silent: nobody asked for it.
 func appCheckReply(c fiber.Ctx, result botapps.Result) onebot11.Message {
-	if strings.HasSuffix(c.Path(), "/"+birthdayMonitorCommandPath+"/render") {
+	if isRoutePath(c, birthdayMonitorCommandPath+"/render") {
 		return make(onebot11.Message, 0)
 	}
 	text := i18n.M("account.api.bot_app_unregistered")

@@ -2,11 +2,13 @@ package pjsk
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -39,6 +41,11 @@ func testQID(person, appID string) string {
 // runs on a detached context.
 func appCheckApp(t *testing.T, mode botapps.Mode, source botapps.Source) (*fiber.App, *usersdb.Client) {
 	t.Helper()
+	return appCheckAppWith(t, botapps.NewChecker(source, mode, nil), 10*time.Millisecond)
+}
+
+func appCheckAppWith(t *testing.T, checker *botapps.Checker, electionWindow time.Duration) (*fiber.App, *usersdb.Client) {
+	t.Helper()
 	pjskClient := newAPIBirthdayDB(t)
 	usersClient := usersenttest.Open(t, "sqlite3", fmt.Sprintf("file:app_check_users_%d?mode=memory&cache=shared&_fk=1", time.Now().UnixNano()))
 	t.Cleanup(func() { _ = usersClient.Close() })
@@ -48,7 +55,7 @@ func appCheckApp(t *testing.T, mode botapps.Mode, source botapps.Source) (*fiber
 	})
 
 	redisClient := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
-	coordinator := botelection.NewCoordinator(context.Background(), redisClient, 10*time.Millisecond, botelection.Options{})
+	coordinator := botelection.NewCoordinator(context.Background(), redisClient, electionWindow, botelection.Options{})
 	t.Cleanup(func() {
 		coordinator.Close()
 		_ = redisClient.Close()
@@ -56,7 +63,7 @@ func appCheckApp(t *testing.T, mode botapps.Mode, source botapps.Source) (*fiber
 
 	app := fiber.New()
 	routes := app.Group(botRouteBase + "/:botId/pjsk")
-	routes.Use(verifyOfficialBotApp(botapps.NewChecker(source, mode, nil)))
+	routes.Use(verifyOfficialBotApp(checker))
 	routes.Post("/arrest", makeBotHandler(deps.Commands, coordinator, nil, nil, "arrest", []string{"/逮捕"}))
 	routes.Post("/"+birthdayMonitorCommandPath+"/render", makeBirthdayMonitorRenderHandler(deps, nil))
 	routes.Post("/"+birthdayMonitorCommandPath+"/ack", makeBirthdayMonitorAckHandler(deps, nil))
@@ -173,8 +180,52 @@ func TestRefusedPushRenderIsSilentAndAckIsNotChecked(t *testing.T) {
 		t.Fatalf("refused render replied %+v", message)
 	}
 	// The ack handler itself answers, here with an error for an unknown event.
-	message := appCheckPost(t, app, birthdayMonitorCommandPath+"/ack", arrestRequest(""))
-	if text := replyText(message); text == "" || text == i18n.T("account.api.bot_app_unregistered") {
-		t.Fatalf("ack reply = %q", text)
+	// The router takes any letter case and a trailing slash.
+	for _, path := range []string{"/ack", "/ACK", "/ack/"} {
+		message := appCheckPost(t, app, birthdayMonitorCommandPath+path, arrestRequest(""))
+		if text := replyText(message); text == "" || text == i18n.T("account.api.bot_app_unregistered") {
+			t.Fatalf("%s: reply = %q", path, text)
+		}
 	}
+	if message := appCheckPost(t, app, birthdayMonitorCommandPath+"/Render/", arrestRequest("")); len(message) != 0 {
+		t.Fatalf("refused render replied %+v", message)
+	}
+}
+
+// Two bots receive the same command and join the response election together.
+// What the exempt one may read must not reach the other one through it.
+func TestLogOnlyBotDoesNotShareItsResultWithAnEnforcedBot(t *testing.T) {
+	const exemptBotID = "87654321"
+	checker := botapps.NewChecker(registeredApps(testBotNumber(t)), botapps.ModeEnforce, []string{exemptBotID})
+	app, _ := appCheckAppWith(t, checker, 300*time.Millisecond)
+	want := map[string]string{
+		botRouteBase + "/" + exemptBotID + "/pjsk/arrest": i18n.T("binding.target_not_bound"),
+		botPJSKPath("arrest"):                             i18n.T("binding.target_other_bot"),
+	}
+	var wg sync.WaitGroup
+	for path, reply := range want {
+		wg.Go(func() {
+			resp, err := app.Test(newBotPOSTRequest(path, arrestRequest(testQID("0c", otherAppID))), fiber.TestConfig{Timeout: 10 * time.Second})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer resp.Body.Close()
+			// JSON may escape the text, so it is compared decoded.
+			var envelope renderEnvelope
+			if err := json.NewDecoder(resp.Body).Decode(&envelope); err != nil {
+				t.Error(err)
+				return
+			}
+			var message onebot11.Message
+			if err := json.Unmarshal(envelope.Data, &message); err != nil {
+				t.Error(err)
+				return
+			}
+			if got := replyText(message); got != reply {
+				t.Errorf("%s: reply = %q, want %q", path, got, reply)
+			}
+		})
+	}
+	wg.Wait()
 }

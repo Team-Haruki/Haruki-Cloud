@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"flag"
 	"fmt"
 	"os"
@@ -74,6 +75,39 @@ func TestProvisionBotSuccessfulLifecycle(t *testing.T) {
 	existing = queryProvisionTestUser(t, dsn, 10001)
 	if existing.BotID != 34567890 || existing.Credential == secondHash {
 		t.Fatalf("forced rebound user = %#v", existing)
+	}
+}
+
+// A rebind that cannot move the apps must leave the bot as it was, so that it
+// can be run again.
+func TestFailedRebindChangesNothing(t *testing.T) {
+	for _, force := range []bool{false, true} {
+		t.Run(fmt.Sprintf("force=%t", force), func(t *testing.T) {
+			dsn := fmt.Sprintf("file:%s?_fk=1", filepath.Join(t.TempDir(), "bot.db"))
+			createProvisionTestDatabase(t, dsn)
+			client, err := botDB.Open("sqlite3", dsn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.Close()
+			client.User.Create().SetOwnerUserID(10001).SetBotID(12345678).SetCredential("old").ExecX(t.Context())
+			raw, err := sql.Open("sqlite3", dsn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer raw.Close()
+			if _, err := raw.ExecContext(t.Context(), "DROP TABLE bot_app"); err != nil {
+				t.Fatal(err)
+			}
+
+			options := provisionOptions{qq: 10001, explicitID: 23456789, rebind: true, force: force}
+			if err := provisionBot(t.Context(), client, "secret", options); err == nil {
+				t.Fatal("the rebind reported success")
+			}
+			if got := client.User.Query().OnlyX(t.Context()); got.BotID != 12345678 || got.Credential != "old" {
+				t.Fatalf("user after the failed rebind = %+v", got)
+			}
+		})
 	}
 }
 

@@ -418,6 +418,11 @@ func runBotResponseElection(
 	request.BotID = botID
 	// The shared execution runs on a detached context.
 	scope, scoped := qqbot.ScopeFrom(ctx)
+	if scoped && scope.Enforce {
+		// A bot that is only logged may read users this one may not, so the two
+		// must not share a result.
+		request.Policy = "qqbot-enforce"
+	}
 	finishElection := commandtrace.MeasurePhase(ctx, "response_election")
 	// Without an election (no Redis) the command runs directly; the panic log
 	// then omits the stack.

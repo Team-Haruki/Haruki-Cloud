@@ -21,6 +21,9 @@ func responseElectionIdentity(req Request) string {
 	writeResponseElectionHashField(h, []byte(strings.TrimSpace(req.PlatformUserID)))
 	writeResponseElectionHashField(h, []byte(normalizeCommandIdentityPart(req.MatchedCommand)))
 	writeResponseElectionHashField(h, []byte(normalizedCommandArguments(req)))
+	if req.Policy != "" {
+		writeResponseElectionHashField(h, []byte(req.Policy))
+	}
 	return hex.EncodeToString(h.Sum(nil))
 }
 

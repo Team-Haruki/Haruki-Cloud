@@ -480,7 +480,7 @@ event name).
   `chunithm/music`, `pjsk`, `sekai`, `users`. Schemas are in `ent/<db>/schema/`
   (for CHUNITHM: `ent/chunithm/maindb/schema/` and `ent/chunithm/music/schema/`).
 - **Auto-migrate runs at startup by default.** `internal/server/init_database.go`'s
-  `initDBClient` helper calls `Schema.Create(ctx)` for every DB while
+  `initDBClient` helper calls `Schema.Create` for every DB while
   `database.auto_migrate` (`HARUKI_DB_AUTO_MIGRATE`, default `true`) is on.
   Production turns it off and applies the same schemas with the **migrate
   role** (`haruki-server migrate` or `HARUKI_ROLE=migrate`,
@@ -514,6 +514,9 @@ event name).
   idempotent: it writes only rows still `NULL`, so it never overwrites a
   bootstrapped or user-set value, and new rows get explicit values at
   creation.
+- **Always pass `keepUnknownSchema` to `Schema.Create` in `internal/server`.**
+  Without it ent drops CHECK constraints it does not know, such as one an
+  operator added by hand.
 - **Dropping a column.** `Schema.Create` never drops columns, and the repo
   does not pass `migrate.WithDropColumn` (it would drop every column the
   schema does not know, on every table). Remove the field from the ent

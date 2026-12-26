@@ -712,7 +712,7 @@ func initCensorIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logger) *
 		return nil
 	}
 	if autoMigrateEnabled() {
-		if err := censorClient.Schema.Create(ctx); err != nil {
+		if err := censorClient.Schema.Create(ctx, keepUnknownSchema); err != nil {
 			logCensorUnavailable(mainLogger, required, "failed to create schema for Censor DB", err)
 			_ = censorClient.Close()
 			return nil

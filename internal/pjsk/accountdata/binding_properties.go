@@ -9,7 +9,6 @@ import (
 	pjskdb "haruki-cloud/database/pjsk"
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/pjsk/drawing"
-	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/utils/censor"
 	"haruki-cloud/utils/usererror"
 )
@@ -275,13 +274,7 @@ func (s *BindingService) verifyBindingEntity(ctx context.Context, platform, plat
 	if err := s.requireWritable(); err != nil {
 		return nil, false, err
 	}
-	var records []sekaiapi.UserGameBinding
-	var err error
-	if contextual, ok := s.fastVerifier.(contextFastVerificationProvider); ok {
-		records, err = contextual.GetToolboxUserFastVerificationGameAccountBindingsContext(ctx, platform, platformUserID)
-	} else {
-		records, err = s.fastVerifier.GetToolboxUserFastVerificationGameAccountBindings(platform, platformUserID)
-	}
+	records, err := s.toolboxBindings(ctx, platform, platformUserID)
 	if err != nil {
 		return nil, false, err
 	}

@@ -537,6 +537,7 @@ func ApplyEnvOverrides(cfg *Config) error {
 	envBool("HARUKI_TOOLBOX_CONDITIONAL_FETCH", &cfg.Toolbox.ConditionalFetch)
 	envDuration("HARUKI_TOOLBOX_TIMEOUT", &cfg.Toolbox.Timeout)
 	envStrPtr("HARUKI_TOOLBOX_SUITE_PROFILE", &cfg.Toolbox.SuiteProfile)
+	envBool("HARUKI_TOOLBOX_CONNECTIONS_ENABLED", &cfg.Toolbox.ConnectionsEnabled)
 	envRetry("HARUKI_TOOLBOX", &cfg.Toolbox.Retry)
 
 	// HMES
@@ -1602,8 +1603,14 @@ type ToolboxConfig struct {
 	// never reads. nil (unset) means DefaultToolboxSuiteProfile; an explicit
 	// empty string reads the whole document (the pre-profile behaviour).
 	// Field projections (?key=) and MySekai reads never carry a profile.
-	SuiteProfile *string             `yaml:"suite_profile"`
-	Retry        UpstreamRetryConfig `yaml:"retry"`
+	SuiteProfile *string `yaml:"suite_profile"`
+	// ConnectionsEnabled opens the connection commands (/关联, /取消关联) with
+	// everything that goes with them: automatic binding of confirmed accounts,
+	// the replies that point at /关联, and the reminder about old grants.
+	// Requires a Toolbox with the connection endpoints. The Toolbox has its own
+	// switch per user; until that is open nothing changes for them.
+	ConnectionsEnabled bool                `yaml:"connections_enabled"`
+	Retry              UpstreamRetryConfig `yaml:"retry"`
 }
 
 // DefaultToolboxTimeout is the per-attempt Toolbox timeout used when

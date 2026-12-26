@@ -24,7 +24,9 @@ const (
 // request whose answer cannot have changed yet.
 //
 // ErrGameDataNotFound (data not uploaded yet) is never cached: users upload
-// and retry right away, and that answer changes with the upload.
+// and retry right away, and that answer changes with the upload. The same goes
+// for a refusal the user can lift on the spot by connecting or by selecting
+// more (upstreamerr.KindConnectionRequired and its siblings).
 //
 // Entries are keyed by the full request identity — requester platform and
 // platform user, server, data type, game account and body shape — never by
@@ -115,8 +117,16 @@ func (c *PrivateDataDenialCache) fetch(ctx context.Context, key privateDataCache
 
 // isPrivateDataDenial reports whether err is a cacheable Toolbox answer
 // refusing the read, as opposed to a failure to get an answer. A not-uploaded
-// answer is excluded: an upload changes it at once.
+// answer is excluded: an upload changes it at once. So is a refusal with a
+// structured reason: the user's next step changes it at once.
 func isPrivateDataDenial(err error) bool {
+	if class, ok := upstreamerr.Classify(err); ok {
+		switch class.Kind {
+		case upstreamerr.KindConnectionRequired, upstreamerr.KindGrantNeedsConfirm,
+			upstreamerr.KindAccountNotSelected, upstreamerr.KindDataTypeNotSelected:
+			return false
+		}
+	}
 	return errors.Is(err, sekaiapi.ErrAccountBindingNotFound) ||
 		errors.Is(err, sekaiapi.ErrInvalidPlatformUser) ||
 		errors.Is(err, sekaiapi.ErrAccountOwnerBanned)

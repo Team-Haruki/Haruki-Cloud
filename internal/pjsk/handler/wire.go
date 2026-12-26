@@ -14,6 +14,7 @@ package handler
 import (
 	"haruki-cloud/internal/pjsk/accountdata"
 	pjskalias "haruki-cloud/internal/pjsk/alias"
+	"haruki-cloud/internal/pjsk/connection"
 	"haruki-cloud/internal/pjsk/drawing"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/render/profile"
@@ -39,6 +40,9 @@ func NewRuntime(app *renderapp.App) *Runtime {
 		rt.music = app.Music
 		rt.forceCooldown = app.Config.DrawingForceCooldown
 		rt.tempNotice = app.Config.TempProfile
+		if app.Toolbox.ConnectionsEnabled() && app.Bindings != nil {
+			rt.connections = connection.New(app.Toolbox, app.Bindings, app.Config.LegacyGrantReminders)
+		}
 	}
 
 	// Request services.
@@ -203,6 +207,7 @@ func NewRuntime(app *renderapp.App) *Runtime {
 	moderator.moderator = banService
 	profileFs.censor = censorSvc
 	profileFs.toolbox = toolbox
+	profileFs.connections = rt.connections
 	// The event family dispatches the planner mode into the planner family.
 	eventPlanner := newEventPlannerFamily(planner)
 	events.planner = eventPlanner

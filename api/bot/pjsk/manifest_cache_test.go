@@ -145,7 +145,7 @@ func TestManifestOmitsPersistedKillCommand(t *testing.T) {
 	}
 	for _, previewEnabled := range []bool{false, true} {
 		payload, failure := buildManifestPayload(ctx, client, manifestSettings{
-			Preview3DEnabled:          previewEnabled,
+			Features:                  routeFeatures{Preview3D: previewEnabled},
 			LatestHarukiClientVersion: "v9.9.9",
 			Profile:                   "beta",
 		})

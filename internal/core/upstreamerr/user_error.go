@@ -46,6 +46,20 @@ func userErrorFor(class Class, cause error) *usererror.Error {
 		return usererror.Wrap(usererror.CodeSetup, i18n.M("upstream.toolbox.access_denied"), cause)
 	case KindOwnerBanned:
 		return usererror.Wrap(usererror.CodeForbidden, i18n.M("upstream.toolbox.owner_banned"), cause)
+	case KindConnectionRequired:
+		return usererror.Wrap(usererror.CodeSetup, i18n.M("upstream.toolbox.connection_required"), cause)
+	case KindGrantNeedsConfirm:
+		return usererror.Wrap(usererror.CodeSetup, i18n.M("upstream.toolbox.grant_needs_confirm"), cause)
+	case KindAccountNotSelected:
+		return usererror.Wrap(usererror.CodeSetup, i18n.M("upstream.toolbox.account_not_selected"), cause)
+	case KindDataTypeNotSelected:
+		return usererror.Wrap(usererror.CodeSetup, i18n.M("upstream.toolbox.data_type_not_selected"), cause)
+	case KindLinkCodeInvalid:
+		return usererror.Wrap(usererror.CodeInput, i18n.M("connection.link.code_invalid"), cause)
+	case KindLinkCodeUsed:
+		return usererror.Wrap(usererror.CodeInput, i18n.M("connection.link.code_used"), cause)
+	case KindTooManyConnections:
+		return usererror.Wrap(usererror.CodeInput, i18n.M("connection.link.too_many"), cause)
 
 	case KindPlayerNotFound:
 		return usererror.Wrap(usererror.CodeNotFound, i18n.M("upstream.game_data.player_not_found"), cause)

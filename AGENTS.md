@@ -116,6 +116,7 @@ Haruki-Cloud/
 | `accountdata/`    | User binding / profile settings (NOT to be confused with snapshots) |
 | `alias/`          | Alias service (review queue, validation, records)                   |
 | `chartstyle/`     | Chart rendering style helpers                                       |
+| `connection/`     | `/关联`, `/取消关联`, automatic binding of confirmed accounts and the reminder about old grants (`toolbox.connections_enabled`) |
 | `displaytime/`    | Time/region display helpers                                         |
 | `drawing/`        | Image rendering helpers (`ProfileBgSettings`, etc.)                 |
 | `eventutil/`      | Event windows; `SelectCurrentOrNext` is the default-event pick (deck: ranking-open window, sk: until closedAt) |

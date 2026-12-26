@@ -102,6 +102,11 @@ func TestPrivateDataDenialCacheExpiresAndSkipsFailures(t *testing.T) {
 		fmt.Errorf("wrapped: %w", &sekaiapi.ToolboxAPIError{StatusCode: 503, Message: "service unavailable"}),
 		&sekaiapi.ToolboxAPIError{StatusCode: 404, Message: "route not found"},
 		upstreamerr.Tag(upstreamerr.ServiceToolbox, upstreamerr.KindUnavailable, "", errors.New("connection refused")),
+		// The user can lift these at once, by connecting or selecting more.
+		upstreamerr.Tag(upstreamerr.ServiceToolbox, upstreamerr.KindConnectionRequired, "", sekaiapi.ErrInvalidPlatformUser),
+		upstreamerr.Tag(upstreamerr.ServiceToolbox, upstreamerr.KindGrantNeedsConfirm, "", sekaiapi.ErrInvalidPlatformUser),
+		upstreamerr.Tag(upstreamerr.ServiceToolbox, upstreamerr.KindAccountNotSelected, "", sekaiapi.ErrInvalidPlatformUser),
+		upstreamerr.Tag(upstreamerr.ServiceToolbox, upstreamerr.KindDataTypeNotSelected, "", sekaiapi.ErrInvalidPlatformUser),
 	} {
 		cache.remember(key, failure)
 		if got := cache.lookup(key); got != nil {

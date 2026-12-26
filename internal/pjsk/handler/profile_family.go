@@ -11,6 +11,7 @@ import (
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/accountdata"
+	"haruki-cloud/internal/pjsk/connection"
 	"haruki-cloud/internal/pjsk/drawing"
 	"haruki-cloud/internal/pjsk/parser"
 	"haruki-cloud/internal/pjsk/render/common"
@@ -188,6 +189,27 @@ func (sekaiHandlers) ProfileUnbindHandle() HarukiSekaiCommandHandler {
 	}, func(fs *commandFamilies) *profileFamily { return fs.profile }, (*profileFamily).executeProfile)
 }
 
+func (sekaiHandlers) ProfileLinkHandle() HarukiSekaiCommandHandler {
+	return connectionCommand("/关联", "profile/link", accountdata.ProfileModeLink) //copylint:ignore 指令触发词
+}
+
+func (sekaiHandlers) ProfileUnlinkHandle() HarukiSekaiCommandHandler {
+	return connectionCommand("/取消关联", "profile/unlink", accountdata.ProfileModeUnlink) //copylint:ignore 指令触发词
+}
+
+// connectionCommand hands the raw argument to package connection: whether it is
+// empty decides what /关联 does.
+func connectionCommand(command, path, mode string) HarukiSekaiCommandHandler {
+	return bindFamily(HarukiSekaiCommandHandler{
+		Commands:    []string{command},
+		Path:        path,
+		ParseUIDArg: common.BoolPtr(false),
+		handleFunc: func(ctx HarrukiSekaiHandlerContext) (*CommandRequest, error) {
+			return makeCommandRequestWithParams(ctx, parser.ModuleProfile, mode, newProfileBindingParams(ctx, ctx.GetArgs(), "")), nil
+		},
+	}, func(fs *commandFamilies) *profileFamily { return fs.profile }, (*profileFamily).executeProfile)
+}
+
 func (sekaiHandlers) ProfileSetMainHandle() HarukiSekaiCommandHandler {
 	return bindFamily(HarukiSekaiCommandHandler{
 		Commands: []string{
@@ -267,6 +289,8 @@ type profileDeps struct {
 	drawing *drawing.HarukiDrawingClient
 	// hasSekaiAPI reports whether a SekaiAPI client is configured.
 	hasSekaiAPI bool
+	// connections runs /关联 and /取消关联; nil while connections are off.
+	connections *connection.Service
 }
 
 // profileFamily executes the account commands: the profile card, bindings,
@@ -281,6 +305,7 @@ type profileFamily struct {
 	profiles    *profile.Controller
 	drawing     *drawing.HarukiDrawingClient
 	hasSekaiAPI bool
+	connections *connection.Service
 }
 
 func newProfileFamily(deps profileDeps) *profileFamily {
@@ -293,6 +318,7 @@ func newProfileFamily(deps profileDeps) *profileFamily {
 		profiles:    deps.profiles,
 		drawing:     deps.drawing,
 		hasSekaiAPI: deps.hasSekaiAPI,
+		connections: deps.connections,
 	}
 }
 
@@ -305,6 +331,8 @@ func (f *profileFamily) executeProfile(rc *RequestContext) (onebot11.Message, er
 		return message, err
 	case profileModeCustomProfileCard:
 		return f.executeProfileCustomProfileCard(rc)
+	case accountdata.ProfileModeLink, accountdata.ProfileModeUnlink:
+		return f.executeConnection(rc)
 	case accountdata.ProfileModeBind, accountdata.ProfileModeBindList, accountdata.ProfileModeBindSwap, accountdata.ProfileModeUnbind, accountdata.ProfileModeDefaultSet, accountdata.ProfileModeDefaultClear, accountdata.ProfileModeQueryUID:
 		if f.bindings == nil {
 			return nil, accountdata.ErrBindingServiceUnavailable

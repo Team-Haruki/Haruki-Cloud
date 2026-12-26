@@ -1310,17 +1310,25 @@ func TestResolveBotCommandFallsBackToMessageMatchForCompactTimeZoneCommand(t *te
 	}
 }
 
-func TestBotRouteEnabledDisablesCostumeRoutes(t *testing.T) {
-	for _, path := range []string{"costume/detail", "costume/list", "costume/combo"} {
-		if botRouteEnabled(path, false) {
-			t.Fatalf("3D disabled instance must not expose %s", path)
-		}
-		if !botRouteEnabled(path, true) {
-			t.Fatalf("3D enabled instance must expose %s", path)
+func TestRouteFeaturesGateTheirRoutes(t *testing.T) {
+	for _, tc := range []struct {
+		on    routeFeatures
+		paths []string
+	}{
+		{routeFeatures{Preview3D: true}, []string{"costume/detail", "costume/list", "costume/combo"}},
+		{routeFeatures{Connections: true}, []string{"profile/link", "profile/unlink"}},
+	} {
+		for _, path := range tc.paths {
+			if (routeFeatures{}).enabled(path) {
+				t.Errorf("%s is exposed while its feature is off", path)
+			}
+			if !tc.on.enabled(path) {
+				t.Errorf("%s is not exposed with %+v", path, tc.on)
+			}
 		}
 	}
-	if !botRouteEnabled("event/detail", false) {
-		t.Fatal("3D disabled instance must retain unrelated routes")
+	if !(routeFeatures{}).enabled("profile/unbind") || (routeFeatures{Preview3D: true, Connections: true}).enabled("admin/kill") {
+		t.Fatal("features changed an unrelated route")
 	}
 }
 

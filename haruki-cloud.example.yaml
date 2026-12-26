@@ -369,6 +369,9 @@ toolbox:
   # 完整文档减去 Cloud 不读取的字段（userCostume3dStatuses、userCostume3dShopItems）。
   # 写空串读取完整 Suite（回滚开关）。字段投影和 MySekai 读取不带 profile。
   # suite_profile: ""
+  # “连接”相关指令（/关联、/取消关联）、已确认账号的自动绑定、引导 /关联 的提示和旧授权提醒。
+  # 要求 Toolbox 已提供连接接口；关闭时这些指令不注册，也不进指令清单（env HARUKI_TOOLBOX_CONNECTIONS_ENABLED）。
+  connections_enabled: false
   timeout: "5s"                   # per attempt, response body included (env HARUKI_TOOLBOX_TIMEOUT); 0 = 5s
   retry: {}                       # see sekai_api.retry
 

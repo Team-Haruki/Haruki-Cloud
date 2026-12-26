@@ -124,6 +124,16 @@ func TestUpstreamCodeContract(t *testing.T) {
 		{ServiceRender, "asset_broken", KindAssetBroken},
 		{ServiceRender, "data_insufficient", KindDataInsufficient},
 		{ServiceRender, "content_too_large", KindContentTooLarge},
+		// Toolbox ("updatedData.code" of the JSON error body).
+		{ServiceToolbox, "connection_required", KindConnectionRequired},
+		{ServiceToolbox, "grant_needs_confirm", KindGrantNeedsConfirm},
+		{ServiceToolbox, "account_not_selected", KindAccountNotSelected},
+		{ServiceToolbox, "data_type_not_selected", KindDataTypeNotSelected},
+		{ServiceToolbox, "owner_banned", KindOwnerBanned},
+		{ServiceToolbox, "link_code_invalid", KindLinkCodeInvalid},
+		{ServiceToolbox, "link_code_used", KindLinkCodeUsed},
+		{ServiceToolbox, "too_many_connections", KindTooManyConnections},
+		{ServiceToolbox, "rate_limited", KindRateLimited},
 	}
 	for _, tc := range cases {
 		err := &coded{described: described{service: tc.service, status: http.StatusInternalServerError, message: "not enough data"}, code: tc.code}

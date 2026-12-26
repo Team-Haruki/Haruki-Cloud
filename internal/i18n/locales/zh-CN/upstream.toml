@@ -30,6 +30,26 @@ other = "当前 QQ 号没有在工具箱完成绑定，或无权访问该账号�
 description = "upstream.toolbox.access_denied 在 QQ 官方机器人里的写法：工具箱没有授权这个 QID（通用回复）。"
 other = "当前 QID 没有在工具箱获得授权，或无权访问该账号的数据，请先在 Haruki 工具箱的“允许其他 QQ 查询我的数据”中添加当前 QID\n发送 /查qid 可以查看你的 QID"
 
+[upstream.toolbox.connection_required]
+description = "工具箱拒绝读取：账号的主人没有把数据授权给这个 QQ 号，主人已经可以使用新的“HarukiBot 数据授权”页。"
+other = "当前 QQ 号没有查看该数据的授权，请在 Haruki 工具箱的“HarukiBot 数据授权”里添加当前 QQ 号"
+
+[upstream.toolbox.connection_required_qqbot]
+description = "upstream.toolbox.connection_required 在 QQ 官方机器人里的写法。"
+other = "当前机器人没有查看该数据的授权，请在 Haruki 工具箱的“HarukiBot 数据授权”里添加 QQ 官方机器人，取得短码后发送 /关联 <短码>"
+
+[upstream.toolbox.grant_needs_confirm]
+description = "工具箱拒绝读取：授权给 QQ 官方机器人用户的旧授权没有确认，已经停用。"
+other = "旧版授权已停用，使用者本人发送 /关联 即可恢复"
+
+[upstream.toolbox.account_not_selected]
+description = "工具箱拒绝读取：有连接，但没有选中这个游戏账号。"
+other = "这个游戏账号不在允许查看的范围内，可以在 Haruki 工具箱的“HarukiBot 数据授权”里修改"
+
+[upstream.toolbox.data_type_not_selected]
+description = "工具箱拒绝读取：有连接，但没有选中这类数据（抓包数据或烤森数据）。"
+other = "这类数据不在允许查看的范围内，可以在 Haruki 工具箱的“HarukiBot 数据授权”里修改"
+
 [upstream.toolbox.owner_banned]
 description = "工具箱报告该游戏账号的所有者已被封禁（通用回复）。"
 other = "该账号的工具箱账号已被封禁，无法获取数据"

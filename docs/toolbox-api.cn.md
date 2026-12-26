@@ -464,3 +464,28 @@ Toolbox 负责掉落过滤和事件载荷存储；Cloud 的 events 角色只保�
 - [PJSK 用户快照 Provider 设计](pjsk-user-snapshot-provider-design.cn.md)
 - [PJSK 账号绑定实现说明](pjsk-profile-binding-implementation.cn.md)
 - [项目进展总结](project-status-summary.cn.md)
+
+## 连接（`/关联`、`/取消关联`）
+
+由 `toolbox.connections_enabled`（env `HARUKI_TOOLBOX_CONNECTIONS_ENABLED`）控制，默认关闭。关闭时两条指令
+不注册、不进指令清单，下面的错误码和响应头都不使用，回复和以前一样。打开前 Toolbox 必须已经提供这些接口；
+Toolbox 另有按用户放行的开关，没有放行的用户不受影响。
+
+| 接口 | 用途 |
+| --- | --- |
+| `POST /api/private/connection-links/claim` | `/关联 <短码>`：把短码交给当前聊天身份，返回确认码 |
+| `POST /api/private/connections/confirm-legacy` | `/关联`：确认授权给当前 QID 的旧授权，可以重复执行 |
+| `GET /api/private/connections` | 列出当前聊天身份的连接 |
+| `POST /api/private/connections/disconnect` | `/取消关联`：撤销一个连接 |
+
+- 只有 QQ 官方机器人使用这些接口；普通 QQ 只回复到网页操作。请求必须通过 AppID 核对
+  （`qqbot.VerifiedApp`），`qqbot_app_check_mode` 是 `off` 或 `log-only` 时也一样，没有登记就拒绝。
+  `identity_group` 固定为 `qqbot:<AppID>`。
+- 响应的数据在 `updatedData` 里。错误码在 `updatedData.code`，读私有数据被拒绝（403）时也会带。
+  错误码列在 `internal/core/upstreamerr/contract.go`；没有错误码时按 `message` 判断。
+- `GET /api/private/game-binding` 的每一项带 `source`。`BindingService.ImportConfirmed` 只绑定
+  `link_code` 和 `qq_mail`，也就是聊天身份自己确认过的账号；其他来源由对方单方面填写，不自动绑定。
+  触发时机：发送 `/关联`（不带短码），以及官方机器人用户没有任何绑定时发送任意指令（查不到时记住 60 秒）。
+- 读私有数据的 200 和 304 响应可能带 `X-Haruki-Grant: legacy`，表示靠没有确认的旧授权放行；
+  `X-Haruki-Grant-Until` 是停用时间。发指令的人用自己的身份读取时，回复末尾附一句提醒：
+  每人 7 天最多一次，停用前 14 天内改为 3 天一次。只附在纯文字或单张图片的回复上。

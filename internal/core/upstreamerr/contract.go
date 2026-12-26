@@ -14,9 +14,33 @@ const (
 	RenderCodeAssetBroken      = "asset_broken"
 	RenderCodeDataInsufficient = "data_insufficient"
 	RenderCodeContentTooLarge  = "content_too_large"
+
+	// Toolbox: "updatedData.code" of a refused private read or connection
+	// request. A refused read has a code only when the account's owner can
+	// already use connections; without one the message decides, as before.
+	ToolboxCodeConnectionRequired  = "connection_required"
+	ToolboxCodeGrantNeedsConfirm   = "grant_needs_confirm"
+	ToolboxCodeAccountNotSelected  = "account_not_selected"
+	ToolboxCodeDataTypeNotSelected = "data_type_not_selected"
+	ToolboxCodeOwnerBanned         = "owner_banned"
+	ToolboxCodeLinkCodeInvalid     = "link_code_invalid"
+	ToolboxCodeLinkCodeUsed        = "link_code_used"
+	ToolboxCodeTooManyConnections  = "too_many_connections"
+	ToolboxCodeRateLimited         = "rate_limited"
 )
 
 var codeRules = map[Service]map[string]Kind{
+	ServiceToolbox: {
+		ToolboxCodeConnectionRequired:  KindConnectionRequired,
+		ToolboxCodeGrantNeedsConfirm:   KindGrantNeedsConfirm,
+		ToolboxCodeAccountNotSelected:  KindAccountNotSelected,
+		ToolboxCodeDataTypeNotSelected: KindDataTypeNotSelected,
+		ToolboxCodeOwnerBanned:         KindOwnerBanned,
+		ToolboxCodeLinkCodeInvalid:     KindLinkCodeInvalid,
+		ToolboxCodeLinkCodeUsed:        KindLinkCodeUsed,
+		ToolboxCodeTooManyConnections:  KindTooManyConnections,
+		ToolboxCodeRateLimited:         KindRateLimited,
+	},
 	ServiceRender: {
 		RenderCodeAssetMissing:     KindAssetMissing,
 		RenderCodeAssetBroken:      KindAssetBroken,

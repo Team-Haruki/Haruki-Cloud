@@ -27,6 +27,7 @@ import (
 	"haruki-cloud/internal/identity"
 	"haruki-cloud/internal/pjsk/accountdata"
 	pjskalias "haruki-cloud/internal/pjsk/alias"
+	"haruki-cloud/internal/pjsk/connection"
 	"haruki-cloud/internal/pjsk/drawing"
 	"haruki-cloud/internal/pjsk/meta"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
@@ -183,6 +184,7 @@ func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logge
 			CacheTTL:    harukiConfig.Cfg.PJSKRender.SponsorFrame.CacheTTL,
 			NotFoundTTL: harukiConfig.Cfg.PJSKRender.SponsorFrame.NotFoundTTL,
 		},
+		LegacyGrantReminders:      connection.NewRedisReminderLimiter(deps.redis),
 		InitContext:               ctx,
 		CachePersistenceNamespace: cachePersistenceNamespace(harukiConfig.Cfg.PJSKRender.CachePersistenceNamespace),
 		AssetIndex: assetindex.Config{

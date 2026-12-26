@@ -422,6 +422,9 @@ func (c *HarukiToolboxClient) getPrivateDataBody(ctx context.Context, server str
 		return PrivateDataBody{}, false, sanitizeNetworkError(upstreamerr.ServiceToolbox, "toolbox: request failed after retries", err)
 	}
 
+	if status := resp.StatusCode(); status == http.StatusOK || status == http.StatusNotModified {
+		noteLegacyGrant(ctx, resp.Header(), platform, platformUserID)
+	}
 	switch resp.StatusCode() {
 	case http.StatusOK:
 		data, err := c.decompressContext(ctx, resp)
@@ -448,7 +451,11 @@ func (c *HarukiToolboxClient) getPrivateDataBody(ctx context.Context, server str
 func (c *HarukiToolboxClient) mapPrivateDataStatusError(ctx context.Context, resp *resty.Response) error {
 	switch resp.StatusCode() {
 	case http.StatusForbidden:
-		msg := parseMessage(c.toolboxResponseBodyContext(ctx, resp))
+		body := c.toolboxResponseBodyContext(ctx, resp)
+		if err := c.refusalOf(body); err != nil {
+			return err
+		}
+		msg := parseMessage(body)
 		switch upstreamerr.MatchMessage(upstreamerr.ServiceToolbox, msg) {
 		case upstreamerr.KindAccessDenied:
 			return ErrInvalidPlatformUser
@@ -588,6 +595,25 @@ func (c *HarukiToolboxClient) GetMySekaiUploadTimeContext(ctx context.Context, s
 type UserGameBinding struct {
 	Server     string `json:"server"`
 	GameUserID string `json:"gameUserId"`
+	// IsDefault marks the default account of its Toolbox user.
+	IsDefault bool `json:"isDefault"`
+	// Source says how the identity got access to the account, "" from a
+	// Toolbox that does not know connections. See ConfirmedByIdentity.
+	Source string `json:"source"`
+}
+
+// Sources of a UserGameBinding the identity itself confirmed.
+const (
+	BindingSourceLinkCode = "link_code"
+	BindingSourceQQMail   = "qq_mail"
+)
+
+// ConfirmedByIdentity reports whether the chat identity itself agreed to see
+// the account. Anyone can enter someone else's QQ number or QID, so accounts of
+// every other source may belong to a stranger and are never bound without the
+// user asking for them.
+func (b UserGameBinding) ConfirmedByIdentity() bool {
+	return b.Source == BindingSourceLinkCode || b.Source == BindingSourceQQMail
 }
 
 // GetToolboxUserFastVerificationGameAccountBindings returns all game account bindings
@@ -658,7 +684,11 @@ func (c *HarukiToolboxClient) GetToolboxUserFastVerificationGameAccountBindingsC
 		return bindings, nil
 
 	case http.StatusForbidden:
-		msg := parseMessage(c.toolboxResponseBodyContext(ctx, resp))
+		body := c.toolboxResponseBodyContext(ctx, resp)
+		if err := c.refusalOf(body); err != nil {
+			return nil, err
+		}
+		msg := parseMessage(body)
 		switch upstreamerr.MatchMessage(upstreamerr.ServiceToolbox, msg) {
 		case upstreamerr.KindAccessDenied:
 			return nil, ErrInvalidPlatformUser

@@ -154,9 +154,10 @@ func newTestBotRouteDeps(t *testing.T, renderApp *renderapp.App) BotRouteDeps {
 	events := subscription.NewService(renderApp.PJSK, renderApp.Bindings)
 	events.SetReadOnly(renderApp.Config.ReadOnly)
 	deps := BotRouteDeps{
-		Commands:         rt,
-		ReadOnly:         renderApp.Config.ReadOnly,
-		Preview3DEnabled: renderApp.Config.Preview3D.Enabled,
+		Commands:           rt,
+		ReadOnly:           renderApp.Config.ReadOnly,
+		Preview3DEnabled:   renderApp.Config.Preview3D.Enabled,
+		ConnectionsEnabled: renderApp.Toolbox.ConnectionsEnabled(),
 		Birthday: BirthdayDeps{
 			Subscriptions: subscriptions,
 			Events:        events,

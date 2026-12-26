@@ -67,6 +67,22 @@ const (
 	KindDataNotUploaded Kind = "data_not_uploaded"
 	KindAccessDenied    Kind = "access_denied"
 	KindOwnerBanned     Kind = "owner_banned"
+	// KindConnectionRequired: the account's owner has no connection to this
+	// identity. Unlike KindAccessDenied the owner can already make one.
+	KindConnectionRequired Kind = "connection_required"
+	// KindGrantNeedsConfirm: an old grant to an official-bot user that stopped
+	// because its user never confirmed it.
+	KindGrantNeedsConfirm Kind = "grant_needs_confirm"
+	// KindAccountNotSelected, KindDataTypeNotSelected: the user has a
+	// connection, but it leaves out this account or this kind of data.
+	KindAccountNotSelected  Kind = "account_not_selected"
+	KindDataTypeNotSelected Kind = "data_type_not_selected"
+	// KindLinkCodeInvalid, KindLinkCodeUsed: the short code of a connection is
+	// unknown or expired, or another identity claimed it first.
+	KindLinkCodeInvalid Kind = "link_code_invalid"
+	KindLinkCodeUsed    Kind = "link_code_used"
+	// KindTooManyConnections: the identity has as many connections as allowed.
+	KindTooManyConnections Kind = "too_many_connections"
 
 	// Game data service.
 	KindPlayerNotFound Kind = "player_not_found"

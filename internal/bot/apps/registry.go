@@ -32,6 +32,7 @@ const (
 // App is one registered app.
 type App struct {
 	BotID   int
+	Name    string
 	Enabled bool
 }
 
@@ -47,7 +48,7 @@ func DatabaseSource(client *botDB.Client) Source {
 		}
 		apps := make(map[string]App, len(rows))
 		for _, row := range rows {
-			apps[row.AppID] = App{BotID: row.BotID, Enabled: row.Enabled}
+			apps[row.AppID] = App{BotID: row.BotID, Name: row.DisplayName, Enabled: row.Enabled}
 		}
 		return apps, nil
 	}

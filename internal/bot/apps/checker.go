@@ -120,7 +120,7 @@ func (c *Checker) Check(ctx context.Context, req Request) Result {
 		enforce = false
 	}
 	userAppID, _ := qqbot.AppIDOf(req.UserID)
-	reason := c.failure(ctx, req, userAppID)
+	app, reason := c.failure(ctx, req, userAppID)
 	if reason != "" {
 		c.logFailure(ctx, req, userAppID, reason, enforce)
 		if enforce {
@@ -134,36 +134,40 @@ func (c *Checker) Check(ctx context.Context, req Request) Result {
 	// The scope follows the sender's QID, not self_id: they are equal once
 	// the check passes, and in log-only mode a client that reports another
 	// self_id still gets its mentions compared with its own users.
-	return Result{Scope: &qqbot.Scope{AppID: userAppID, Enforce: enforce}}
+	scope := &qqbot.Scope{AppID: userAppID, Enforce: enforce}
+	if reason == "" {
+		scope.App = &qqbot.App{ID: userAppID, BotID: strconv.Itoa(app.BotID), Name: app.Name}
+	}
+	return Result{Scope: scope}
 }
 
-// failure is the first rule req breaks, or "".
-func (c *Checker) failure(ctx context.Context, req Request, userAppID string) string {
+// failure is the first rule req breaks, or "" with the registered app.
+func (c *Checker) failure(ctx context.Context, req Request, userAppID string) (App, string) {
 	switch {
 	case req.Platform != qqbot.Platform:
-		return reasonPlatform
+		return App{}, reasonPlatform
 	case userAppID == "":
-		return reasonUser
+		return App{}, reasonUser
 	case userAppID != strings.TrimSpace(req.SelfID):
-		return reasonUserApp
+		return App{}, reasonUserApp
 	}
 	if req.GroupID != "" {
 		if groupAppID, _ := qqbot.AppIDOf(req.GroupID); groupAppID != userAppID {
-			return reasonGroup
+			return App{}, reasonGroup
 		}
 	}
 	app, found, err := c.registry.lookup(ctx, userAppID)
 	switch {
 	case err != nil:
-		return reasonUnavailable
+		return App{}, reasonUnavailable
 	case !found:
-		return reasonUnregistered
+		return App{}, reasonUnregistered
 	case strconv.Itoa(app.BotID) != strings.TrimSpace(req.BotID):
-		return reasonOtherBot
+		return App{}, reasonOtherBot
 	case !app.Enabled:
-		return reasonDisabled
+		return App{}, reasonDisabled
 	}
-	return ""
+	return app, ""
 }
 
 // logFailure logs a failed request with the values an operator needs to

@@ -204,8 +204,8 @@ func noteLegacyGrant(ctx context.Context, header http.Header, platform, platform
 }
 
 // connectionCall sends one connection request for an identity and decodes the
-// updatedData of the answer into out (nil to ignore it). It refuses an identity outside the app
-// of the request before anything leaves Cloud.
+// updatedData of the answer into out (nil to ignore it). It refuses an identity
+// outside the app of the request before anything leaves Cloud.
 func (c *HarukiToolboxClient) connectionCall(ctx context.Context, method, path, platform, platformUserID string, body, out any) error {
 	if err := qqbot.CheckIdentity(ctx, platform, platformUserID); err != nil {
 		return err

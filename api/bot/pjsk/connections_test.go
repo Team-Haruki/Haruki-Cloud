@@ -180,6 +180,16 @@ func TestLinkClaimsAShortCode(t *testing.T) {
 	}
 }
 
+// The website asks the user about the bot by this name.
+func TestLinkNamesAnAppWithoutANameByItsID(t *testing.T) {
+	toolbox := &fakeToolbox{}
+	app := connectionApp(t, botapps.ModeEnforce, registeredApps(testBotNumber(t)), toolbox)
+	appCheckPost(t, app, "profile/link", connectionRequest("/关联 BCDFGHJK", false))
+	if got := toolbox.bodies["/api/private/connection-links/claim"]["display_name"]; got != "AppID "+ownAppID {
+		t.Fatalf("display_name = %v", got)
+	}
+}
+
 func TestLinkWithOtherTextChangesNothing(t *testing.T) {
 	toolbox := &fakeToolbox{legacy: 2}
 	app := connectionApp(t, botapps.ModeEnforce, namedApp(testBotNumber(t)), toolbox)

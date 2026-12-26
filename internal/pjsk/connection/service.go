@@ -224,9 +224,15 @@ func verifiedApp(ctx context.Context) (sekaiapi.ConnectionApp, error) {
 	if !ok {
 		return sekaiapi.ConnectionApp{}, usererror.Forbidden(i18n.M("account.api.bot_app_unregistered"))
 	}
+	name := strings.TrimSpace(app.Name)
+	if name == "" {
+		// The website shows this name before the user agrees, and has nothing
+		// else that tells one bot from another.
+		name = "AppID " + app.ID
+	}
 	return sekaiapi.ConnectionApp{
 		BotID:         app.BotID,
-		DisplayName:   truncate(app.Name, maxAppNameBytes),
+		DisplayName:   truncate(name, maxAppNameBytes),
 		IdentityGroup: qqbot.Platform + ":" + app.ID,
 	}, nil
 }

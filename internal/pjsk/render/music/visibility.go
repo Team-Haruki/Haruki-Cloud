@@ -17,6 +17,12 @@ func isMusicVisibleAt(musicInfo *masterdata.Music, now int64) bool {
 	return isMusicAccessibleAt(musicInfo, now, false)
 }
 
+// A limited-time song can be playable without counting toward permanent
+// progress or awarding achievements, even while its event is active.
+func isPermanentMusicAt(source DataSource, musicInfo *masterdata.Music, now int64) bool {
+	return isMusicVisibleAt(musicInfo, now) && len(source.GetLimitedTimeMusics(musicInfo.ID)) == 0
+}
+
 func isMusicAccessibleAt(musicInfo *masterdata.Music, now int64, allowUnreleased bool) bool {
 	if musicInfo == nil {
 		return false

@@ -32,6 +32,30 @@ other = "请写要查询的歌曲名、别名或歌曲 ID"
 description = "按条件筛选歌曲（歌曲列表、歌曲奖励、歌曲排行）后没有结果。"
 other = "没有符合条件的歌曲"
 
+[music.list.public_ownership]
+description = "用户同时选择了不读取抓包数据的公开列表和需要个人数据的购买筛选。"
+other = "查询购买状态需要读取抓包数据，请去掉“全部”"
+
+[music.collection.missing_data]
+description = "抓包数据缺少账号持有的歌曲记录，不能判断歌曲是否已收集。"
+other = "缺少歌曲持有记录，请在 Haruki 工具箱重新上传抓包数据"
+
+[music.image.collection.unavailable]
+description = "歌曲列表能读取持有情况，但音乐商店价格暂时不可用时的提示。"
+other = "暂时无法计算所需音乐卡"
+
+[music.image.collection.owned]
+description = "歌曲列表中已收集数量和筛选结果总数前的标签。"
+other = "已收集"
+
+[music.image.collection.exchangeable]
+description = "筛选结果中尚未收集且可用音乐卡兑换的歌曲数量标签。"
+other = "可兑换"
+
+[music.image.collection.cards]
+description = "兑换筛选结果中所有未收集的在售歌曲所需的音乐卡总数标签。"
+other = "所需音乐卡"
+
 [music.no_jacket]
 description = "查歌曲封面，但该歌曲没有可用的封面资源。"
 other = "该歌曲没有可用的封面"

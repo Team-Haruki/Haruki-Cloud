@@ -4,12 +4,10 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawing"
-	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/snapshot"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
 	"haruki-cloud/utils/usererror"
@@ -85,7 +83,7 @@ func (c *Controller) BuildMusicRewardsDetailRequestFromAchievements(query Reward
 		return nil, fmt.Errorf("decode userMusicAchievements: %w", err)
 	}
 
-	validMusicIDs := c.validRewardMusicIDs(region, source, builder)
+	validMusicIDs := validRewardMusicIDs(source, builder)
 	if len(validMusicIDs) == 0 {
 		return nil, usererror.New(usererror.CodeNotFound, i18n.M("music.no_match"))
 	}
@@ -192,7 +190,7 @@ func (c *Controller) BuildMusicRewardsBasicEstimateRequest(query RewardsBasicQue
 		return nil, err
 	}
 
-	validMusicIDs := c.validRewardMusicIDs(region, source, builder)
+	validMusicIDs := validRewardMusicIDs(source, builder)
 	if len(validMusicIDs) == 0 {
 		return nil, usererror.New(usererror.CodeNotFound, i18n.M("music.no_match"))
 	}
@@ -287,22 +285,13 @@ func musicRewardEstimateMessage(reason string) string {
 	return reason + "\n" + i18n.T("music.image.rewards.estimate_note")
 }
 
-func (c *Controller) validRewardMusicIDs(region renderregion.Value, source DataSource, builder *Builder) map[int]struct{} {
-	now := time.Now().UnixMilli()
+func validRewardMusicIDs(source DataSource, builder *Builder) map[int]struct{} {
+	now := currentMusicVisibilityTime()
 	result := make(map[int]struct{})
 	musics := source.GetMusics()
 	candidates := make([]int, 0, len(musics))
 	for _, musicInfo := range musics {
-		if musicInfo == nil {
-			continue
-		}
-		if _, blocked := hiddenMusicIDs[musicInfo.ID]; blocked {
-			continue
-		}
-		if musicInfo.PublishedAt > now {
-			continue
-		}
-		if !musicRewardAvailableNow(source, musicInfo.ID, now, region) {
+		if !isPermanentMusicAt(source, musicInfo, now) {
 			continue
 		}
 		candidates = append(candidates, musicInfo.ID)
@@ -326,22 +315,6 @@ func (c *Controller) validRewardMusicIDs(region renderregion.Value, source DataS
 		result[musicID] = struct{}{}
 	}
 	return result
-}
-
-func musicRewardAvailableNow(source DataSource, musicID int, now int64, region renderregion.Value) bool {
-	limited := source.GetLimitedTimeMusics(musicID)
-	if len(limited) == 0 {
-		return true
-	}
-	for _, item := range limited {
-		if item == nil {
-			continue
-		}
-		if item.StartAt <= now && now < item.EndAt {
-			return true
-		}
-	}
-	return false
 }
 
 func difficultyLevelFromInfo(info *drawing.DifficultyInfo, diff string) int {

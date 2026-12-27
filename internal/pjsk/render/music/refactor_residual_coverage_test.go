@@ -30,8 +30,7 @@ func TestMusicRefactorResidualBranches(t *testing.T) {
 	}
 
 	source.difficulties = nil
-	controller := NewController(source, nil, nil, nil, nil)
-	if valid := controller.validRewardMusicIDs(renderregion.JP, source, builder); len(valid) != 0 {
+	if valid := validRewardMusicIDs(source, builder); len(valid) != 0 {
 		t.Fatalf("music without difficulty remained reward-eligible: %v", valid)
 	}
 }

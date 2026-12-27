@@ -179,6 +179,13 @@ var mysekaiConvertDrawingLabels = []drawingLabel{
 	{key: "mysekai.convert.empty", msg: i18n.M("mysekai.image.convert.empty")},
 }
 
+var musicCollectionDrawingLabels = []drawingLabel{
+	{key: "music.collection.owned", msg: i18n.M("music.image.collection.owned")},
+	{key: "music.collection.exchangeable", msg: i18n.M("music.image.collection.exchangeable")},
+	{key: "music.collection.cards", msg: i18n.M("music.image.collection.cards")},
+	{key: "music.collection.unavailable", msg: i18n.M("music.image.collection.unavailable")},
+}
+
 var vliveDrawingLabels = []drawingLabel{
 	{key: "vlive.type.solo_virtual_live", msg: i18n.M("vlive.image.type.solo_virtual_live")},
 	{key: "vlive.type.virtual_message", msg: i18n.M("vlive.image.type.virtual_message")},
@@ -216,6 +223,9 @@ var drawingEndpointLabels = map[string][][]drawingLabel{
 
 // applyDrawingEndpointLabels adds the endpoint's label groups to body.
 func applyDrawingEndpointLabels(endpointPath string, body map[string]any, locale i18n.Locale) {
+	if endpointPath == "/api/pjsk/music/list" && body["collection"] != nil {
+		mergeDrawingLabels(body, musicCollectionDrawingLabels, locale)
+	}
 	for _, group := range drawingEndpointLabels[endpointPath] {
 		mergeDrawingLabels(body, group, locale)
 	}

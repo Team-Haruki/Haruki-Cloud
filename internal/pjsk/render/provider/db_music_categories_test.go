@@ -72,6 +72,26 @@ func TestLocalMusicProviderFillsCategoriesFromMusicCategoriesFile(t *testing.T) 
 	testutil.Require(t, len(second.Categories) == 1 && second.Categories[0] == "image", "local own categories = %v", second.Categories)
 }
 
+func TestMusicProvidersReadInlineCategoryRecords(t *testing.T) {
+	ctx := t.Context()
+	const categories = `[{"musicCategoryName":"mv"},{"musicCategoryName":"mv_2d"}]`
+	root := t.TempDir()
+	writeTestFile(t, root, "musics.json", `[{"id":1,"title":"a","categories":`+categories+`}]`)
+	local := NewLocalProvider(root, renderregion.CN)
+	db := openProviderBehaviorDB(t, "inline_music_categories")
+	defer db.client.Close()
+	_, err := db.client.Music.Create().SetGameID(1).SetCategories(json.RawMessage(categories)).SetServerRegion(db.region.String()).Save(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, source := range []MusicProvider{local.Musics(), db.Musics()} {
+		all := source.GetAll(ctx)
+		if len(all) != 1 || len(all[0].Categories) != 2 || all[0].Categories[0] != "mv" || all[0].Categories[1] != "mv_2d" {
+			t.Fatalf("%T failed to read inline category names: %+v", source, all)
+		}
+	}
+}
+
 // A failed category fill must not cache the music with empty categories.
 func TestDBMusicProviderDoesNotCacheMusicsWhenCategoryFillFails(t *testing.T) {
 	ctx := context.Background()

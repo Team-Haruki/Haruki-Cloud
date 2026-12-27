@@ -22,37 +22,58 @@ func (sekaiHandlers) MusicListHandle() HarukiSekaiCommandHandler {
 		Commands: []string{
 			"/歌曲列表", "/歌曲一览", "/乐曲列表", "/乐曲一览", "/难度排行", "/定数表", "/歌曲定数", "/查乐曲", "/music-list", "/pjsk music list",
 		},
-		handleFunc: func(ctx HarrukiSekaiHandlerContext) (*CommandRequest, error) {
-			args := strings.TrimSpace(ctx.GetArgs())
-			params, err := newSelfQueryParamsMap(ctx)
-			if err != nil {
-				return nil, err
-			}
-			if full, cleaned := extractMusicListFullFlag(args); full {
-				args = cleaned
-				params["full"] = true
-			}
-			if resultFilter, cleaned, ok := extractMusicListResultFilter(args); ok {
-				args = cleaned
-				params["result_filter"] = resultFilter
-			}
-			if diff, cleaned := extractMusicDifficulty(args); diff != "" {
-				args = cleaned
-				params["difficulty"] = diff
-			}
-			if levelParams, cleaned, ok := extractMusicListLevelArgs(args); ok {
-				args = cleaned
-				for key, value := range levelParams {
-					params[key] = value
-				}
-			}
-			if strings.TrimSpace(args) != "" {
-				return nil, usererror.Unrecognized()
-			}
-			ctx.SetArgs(args)
-			return makeCommandRequestWithParams(ctx, parser.ModuleMusic, "music-list", params), nil
-		},
+		handleFunc: parseMusicListRequest,
 	}, func(fs *commandFamilies) *musicFamily { return fs.music }, (*musicFamily).executeMusic)
+}
+
+func parseMusicListRequest(ctx HarrukiSekaiHandlerContext) (*CommandRequest, error) {
+	params, err := newSelfQueryParamsMap(ctx)
+	if err != nil {
+		return nil, err
+	}
+	full, args := extractMusicListFullFlag(ctx.GetArgs())
+	if full {
+		params["full"] = true
+	}
+	if owned, cleaned, ok := extractMusicOwnershipFilter(args); ok {
+		if full {
+			return nil, usererror.Misuse(i18n.M("music.list.public_ownership"))
+		}
+		args = cleaned
+		params["owned"] = owned
+	}
+	if resultFilter, cleaned, ok := extractMusicListResultFilter(args); ok {
+		args = cleaned
+		params["result_filter"] = resultFilter
+	}
+	if diff, cleaned := extractMusicDifficulty(args); diff != "" {
+		args = cleaned
+		params["difficulty"] = diff
+	}
+	if levelParams, cleaned, ok := extractMusicListLevelArgs(args); ok {
+		args = cleaned
+		for key, value := range levelParams {
+			params[key] = value
+		}
+	}
+	if strings.TrimSpace(args) != "" {
+		return nil, usererror.Unrecognized()
+	}
+	ctx.SetArgs(args)
+	return makeCommandRequestWithParams(ctx, parser.ModuleMusic, "music-list", params), nil
+}
+
+func extractMusicOwnershipFilter(args string) (owned bool, remaining string, ok bool) {
+	tokens := strings.Fields(args)
+	for idx, token := range tokens {
+		switch token {
+		case "已购", "已购买", "已收集": //copylint:ignore 解析关键字
+			return true, joinMusicListTokensExcluding(tokens, idx), true
+		case "未购", "未购买", "未收集": //copylint:ignore 解析关键字
+			return false, joinMusicListTokensExcluding(tokens, idx), true
+		}
+	}
+	return false, args, false
 }
 
 func (sekaiHandlers) MusicRewardsHandle() HarukiSekaiCommandHandler {
@@ -460,6 +481,9 @@ func executeMusicDetail(rc *RequestContext, musicCtrl *rendermusic.Controller) (
 func executeMusicListMessage(rc *RequestContext, musicCtrl *rendermusic.Controller) (onebot11.Message, error) {
 	q := rendermusic.ListQuery{Region: rc.Cmd.Region}
 	mergeParams(rc.Cmd.Params, &q)
+	if q.Full && q.Owned != nil {
+		return nil, usererror.Misuse(i18n.M("music.list.public_ownership"))
+	}
 	if strings.TrimSpace(rc.Cmd.Query) != "" || strings.TrimSpace(q.Keyword) != "" {
 		return nil, usererror.Unrecognized()
 	}

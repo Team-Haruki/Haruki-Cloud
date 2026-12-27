@@ -75,7 +75,7 @@ func ConvertMusicEntity(entity *sekaiDB.Music) *masterdata.Music {
 		ID:                 int(entity.GameID),
 		Seq:                int(entity.Seq),
 		ReleaseConditionID: int(entity.ReleaseConditionID),
-		Categories:         ToStringSliceFromRaw(entity.Categories),
+		Categories:         MusicCategories(entity.Categories),
 		Title:              entity.Title,
 		Pronunciation:      entity.Pronunciation,
 		Lyricist:           entity.Lyricist,

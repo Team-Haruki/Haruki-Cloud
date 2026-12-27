@@ -94,10 +94,20 @@ type MusicBriefListRequest struct {
 	TitleShadow          bool             `json:"title_shadow,omitempty"`
 }
 
+// MusicCollectionSummary counts distinct songs in the filtered list.
+type MusicCollectionSummary struct {
+	Owned             int  `json:"owned"`
+	Total             int  `json:"total"`
+	Exchangeable      int  `json:"exchangeable"`
+	MusicCards        int  `json:"music_cards"`
+	PricesUnavailable bool `json:"prices_unavailable,omitempty"`
+}
+
 // MusicListRequest represents request for /music/list
 type MusicListRequest struct {
 	UserResults           map[int]any                 `json:"user_results"` // key: musicId
-	MusicList             []map[string]any            `json:"music_list"`   // [{"id": int, "difficulty": str}]
+	MusicList             []map[string]any            `json:"music_list"`   // is_owned is absent when ownership is unknown.
+	Collection            *MusicCollectionSummary     `json:"collection,omitempty"`
 	JacketsPathList       map[int]string              `json:"jackets_path_list"`
 	RequiredDifficulties  string                      `json:"required_difficulties"`
 	Profile               *DetailedProfileCardRequest `json:"profile,omitempty"`

@@ -109,8 +109,8 @@ func TestBuildMusicRewardsBasicEstimateCoversEligibilityAndClamping(t *testing.T
 	testutil.Require(t, !(payload.RankRewards != "0 (110×0)"), "rank estimate = %q", payload.RankRewards)
 
 	wantCombo := map[string]string{
-		"hard": "100 (50×2)", "expert": "210 (70×3)",
-		"master": "210 (70×3)", "append": "0 (15×0)",
+		"hard": "50 (50×1)", "expert": "140 (70×2)",
+		"master": "140 (70×2)", "append": "0 (15×0)",
 	}
 	testutil.Require(t, reflect.DeepEqual(payload.ComboRewards, wantCombo), "combo estimate = %#v, want %#v", payload.ComboRewards, wantCombo)
 	{
@@ -137,16 +137,10 @@ func TestRewardsEligibilityAndFormattingHelpers(t *testing.T) {
 	_, _, builder, err := controller.resolveBuilder("jp")
 	testutil.RequireArgs(t, !(err != nil), err)
 
-	valid := controller.validRewardMusicIDs(renderregion.JP, source, builder)
-	testutil.Require(t, !(len(valid) != 3), "valid reward musics = %v", valid)
-
-	now := time.Now().UnixMilli()
-	{
-		testutil.RequireArgs(t, musicRewardAvailableNow(source, 1, now, renderregion.JP), "limited-time reward availability mismatch")
-		testutil.RequireArgs(t, !(musicRewardAvailableNow(source, 4, now, renderregion.JP)), "limited-time reward availability mismatch")
-		testutil.RequireArgs(t, musicRewardAvailableNow(source, 5, now, renderregion.JP), "limited-time reward availability mismatch")
+	valid := validRewardMusicIDs(source, builder)
+	if !reflect.DeepEqual(valid, map[int]struct{}{1: {}, 2: {}}) {
+		t.Fatalf("valid reward musics = %v, want only permanent songs 1 and 2", valid)
 	}
-	testutil.RequireArgs(t, !(musicRewardAvailableNow(&rewardsCoverageSource{rewardsSnapshotTestSource: source.rewardsSnapshotTestSource, limited: map[int][]*masterdata.LimitedTimeMusic{9: {nil}}}, 9, now, renderregion.JP)), "nil-only limited reward unexpectedly available")
 
 	info := &drawing.DifficultyInfo{Order: []string{"hard", "master"}, Level: []int{15}}
 	{

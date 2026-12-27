@@ -1037,6 +1037,33 @@ func TestBuildRenderCachePolicyBucketsSKWinRateUpdatedAtBy10Seconds(t *testing.T
 	}
 }
 
+func TestMusicListCacheSeparatesOwnershipAndCollectionCosts(t *testing.T) {
+	const endpoint = "/api/pjsk/music/list?show_id=false&show_leak=false"
+	req := MusicListRequest{
+		MusicList:            []map[string]any{{"id": 7, "difficulty": 30}},
+		UserResults:          map[int]any{7: "fc"},
+		RequiredDifficulties: "master",
+	}
+	keys := map[string]bool{}
+	checkNewKey := func() {
+		t.Helper()
+		key := mustBuildRenderCacheKey(t, endpoint, req)
+		if keys[key] {
+			t.Fatalf("different music list states share cache key %s", key)
+		}
+		keys[key] = true
+	}
+	checkNewKey()
+	req.MusicList[0]["is_owned"] = true
+	checkNewKey()
+	req.MusicList[0]["is_owned"] = false
+	checkNewKey()
+	req.Collection = &MusicCollectionSummary{Total: 1, Exchangeable: 1, MusicCards: 10}
+	checkNewKey()
+	req.Collection.MusicCards = 5
+	checkNewKey()
+}
+
 func TestBuildRenderCachePolicyMusicListUsesRenderFlagsAndPublicFallback(t *testing.T) {
 	req := MusicListRequest{
 		UserResults: map[int]any{1: "ap"},

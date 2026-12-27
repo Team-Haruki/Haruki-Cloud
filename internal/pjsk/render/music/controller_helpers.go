@@ -162,12 +162,13 @@ func (c *Controller) buildUserProgressCounts(source DataSource, builder *Builder
 
 func (c *Controller) buildProgressCountsFromResults(source DataSource, builder *Builder, diff string, userResults map[int]string) []drawing.PlayProgressCount {
 	countMap := make(map[ChartLevel]*drawing.PlayProgressCount)
-	now := time.Now().UnixMilli()
-	for _, musicInfo := range source.GetMusics() {
-		if musicInfo == nil || musicInfo.PublishedAt > now {
-			continue
-		}
-		if _, blocked := hiddenMusicIDs[musicInfo.ID]; blocked {
+	now := currentMusicVisibilityTime()
+	musics := source.GetMusics()
+	if len(musics) > 1 {
+		preloadMusicDifficulties(source)
+	}
+	for _, musicInfo := range musics {
+		if !isPermanentMusicAt(source, musicInfo, now) {
 			continue
 		}
 		level := builder.GetDifficultyLevel(musicInfo.ID, diff)

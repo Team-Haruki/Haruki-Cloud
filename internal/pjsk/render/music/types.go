@@ -207,6 +207,7 @@ type ListQuery struct {
 	Items           []ListItemQuery                     `json:"items,omitempty"`
 	Difficulty      string                              `json:"difficulty"`
 	ResultFilter    string                              `json:"result_filter,omitempty"`
+	Owned           *bool                               `json:"owned,omitempty"`
 	Level           int                                 `json:"level,omitempty"`
 	LevelPlus       bool                                `json:"level_plus,omitempty"`
 	LevelMin        int                                 `json:"level_min,omitempty"`

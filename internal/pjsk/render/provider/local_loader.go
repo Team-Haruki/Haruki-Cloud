@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"haruki-cloud/internal/pjsk/render/common"
 	"haruki-cloud/internal/pjsk/render/masterdata"
 
 	"golang.org/x/sync/singleflight"
@@ -139,21 +140,21 @@ func (s *localStore) loadJSON[T any](filename string) ([]T, error) {
 // ---------------------------------------------------------------------------
 
 type localMusicJSON struct {
-	ID                 int      `json:"id"`
-	Seq                int      `json:"seq"`
-	ReleaseConditionID int      `json:"releaseConditionId"`
-	Categories         []string `json:"categories"`
-	Title              string   `json:"title"`
-	Pronunciation      string   `json:"pronunciation"`
-	Lyricist           string   `json:"lyricist"`
-	Composer           string   `json:"composer"`
-	Arranger           string   `json:"arranger"`
-	DancerCount        int      `json:"dancerCount"`
-	SelfDancerPosition int      `json:"selfDancerPosition"`
-	AssetBundleName    string   `json:"assetbundleName"`
-	PublishedAt        int64    `json:"publishedAt"`
-	ReleasedAt         int64    `json:"releasedAt"`
-	IsFullLength       bool     `json:"isFullLength"`
+	ID                 int             `json:"id"`
+	Seq                int             `json:"seq"`
+	ReleaseConditionID int             `json:"releaseConditionId"`
+	Categories         json.RawMessage `json:"categories"`
+	Title              string          `json:"title"`
+	Pronunciation      string          `json:"pronunciation"`
+	Lyricist           string          `json:"lyricist"`
+	Composer           string          `json:"composer"`
+	Arranger           string          `json:"arranger"`
+	DancerCount        int             `json:"dancerCount"`
+	SelfDancerPosition int             `json:"selfDancerPosition"`
+	AssetBundleName    string          `json:"assetbundleName"`
+	PublishedAt        int64           `json:"publishedAt"`
+	ReleasedAt         int64           `json:"releasedAt"`
+	IsFullLength       bool            `json:"isFullLength"`
 }
 
 func (j *localMusicJSON) toModel() *masterdata.Music {
@@ -161,7 +162,7 @@ func (j *localMusicJSON) toModel() *masterdata.Music {
 		ID:                 j.ID,
 		Seq:                j.Seq,
 		ReleaseConditionID: j.ReleaseConditionID,
-		Categories:         j.Categories,
+		Categories:         common.MusicCategories(j.Categories),
 		Title:              j.Title,
 		Pronunciation:      j.Pronunciation,
 		Lyricist:           j.Lyricist,

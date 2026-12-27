@@ -69,3 +69,24 @@ func ToStringSliceFromRaw(raw json.RawMessage) []string {
 	}
 	return result
 }
+
+// MusicCategories accepts both the string array and the inline category
+// records shipped in CN, TW and KR. A missing list uses musicCategories.json.
+func MusicCategories(raw json.RawMessage) []string {
+	if names := ToStringSliceFromRaw(raw); names != nil || len(raw) == 0 {
+		return names
+	}
+	rows, err := DecodeSlice[struct {
+		Name string `json:"musicCategoryName"`
+	}](raw)
+	if err != nil {
+		return nil
+	}
+	names := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if name := strings.TrimSpace(row.Name); name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
+}

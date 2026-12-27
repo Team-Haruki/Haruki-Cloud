@@ -3,6 +3,8 @@ package music
 import (
 	"errors"
 	"fmt"
+	"iter"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -146,11 +148,17 @@ func (c *Controller) RenderMusicBriefListImage(query BriefListQuery) (drawing.Im
 }
 
 func (c *Controller) BuildMusicListRequest(query ListQuery) (*drawing.MusicListRequest, error) {
+	return c.buildMusicListRequest(query, c.musicListOptions(query))
+}
+
+func (c *Controller) buildMusicListRequest(query ListQuery, options musicListBuildOptions) (*drawing.MusicListRequest, error) {
 	region, source, builder, err := c.resolveBuilder(query.Region)
 	if err != nil {
 		return nil, err
 	}
-	options := c.musicListOptions(query)
+	if query.Owned != nil && options.ownedIDs == nil {
+		return nil, usererror.Setup(i18n.M("music.collection.missing_data"))
+	}
 	filterMusicID, keyword, err := c.resolveMusicListKeywordFilter(source, query.Keyword, options.includeLeaks)
 	if err != nil {
 		return nil, err
@@ -175,8 +183,11 @@ func (c *Controller) BuildMusicListRequest(query ListQuery) (*drawing.MusicListR
 		options.difficulty = normalizedDifficultyValue(list[0]["difficulty_type"])
 	}
 
+	// The jacket index has one key per displayed song, including missing
+	// jackets. Only send scores for those songs and count each ID once.
+	songIDs := maps.Keys(jackets)
 	req := &drawing.MusicListRequest{
-		UserResults:          drawingMusicListUserResults(options.userResults),
+		UserResults:          drawingMusicListUserResults(options.userResults, songIDs),
 		MusicList:            list,
 		JacketsPathList:      jackets,
 		RequiredDifficulties: options.difficulty,
@@ -185,8 +196,11 @@ func (c *Controller) BuildMusicListRequest(query ListQuery) (*drawing.MusicListR
 		TitleStyle:           query.TitleStyle,
 		TitleShadow:          query.TitleShadow,
 	}
-	if len(options.userResults) > 0 && !query.Full {
+	if len(req.UserResults) > 0 {
 		req.PlayResultIconPathMap = c.buildPlayResultIconMap(region)
+	}
+	if options.ownedIDs != nil {
+		req.Collection = musicCollectionSummary(source, songIDs, options.ownedIDs)
 	}
 	return req, nil
 }
@@ -196,6 +210,8 @@ type musicListBuildOptions struct {
 	levels       LevelRange
 	resultFilter string
 	userResults  map[int]string
+	ownedIDs     map[int]bool
+	ownedFilter  *bool
 	includeLeaks bool
 }
 
@@ -212,8 +228,14 @@ func (c *Controller) musicListOptions(query ListQuery) musicListBuildOptions {
 	if !query.Full {
 		fallbackResults = c.buildUserResults(options.difficulty)
 		options.userResults = buildMusicListUserResults(query.UserResults, fallbackResults)
+		if len(query.Items) == 0 {
+			options.ownedIDs = ownedMusicIDs(c.currentSnapshot())
+			options.ownedFilter = query.Owned
+		}
 	}
-	if !options.includeLeaks && c.shouldIncludeMusicListLeaks(query, fallbackResults, options.resultFilter) {
+	if options.ownedIDs != nil {
+		options.includeLeaks = false
+	} else if !options.includeLeaks && c.shouldIncludeMusicListLeaks(query, fallbackResults, options.resultFilter) {
 		options.includeLeaks = true
 	}
 	return options
@@ -250,7 +272,7 @@ func buildFilteredMusicListEntries(source DataSource, builder *Builder, region r
 	}
 	candidates := make([]*masterdata.Music, 0, len(musics))
 	for _, musicInfo := range musics {
-		if matchesMusicListMetadata(source, musicInfo, now, options.includeLeaks, keyword, filterMusicID != nil) {
+		if matchesMusicListMetadata(source, musicInfo, now, options, keyword, filterMusicID != nil) {
 			candidates = append(candidates, musicInfo)
 		}
 	}
@@ -264,7 +286,11 @@ func buildFilteredMusicListEntries(source DataSource, builder *Builder, region r
 		if !matchesMusicListOptions(musicInfo.ID, level, options) {
 			continue
 		}
-		list = append(list, musicListEntry(musicInfo, options.difficulty, level))
+		entry := musicListEntry(musicInfo, options.difficulty, level)
+		if options.ownedIDs != nil {
+			entry["is_owned"] = options.ownedIDs[musicInfo.ID]
+		}
+		list = append(list, entry)
 		visible = append(visible, musicInfo)
 		tasks = append(tasks, func(helper *assets.AssetHelper) {
 			clone := *builder
@@ -281,8 +307,15 @@ func buildFilteredMusicListEntries(source DataSource, builder *Builder, region r
 	return list, jackets
 }
 
-func matchesMusicListMetadata(source DataSource, musicInfo *masterdata.Music, now int64, includeLeaks bool, keyword string, resolvedID bool) bool {
-	if musicInfo == nil || (!includeLeaks && !isMusicVisibleAt(musicInfo, now)) {
+func matchesMusicListMetadata(source DataSource, musicInfo *masterdata.Music, now int64, options musicListBuildOptions, keyword string, resolvedID bool) bool {
+	if options.ownedIDs != nil {
+		if !isPermanentMusicAt(source, musicInfo, now) {
+			return false
+		}
+		if options.ownedFilter != nil && options.ownedIDs[musicInfo.ID] != *options.ownedFilter {
+			return false
+		}
+	} else if musicInfo == nil || (!options.includeLeaks && !isMusicVisibleAt(musicInfo, now)) {
 		return false
 	}
 	return resolvedID || keyword == "" || matchesMusicKeyword(source, musicInfo, keyword)
@@ -330,10 +363,12 @@ func sortMusicListEntries(list []map[string]any) {
 	})
 }
 
-func drawingMusicListUserResults(userResults map[int]string) map[int]any {
-	result := make(map[int]any, len(userResults))
-	for musicID, value := range userResults {
-		result[musicID] = value
+func drawingMusicListUserResults(userResults map[int]string, songIDs iter.Seq[int]) map[int]any {
+	result := make(map[int]any)
+	for id := range songIDs {
+		if value, ok := userResults[id]; ok {
+			result[id] = value
+		}
 	}
 	return result
 }
@@ -413,20 +448,13 @@ func (c *Controller) RenderMusicListImage(query ListQuery) (drawing.ImageResult,
 		return drawing.ImageResult{}, drawing.ErrNotConfigured
 	}
 	finishBuild := commandtrace.MeasureOperation(c.contextOrBackground(), payloadBuildStage)
-	payload, err := c.BuildMusicListRequest(query)
+	options := c.musicListOptions(query)
+	payload, err := c.buildMusicListRequest(query, options)
+	finishBuild()
 	if err != nil {
-		finishBuild()
 		return drawing.ImageResult{}, err
 	}
-	includeLeaks := query.IncludeLeaks
-	if !includeLeaks && c.resolveRegion(query.Region) != renderregion.JP &&
-		(query.Full || query.DetailedProfile == nil) && (query.Full || len(query.UserResults) == 0) &&
-		(query.Full || len(c.buildUserResults(normalizeDifficulty(query.Difficulty))) == 0) &&
-		(query.Full || strings.TrimSpace(query.ResultFilter) == "") {
-		includeLeaks = true
-	}
-	finishBuild()
-	return c.drawing.GenerateMusicListImage(payload, query.ShowID, includeLeaks)
+	return c.drawing.GenerateMusicListImage(payload, query.ShowID, options.includeLeaks)
 }
 
 func buildMusicListUserResults(primary map[int]string, fallback map[int]string) map[int]string {

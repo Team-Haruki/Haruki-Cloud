@@ -81,6 +81,20 @@ type ManifestEntry struct {
 	// ClientPolicyScope is an optional client-side policy key for feature-level
 	// blacklists/whitelists. Commands still belong to CommandModule for routing.
 	ClientPolicyScope string `json:"client_policy_scope,omitempty" msgpack:"client_policy_scope,omitempty"`
+
+	// MenuName, MenuCommand and MenuDescription are set together, for commands
+	// shown in the menus of Discord and Telegram. MenuName is the Latin name for
+	// Telegram, unique in the manifest and never a trigger: the client replaces
+	// it with MenuCommand, one of CommandPrefixes. MenuCommand without the slash
+	// is the name on Discord.
+	MenuName        string `json:"menu_name,omitempty" msgpack:"menu_name,omitempty"`
+	MenuCommand     string `json:"menu_command,omitempty" msgpack:"menu_command,omitempty"`
+	MenuDescription string `json:"menu_description,omitempty" msgpack:"menu_description,omitempty"`
+
+	// PrivateReply marks a command whose reply is only for the requester. Where
+	// a platform cannot do that in a group, the client asks the user to send the
+	// command in a private chat.
+	PrivateReply bool `json:"private_reply,omitempty" msgpack:"private_reply,omitempty"`
 }
 
 // ManifestResponse is returned by GET /api/v2/bot/:botId/command/manifests.

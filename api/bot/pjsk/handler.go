@@ -1161,7 +1161,7 @@ func buildManifestPayload(ctx context.Context, botDBClient *botDB.Client, settin
 		if !settings.Features.enabled(r.CommandPath) {
 			continue
 		}
-		entries = append(entries, ManifestEntry{
+		entry := ManifestEntry{
 			CommandPrefixes:         r.CommandPrefixes,
 			CommandPriority:         r.CommandPriority,
 			CommandMode:             r.CommandMode,
@@ -1169,7 +1169,13 @@ func buildManifestPayload(ctx context.Context, botDBClient *botDB.Client, settin
 			CommandPath:             r.CommandPath,
 			CommandAdditionalParams: r.CommandAdditionalParams,
 			ClientPolicyScope:       clientPolicyScopes[manifestKey(r.CommandModule, r.CommandPath)],
-		})
+		}
+		if r.CommandModule == pjskhandler.BotModulePJSK {
+			menu := pjskhandler.CommandMenus()[r.CommandPath]
+			entry.MenuName, entry.MenuCommand, entry.MenuDescription = menu.Name, menu.Command, menu.Description
+			entry.PrivateReply = pjskhandler.PrivateReplyPath(r.CommandPath)
+		}
+		entries = append(entries, entry)
 	}
 	manifest := ManifestResponse{
 		Entries:                   entries,

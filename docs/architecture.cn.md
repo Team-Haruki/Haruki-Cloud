@@ -491,6 +491,11 @@ domain ∈ { "haruki-cloud/keyset/v1", "haruki-cloud/manifest/v1", "haruki-cloud
 
 1. Manifest 端点始终为 `GET + JSON`，会话走请求头 `X-Haruki-Bot-Id` /
    `X-Haruki-Bot-Session-Token`；配置了 manifest 签名密钥时 `data` 为签名 Envelope
+   - 每一项除了触发前缀和路径，还有几个可选字段，旧客户端会忽略。只给 Discord 和 Telegram 的指令菜单用的三个字段
+     同时出现：`menu_name`（Telegram 用的英文名，在清单内唯一，**不是**触发词，客户端收到后换成 `menu_command`）、
+     `menu_command`（`command_prefixes` 里的一个，去掉斜杠就是 Discord 的指令名）、`menu_description`（取帮助文档的
+     标题和第一句，最多 100 个字符）。名单在 `internal/pjsk/handler/command_menu.go`，没有列出的指令仍可以发文字使用
+   - `private_reply` 为 true 表示回复只给发指令的人看（`/关联`、`/取消关联`）；平台在群里做不到时，由客户端请用户私聊
 2. PJSK Bot 业务端点为 `POST`，请求体为 `Noise NK + MsgPack(BotCommandRequest)`
    （生产必配 Noise 密钥；未配置时仅测试用 JSON 明文）
 3. 会话 token 在请求体顶层字段 `session_token` 里随密文传输，不再放请求头；

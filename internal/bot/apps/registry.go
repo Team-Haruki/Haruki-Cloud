@@ -67,6 +67,12 @@ func DatabaseSource(client *botDB.Client) Source {
 	}
 }
 
+// snapshot is one successful load. apps is nil before the first.
+type snapshot struct {
+	apps   map[AppKey]App
+	loaded time.Time
+}
+
 // registry caches a Source.
 type registry struct {
 	source Source
@@ -74,12 +80,9 @@ type registry struct {
 	load   singleflight.Group
 	logged *loglimit.Limiter
 
-	mu sync.Mutex
-	// apps is nil until the first load succeeds.
-	apps map[AppKey]App
-	// loaded is when apps was read.
-	loaded time.Time
-	// err is the last load's error; it matters only while apps is nil.
+	mu   sync.Mutex
+	last snapshot
+	// err is the last load's error; it matters only before the first success.
 	err error
 	// next is when the registry is loaded again.
 	next time.Time
@@ -93,20 +96,21 @@ func newRegistry(source Source) *registry {
 // never been loaded, and for a closed platform also when it could not be loaded
 // for closedMaxAge.
 func (r *registry) lookup(ctx context.Context, key AppKey) (app App, found bool, err error) {
-	apps, err := r.current(ctx)
+	current, err := r.current(ctx)
 	if err != nil {
 		return App{}, false, err
 	}
-	if chatapp.Closed(key.Platform) && r.age() > closedMaxAge {
+	// A snapshot is older than registryTTL only while loads fail.
+	if chatapp.Closed(key.Platform) && r.now().Sub(current.loaded) > closedMaxAge {
 		return App{}, false, errRegistryTooOld
 	}
-	app, found = apps[key]
+	app, found = current.apps[key]
 	return app, found, nil
 }
 
-func (r *registry) current(ctx context.Context) (map[AppKey]App, error) {
-	if apps, fresh, err := r.cached(); fresh {
-		return apps, err
+func (r *registry) current(ctx context.Context) (snapshot, error) {
+	if last, fresh, err := r.cached(); fresh {
+		return last, err
 	}
 	_, _, _ = r.load.Do("", func() (any, error) {
 		// A caller that waited for the previous load finds its result here.
@@ -116,26 +120,18 @@ func (r *registry) current(ctx context.Context) (map[AppKey]App, error) {
 		r.refresh(ctx)
 		return nil, nil
 	})
-	apps, _, err := r.cached()
-	return apps, err
+	last, _, err := r.cached()
+	return last, err
 }
 
 // cached returns the last result and whether it is still in use.
-func (r *registry) cached() (apps map[AppKey]App, fresh bool, err error) {
+func (r *registry) cached() (last snapshot, fresh bool, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.apps != nil {
-		return r.apps, r.now().Before(r.next), nil
+	if r.last.apps == nil {
+		err = r.err
 	}
-	return nil, r.now().Before(r.next), r.err
-}
-
-// age is how long ago the registry was read. It exceeds registryTTL only while
-// loads fail, because every lookup reloads an older one first.
-func (r *registry) age() time.Duration {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.now().Sub(r.loaded)
+	return r.last, r.now().Before(r.next), err
 }
 
 // refresh loads the registry once. The load is shared by every waiting
@@ -151,14 +147,13 @@ func (r *registry) refresh(ctx context.Context) {
 		r.next = r.now().Add(registryRetry)
 		if r.logged.Allow("") {
 			logger.WarnContext(ctx, "bot app registry could not be read",
-				"error_type", fmt.Sprintf("%T", err), "using_previous", r.apps != nil)
+				"error_type", fmt.Sprintf("%T", err), "using_previous", r.last.apps != nil)
 		}
 		return
 	}
 	if apps == nil {
 		apps = map[AppKey]App{}
 	}
-	r.apps, r.err = apps, nil
-	r.loaded = r.now()
-	r.next = r.loaded.Add(registryTTL)
+	r.last, r.err = snapshot{apps: apps, loaded: r.now()}, nil
+	r.next = r.last.loaded.Add(registryTTL)
 }

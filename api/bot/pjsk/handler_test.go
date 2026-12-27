@@ -15,6 +15,7 @@ import (
 
 	botDB "haruki-cloud/database/bot"
 	botcommandlog "haruki-cloud/database/bot/commandlog"
+	"haruki-cloud/database/bot/commandmanifest"
 	botdailyrequests "haruki-cloud/database/bot/dailyrequests"
 	botenttest "haruki-cloud/database/bot/enttest"
 	bothourlyrequests "haruki-cloud/database/bot/hourlyrequests"
@@ -3312,6 +3313,19 @@ func TestManifestDescribesMenuCommandsAndPrivateReplies(t *testing.T) {
 	// A command that is off is not offered in a menu either.
 	if _, ok := entries(false)["profile/link"]; ok {
 		t.Error("/关联 is listed while connections are off")
+	}
+
+	// A row that was not refreshed after a prefix change has no menu entry for
+	// a command it does not list.
+	if err := client.CommandManifest.Update().
+		Where(commandmanifest.CommandPath("card/detail")).
+		SetCommandPrefixes([]string{"/stale"}).
+		Exec(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	stale := entries(true)["card/detail"]
+	if len(stale.CommandPrefixes) != 1 || stale.MenuName != "" || stale.MenuCommand != "" || stale.MenuDescription != "" {
+		t.Errorf("stale row = %+v", stale)
 	}
 }
 

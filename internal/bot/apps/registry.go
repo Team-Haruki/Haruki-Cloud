@@ -2,6 +2,7 @@ package apps
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -22,12 +23,18 @@ const (
 	// registryRetry is the wait after a failed load. Meanwhile the previous
 	// registry stays in use.
 	registryRetry = 5 * time.Second
+	// closedMaxAge is how long the previous registry stays in use for the closed
+	// platforms. Their requests rest on the registration alone, so an app that
+	// was disabled must stop even when the registry cannot be read.
+	closedMaxAge = 5 * time.Minute
 	// registryLogInterval is how often a failing load is logged; it is retried
 	// more often.
 	registryLogInterval = time.Minute
 	// registryLoadTimeout bounds one load.
 	registryLoadTimeout = 3 * time.Second
 )
+
+var errRegistryTooOld = errors.New("the last registry that could be read is too old")
 
 // App is one registered app.
 type App struct {
@@ -70,6 +77,8 @@ type registry struct {
 	mu sync.Mutex
 	// apps is nil until the first load succeeds.
 	apps map[AppKey]App
+	// loaded is when apps was read.
+	loaded time.Time
 	// err is the last load's error; it matters only while apps is nil.
 	err error
 	// next is when the registry is loaded again.
@@ -80,12 +89,16 @@ func newRegistry(source Source) *registry {
 	return &registry{source: source, now: time.Now, logged: loglimit.New(registryLogInterval, 1, nil)}
 }
 
-// lookup returns the app registered as key. It fails only when the
-// registry has never been loaded.
+// lookup returns the app registered as key. It fails when the registry has
+// never been loaded, and for a closed platform also when it could not be loaded
+// for closedMaxAge.
 func (r *registry) lookup(ctx context.Context, key AppKey) (app App, found bool, err error) {
 	apps, err := r.current(ctx)
 	if err != nil {
 		return App{}, false, err
+	}
+	if chatapp.Closed(key.Platform) && r.age() > closedMaxAge {
+		return App{}, false, errRegistryTooOld
 	}
 	app, found = apps[key]
 	return app, found, nil
@@ -117,6 +130,14 @@ func (r *registry) cached() (apps map[AppKey]App, fresh bool, err error) {
 	return nil, r.now().Before(r.next), r.err
 }
 
+// age is how long ago the registry was read. It exceeds registryTTL only while
+// loads fail, because every lookup reloads an older one first.
+func (r *registry) age() time.Duration {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.now().Sub(r.loaded)
+}
+
 // refresh loads the registry once. The load is shared by every waiting
 // request, so it does not end with the one that started it.
 func (r *registry) refresh(ctx context.Context) {
@@ -138,5 +159,6 @@ func (r *registry) refresh(ctx context.Context) {
 		apps = map[AppKey]App{}
 	}
 	r.apps, r.err = apps, nil
-	r.next = r.now().Add(registryTTL)
+	r.loaded = r.now()
+	r.next = r.loaded.Add(registryTTL)
 }

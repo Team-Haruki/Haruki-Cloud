@@ -276,6 +276,47 @@ func TestRegistryKeepsThePreviousAppsWhenALoadFails(t *testing.T) {
 	}
 }
 
+// A disabled app of a closed platform must stop even when the registry cannot
+// be read any more. Official bots keep the previous registry.
+func TestClosedPlatformsStopTrustingAnOldRegistry(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	fail := false
+	telegram := AppKey{Platform: "telegram", ID: "100"}
+	apps := officialBots(map[string]App{"100": {BotID: 11111111, Enabled: true}})
+	apps[telegram] = App{BotID: 11111111, Enabled: true}
+	c := NewChecker(func(context.Context) (map[AppKey]App, error) {
+		if fail {
+			return nil, errors.New("database is down")
+		}
+		return maps.Clone(apps), nil
+	}, ModeEnforce, nil)
+	c.registry.now = func() time.Time { return now }
+	check := func() Result {
+		return c.Check(t.Context(), Request{BotID: "11111111", Platform: "telegram", UserID: "12345", SelfID: "100"})
+	}
+	if got := check(); got.Refused {
+		t.Fatalf("registered app: %+v", got)
+	}
+
+	apps[telegram], fail = App{BotID: 11111111}, true
+	now = now.Add(closedMaxAge)
+	if got := check(); got.Refused {
+		t.Fatalf("a short outage stopped the app: %+v", got)
+	}
+	now = now.Add(time.Second)
+	if got := check(); !got.Refused || !got.Unavailable {
+		t.Fatalf("an old registry is still trusted: %+v", got)
+	}
+	if got := c.Check(t.Context(), validRequest()); got.Refused {
+		t.Fatalf("official bot: %+v", got)
+	}
+
+	now, fail = now.Add(registryRetry), false
+	if got := check(); !got.Refused || got.Unavailable {
+		t.Fatalf("disabled app after the registry is back: %+v", got)
+	}
+}
+
 func TestRegistryLoadIsSharedAndSurvivesItsCaller(t *testing.T) {
 	var loads atomic.Int32
 	release := make(chan struct{})

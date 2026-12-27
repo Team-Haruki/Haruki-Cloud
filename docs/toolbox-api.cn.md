@@ -479,8 +479,9 @@ Toolbox 另有按用户放行的开关，没有放行的用户不受影响。
 | `POST /api/private/connections/disconnect` | `/取消关联`：撤销一个连接。200 表示这个编号的连接已经不在了；404 `connection_not_found` 表示旧授权刚被确认、换了编号，要重新选 |
 
 - QQ 官方机器人、Discord 和 Telegram 使用这些接口；普通 QQ 只回复到网页操作。请求必须通过应用核对
-  （`chatapp.VerifiedApp`），没有登记就拒绝，`log-only` 时也一样。所以 `qqbot_app_check_mode` 必须是
-  `log-only` 或 `enforce`：`off` 时完全不核对，已登记的官方机器人也会被拒绝。
+  （`chatapp.VerifiedApp`），没有登记就拒绝，`log-only` 时也一样。QQ 官方机器人因此要求 `qqbot_app_check_mode` 是
+  `log-only` 或 `enforce`：`off` 时不核对官方机器人，已登记的也会被拒绝。Discord 和 Telegram 在每种模式下都核对，
+  不受这项设置影响。
   `identity_group` 固定为 `<平台>:<应用 ID>`，例如 `qqbot:<AppID>`。
 - 响应的数据在 `updatedData` 里。错误码在 `updatedData.code`，读私有数据被拒绝（403）时也会带。
   错误码列在 `internal/core/upstreamerr/contract.go`；没有错误码时按 `message` 判断。

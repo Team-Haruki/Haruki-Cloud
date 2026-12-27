@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"haruki-cloud/config"
-	"haruki-cloud/internal/core/qqbot"
+	"haruki-cloud/internal/core/chatapp"
 	"haruki-cloud/internal/core/upstreamerr"
 	"haruki-cloud/internal/testutil"
 	"haruki-cloud/utils/usererror"
@@ -112,7 +112,7 @@ func TestConnectionCallsKeepToTheirApp(t *testing.T) {
 	client := connectionsClient(t, true, func(http.ResponseWriter, *http.Request) {
 		t.Error("an identity of another app was sent to the Toolbox")
 	})
-	ctx := qqbot.WithScope(context.Background(), qqbot.Scope{AppID: "100", Enforce: true})
+	ctx := chatapp.WithScope(context.Background(), chatapp.Scope{Platform: chatapp.QQBot, AppID: "100", Enforce: true})
 	other := strings.Repeat("0a", 32) + "_200"
 	for name, call := range map[string]func() error{
 		"claim": func() error {

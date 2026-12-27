@@ -21,6 +21,18 @@ other = "韩服"
 description = "区服名称（RegionName），用在 format.region.label 里；单独使用只限渲染服务自己会加括号的位置（生日图片）。"
 other = "国际服"
 
+[format.platform.qqbot]
+description = "聊天平台名称（PlatformLabel），用在引导用户到工具箱添加连接的句子里。"
+other = "QQ 官方机器人"
+
+[format.platform.discord]
+description = "聊天平台名称（PlatformLabel），用在引导用户到工具箱添加连接的句子里，以及全局管理的回复里。"
+other = "Discord"
+
+[format.platform.telegram]
+description = "聊天平台名称（PlatformLabel），用在引导用户到工具箱添加连接的句子里，以及全局管理的回复里。"
+other = "Telegram"
+
 [format.region.label]
 description = "区服显示名（RegionLabel），例如“日服(JP)”。按规范使用半角括号、大写代码、不加空格。占位符：Name=区服名称；Code=大写区服代码。"
 other = "{{.Name}}({{.Code}})"

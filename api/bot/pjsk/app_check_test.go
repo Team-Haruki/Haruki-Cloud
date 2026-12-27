@@ -63,7 +63,7 @@ func appCheckAppWith(t *testing.T, checker *botapps.Checker, electionWindow time
 
 	app := fiber.New()
 	routes := app.Group(botRouteBase + "/:botId/pjsk")
-	routes.Use(verifyOfficialBotApp(checker))
+	routes.Use(verifyRegisteredApp(checker))
 	routes.Post("/arrest", makeBotHandler(deps.Commands, coordinator, nil, nil, "arrest", []string{"/逮捕"}))
 	routes.Post("/"+birthdayMonitorCommandPath+"/render", makeBirthdayMonitorRenderHandler(deps, nil))
 	routes.Post("/"+birthdayMonitorCommandPath+"/ack", makeBirthdayMonitorAckHandler(deps, nil))
@@ -71,8 +71,8 @@ func appCheckAppWith(t *testing.T, checker *botapps.Checker, electionWindow time
 }
 
 func registeredApps(botID int) botapps.Source {
-	return func(context.Context) (map[string]botapps.App, error) {
-		return map[string]botapps.App{ownAppID: {BotID: botID, Enabled: true}}, nil
+	return func(context.Context) (map[botapps.AppKey]botapps.App, error) {
+		return map[botapps.AppKey]botapps.App{{Platform: "qqbot", ID: ownAppID}: {BotID: botID, Enabled: true}}, nil
 	}
 }
 
@@ -143,7 +143,7 @@ func TestOfficialBotMentionOfAnotherAppIsRefused(t *testing.T) {
 
 func TestOfficialBotAppCheckModes(t *testing.T) {
 	botID := testBotNumber(t)
-	unavailable := botapps.Source(func(context.Context) (map[string]botapps.App, error) { return nil, errors.New("down") })
+	unavailable := botapps.Source(func(context.Context) (map[botapps.AppKey]botapps.App, error) { return nil, errors.New("down") })
 	target := testQID("0c", otherAppID)
 	for _, tc := range []struct {
 		name   string
@@ -171,6 +171,52 @@ func TestOfficialBotAppCheckLeavesOrdinaryQQAlone(t *testing.T) {
 	req.Platform, req.PlatformUserID, req.PlatformGroupID, req.SelfID = "qq", "12345", "555", "999"
 	if got, want := replyText(appCheckPost(t, app, "arrest", req)), i18n.T("binding.target_not_bound"); got != want {
 		t.Fatalf("reply = %q, want %q", got, want)
+	}
+}
+
+// closedApps registers one app of each closed platform for botID.
+func closedApps(botID int) botapps.Source {
+	return func(context.Context) (map[botapps.AppKey]botapps.App, error) {
+		app := botapps.App{BotID: botID, Name: "测试机器人", Enabled: true}
+		return map[botapps.AppKey]botapps.App{{Platform: "discord", ID: ownAppID}: app, {Platform: "telegram", ID: ownAppID}: app}, nil
+	}
+}
+
+func TestClosedPlatformsNeedARegisteredAppInEveryMode(t *testing.T) {
+	request := func(platform, selfID string) BotCommandRequest {
+		req := arrestRequest("67890")
+		req.Platform, req.PlatformUserID, req.PlatformGroupID, req.SelfID = platform, "12345", "555", selfID
+		return req
+	}
+	unregistered := i18n.T("account.api.bot_app_unregistered")
+	for _, mode := range []botapps.Mode{botapps.ModeOff, botapps.ModeLogOnly, botapps.ModeEnforce} {
+		t.Run(string(mode), func(t *testing.T) {
+			app, users := appCheckApp(t, mode, closedApps(testBotNumber(t)))
+			for name, req := range map[string]BotCommandRequest{
+				"unregistered app":           request("discord", otherAppID),
+				"no app":                     request("telegram", ""),
+				"platform spelled otherwise": request("Discord", ownAppID),
+			} {
+				if got := replyText(appCheckPost(t, app, "arrest", req)); got != unregistered {
+					t.Fatalf("%s: reply = %q", name, got)
+				}
+			}
+			if n := users.User.Query().CountX(t.Context()); n != 0 {
+				t.Fatalf("refused requests created %d users", n)
+			}
+			// The command runs on the election's detached context: the target can
+			// only be looked up when the checked app reached it.
+			for _, platform := range []string{"discord", "telegram"} {
+				if got, want := replyText(appCheckPost(t, app, "arrest", request(platform, ownAppID))), i18n.T("binding.target_not_bound"); got != want {
+					t.Fatalf("%s: reply = %q, want %q", platform, got, want)
+				}
+			}
+		})
+	}
+	// Without a registry nobody can be registered.
+	app, _ := appCheckAppWith(t, nil, 10*time.Millisecond)
+	if got := replyText(appCheckPost(t, app, "arrest", request("discord", ownAppID))); got != unregistered {
+		t.Fatalf("nil checker: reply = %q", got)
 	}
 }
 

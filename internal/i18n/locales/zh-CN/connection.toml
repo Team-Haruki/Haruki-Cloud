@@ -1,8 +1,8 @@
 # “连接”：用户在工具箱里允许某个聊天身份查看自己的游戏账号。这里是机器人对 /关联、/取消关联 的回复，
-# 以及旧授权的提醒。回复里不写网址：QQ 官方机器人的消息带网址可能被拦截。
+# 以及旧授权的提醒。能用短码关联的平台：QQ 官方机器人、Discord、Telegram。回复里不写网址：QQ 官方机器人的消息带网址可能被拦截。
 
 [connection.link.confirm_number]
-description = "QQ 官方机器人里发送 /关联 <短码> 成功后的回复，用户要把确认码填回工具箱网页。占位符：Number=4 位确认码；Minutes=剩余有效分钟数。"
+description = "发送 /关联 <短码> 成功后的回复，用户要把确认码填回工具箱网页。占位符：Number=4 位确认码；Minutes=剩余有效分钟数。"
 other = "确认码 {{.Number}}\n请回到工具箱网页输入，{{.Minutes}} 分钟内有效。如果不是你本人在操作，请忽略"
 
 [connection.link.qq_use_web]
@@ -22,7 +22,7 @@ description = "/关联 时，当前聊天身份的连接数量已经达到工具
 other = "当前账号的关联数量已达上限，请先发送 /取消关联 减少一个"
 
 [connection.link.result]
-description = "QQ 官方机器人里发送 /关联（不带短码）的结果。占位符：Lines=一行或多行结果，取自本文件的 connection.link.*。"
+description = "发送 /关联（不带短码）的结果。占位符：Lines=一行或多行结果，取自本文件的 connection.link.*。"
 other = "{{.Lines}}"
 
 [connection.link.legacy_confirmed]
@@ -54,8 +54,8 @@ description = "/关联（不带短码）时，可以自动绑定的账号都已�
 other = "没有新的游戏账号需要绑定，发送 /绑定列表 查看已绑定的账号"
 
 [connection.link.how_to]
-description = "/关联（不带短码）时，当前聊天身份没有任何授权，说明怎么开始。"
-other = "你还没有关联工具箱账号。请在 Haruki 工具箱的“HarukiBot 数据授权”里添加 QQ 官方机器人，取得短码后发送 /关联 <短码>"
+description = "/关联（不带短码）时，当前聊天身份没有任何授权，说明怎么开始。占位符：Platform=平台名称（format.platform.*）。"
+other = "你还没有关联工具箱账号。请在 Haruki 工具箱的“HarukiBot 数据授权”里添加 {{.Platform}}，取得短码后发送 /关联 <短码>"
 
 [connection.unlink.qq_use_web]
 description = "在普通 QQ 机器人里发送 /取消关联：QQ 的连接只能在网页取消。"

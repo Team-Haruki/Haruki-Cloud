@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"haruki-cloud/config"
-	"haruki-cloud/internal/core/qqbot"
+	"haruki-cloud/internal/core/chatapp"
 	"haruki-cloud/internal/core/upstreamerr"
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/version"
@@ -384,7 +384,7 @@ func (c *HarukiToolboxClient) getPrivateDataWithKey(ctx context.Context, server 
 }
 
 func (c *HarukiToolboxClient) getPrivateDataBody(ctx context.Context, server string, dataType ToolboxDataType, userID int64, platform, platformUserID string, knownUploadTime int64, query privateDataQuery) (PrivateDataBody, bool, error) {
-	if err := qqbot.CheckIdentity(ctx, platform, platformUserID); err != nil {
+	if err := chatapp.CheckIdentity(ctx, platform, platformUserID); err != nil {
 		return PrivateDataBody{}, false, err
 	}
 	r, err := c.internalRequest(ctx)
@@ -506,7 +506,7 @@ func (c *HarukiToolboxClient) GetMySekaiDataContext(ctx context.Context, server 
 //
 //	GET /api/private/{server}/{dataType}/{userID}?platform=...&platform_user_id=...&key={key}
 func (c *HarukiToolboxClient) GetPrivateDataValueContext(ctx context.Context, server string, dataType ToolboxDataType, userID int64, platform, platformUserID, key string) ([]byte, error) {
-	if err := qqbot.CheckIdentity(ctx, platform, platformUserID); err != nil {
+	if err := chatapp.CheckIdentity(ctx, platform, platformUserID); err != nil {
 		return nil, err
 	}
 	r, err := c.internalRequest(ctx)
@@ -644,7 +644,7 @@ func (c *HarukiToolboxClient) GetToolboxUserFastVerificationGameAccountBindings(
 // GetToolboxUserFastVerificationGameAccountBindingsContext is the cancellable,
 // traced form of GetToolboxUserFastVerificationGameAccountBindings.
 func (c *HarukiToolboxClient) GetToolboxUserFastVerificationGameAccountBindingsContext(ctx context.Context, platform, platformUserID string) ([]UserGameBinding, error) {
-	if err := qqbot.CheckIdentity(ctx, platform, platformUserID); err != nil {
+	if err := chatapp.CheckIdentity(ctx, platform, platformUserID); err != nil {
 		return nil, err
 	}
 	request, err := c.internalRequest(ctx)

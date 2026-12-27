@@ -29,7 +29,7 @@ func TestGlobalBackHandleRequiresOneQQID(t *testing.T) {
 	if err := json.Unmarshal(result.Params, &params); err != nil {
 		t.Fatalf("unmarshal params: %v", err)
 	}
-	if params.QQID != "123456789" {
+	if params.TargetPlatform != "qq" || params.TargetUserID != "123456789" {
 		t.Fatalf("unexpected params: %+v", params)
 	}
 }
@@ -52,7 +52,7 @@ func TestModerationUsageErrorsPointToHelp(t *testing.T) {
 		name string
 		err  error
 	}{
-		{"back without qq", func() error { _, err := parseQQIDArg(""); return err }()},
+		{"back without qq", func() error { _, _, err := parseBackTarget(""); return err }()},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			requireUserError(t, tc.err, usererror.CodeUsage, "common.with_usage")
@@ -61,8 +61,26 @@ func TestModerationUsageErrorsPointToHelp(t *testing.T) {
 			}
 		})
 	}
-	_, err := parseQQIDArg("abc")
+	_, _, err := parseBackTarget("abc")
 	requireUserError(t, err, usererror.CodeBadParam, "common.bad_param")
+}
+
+func TestBackTargetNamesItsPlatform(t *testing.T) {
+	qid := strings.Repeat("0a", 32) + "_100"
+	for args, want := range map[string][2]string{
+		"123456789":            {"qq", "123456789"},
+		"discord:123456789":    {"discord", "123456789"},
+		" Telegram：123456789 ": {"telegram", "123456789"},
+		"qqbot:" + qid:         {"qqbot", qid},
+	} {
+		if platform, userID, err := parseBackTarget(args); err != nil || [2]string{platform, userID} != want {
+			t.Errorf("parseBackTarget(%q) = %q, %q, %v", args, platform, userID, err)
+		}
+	}
+	for _, args := range []string{"discord:", "discord:someone", "qqbot:123456789", "kook:123456789", ":1", "telegram:-5"} {
+		_, _, err := parseBackTarget(args)
+		requireUserError(t, err, usererror.CodeBadParam, "common.bad_param")
+	}
 }
 
 func TestGlobalModerationErrorsAreTyped(t *testing.T) {

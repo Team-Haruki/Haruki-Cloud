@@ -39,7 +39,7 @@ func TestBanServiceKillAndBack(t *testing.T) {
 		t.Fatalf("unexpected CheckBan() error: %#v", err)
 	}
 
-	if err := service.Back(ctx, "123456789"); err != nil {
+	if err := service.Back(ctx, accountdata.PlatformQQ, "123456789"); err != nil {
 		t.Fatalf("Back() error = %v", err)
 	}
 	row, err := client.User.Query().Only(ctx)

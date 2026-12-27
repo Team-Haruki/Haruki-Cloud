@@ -259,6 +259,7 @@ haruki_bot:
   # that app. off | log-only | enforce (empty = log-only: failures are logged
   # and the request runs). Register every AppID named in the
   # "official bot request failed the app check" log lines before enforcing.
+  # Discord and Telegram requests always need a registered app, in every mode.
   qqbot_app_check_mode: ""
   # Bot IDs that stay in log-only while the mode is enforce.
   qqbot_app_check_log_only_bots: []

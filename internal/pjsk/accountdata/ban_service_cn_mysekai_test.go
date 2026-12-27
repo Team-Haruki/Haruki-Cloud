@@ -7,6 +7,7 @@ import (
 
 	usersdb "haruki-cloud/database/users"
 	usersenttest "haruki-cloud/database/users/enttest"
+	"haruki-cloud/internal/core/chatapp"
 	"haruki-cloud/internal/pjsk/accountdata"
 	"haruki-cloud/internal/pjsk/parser"
 
@@ -53,6 +54,9 @@ func TestRecordCNMySekaiAttemptWarnsThreeTimesThenStaysSilent(t *testing.T) {
 		t.Fatalf("read-only existing silence = %+v, %v", attempt, err)
 	}
 	service.SetReadOnly(false)
+	// The Telegram user has the number of a QQ user. Only a checked request may
+	// name them.
+	ctx = chatapp.WithScope(ctx, chatapp.Scope{Platform: chatapp.Telegram, AppID: "1", Enforce: true, App: &chatapp.App{Platform: chatapp.Telegram, ID: "1"}})
 	for _, identity := range [][2]string{{"qq", "10002"}, {"telegram", "10001"}} {
 		attempt, err := service.RecordCNMySekaiAttempt(ctx, identity[0], identity[1])
 		if err != nil || attempt.Silenced || attempt.Attempts != 1 {

@@ -334,7 +334,7 @@ description = "Bot 登录接口：同一个登录请求被重复发送（nonce �
 other = "检测到重复请求"
 
 [account.api.bot_app_unregistered]
-description = "QQ 官方机器人的指令接口：机器人的 AppID 没有登记到当前 Bot，或请求里的用户、群不属于这个 AppID。用户自己解决不了，要由 Bot 管理员登记。"
+description = "QQ 官方机器人、Discord 和 Telegram 的指令接口：机器人的应用 ID 没有登记到当前 Bot，或请求里的用户、群不属于这个应用。用户自己解决不了，要由 Bot 管理员登记。"
 other = "这个机器人还没有登记，请联系 Bot 管理员"
 
 [account.api.owner_banned]

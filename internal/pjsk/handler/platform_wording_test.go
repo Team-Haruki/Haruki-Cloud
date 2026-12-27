@@ -46,20 +46,45 @@ func TestWithPlatformWordingForOfficialBots(t *testing.T) {
 	}
 }
 
+// Discord and Telegram users have neither a QQ number nor a QID.
+func TestWithPlatformWordingForShortCodePlatforms(t *testing.T) {
+	binding := &accountdata.ResolvedBinding{
+		Server: "jp", PJSKUserID: "12345678901234",
+		Visibility: accountdata.UniformVisibility(false), SuiteVisible: true, MySekaiVisible: true,
+	}
+	for platform, label := range map[string]string{"discord": "Discord", "telegram": "Telegram"} {
+		for id, err := range map[string]error{
+			"binding.data.not_found_code":                suiteDataNotFoundError(nil),
+			"binding.data.not_found_account_code":        suiteDataNotFoundError(binding),
+			"binding.toolbox.access_denied_code":         normalizeToolboxDataFetchError(sekaiapi.ErrInvalidPlatformUser, "suite", nil, false),
+			"binding.toolbox.access_denied_account_code": normalizeToolboxDataFetchError(sekaiapi.ErrInvalidPlatformUser, "mysekai", binding, false),
+			"upstream.toolbox.connection_required_code":  sekaiapi.ErrInvalidPlatformUser,
+		} {
+			text := testutil.RequireUserError(t, withPlatformWording(platform, err), usererror.CodeSetup, id).Error()
+			if strings.Contains(text, "QQ") || strings.Contains(text, "QID") || !strings.Contains(text, label) || strings.Contains(text, "<no value>") {
+				t.Errorf("%s: %s = %q", platform, id, text)
+			}
+		}
+	}
+}
+
 func TestWithPlatformWordingLeavesOtherErrors(t *testing.T) {
 	plain := errors.New("plain failure")
 	banned := usererror.Forbidden(i18n.M("binding.toolbox.owner_banned", i18n.Data{"Data": privateDataLabel("suite")}))
 	for _, err := range []error{nil, plain, banned, bindingRequiredError(nil, false)} {
-		if got := withPlatformWording("qqbot", err); !errors.Is(got, err) {
-			t.Fatalf("withPlatformWording(%v) = %v", err, got)
+		for _, platform := range []string{"qqbot", "discord", "telegram"} {
+			if got := withPlatformWording(platform, err); !errors.Is(got, err) {
+				t.Fatalf("withPlatformWording(%s, %v) = %v", platform, err, got)
+			}
 		}
 	}
 }
 
 func TestExecuteRepliesWithOfficialBotWording(t *testing.T) {
 	for platform, id := range map[string]string{
-		"qq":    "binding.toolbox.access_denied",
-		"qqbot": "binding.toolbox.access_denied_qqbot",
+		"qq":      "binding.toolbox.access_denied",
+		"qqbot":   "binding.toolbox.access_denied_qqbot",
+		"discord": "binding.toolbox.access_denied_code",
 	} {
 		_, err := NewRuntime(&renderapp.App{}).Execute(t.Context(), &CommandRequest{
 			RequesterPlatform: platform,

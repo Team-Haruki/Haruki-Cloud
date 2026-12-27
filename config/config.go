@@ -1352,7 +1352,8 @@ type HarukiBotDBConfig struct {
 	BuildPolicyRootPublicKey string `yaml:"build_policy_root_public_key"`
 	// QQBotAppCheckMode checks requests of official QQ bots against the apps
 	// registered in bot_app: "off", "log-only" or "enforce". Empty means
-	// "log-only": failures are logged and the request runs.
+	// "log-only": failures are logged and the request runs. Discord and
+	// Telegram requests are enforced in every mode.
 	QQBotAppCheckMode string `yaml:"qqbot_app_check_mode"`
 	// QQBotAppCheckLogOnlyBots are bot IDs that stay in log-only while the
 	// mode is enforce.

@@ -5,7 +5,7 @@ import (
 
 	"haruki-cloud/api"
 	botapps "haruki-cloud/internal/bot/apps"
-	"haruki-cloud/internal/core/qqbot"
+	"haruki-cloud/internal/core/chatapp"
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/onebot11"
@@ -22,18 +22,19 @@ type requestIdentityEnvelope struct {
 	SelfID          string `json:"self_id" msgpack:"self_id"`
 }
 
-// verifyOfficialBotApp checks an official-bot request against the apps
-// registered for the bot, and limits the request to users of that app
-// (qqbot.Scope). It runs after the session check, which proves the bot ID,
-// and before every handler, so a refused request joins no dedup or election.
+// verifyRegisteredApp checks a request from one of the chatapp platforms against
+// the apps registered for the bot, and limits the request to the users that app
+// may name (chatapp.Scope). It runs after the session check, which proves the
+// bot ID, and before every handler, so a refused request joins no dedup or
+// election.
 //
 // A refusal is a normal reply (HTTP 200): the client shows it to the user,
 // while it only logs other statuses.
-func verifyOfficialBotApp(checker *botapps.Checker) fiber.Handler {
+func verifyRegisteredApp(checker *botapps.Checker) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		// Ack only stops redelivery, so it skips this check like the ban and
 		// region checks.
-		if checker == nil || isRoutePath(c, birthdayMonitorCommandPath+"/ack") {
+		if isRoutePath(c, birthdayMonitorCommandPath+"/ack") {
 			return c.Next()
 		}
 		var identity requestIdentityEnvelope
@@ -55,7 +56,7 @@ func verifyOfficialBotApp(checker *botapps.Checker) fiber.Handler {
 			return botResponse(c, fiber.StatusOK, api.ResponseOK, appCheckReply(c, result))
 		}
 		if result.Scope != nil {
-			c.SetContext(qqbot.WithScope(c.Context(), *result.Scope))
+			c.SetContext(chatapp.WithScope(c.Context(), *result.Scope))
 		}
 		return c.Next()
 	}

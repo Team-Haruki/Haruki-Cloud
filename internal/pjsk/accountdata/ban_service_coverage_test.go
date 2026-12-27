@@ -41,7 +41,7 @@ func TestBanServiceDefensiveBranches(t *testing.T) {
 	if _, err := nilService.Kill(ctx, "1", "reason", nil); err == nil {
 		t.Fatal("nil Kill should fail")
 	}
-	if err := nilService.Back(ctx, "1"); err == nil {
+	if err := nilService.Back(ctx, PlatformQQ, "1"); err == nil {
 		t.Fatal("nil Back should fail")
 	}
 
@@ -82,14 +82,14 @@ func TestBanServiceMutationValidationBranches(t *testing.T) {
 	if _, err := service.Kill(ctx, "1", "reason", nil); err == nil {
 		t.Fatal("read-only Kill should fail")
 	}
-	if err := service.Back(ctx, "1"); err == nil {
+	if err := service.Back(ctx, PlatformQQ, "1"); err == nil {
 		t.Fatal("read-only Back should fail")
 	}
 	service.SetReadOnly(false)
-	if err := service.Back(ctx, " "); err == nil {
+	if err := service.Back(ctx, PlatformQQ, " "); err == nil {
 		t.Fatal("blank Back should fail")
 	}
-	if err := service.Back(ctx, "999"); err == nil {
+	if err := service.Back(ctx, PlatformQQ, "999"); err == nil {
 		t.Fatal("Back for a missing user should fail")
 	}
 }
@@ -237,7 +237,7 @@ func TestBanServiceDatabaseErrorBranches(t *testing.T) {
 	if err := service.CheckBan(context.Background(), "qq", "1", parser.ModuleMusic); err != nil {
 		t.Fatalf("CheckBan intentionally fails open on DB errors: %v", err)
 	}
-	if err := service.Back(context.Background(), "1"); err == nil {
+	if err := service.Back(context.Background(), PlatformQQ, "1"); err == nil {
 		t.Fatal("closed DB Back should fail")
 	}
 	if _, err := service.Kill(context.Background(), "1", "reason", nil); err == nil && !errors.Is(err, context.Canceled) {

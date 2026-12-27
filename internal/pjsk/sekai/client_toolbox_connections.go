@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"haruki-cloud/internal/core/qqbot"
+	"haruki-cloud/internal/core/chatapp"
 	"haruki-cloud/internal/core/upstreamerr"
 	"haruki-cloud/internal/observability/commandtrace"
 
@@ -207,7 +207,7 @@ func noteLegacyGrant(ctx context.Context, header http.Header, platform, platform
 // updatedData of the answer into out (nil to ignore it). It refuses an identity
 // outside the app of the request before anything leaves Cloud.
 func (c *HarukiToolboxClient) connectionCall(ctx context.Context, method, path, platform, platformUserID string, body, out any) error {
-	if err := qqbot.CheckIdentity(ctx, platform, platformUserID); err != nil {
+	if err := chatapp.CheckIdentity(ctx, platform, platformUserID); err != nil {
 		return err
 	}
 	request, err := c.internalRequest(ctx)

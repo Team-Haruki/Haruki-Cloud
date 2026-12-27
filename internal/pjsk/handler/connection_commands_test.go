@@ -85,18 +85,18 @@ func TestRefusedReadsNameTheNextStep(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	client := sekaiapi.NewToolboxClient(&config.ToolboxConfig{BaseURL: server.URL, ConnectionsEnabled: true})
-	for code, ids := range map[string][2]string{
-		"connection_required":    {"upstream.toolbox.connection_required", "upstream.toolbox.connection_required_qqbot"},
-		"grant_needs_confirm":    {"upstream.toolbox.grant_needs_confirm", "upstream.toolbox.grant_needs_confirm"},
-		"account_not_selected":   {"upstream.toolbox.account_not_selected", "upstream.toolbox.account_not_selected"},
-		"data_type_not_selected": {"upstream.toolbox.data_type_not_selected", "upstream.toolbox.data_type_not_selected"},
+	for code, ids := range map[string][3]string{
+		"connection_required":    {"upstream.toolbox.connection_required", "upstream.toolbox.connection_required_code", "upstream.toolbox.connection_required_code"},
+		"grant_needs_confirm":    {"upstream.toolbox.grant_needs_confirm", "upstream.toolbox.grant_needs_confirm", "upstream.toolbox.grant_needs_confirm"},
+		"account_not_selected":   {"upstream.toolbox.account_not_selected", "upstream.toolbox.account_not_selected", "upstream.toolbox.account_not_selected"},
+		"data_type_not_selected": {"upstream.toolbox.data_type_not_selected", "upstream.toolbox.data_type_not_selected", "upstream.toolbox.data_type_not_selected"},
 		// Not released for this owner: today's reply.
-		"": {"binding.toolbox.access_denied", "binding.toolbox.access_denied_qqbot"},
+		"": {"binding.toolbox.access_denied", "binding.toolbox.access_denied_qqbot", "binding.toolbox.access_denied_code"},
 	} {
 		body = `{"message":"forbidden: invalid platform or platform_user_id for this user","updatedData":{"code":"` + code + `"}}`
 		_, err := client.GetPrivateDataContext(t.Context(), "jp", sekaiapi.ToolboxDataTypeSuite, 1, "qqbot", "u")
 		reply := normalizeToolboxDataFetchError(err, privateDataSuite, nil, false)
-		for i, platform := range []string{"qq", "qqbot"} {
+		for i, platform := range []string{"qq", "qqbot", "discord"} {
 			typed := testutil.RequireUserError(t, withPlatformWording(platform, reply), usererror.CodeSetup, ids[i])
 			if platform == "qq" && strings.Contains(typed.Error(), "短码") {
 				t.Errorf("code %q: an ordinary QQ user is told about short codes: %s", code, typed.Error())

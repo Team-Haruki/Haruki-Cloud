@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"haruki-cloud/internal/core/qqbot"
+	"haruki-cloud/internal/core/chatapp"
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/accountdata"
@@ -41,12 +41,11 @@ func (f *profileFamily) executeConnection(rc *RequestContext) (onebot11.Message,
 
 type legacyGrantWatchKey struct{}
 
-// prepareConnections binds the accounts of an official-bot user who just
-// connected, before the region and the binding are resolved, and watches the
+// prepareConnections binds the accounts of an app user who just connected, before the region and the binding are resolved, and watches the
 // command's private reads for old grants. It does nothing while connections are
 // off.
 func (rt *Runtime) prepareConnections(ctx context.Context, resolved *CommandRequest) context.Context {
-	if rt.connections == nil || resolved.RequesterPlatform != qqbot.Platform ||
+	if rt.connections == nil || !chatapp.Is(resolved.RequesterPlatform) ||
 		resolved.Mode == accountdata.ProfileModeLink || resolved.Mode == accountdata.ProfileModeUnlink {
 		return ctx
 	}

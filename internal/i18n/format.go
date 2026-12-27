@@ -47,6 +47,20 @@ func RegionLabel(region string) Message {
 	return M("format.region.label", Data{"Name": name, "Code": strings.ToUpper(code)})
 }
 
+// PlatformLabel is the display name of a chat platform whose users connect with
+// a short code. platform is its request name; an unknown one is shown as is.
+func PlatformLabel(platform string) Message {
+	switch platform {
+	case "qqbot":
+		return M("format.platform.qqbot")
+	case "discord":
+		return M("format.platform.discord")
+	case "telegram":
+		return M("format.platform.telegram")
+	}
+	return Verbatim(platform)
+}
+
 // MaskUID hides the middle of a game UID ("123***789") unless visible is
 // true. UIDs of six characters or fewer are shown as is.
 func MaskUID(uid string, visible bool) string {

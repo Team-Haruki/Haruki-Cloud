@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"haruki-cloud/internal/core/qqbot"
+	"haruki-cloud/internal/core/chatapp"
 	"haruki-cloud/internal/core/upstreamerr"
 	"haruki-cloud/internal/pjsk/accountdata"
 	sekaiapi "haruki-cloud/internal/pjsk/sekai"
@@ -38,7 +38,7 @@ func (f *fakeAccounts) ImportConfirmed(ctx context.Context, _, _ string) (accoun
 }
 
 func linkedContext(t *testing.T) context.Context {
-	return qqbot.WithScope(t.Context(), qqbot.Scope{AppID: "1", App: &qqbot.App{ID: "1", BotID: "7"}})
+	return chatapp.WithScope(t.Context(), chatapp.Scope{Platform: chatapp.QQBot, AppID: "1", App: &chatapp.App{Platform: chatapp.QQBot, ID: "1", BotID: "7"}})
 }
 
 // claimed is a service whose user u claimed a short code that can be confirmed
@@ -48,7 +48,7 @@ func claimed(t *testing.T, accounts *fakeAccounts) (*Service, *time.Time) {
 	now := time.Now()
 	service := New(nil, accounts, nil)
 	service.linked.now = func() time.Time { return now }
-	service.linked.put("u", now.Add(10*time.Minute))
+	service.linked.put("qqbot:u", now.Add(10*time.Minute))
 	return service, &now
 }
 
@@ -102,7 +102,7 @@ func TestImportLinkedSkipsOthers(t *testing.T) {
 	// Bound once, later unbound: not a new user.
 	accounts.bound = 0
 	service.ImportLinked(linkedContext(t), "qqbot", "u")
-	service.linked.put("u", *now)
+	service.linked.put("qqbot:u", *now)
 	*now = now.Add(linkedTTL)
 	service.ImportLinked(linkedContext(t), "qqbot", "u")
 	if accounts.imports != 0 {

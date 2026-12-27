@@ -474,14 +474,14 @@ Toolbox 另有按用户放行的开关，没有放行的用户不受影响。
 | 接口 | 用途 |
 | --- | --- |
 | `POST /api/private/connection-links/claim` | `/关联 <短码>`：把短码交给当前聊天身份，返回确认码 |
-| `POST /api/private/connections/confirm-legacy` | `/关联`：确认授权给当前 QID 的旧授权，可以重复执行 |
+| `POST /api/private/connections/confirm-legacy` | `/关联`：确认授权给当前 QID 的旧授权，可以重复执行；只对 `qqbot` 调用 |
 | `GET /api/private/connections` | 列出当前聊天身份的连接 |
 | `POST /api/private/connections/disconnect` | `/取消关联`：撤销一个连接。200 表示这个编号的连接已经不在了；404 `connection_not_found` 表示旧授权刚被确认、换了编号，要重新选 |
 
-- 只有 QQ 官方机器人使用这些接口；普通 QQ 只回复到网页操作。请求必须通过 AppID 核对
-  （`qqbot.VerifiedApp`），没有登记就拒绝，`log-only` 时也一样。所以 `qqbot_app_check_mode` 必须是
-  `log-only` 或 `enforce`：`off` 时完全不核对，已登记的机器人也会被拒绝。
-  `identity_group` 固定为 `qqbot:<AppID>`。
+- QQ 官方机器人、Discord 和 Telegram 使用这些接口；普通 QQ 只回复到网页操作。请求必须通过应用核对
+  （`chatapp.VerifiedApp`），没有登记就拒绝，`log-only` 时也一样。所以 `qqbot_app_check_mode` 必须是
+  `log-only` 或 `enforce`：`off` 时完全不核对，已登记的官方机器人也会被拒绝。
+  `identity_group` 固定为 `<平台>:<应用 ID>`，例如 `qqbot:<AppID>`。
 - 响应的数据在 `updatedData` 里。错误码在 `updatedData.code`，读私有数据被拒绝（403）时也会带。
   错误码列在 `internal/core/upstreamerr/contract.go`；没有错误码时按 `message` 判断。
 - `GET /api/private/game-binding` 的每一项带 `source`。`BindingService.ImportConfirmed` 只绑定

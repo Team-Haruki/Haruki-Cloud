@@ -275,6 +275,7 @@ func (m *Monitor) reportDaily(ctx context.Context, ev Event, attrs []slog.Attr) 
 	}
 	if count == limit+1 {
 		ev.Reason = fmt.Sprintf("more than %d alerts of this kind for %s today, the next ones are only logged; this one: %s", limit, ev.Daily.Group, ev.Reason)
+		attrs = eventAttrs(ev)
 	}
 	m.raise(ctx, ev, attrs, count, 1, day)
 }

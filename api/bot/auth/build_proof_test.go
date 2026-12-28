@@ -3,7 +3,10 @@ package auth
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -81,8 +84,10 @@ func TestBuildProofPassesOverEveryServerKey(t *testing.T) {
 		t.Fatalf("events = %+v", events)
 	}
 	// A proof made for another server's key is no proof here.
+	otherKey := slices.Clone(env.current.Public)
+	otherKey[0]++ // the checksum of the test module tells every such key apart
 	payload := env.basePayload(t)
-	payload.BuildProof = prooftest.Proof(prooftest.Good, proofMessage(payload, env.next.Public))
+	payload.BuildProof = prooftest.Proof(prooftest.Good, proofMessage(payload, otherKey))
 	if status, _ := env.send(t, env.current, "", payload); status != fiber.StatusForbidden {
 		t.Errorf("proof for the other key: status %d", status)
 	}
@@ -153,17 +158,22 @@ func sameReply(t *testing.T, passed, failed []byte) {
 	if noiseMP.Unmarshal(passed, &a) != nil || noiseMP.Unmarshal(failed, &b) != nil {
 		t.Fatalf("replies = %q, %q", passed, failed)
 	}
-	if len(a) != len(b) {
-		t.Fatalf("reply fields: %v and %v", a, b)
-	}
-	first, second := sessionClaims(t, passed), sessionClaims(t, failed)
-	for name := range second {
-		if _, ok := first[name]; !ok {
-			t.Fatalf("session claim %q only after a failed proof", name)
+	// Their values are other ones at every login, but the fields have to be there.
+	stable := func(fields map[string]any, varying ...string) string {
+		fields = maps.Clone(fields)
+		for _, name := range varying {
+			if _, ok := fields[name]; ok {
+				fields[name] = "varies"
+			}
 		}
+		return fmt.Sprint(fields)
 	}
-	if len(first) != len(second) {
-		t.Fatalf("session claims: %v and %v", first, second)
+	if first, second := stable(a, "session_token", "session_id", "expires_at", "server_time", "echo_nonce"),
+		stable(b, "session_token", "session_id", "expires_at", "server_time", "echo_nonce"); first != second {
+		t.Fatalf("reply to a good proof: %s\nto a failed one: %s", first, second)
+	}
+	if first, second := stable(sessionClaims(t, passed), "sid", "iat", "exp"), stable(sessionClaims(t, failed), "sid", "iat", "exp"); first != second {
+		t.Fatalf("session after a good proof: %s\nafter a failed one: %s", first, second)
 	}
 }
 

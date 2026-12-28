@@ -1,9 +1,11 @@
 package secevent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -52,6 +54,8 @@ func TestDailyAlertsOncePerSubjectAndDay(t *testing.T) {
 
 func TestDailyAlertsOfAGroupEndWithASummary(t *testing.T) {
 	m, now, alerts := newDailyTestMonitor()
+	var logs bytes.Buffer
+	m.logger = slog.New(slog.NewTextHandler(&logs, nil))
 	report := func(build string, bot int) {
 		m.Report(t.Context(), Event{Kind: KindProofTampered, BotID: fmt.Sprint(bot), BuildID: build, Reason: "why",
 			Daily: &DailyAlert{Subject: fmt.Sprint(bot), Group: build, GroupLimit: 2}})
@@ -68,6 +72,10 @@ func TestDailyAlertsOfAGroupEndWithASummary(t *testing.T) {
 	}
 	if last := (*alerts)[2]; last.Count != 3 || !strings.Contains(last.Reason, "more than 2 alerts") || !strings.Contains(last.Reason, "why") {
 		t.Fatalf("summary = %+v", last)
+	}
+	// Without a webhook the log is all there is.
+	if got := strings.Count(logs.String(), "more than 2 alerts"); got != 1 {
+		t.Fatalf("the summary is %d times in the log: %s", got, logs.String())
 	}
 	report("b", 100)
 	if len(*alerts) != 4 {

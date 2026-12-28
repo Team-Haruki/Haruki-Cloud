@@ -33,7 +33,7 @@ func TestToolboxAndTrackerErrorsHideURLMessages(t *testing.T) {
 	}{
 		{
 			name: "toolbox",
-			err:  &ToolboxAPIError{StatusCode: 500, Message: "proxy failed: http://100.80.207.86:16666/api/private/game-data/jp/suite/123"},
+			err:  &ToolboxAPIError{StatusCode: 500, Message: "proxy failed: http://100.64.0.11:16666/api/private/game-data/jp/suite/123"},
 			want: "toolbox api error: status 500",
 		},
 		{

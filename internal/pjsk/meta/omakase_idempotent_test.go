@@ -45,7 +45,7 @@ func TestResolveURLCoversLegacyAndRegistrySources(t *testing.T) {
 		{"", "", "jp", "https://sekai-data.3-3.dev/music_metas.json", false},
 		{"legacy", "", "tw", "https://sekai-data.3-3.dev/music_metas-tc.json", false},
 		{"legacy", "https://mirror.example/", "cn", "https://mirror.example/music_metas-cn.json", false},
-		{"registry", "http://100.76.159.97:9998", "kr", "http://100.76.159.97:9998/v1/metas/kr/music_metas.json", false},
+		{"registry", "http://100.64.0.12:9998", "kr", "http://100.64.0.12:9998/v1/metas/kr/music_metas.json", false},
 		{"registry", "http://registry/", "en", "http://registry/v1/metas/en/music_metas.json", false},
 		{"registry", "", "jp", "", true},
 		{"legacy", "", "xx", "", true},

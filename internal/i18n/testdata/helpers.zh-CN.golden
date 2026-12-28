@@ -10,6 +10,14 @@
 国际服(EN)
 == RegionLabel(xx)
 XX
+== PlatformLabel(qqbot)
+QQ 官方机器人
+== PlatformLabel(discord)
+Discord
+== PlatformLabel(telegram)
+Telegram
+== PlatformLabel(xx)
+xx
 == AccountLabel(jp, hidden)
 [日服(JP)] 748*************370
 == AccountLabel(cn, visible)
@@ -110,5 +118,5 @@ QQ 号必须是正整数
 == Usage(kill)
 发送 /kill -help 查看用法
 == WithUsage
-需要提供一个 QQ 号
+需要提供一个 QQ 号或其他平台的用户
 发送 /back -help 查看用法

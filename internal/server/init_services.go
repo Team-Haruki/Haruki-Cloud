@@ -789,20 +789,25 @@ func initBuildPolicy(mainLogger *harukiLogger.Logger) *buildpolicy.Store {
 	return store
 }
 
-// initQQBotAppCheck builds the check of official-bot requests against the
-// apps registered in the Bot database, or nil when it is off.
-func initQQBotAppCheck(mainLogger *harukiLogger.Logger, client *botDB.Client) *botapps.Checker {
+// initBotAppCheck builds the check of requests against the apps registered in the
+// Bot database, or nil without that database. The configured mode applies to
+// official QQ bots; Discord and Telegram are always enforced.
+func initBotAppCheck(mainLogger *harukiLogger.Logger, client *botDB.Client) *botapps.Checker {
 	botCfg := harukiConfig.Cfg.HarukiBotDB
 	mode, err := botapps.ParseMode(botCfg.QQBotAppCheckMode)
 	if err != nil {
 		fatalStartup(mainLogger, "invalid qqbot_app_check_mode; want off, log-only or enforce")
 	}
-	if client == nil || mode == botapps.ModeOff {
-		mainLogger.Warn("official bot requests are not checked against registered apps")
+	if client == nil {
+		mainLogger.Warn("there are no registered apps without a Bot database; Discord and Telegram requests are refused")
 		return nil
 	}
-	mainLogger.Info("official bot requests are checked against registered apps",
-		"mode", string(mode), "log_only_bots", len(botCfg.QQBotAppCheckLogOnlyBots))
+	if mode == botapps.ModeOff {
+		mainLogger.Warn("official bot requests are not checked against registered apps")
+	} else {
+		mainLogger.Info("official bot requests are checked against registered apps",
+			"mode", string(mode), "log_only_bots", len(botCfg.QQBotAppCheckLogOnlyBots))
+	}
 	return botapps.NewChecker(botapps.DatabaseSource(client), mode, botCfg.QQBotAppCheckLogOnlyBots)
 }
 

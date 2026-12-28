@@ -34,9 +34,9 @@ other = "当前 QID 没有在工具箱获得授权，或无权访问该账号的
 description = "工具箱拒绝读取：账号的主人没有把数据授权给这个 QQ 号，主人已经可以使用新的“HarukiBot 数据授权”页。"
 other = "当前 QQ 号没有查看该数据的授权，请在 Haruki 工具箱的“HarukiBot 数据授权”里添加当前 QQ 号"
 
-[upstream.toolbox.connection_required_qqbot]
-description = "upstream.toolbox.connection_required 在 QQ 官方机器人里的写法。"
-other = "当前机器人没有查看该数据的授权，请在 Haruki 工具箱的“HarukiBot 数据授权”里添加 QQ 官方机器人，取得短码后发送 /关联 <短码>"
+[upstream.toolbox.connection_required_code]
+description = "upstream.toolbox.connection_required 在 QQ 官方机器人、Discord 和 Telegram 里的写法；后两个平台的 upstream.toolbox.access_denied 也用它。占位符：Platform=平台名称（format.platform.*）。"
+other = "当前机器人没有查看该数据的授权，请在 Haruki 工具箱的“HarukiBot 数据授权”里添加 {{.Platform}}，取得短码后发送 /关联 <短码>"
 
 [upstream.toolbox.grant_needs_confirm]
 description = "工具箱拒绝读取：授权给 QQ 官方机器人用户的旧授权没有确认，已经停用。"

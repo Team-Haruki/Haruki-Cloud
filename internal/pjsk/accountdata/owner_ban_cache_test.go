@@ -83,7 +83,7 @@ func TestOwnerBanCacheDropsOwnerOnKillAndBack(t *testing.T) {
 	if banned, _ := service.BotOwnerBanned(ctx, 2, other.lookup); banned || other.calls.Load() != 1 {
 		t.Fatalf("Kill touched another owner's entry: banned=%v lookups=%d", banned, other.calls.Load())
 	}
-	if err := service.Back(ctx, "900001"); err != nil {
+	if err := service.Back(ctx, PlatformQQ, "900001"); err != nil {
 		t.Fatalf("Back() error = %v", err)
 	}
 	if banned, err := service.BotOwnerBanned(ctx, 1, stub.lookup); err != nil || banned {

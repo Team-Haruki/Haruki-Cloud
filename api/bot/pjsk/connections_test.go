@@ -119,7 +119,7 @@ func connectionApp(t *testing.T, mode botapps.Mode, source botapps.Source, toolb
 
 	app := fiber.New()
 	routes := app.Group(botRouteBase + "/:botId/pjsk")
-	routes.Use(verifyOfficialBotApp(botapps.NewChecker(source, mode, nil)))
+	routes.Use(verifyRegisteredApp(botapps.NewChecker(source, mode, nil)))
 	for path, command := range map[string]string{"profile/link": "/关联", "profile/unlink": "/取消关联", "profile/bind/list": "/绑定列表"} {
 		routes.Post("/"+path, makeBotHandler(deps.Commands, nil, nil, nil, path, []string{command}))
 	}
@@ -138,8 +138,8 @@ func connectionRequest(text string, inGroup bool) BotCommandRequest {
 }
 
 func namedApp(botID int) botapps.Source {
-	return func(context.Context) (map[string]botapps.App, error) {
-		return map[string]botapps.App{ownAppID: {BotID: botID, Name: "测试机器人", Enabled: true}}, nil
+	return func(context.Context) (map[botapps.AppKey]botapps.App, error) {
+		return map[botapps.AppKey]botapps.App{{Platform: "qqbot", ID: ownAppID}: {BotID: botID, Name: "测试机器人", Enabled: true}}, nil
 	}
 }
 
@@ -244,7 +244,7 @@ func TestLinkConfirmsOldGrantsAndBindsConfirmedAccounts(t *testing.T) {
 	toolbox.confirmed = 0
 	link(i18n.M("connection.link.nothing_new"))
 	toolbox.bindings = nil
-	link(i18n.M("connection.link.how_to"))
+	link(i18n.M("connection.link.how_to", i18n.Data{"Platform": i18n.PlatformLabel("qqbot")}))
 }
 
 func TestUnlinkListsConnectionsOnlyInPrivate(t *testing.T) {
@@ -308,6 +308,57 @@ func TestConnectionCommandsOnOrdinaryQQPointAtTheWebsite(t *testing.T) {
 	}
 	if len(toolbox.requests) != 0 {
 		t.Fatalf("the Toolbox was asked: %v", toolbox.requests)
+	}
+}
+
+// Discord and Telegram users connect like users of an official bot. Both are
+// tried with the same user number: they are different people.
+func TestClosedPlatformsConnectWithAShortCode(t *testing.T) {
+	toolbox := &fakeToolbox{legacy: 1}
+	app := connectionApp(t, botapps.ModeOff, closedApps(testBotNumber(t)), toolbox)
+	send := func(platform, path, text string) string {
+		t.Helper()
+		req := connectionRequest(text, false)
+		req.Platform, req.PlatformUserID = platform, "12345"
+		return replyText(appCheckPost(t, app, path, req))
+	}
+	howTo := func(platform string) string {
+		return i18n.T("connection.link.how_to", i18n.Data{"Platform": i18n.PlatformLabel(platform)})
+	}
+	if got := send("discord", "profile/link", "/关联"); got != howTo("discord") {
+		t.Fatalf("reply = %q", got)
+	}
+	if toolbox.count("/api/private/connections/confirm-legacy") != 0 {
+		t.Fatal("asked for old grants, which these platforms never had")
+	}
+	if got, want := send("discord", "profile/link", "/关联 bcdf-ghjk"), i18n.T("connection.link.confirm_number", i18n.Data{"Number": "0427", "Minutes": 10}); got != want {
+		t.Fatalf("reply = %q, want %q", got, want)
+	}
+	want := map[string]any{
+		"code": "bcdf-ghjk", "platform": "discord", "platform_user_id": "12345",
+		"bot_id": testBotID, "display_name": "测试机器人", "identity_group": "discord:" + ownAppID, "in_group": false,
+	}
+	if got := toolbox.bodies["/api/private/connection-links/claim"]; fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("claim = %v, want %v", got, want)
+	}
+
+	toolbox.bindings = []map[string]any{{"server": "jp", "gameUserId": "10001", "source": "link_code"}}
+	asked := toolbox.count("/api/private/game-binding")
+	none := i18n.T("binding.none")
+	if got := send("telegram", "profile/bind/list", "/绑定列表"); got != none || toolbox.count("/api/private/game-binding") != asked {
+		t.Fatalf("the Telegram user with the same number got %q", got)
+	}
+	if got := send("discord", "profile/bind/list", "/绑定列表"); got == none {
+		t.Fatalf("list = %q", got)
+	}
+
+	toolbox.connections = []map[string]any{{"id": "a", "owner_name": "星***"}, {"id": "b", "owner_name": "希***"}}
+	send("discord", "profile/unlink", "/取消关联")
+	if got := send("telegram", "profile/unlink", "/取消关联 1"); got != i18n.T("connection.unlink.list_expired", i18n.Data{"Minutes": 10}) || len(toolbox.connections) != 2 {
+		t.Fatalf("a Telegram user chose from the list of a Discord user: %q", got)
+	}
+	if got := send("discord", "profile/unlink", "/取消关联 1"); got != i18n.T("connection.unlink.done_owner", i18n.Data{"Owner": "星***"}) {
+		t.Fatalf("reply = %q", got)
 	}
 }
 

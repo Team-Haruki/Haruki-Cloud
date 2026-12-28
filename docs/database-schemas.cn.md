@@ -130,14 +130,14 @@ Bot 命令调用记录，由 `api/bot/auth/telemetry.go` 的 `RecordCommandLog` 
 
 ### 3.7 `bot_app` 表
 
-平台应用（QQ 官方机器人的 AppID）登记给哪个 Bot。一个 Bot 可以有多个应用，一个应用只属于一个 Bot。Cloud 只读，用法见 [architecture.cn.md](architecture.cn.md) 第 4.2 节“QQ 官方机器人的 AppID 核对”。
+平台应用（QQ 官方机器人的 AppID、Discord 应用、Telegram 机器人）登记给哪个 Bot。一个 Bot 可以有多个应用，一个应用只属于一个 Bot。Cloud 只读，用法见 [architecture.cn.md](architecture.cn.md) 第 4.2 节“机器人应用核对”。
 
 | 字段 | 类型 | 约束 | 说明 |
 |------|------|------|------|
 | `id` | auto | PK | 自动主键 |
 | `bot_id` | int | NOT NULL | Bot 数字 ID（`user.bot_id`） |
-| `platform` | string(32) | NOT NULL | 请求里的平台，目前只有 `qqbot` |
-| `app_id` | string(32) | NOT NULL | 平台上的应用 ID |
+| `platform` | string(32) | NOT NULL | 请求里的平台：`qqbot`、`discord`、`telegram` |
+| `app_id` | string(32) | NOT NULL | 平台上的应用 ID：AppID、Discord 应用 ID、Telegram 机器人的用户 ID |
 | `display_name` | string(128) | default "" | 显示给用户的机器人名称 |
 | `enabled` | bool | default true | 停用后，这个应用的请求不通过核对 |
 | `note` | string(256) | default "" | 备注 |

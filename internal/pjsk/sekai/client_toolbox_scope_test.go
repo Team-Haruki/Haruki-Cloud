@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"haruki-cloud/config"
-	"haruki-cloud/internal/core/qqbot"
+	"haruki-cloud/internal/core/chatapp"
 	"haruki-cloud/internal/testutil"
 	"haruki-cloud/utils/usererror"
 )
@@ -24,7 +24,7 @@ func TestToolboxReadsRefuseUsersOfAnotherOfficialBot(t *testing.T) {
 	}))
 	defer server.Close()
 	client := NewToolboxClient(&config.ToolboxConfig{BaseURL: server.URL})
-	ctx := qqbot.WithScope(context.Background(), qqbot.Scope{AppID: "100", Enforce: true})
+	ctx := chatapp.WithScope(context.Background(), chatapp.Scope{Platform: chatapp.QQBot, AppID: "100", Enforce: true})
 	person := strings.Repeat("0a", 32)
 
 	for name, read := range map[string]func(userID string) error{

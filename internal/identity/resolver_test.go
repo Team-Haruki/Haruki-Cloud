@@ -12,7 +12,7 @@ import (
 	usersenttest "haruki-cloud/database/users/enttest"
 	"haruki-cloud/database/users/hook"
 	"haruki-cloud/database/users/user"
-	"haruki-cloud/internal/core/qqbot"
+	"haruki-cloud/internal/core/chatapp"
 	"haruki-cloud/internal/testutil"
 	"haruki-cloud/utils/usererror"
 
@@ -138,11 +138,34 @@ func TestResolveOrCreateReadOnlyRefusesCreate(t *testing.T) {
 	}
 }
 
+func TestResolveOrCreateNeedsACheckedRequestForClosedPlatforms(t *testing.T) {
+	client := openUsersClient(t)
+	resolver := NewResolver(client)
+	app := &chatapp.App{Platform: chatapp.Telegram, ID: "100", BotID: "7"}
+	checked := chatapp.WithScope(t.Context(), chatapp.Scope{Platform: chatapp.Telegram, AppID: "100", Enforce: true, App: app})
+
+	_, err := resolver.ResolveOrCreate(t.Context(), "telegram", "12345")
+	testutil.RequireUserError(t, err, usererror.CodeForbidden, "binding.target_other_bot")
+	_, err = resolver.ResolveOrCreate(checked, "discord", "12345")
+	testutil.RequireUserError(t, err, usererror.CodeForbidden, "binding.target_other_bot")
+	if n := client.User.Query().CountX(t.Context()); n != 0 {
+		t.Fatalf("%d refused identities were created", n)
+	}
+	telegram, err := resolver.ResolveOrCreate(checked, "telegram", "12345")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The same number on QQ is another person.
+	if qq, err := resolver.ResolveOrCreate(t.Context(), "qq", "12345"); err != nil || qq == telegram {
+		t.Fatalf("QQ user = %d, %v; Telegram user = %d", qq, err, telegram)
+	}
+}
+
 func TestResolveOrCreateRefusesUsersOfAnotherOfficialBot(t *testing.T) {
 	client := openUsersClient(t)
 	resolver := NewResolver(client)
 	id := strings.Repeat("0a", 32)
-	ctx := qqbot.WithScope(t.Context(), qqbot.Scope{AppID: "100", Enforce: true})
+	ctx := chatapp.WithScope(t.Context(), chatapp.Scope{Platform: chatapp.QQBot, AppID: "100", Enforce: true})
 
 	if _, err := resolver.ResolveOrCreate(ctx, "qqbot", id+"_100"); err != nil {
 		t.Fatalf("user of the request's app: %v", err)

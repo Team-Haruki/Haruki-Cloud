@@ -17,6 +17,9 @@ import (
 	"haruki-cloud/utils/usererror"
 )
 
+// PlatformQQ is the platform of ordinary QQ users, known by their QQ number.
+const PlatformQQ = "qq"
+
 // BanReasonMaxRunes is the longest ban reason the service accepts.
 const BanReasonMaxRunes = 255
 
@@ -50,7 +53,7 @@ func (s *BanService) SetAdminQQIDs(qqIDs []string) {
 // IsAdmin reports whether an identity is explicitly authorized for global
 // moderation. Only QQ identities are supported by /back.
 func (s *BanService) IsAdmin(platform, userID string) bool {
-	if s == nil || strings.TrimSpace(platform) != "qq" {
+	if s == nil || strings.TrimSpace(platform) != PlatformQQ {
 		return false
 	}
 	_, ok := s.admins[strings.TrimSpace(userID)]
@@ -129,11 +132,11 @@ func (s *BanService) Kill(ctx context.Context, qqID, reason string, expiresAt *t
 	if expiresAt != nil && !expiresAt.After(time.Now()) {
 		return GlobalBanStatus{}, usererror.Invalid(i18n.M("moderation.kill.expiry_past"))
 	}
-	if _, err := s.identity.ResolveOrCreate(ctx, "qq", qqID); err != nil {
+	if _, err := s.identity.ResolveOrCreate(ctx, PlatformQQ, qqID); err != nil {
 		return GlobalBanStatus{}, err
 	}
 	update := s.db.User.Update().
-		Where(user.PlatformEQ("qq"), user.UserIDEQ(qqID)).
+		Where(user.PlatformEQ(PlatformQQ), user.UserIDEQ(qqID)).
 		SetBanState(true).
 		SetBanReason(reason)
 	if expiresAt == nil {
@@ -142,7 +145,7 @@ func (s *BanService) Kill(ctx context.Context, qqID, reason string, expiresAt *t
 		update = update.SetBanExpiresAt(*expiresAt)
 	}
 	_, err := update.Save(ctx)
-	s.globalBanChanged(ctx, "qq", qqID)
+	s.globalBanChanged(ctx, PlatformQQ, qqID)
 	if err != nil {
 		return GlobalBanStatus{}, err
 	}
@@ -205,32 +208,35 @@ func (s *BanService) RecordCNMySekaiAttempt(ctx context.Context, platform, userI
 	}
 }
 
-// Back removes a global ban and all of its metadata from a QQ identity.
-func (s *BanService) Back(ctx context.Context, qqID string) error {
+// Back removes a global ban and all of its metadata from an identity.
+func (s *BanService) Back(ctx context.Context, platform, userID string) error {
 	if s == nil || s.db == nil {
 		return usererror.Misconfigured(errBanServiceNotConfigured)
 	}
 	if err := cluster.EnsureWritable(s.readOnly); err != nil {
 		return err
 	}
-	qqID = strings.TrimSpace(qqID)
-	if qqID == "" {
+	platform, userID = strings.TrimSpace(platform), strings.TrimSpace(userID)
+	if platform == "" || userID == "" {
 		return usererror.Usage(i18n.M("moderation.back.usage_reason"), "/back")
 	}
 	count, err := s.db.User.Update().
-		Where(user.PlatformEQ("qq"), user.UserIDEQ(qqID)).
+		Where(user.PlatformEQ(platform), user.UserIDEQ(userID)).
 		SetBanState(false).
 		ClearBanReason().
 		ClearBanExpiresAt().
 		Save(ctx)
-	s.globalBanChanged(ctx, "qq", qqID)
+	s.globalBanChanged(ctx, platform, userID)
 	if err != nil {
 		return err
 	}
-	if count == 0 {
-		return usererror.New(usererror.CodeNotFound, i18n.M("moderation.back.not_found", i18n.Data{"UserQQ": i18n.UserText(qqID)}))
+	switch {
+	case count > 0:
+		return nil
+	case platform != PlatformQQ:
+		return usererror.New(usererror.CodeNotFound, i18n.M("moderation.back.not_found_user"))
 	}
-	return nil
+	return usererror.New(usererror.CodeNotFound, i18n.M("moderation.back.not_found", i18n.Data{"UserQQ": i18n.UserText(userID)}))
 }
 
 // CheckBan returns a typed usererror (CodeForbidden, with the ban reason and,

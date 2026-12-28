@@ -70,7 +70,7 @@ Haruki-Cloud/
 ├── internal/
 │   ├── archtest/           # layering guard test over the `go list` import graph + pinned import aliases + handler wiring + election placement + config.Cfg readers + context roots (§3 Layering rules)
 │   ├── bot/election/       # bot response election + request guard (Redis scripts, keys, roster); frozen dual-run contract, see ContractParts
-│   ├── bot/apps/           # official QQ bot AppID check (bot_app table; off / log-only / enforce)
+│   ├── bot/apps/           # check that a request comes from an app registered for the bot (bot_app table): official QQ bots off / log-only / enforce, Discord and Telegram always enforced
 │   ├── bot/commandlogs/    # command_logs retention job (daily batched delete on writable API nodes)
 │   ├── cachepersist/       # bounded background writer for rebuildable cache snapshots
 │   ├── cluster/            # read-only write guard (EnsureWritable/ErrReadOnly); node.read_only is read once in internal/server and injected
@@ -78,7 +78,7 @@ Haruki-Cloud/
 │   ├── core/authban/       # AuthV3 login IP ban after repeated failures (docs/build-policy.cn.md)
 │   ├── core/buildpolicy/   # AuthV3 client build allowlist / revocations (docs/build-policy.cn.md)
 │   ├── core/crypto/        # Noise protocol helpers
-│   ├── core/qqbot/         # QID format and the per-request app scope; every platform identity -> data lookup calls CheckIdentity
+│   ├── core/chatapp/       # app platforms (qqbot, discord, telegram), their ID formats and the per-request app scope; every platform identity -> data lookup calls CheckIdentity
 │   ├── core/dbpool/        # database/sql pool sizing / recycling
 │   ├── core/secevent/      # security event funnel + threshold alerts
 │   ├── core/trustsign/     # detached-payload Ed25519 signing contract (shared with Haruki-Client)
@@ -884,7 +884,7 @@ As of this revision the project is **considered functionally complete**:
 | 账号 | 游戏账号 | PJSK账号、%s服PJSK账号 |
 | 账号号码 | 游戏 UID | 游戏ID、游戏UID、账号ID、单独的 UID |
 | 默认账号 | 默认绑定 | 主账号（只作触发词）、默认账号 |
-| 平台身份 | QQ 号；QQ 官方机器人里是 QID（用户没有 QQ 号，提到 QQ 号的回复另写 `_qqbot` 形式，由 `withPlatformWording` 选择） | QQ号、QQ账号、qid（指令 `/查qid` 除外） |
+| 平台身份 | QQ 号；QQ 官方机器人里是 QID（用户没有 QQ 号，提到 QQ 号的回复另写 `_qqbot` 形式）；Discord 和 Telegram 里不提 QQ 号（另写 `_code` 形式）。都由 `withPlatformWording` 选择 | QQ号、QQ账号、qid（指令 `/查qid` 除外） |
 | 工具箱 | 工具箱（帮助里首次写 Haruki 工具箱） | Toolbox、toolbox、Haruki工具箱 |
 | 卡组 / 组卡 | 卡组 = 5 张卡；组卡 = 动作或功能 | 主队、队伍、推荐队伍 |
 | 歌曲 | 歌曲、歌曲名、歌曲 ID | 歌、曲目 |

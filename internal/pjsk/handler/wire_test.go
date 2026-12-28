@@ -469,7 +469,7 @@ func TestNewRuntimeWiresMusicScoreAliasMiscAndModerationFamilies(t *testing.T) {
 		if fs.moderation.hasModerator || fs.moderation.moderator.IsAdmin("qq", "1") {
 			t.Fatalf("unconfigured moderation family = %+v", fs.moderation)
 		}
-		if err := fs.moderation.moderator.Back(t.Context(), "1"); err == nil {
+		if err := fs.moderation.moderator.Back(t.Context(), "qq", "1"); err == nil {
 			t.Fatal("an unset ban service must refuse back")
 		}
 	}

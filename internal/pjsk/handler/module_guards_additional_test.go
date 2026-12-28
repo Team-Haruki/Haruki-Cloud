@@ -153,17 +153,17 @@ func TestCostumeRequestHelpersAndExecutionGuards(t *testing.T) {
 func TestModerationParsingHandlersAndExecutionGuards(t *testing.T) {
 	{
 
-		_, err := parseQQIDArg("")
+		_, _, err := parseBackTarget("")
 		testutil.RequireArgs(t, !(err == nil), "empty QQ arg unexpectedly succeeded")
 	}
 	{
 
-		_, err := parseQQIDArg("1 2")
+		_, _, err := parseBackTarget("1 2")
 		testutil.RequireArgs(t, !(err == nil), "multiple QQ args unexpectedly succeeded")
 	}
 	{
 
-		got, err := parseQQIDArg("00042")
+		_, got, err := parseBackTarget("00042")
 		{
 			testutil.Require(t, !(err != nil), "QQ normalization = %q, %v", got, err)
 			testutil.Require(t, !(got != "42"), "QQ normalization = %q, %v", got, err)

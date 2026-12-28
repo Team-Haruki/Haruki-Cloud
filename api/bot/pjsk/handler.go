@@ -22,8 +22,8 @@ import (
 	botapps "haruki-cloud/internal/bot/apps"
 	botelection "haruki-cloud/internal/bot/election"
 	"haruki-cloud/internal/commandregistry"
+	"haruki-cloud/internal/core/chatapp"
 	"haruki-cloud/internal/core/crypto"
-	"haruki-cloud/internal/core/qqbot"
 	"haruki-cloud/internal/core/secevent"
 	"haruki-cloud/internal/core/trustsign"
 	"haruki-cloud/internal/i18n"
@@ -81,8 +81,8 @@ type BotRouteOptions struct {
 	SessionPolicy api.SessionPolicy
 	// Security receives replay and revocation events.
 	Security secevent.Reporter
-	// AppCheck checks official-bot requests against the registered apps. Nil
-	// checks nothing.
+	// AppCheck checks requests of the chatapp platforms against the registered
+	// apps. Nil checks no official bot and refuses Discord and Telegram.
 	AppCheck *botapps.Checker
 
 	// RequestNonceWindow and AllowRequestsWithoutNonce are
@@ -203,7 +203,7 @@ func RegisterPJSKBotRoutesWithOptions(initCtx context.Context, app *fiber.App, d
 	for _, guard := range ownerGuard {
 		pjsk.Use(guard)
 	}
-	pjsk.Use(verifyOfficialBotApp(opts.AppCheck))
+	pjsk.Use(verifyRegisteredApp(opts.AppCheck))
 	registerBirthdayMonitorRoutes(pjsk, app, deps, guard, replay, opts.InternalAuth)
 	if !registerBotCommandRoutes(pjsk, rt, commandElection, telemetry, replay, features) {
 		// Keep the retired endpoint alive so older manifests can continue posting
@@ -431,8 +431,8 @@ func runBotResponseElection(
 	request := electionRequest(req)
 	request.BotID = botID
 	// The shared execution runs on a detached context.
-	scope, scoped := qqbot.ScopeFrom(ctx)
-	if scoped && scope.Enforce {
+	scope, scoped := chatapp.ScopeFrom(ctx)
+	if scoped && scope.Enforce && scope.Platform == chatapp.QQBot {
 		// A bot that is only logged may read users this one may not, so the two
 		// must not share a result.
 		request.Policy = "qqbot-enforce"
@@ -442,7 +442,7 @@ func runBotResponseElection(
 	// then omits the stack.
 	decision := botelection.Coordinate(ctx, election, request, func(executionCtx context.Context) botelection.Result {
 		if scoped {
-			executionCtx = qqbot.WithScope(executionCtx, scope)
+			executionCtx = chatapp.WithScope(executionCtx, scope)
 		}
 		return executeSharedBotCommand(executionCtx, rt, expectedPath, traceCommand, allowCompatReroute, req, botID)
 	}, botelection.Options{PanicResult: sharedCommandPanicResult})

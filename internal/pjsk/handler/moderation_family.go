@@ -7,8 +7,10 @@ import (
 	"strconv"
 	"strings"
 
+	"haruki-cloud/internal/core/chatapp"
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/onebot11"
+	"haruki-cloud/internal/pjsk/accountdata"
 	"haruki-cloud/internal/pjsk/parser"
 	"haruki-cloud/internal/pjsk/render/common"
 	"haruki-cloud/utils/usererror"
@@ -21,7 +23,8 @@ const modeGlobalBack = "global-back"
 type globalBackParams struct {
 	Platform       string `json:"platform"`
 	PlatformUserID string `json:"platform_user_id"`
-	QQID           string `json:"qq_id"`
+	TargetPlatform string `json:"target_platform"`
+	TargetUserID   string `json:"target_user_id"`
 }
 
 func (sekaiHandlers) GlobalBackHandle() HarukiSekaiCommandHandler {
@@ -30,25 +33,41 @@ func (sekaiHandlers) GlobalBackHandle() HarukiSekaiCommandHandler {
 		Commands:    []string{"/back"},
 		ParseUIDArg: common.BoolPtr(false),
 		handleFunc: func(ctx HarrukiSekaiHandlerContext) (*CommandRequest, error) {
-			qqID, err := parseQQIDArg(ctx.GetArgs())
+			platform, userID, err := parseBackTarget(ctx.GetArgs())
 			if err != nil {
 				return nil, err
 			}
 			return makeCommandRequestWithParams(ctx, parser.ModuleAdmin, modeGlobalBack, globalBackParams{
 				Platform:       ctx.GetPlatform(),
 				PlatformUserID: ctx.GetUserId(),
-				QQID:           qqID,
+				TargetPlatform: platform,
+				TargetUserID:   userID,
 			}), nil
 		},
 	}, func(fs *commandFamilies) *moderationFamily { return fs.moderation }, (*moderationFamily).executeGlobalModeration)
 }
 
-func parseQQIDArg(args string) (string, error) {
-	fields := strings.Fields(strings.TrimSpace(args))
+// parseBackTarget reads "<QQ number>" or "<platform>:<user ID>". The platform
+// is never guessed: a Telegram user may have the number of a QQ user.
+func parseBackTarget(args string) (platform, userID string, err error) {
+	fields := strings.Fields(strings.ReplaceAll(args, "\uff1a", ":"))
 	if len(fields) != 1 {
-		return "", usererror.Usage(i18n.M("moderation.back.usage_reason"), "/back")
+		return "", "", usererror.Usage(i18n.M("moderation.back.usage_reason"), "/back")
 	}
-	return validateQQID(fields[0])
+	name, id, other := strings.Cut(fields[0], ":")
+	if !other {
+		qqID, err := validateQQID(fields[0])
+		return accountdata.PlatformQQ, qqID, err
+	}
+	platform, known := chatapp.Name(name)
+	valid := chatapp.ValidUserID(id)
+	if platform == chatapp.QQBot {
+		_, valid = chatapp.AppIDOf(id)
+	}
+	if !known || !valid {
+		return "", "", usererror.BadParam(fields[0], i18n.M("moderation.back.target_format"))
+	}
+	return platform, id, nil
 }
 
 func validateQQID(value string) (string, error) {
@@ -64,7 +83,7 @@ func validateQQID(value string) (string, error) {
 // it.
 type globalModerator interface {
 	IsAdmin(platform, userID string) bool
-	Back(ctx context.Context, qqID string) error
+	Back(ctx context.Context, platform, userID string) error
 }
 
 // moderationDeps are the dependencies of the moderation family.
@@ -99,10 +118,15 @@ func (f *moderationFamily) executeGlobalModeration(rc *RequestContext) (onebot11
 		if !f.moderator.IsAdmin(params.Platform, params.PlatformUserID) {
 			return nil, usererror.Forbidden(i18n.M("moderation.not_admin"))
 		}
-		if err := f.moderator.Back(rc.Ctx, params.QQID); err != nil {
+		if err := f.moderator.Back(rc.Ctx, params.TargetPlatform, params.TargetUserID); err != nil {
 			return nil, moderationFailure(err)
 		}
-		return onebot11.Message{onebot11.Text(i18n.T("moderation.back.done", i18n.Data{"QQ": params.QQID}))}, nil
+		if params.TargetPlatform != accountdata.PlatformQQ {
+			return onebot11.Message{onebot11.Text(i18n.T("moderation.back.done_user", i18n.Data{
+				"Platform": i18n.PlatformLabel(params.TargetPlatform), "ID": params.TargetUserID,
+			}))}, nil
+		}
+		return onebot11.Message{onebot11.Text(i18n.T("moderation.back.done", i18n.Data{"QQ": params.TargetUserID}))}, nil
 	default:
 		return nil, usererror.Internal(fmt.Errorf("unsupported global moderation mode %q", rc.Cmd.Mode))
 	}

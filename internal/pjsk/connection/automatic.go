@@ -8,7 +8,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"haruki-cloud/internal/core/qqbot"
+	"haruki-cloud/internal/core/chatapp"
 	"haruki-cloud/internal/core/upstreamerr"
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/observability/commandtrace"
@@ -33,20 +33,21 @@ const (
 	reminderLateWindow   = 14 * 24 * time.Hour
 )
 
-// ImportLinked binds the confirmed accounts of an official-bot user who claimed
-// a short code and has no binding yet, so the first command after connecting
-// just works. It does nothing for anyone else: a user who removed their last
-// binding must not get it back. Failures are logged: the command itself then
-// answers as for any user without a binding.
+// ImportLinked binds the confirmed accounts of an app user who claimed a short
+// code and has no binding yet, so the first command after connecting just works.
+// It does nothing for anyone else: a user who removed their last binding must
+// not get it back. Failures are logged: the command itself then answers as for
+// any user without a binding.
 func (s *Service) ImportLinked(ctx context.Context, platform, userID string) {
-	if s == nil || platform != qqbot.Platform {
+	if s == nil || !chatapp.Is(platform) {
 		return
 	}
-	confirmableUntil, waiting := s.linked.get(userID)
+	key := Requester{Platform: platform, UserID: userID}.key()
+	confirmableUntil, waiting := s.linked.get(key)
 	if !waiting {
 		return
 	}
-	if _, ok := qqbot.VerifiedApp(ctx); !ok {
+	if _, ok := chatapp.VerifiedApp(ctx); !ok {
 		return
 	}
 	bindings, err := s.accounts.List(ctx, platform, userID)
@@ -54,7 +55,7 @@ func (s *Service) ImportLinked(ctx context.Context, platform, userID string) {
 		return
 	}
 	if len(bindings) > 0 {
-		s.linked.remove(userID)
+		s.linked.remove(key)
 		return
 	}
 	finish := commandtrace.MeasureOperation(ctx, "connection.import_linked")
@@ -64,14 +65,14 @@ func (s *Service) ImportLinked(ctx context.Context, platform, userID string) {
 	asked := s.linked.now()
 	result, err := s.accounts.ImportConfirmed(importCtx, platform, userID)
 	if err != nil && !nothingToBind(err) {
-		logger.WarnContext(ctx, "accounts of a newly connected official-bot user could not be looked up",
+		logger.WarnContext(ctx, "accounts of a newly connected user could not be looked up",
 			"error", usererror.RedactForLog(usererror.LogText(err), usererror.DefaultLogMessageLimit))
 		return
 	}
 	// Until the confirmation number expires, "nothing" may only mean that the
 	// user has not entered it yet.
 	if result.Added > 0 || !asked.Before(confirmableUntil) {
-		s.linked.remove(userID)
+		s.linked.remove(key)
 	}
 }
 
@@ -90,7 +91,7 @@ type ReminderLimiter interface {
 // old grant. ok is false when they were reminded recently. until is when such
 // grants stop, zero while that is not decided.
 func (s *Service) Reminder(ctx context.Context, platform, userID string, until time.Time) (note i18n.Message, ok bool) {
-	if s == nil || s.limiter == nil || platform != qqbot.Platform {
+	if s == nil || s.limiter == nil || platform != chatapp.QQBot {
 		return i18n.Message{}, false
 	}
 	interval := reminderInterval

@@ -89,7 +89,7 @@ Haruki-Cloud/
 │
 ├── internal/                     # ── 内部业务逻辑（不对外暴露） ──
 │   ├── archtest/                 #   分层守护测试（go list 导入图、import 别名、handler 装配、选举位置、config.Cfg 读取位置、context 根，见 §2.1）
-│   ├── bot/apps/                 #   QQ 官方机器人的 AppID 核对（bot_app 表；off / log-only / enforce）
+│   ├── bot/apps/                 #   机器人应用核对（bot_app 表）：QQ 官方机器人 off / log-only / enforce，Discord 和 Telegram 始终强制
 │   ├── bot/election/             #   Bot 多实例响应选举与请求守卫（Redis 脚本、key、roster、共享结果编码；双跑期间冻结的契约见 ContractParts）
 │   ├── cluster/                  #   只读写保护（EnsureWritable）；node.read_only 只在 internal/server 读取后注入
 │   ├── commandregistry/          #   统一命令注册表（Registry 值：trie + bot route；PJSK 命令表见 pjsk/handler.Commands()）
@@ -369,17 +369,17 @@ Noise 通道内的回复由 `internal/middleware/secure` 加密；加密失败�
 Noise 消息的 65535 字节上限）丢弃 handler 写入的明文响应体及描述它的头，只返回带通用
 状态文本的 500，明文回复不会落到加密通道上。
 
-#### QQ 官方机器人的 AppID 核对
+#### 机器人应用核对
 
-QQ 官方机器人的用户和群没有 QQ 号，只有 QID：`<64 位十六进制>_<AppID>`，由客户端上报。
-会话校验只能证明 `bot_id`，所以 `platform=qqbot` 的指令请求还要核对（`verifyOfficialBotApp`，
+**QQ 官方机器人。** 它的用户和群没有 QQ 号，只有 QID：`<64 位十六进制>_<AppID>`，由客户端上报。
+会话校验只能证明 `bot_id`，所以 `platform=qqbot` 的指令请求还要核对（`verifyRegisteredApp`，
 在会话与封禁校验之后、去重和选举之前）：
 
 1. `self_id` 是 AppID，在 Bot 数据库的 `bot_app` 表里登记给当前 `bot_id`，并且已启用；
 2. `platform_user_id` 是 QID，后缀等于 `self_id`；群聊的 `platform_group_id` 同样；
-3. 指令里提到的其他用户（例如 @群友）也必须属于这个 AppID。核对通过的 AppID 以 `qqbot.Scope`
+3. 指令里提到的其他用户（例如 @群友）也必须属于这个 AppID。核对通过的 AppID 以 `chatapp.Scope`
    随请求传递，`identity.Resolver` 和 `HarukiToolboxClient` 在用平台身份取数据之前调用
-   `qqbot.CheckIdentity`。新增“用平台身份取数据”的入口时也必须调用它。指令执行使用分离的
+   `chatapp.CheckIdentity`。新增“用平台身份取数据”的入口时也必须调用它。指令执行使用分离的
    上下文，`runBotResponseElection` 会把 Scope 重新放进去。
 
 `haruki_bot.qqbot_app_check_mode`：`off` 不核对；`log-only`（默认）只写日志
@@ -388,6 +388,20 @@ QQ 官方机器人的用户和群没有 QQ 号，只有 QID：`<64 位十六进�
 切到 `enforce` 之前，先登记日志里出现的 AppID。个别机器人需要放宽时，把它的 `bot_id` 加进
 `qqbot_app_check_log_only_bots`。登记表缓存 30 秒；读取失败时继续用上一次的结果，从未读到过时
 `enforce` 会暂时拒绝请求。生日监听的推送渲染被拒绝时不回复，ack 不核对。
+
+**Discord 和 Telegram。** 只有本服务自己运营的机器人。两个平台的用户 ID 对所有机器人都一样，而且是公开的，
+从 ID 看不出是谁报上来的，所以规则更严，和 `qqbot_app_check_mode`、`qqbot_app_check_log_only_bots` 无关：
+
+1. `platform` 必须正好是 `discord` 或 `telegram`；`self_id`（Discord 应用 ID、Telegram 机器人的用户 ID）
+   必须在 `bot_app` 里登记给当前 `bot_id` 并启用，否则拒绝；
+2. 用户 ID 和群 ID 必须是数字，Telegram 群 ID 可以是负数；
+3. `chatapp.CheckIdentity` 只在核对通过的同平台请求里放行这两个平台的身份。没有 Scope 的后台任务、
+   其他平台的请求都会被拒绝，并写一条警告日志。
+
+登记表读取失败时，这两个平台最多沿用上一次的结果 5 分钟，之后拒绝请求，直到读取恢复。这样停用的应用不会一直有效。
+登记这两个平台的应用之前，先打开 `toolbox.connections_enabled`：它们的用户只能用短码授权，回复会引导用户发送 `/关联`。
+
+不同平台的号码可能相同，例如 Telegram 用户 ID 和 QQ 号。凡是按用户存取的键都要带上平台。
 
 ### 4.3 无鉴权 — 公开接口
 

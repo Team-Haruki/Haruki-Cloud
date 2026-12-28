@@ -1,10 +1,10 @@
 // Package connection runs the chat side of Toolbox connections: how a user of
-// an official QQ bot proves that a chat identity is theirs, confirms old
-// grants, and disconnects.
+// one of the chatapp platforms proves that a chat identity is theirs, confirms
+// old grants, and disconnects.
 //
 // The Toolbox owns connections and decides every private read. Cloud adds what
 // only it knows: which registered app the request comes from
-// (qqbot.VerifiedApp). A request that does not prove its app is refused here in
+// (chatapp.VerifiedApp). A request that does not prove its app is refused here in
 // every app check mode, because a claim would bind the wrong identity.
 package connection
 
@@ -15,7 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"haruki-cloud/internal/core/qqbot"
+	"haruki-cloud/internal/core/chatapp"
 	"haruki-cloud/internal/core/upstreamerr"
 	"haruki-cloud/internal/i18n"
 	"haruki-cloud/internal/pjsk/accountdata"
@@ -45,12 +45,18 @@ type Requester struct {
 	InGroup  bool
 }
 
+// key names the requester across platforms: a Telegram user and a Discord user
+// may have the same number.
+func (r Requester) key() string { return r.Platform + ":" + r.UserID }
+
 // Service runs the connection commands. A nil Service means connections are
 // off: its automatic parts do nothing.
 type Service struct {
 	toolbox  Toolbox
 	accounts Accounts
 	limiter  ReminderLimiter
+	// The maps are keyed by Requester.key.
+	//
 	// linked holds the identities that claimed a short code and wait for their
 	// accounts, with the time until which the claim can be confirmed.
 	linked *expiringMap[time.Time]
@@ -85,7 +91,7 @@ const (
 // changes nothing.
 func (s *Service) Link(ctx context.Context, requester Requester, args string) (i18n.Message, error) {
 	args = strings.TrimSpace(args)
-	if requester.Platform != qqbot.Platform {
+	if !chatapp.Is(requester.Platform) {
 		return i18n.M("connection.link.qq_use_web"), nil
 	}
 	app, err := verifiedApp(ctx)
@@ -108,7 +114,7 @@ func (s *Service) Link(ctx context.Context, requester Requester, args string) (i
 	if err != nil {
 		return i18n.Message{}, userError(err)
 	}
-	s.linked.put(requester.UserID, s.linked.now().Add(time.Duration(claimed.ExpiresIn)*time.Second))
+	s.linked.put(requester.key(), s.linked.now().Add(time.Duration(claimed.ExpiresIn)*time.Second))
 	return i18n.M("connection.link.confirm_number", i18n.Data{
 		"Number":  claimed.ConfirmNumber,
 		"Minutes": max(1, claimed.ExpiresIn/60),
@@ -117,9 +123,13 @@ func (s *Service) Link(ctx context.Context, requester Requester, args string) (i
 
 // syncIdentity is /关联 without a code.
 func (s *Service) syncIdentity(ctx context.Context, requester Requester, app sekaiapi.ConnectionApp) (i18n.Message, error) {
-	grants, err := s.toolbox.ConfirmLegacyGrants(ctx, requester.Platform, requester.UserID, app)
-	if err != nil {
-		return i18n.Message{}, userError(err)
+	var grants sekaiapi.LegacyGrantConfirmation
+	if requester.Platform == chatapp.QQBot {
+		// No other platform had grants before connections.
+		var err error
+		if grants, err = s.toolbox.ConfirmLegacyGrants(ctx, requester.Platform, requester.UserID, app); err != nil {
+			return i18n.Message{}, userError(err)
+		}
 	}
 	imported, err := s.accounts.ImportConfirmed(ctx, requester.Platform, requester.UserID)
 	if nothingToBind(err) {
@@ -142,7 +152,7 @@ func (s *Service) syncIdentity(ctx context.Context, requester Requester, app sek
 		lines = append(lines, i18n.M("connection.link.import_failed"))
 	}
 	if imported.Added > 0 {
-		s.linked.remove(requester.UserID)
+		s.linked.remove(requester.key())
 		lines = append(lines, i18n.M("connection.link.imported", i18n.Data{"Count": imported.Added}))
 	}
 	if imported.Truncated {
@@ -157,13 +167,13 @@ func (s *Service) syncIdentity(ctx context.Context, requester Requester, app sek
 	if imported.Eligible > 0 {
 		return i18n.M("connection.link.nothing_new"), nil
 	}
-	return i18n.M("connection.link.how_to"), nil
+	return i18n.M("connection.link.how_to", i18n.Data{"Platform": i18n.PlatformLabel(requester.Platform)}), nil
 }
 
 // Unlink answers /取消关联. number picks one of several connections from the list
 // last shown to the user in a direct message.
 func (s *Service) Unlink(ctx context.Context, requester Requester, number string) (i18n.Message, error) {
-	if requester.Platform != qqbot.Platform {
+	if !chatapp.Is(requester.Platform) {
 		return i18n.M("connection.unlink.qq_use_web"), nil
 	}
 	if _, err := verifiedApp(ctx); err != nil {
@@ -178,7 +188,7 @@ func (s *Service) Unlink(ctx context.Context, requester Requester, number string
 		index = parsed
 	}
 	if index > 0 {
-		shown, ok := s.shown.get(requester.UserID)
+		shown, ok := s.shown.get(requester.key())
 		switch {
 		case !ok:
 			return i18n.M("connection.unlink.list_expired", i18n.Data{"Minutes": int(shownTTL / time.Minute)}), nil
@@ -199,7 +209,7 @@ func (s *Service) Unlink(ctx context.Context, requester Requester, number string
 			// The list names who gave access.
 			return i18n.M("connection.unlink.choose_in_private"), nil
 		}
-		s.shown.put(requester.UserID, connections)
+		s.shown.put(requester.key(), connections)
 		return connectionList(connections), nil
 	}
 	return s.disconnect(ctx, requester, connections[0])
@@ -208,7 +218,7 @@ func (s *Service) Unlink(ctx context.Context, requester Requester, number string
 func (s *Service) disconnect(ctx context.Context, requester Requester, chosen sekaiapi.ToolboxConnection) (i18n.Message, error) {
 	if err := s.toolbox.Disconnect(ctx, requester.Platform, requester.UserID, chosen.ID); err != nil {
 		if upstreamerr.Is(err, upstreamerr.KindConnectionNotFound) {
-			s.shown.remove(requester.UserID)
+			s.shown.remove(requester.key())
 		}
 		return i18n.Message{}, userError(err)
 	}
@@ -243,7 +253,7 @@ func ownerName(connection sekaiapi.ToolboxConnection) any {
 // verifiedApp describes the registered app of the request. Without one the
 // identity in the request is only a claim, whatever the app check mode is.
 func verifiedApp(ctx context.Context) (sekaiapi.ConnectionApp, error) {
-	app, ok := qqbot.VerifiedApp(ctx)
+	app, ok := chatapp.VerifiedApp(ctx)
 	if !ok {
 		return sekaiapi.ConnectionApp{}, usererror.Forbidden(i18n.M("account.api.bot_app_unregistered"))
 	}
@@ -256,7 +266,7 @@ func verifiedApp(ctx context.Context) (sekaiapi.ConnectionApp, error) {
 	return sekaiapi.ConnectionApp{
 		BotID:         app.BotID,
 		DisplayName:   truncate(name, maxAppNameBytes),
-		IdentityGroup: qqbot.Platform + ":" + app.ID,
+		IdentityGroup: app.Platform + ":" + app.ID,
 	}, nil
 }
 

@@ -6,11 +6,15 @@ other = "需要提供 QQ 号和封禁原因"
 
 [moderation.back.usage_reason]
 description = "/back 参数数量不对时的原因行，后面会接帮助指引。"
-other = "需要提供一个 QQ 号"
+other = "需要提供一个 QQ 号或其他平台的用户"
 
 [moderation.qq_invalid]
 description = "全局管理的 QQ 号参数不是正整数，作为 common.bad_param 的原因行。"
 other = "QQ 号必须是正整数"
+
+[moderation.back.target_format]
+description = "/back 的参数带了平台名，但平台或用户 ID 不对，作为 common.bad_param 的原因行。"
+other = "请写 QQ 号；其他平台写平台名、半角冒号和用户 ID，例如 discord:123456789"
 
 [moderation.kill.reason_too_long]
 description = "封禁服务收到的原因过长。占位符：Max=允许的最多字符数。"
@@ -27,6 +31,14 @@ other = "只有全局管理员可以使用此指令"
 [moderation.back.done]
 description = "/back 解封成功后回复管理员。占位符：QQ=被解封的 QQ 号。"
 other = "已解除 QQ 号 {{.QQ}} 的全局封禁"
+
+[moderation.back.done_user]
+description = "/back 解封 QQ 号以外的用户成功后回复管理员。占位符：Platform=平台名称（format.platform.*）；ID=被解封用户在该平台的 ID。"
+other = "已解除 {{.Platform}} 用户 {{.ID}} 的全局封禁"
+
+[moderation.back.not_found_user]
+description = "/back 的用户（QQ 号以外的平台）从未使用过 Bot，没有用户记录。"
+other = "没有找到这个用户的记录"
 
 [moderation.back.not_found]
 description = "/back 的 QQ 号从未使用过 Bot，没有用户记录。占位符：UserQQ=管理员输入的 QQ 号。"

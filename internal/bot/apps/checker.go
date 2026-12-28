@@ -1,9 +1,11 @@
-// Package apps checks that a request from an official QQ bot comes from an
-// app registered for the calling bot (table bot_app), and that the user and
-// group it names belong to that app.
+// Package apps checks that a request from one of the chatapp platforms comes
+// from an app registered for the calling bot (table bot_app).
 //
-// An official-bot user is known only by a QID, which the client reports. The
-// check stops a bot from reporting the QID of another bot's user.
+// Users are known only by what the client reports. An official QQ bot must name
+// users and groups of its own app; the check stops it from reporting the QID of
+// another bot's user. On Discord and Telegram the ID says nothing about the
+// bot, so only registered apps, the operator's own, are accepted at all, in
+// every mode.
 package apps
 
 import (
@@ -13,12 +15,13 @@ import (
 	"strings"
 	"time"
 
+	"haruki-cloud/internal/core/chatapp"
 	"haruki-cloud/internal/core/loglimit"
-	"haruki-cloud/internal/core/qqbot"
 	"haruki-cloud/utils/logger"
 )
 
-// Mode says what happens to a request that fails the check.
+// Mode says what happens to an official-bot request that fails the check. The
+// closed platforms are always enforced.
 type Mode string
 
 const (
@@ -58,8 +61,8 @@ type Result struct {
 	Refused     bool
 	Unavailable bool
 	// Scope limits the identities the request may read. It is nil for other
-	// platforms and in ModeOff.
-	Scope *qqbot.Scope
+	// platforms, and for official bots in ModeOff.
+	Scope *chatapp.Scope
 }
 
 // Reasons a request fails the check, as logged.
@@ -68,6 +71,7 @@ const (
 	reasonUser         = "user_id_malformed"
 	reasonUserApp      = "user_id_of_other_app"
 	reasonGroup        = "group_id_of_other_app"
+	reasonGroupFormat  = "group_id_malformed"
 	reasonUnregistered = "app_not_registered"
 	reasonDisabled     = "app_disabled"
 	reasonOtherBot     = "app_of_other_bot"
@@ -82,7 +86,8 @@ const (
 	maxLoggedFailures = 1024
 )
 
-// Checker applies the check. A nil Checker checks nothing.
+// Checker applies the check. A nil Checker has no registry: it checks no
+// official bot and refuses the closed platforms.
 type Checker struct {
 	registry *registry
 	mode     Mode
@@ -91,11 +96,10 @@ type Checker struct {
 	logged      *loglimit.Limiter
 }
 
-// NewChecker returns the checker for mode, or nil when there is nothing to
-// check with (ModeOff or no source). logOnlyBots are bot IDs exempt from
-// ModeEnforce.
+// NewChecker returns the checker for mode, or nil without a source.
+// logOnlyBots are bot IDs exempt from ModeEnforce.
 func NewChecker(source Source, mode Mode, logOnlyBots []string) *Checker {
-	if source == nil || mode == ModeOff {
+	if source == nil {
 		return nil
 	}
 	exempt := make(map[string]struct{}, len(logOnlyBots))
@@ -112,17 +116,23 @@ func NewChecker(source Source, mode Mode, logOnlyBots []string) *Checker {
 
 // Check checks one request. Requests of other platforms pass.
 func (c *Checker) Check(ctx context.Context, req Request) Result {
-	if c == nil || !qqbot.IsPlatform(req.Platform) {
+	platform, ok := chatapp.Name(req.Platform)
+	switch {
+	case !ok:
+		return Result{}
+	case chatapp.Closed(platform):
+		return c.checkClosed(ctx, req, platform)
+	case c == nil || c.mode == ModeOff:
 		return Result{}
 	}
 	enforce := c.mode == ModeEnforce
 	if _, exempt := c.logOnlyBots[strings.TrimSpace(req.BotID)]; exempt {
 		enforce = false
 	}
-	userAppID, _ := qqbot.AppIDOf(req.UserID)
+	userAppID, _ := chatapp.AppIDOf(req.UserID)
 	app, reason := c.failure(ctx, req, userAppID)
 	if reason != "" {
-		c.logFailure(ctx, req, userAppID, reason, enforce)
+		c.logFailure(ctx, req, platform, userAppID, reason, enforce)
 		if enforce {
 			return Result{Refused: true, Unavailable: reason == reasonUnavailable}
 		}
@@ -134,17 +144,49 @@ func (c *Checker) Check(ctx context.Context, req Request) Result {
 	// The scope follows the sender's QID, not self_id: they are equal once
 	// the check passes, and in log-only mode a client that reports another
 	// self_id still gets its mentions compared with its own users.
-	scope := &qqbot.Scope{AppID: userAppID, Enforce: enforce}
+	scope := &chatapp.Scope{Platform: platform, AppID: userAppID, Enforce: enforce}
 	if reason == "" {
-		scope.App = &qqbot.App{ID: userAppID, BotID: strconv.Itoa(app.BotID), Name: app.Name}
+		scope.App = verifiedApp(platform, userAppID, app)
 	}
 	return Result{Scope: scope}
 }
 
-// failure is the first rule req breaks, or "" with the registered app.
+// checkClosed checks a request of a closed platform. It has no lenient form:
+// without a registered app the user in the request is anyone's claim.
+func (c *Checker) checkClosed(ctx context.Context, req Request, platform string) Result {
+	if c == nil {
+		return Result{Refused: true}
+	}
+	appID := strings.TrimSpace(req.SelfID)
+	app, reason := App{}, ""
+	switch {
+	case req.Platform != platform:
+		reason = reasonPlatform
+	case !chatapp.ValidUserID(req.UserID):
+		reason = reasonUser
+	case req.GroupID != "" && !chatapp.ValidGroupID(req.GroupID):
+		reason = reasonGroupFormat
+	default:
+		app, reason = c.registered(ctx, req.BotID, AppKey{Platform: platform, ID: appID})
+	}
+	if reason != "" {
+		c.logFailure(ctx, req, platform, "", reason, true)
+		return Result{Refused: true, Unavailable: reason == reasonUnavailable}
+	}
+	return Result{Scope: &chatapp.Scope{
+		Platform: platform, AppID: appID, Enforce: true, App: verifiedApp(platform, appID, app),
+	}}
+}
+
+func verifiedApp(platform, appID string, app App) *chatapp.App {
+	return &chatapp.App{Platform: platform, ID: appID, BotID: strconv.Itoa(app.BotID), Name: app.Name}
+}
+
+// failure is the first rule an official-bot request breaks, or "" with the
+// registered app.
 func (c *Checker) failure(ctx context.Context, req Request, userAppID string) (App, string) {
 	switch {
-	case req.Platform != qqbot.Platform:
+	case req.Platform != chatapp.QQBot:
 		return App{}, reasonPlatform
 	case userAppID == "":
 		return App{}, reasonUser
@@ -152,17 +194,22 @@ func (c *Checker) failure(ctx context.Context, req Request, userAppID string) (A
 		return App{}, reasonUserApp
 	}
 	if req.GroupID != "" {
-		if groupAppID, _ := qqbot.AppIDOf(req.GroupID); groupAppID != userAppID {
+		if groupAppID, _ := chatapp.AppIDOf(req.GroupID); groupAppID != userAppID {
 			return App{}, reasonGroup
 		}
 	}
-	app, found, err := c.registry.lookup(ctx, userAppID)
+	return c.registered(ctx, req.BotID, AppKey{Platform: chatapp.QQBot, ID: userAppID})
+}
+
+// registered is the app registered as key for botID, or why there is none.
+func (c *Checker) registered(ctx context.Context, botID string, key AppKey) (App, string) {
+	app, found, err := c.registry.lookup(ctx, key)
 	switch {
 	case err != nil:
 		return App{}, reasonUnavailable
 	case !found:
 		return App{}, reasonUnregistered
-	case strconv.Itoa(app.BotID) != strings.TrimSpace(req.BotID):
+	case strconv.Itoa(app.BotID) != strings.TrimSpace(botID):
 		return App{}, reasonOtherBot
 	case !app.Enabled:
 		return App{}, reasonDisabled
@@ -173,13 +220,13 @@ func (c *Checker) failure(ctx context.Context, req Request, userAppID string) (A
 // logFailure logs a failed request with the values an operator needs to
 // register the app, never with the user or group. The same failure of a bot
 // is logged once per logInterval.
-func (c *Checker) logFailure(ctx context.Context, req Request, userAppID, reason string, refused bool) {
+func (c *Checker) logFailure(ctx context.Context, req Request, platform, userAppID, reason string, refused bool) {
 	selfID := loggableAppID(req.SelfID)
-	if !c.logged.Allow(strings.Join([]string{req.BotID, reason, selfID, userAppID}, "\x00")) {
+	if !c.logged.Allow(strings.Join([]string{req.BotID, platform, reason, selfID, userAppID}, "\x00")) {
 		return
 	}
 	logger.WarnContext(ctx, "official bot request failed the app check",
-		"bot_id", req.BotID, "reason", reason, "refused", refused,
+		"bot_id", req.BotID, "platform", platform, "reason", reason, "refused", refused,
 		"self_id", selfID, "user_app_id", userAppID)
 }
 

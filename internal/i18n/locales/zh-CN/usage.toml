@@ -44,3 +44,7 @@ other = "通用参数"
 [usage.help.common_flags]
 description = "普通指令共用的帮助和绘图缓存参数说明；生日监听使用独立解析器，不展示这些行。"
 other = "- `-help`、`-h`：查看帮助，单独放在指令后，不要同时写查询条件\n- `--force`、`强制刷新`：出图时跳过图片缓存重新绘制，不会重新采集游戏数据；每人每个指令 1 分钟内只生效一次，超出时照常使用缓存\n- 兼容参数：`-v`、`--verbose`、`-p`、`--preview`，目前不会改变查询结果"
+
+[usage.menu.line]
+description = "Discord 和 Telegram 指令菜单里一条指令的说明，最多 100 个字符，由指令清单下发给客户端。占位符：Title=帮助文档的标题，例如“活动组卡”；Summary=帮助文档第一段的第一句，不带句号。"
+other = "{{.Title}}：{{.Summary}}"

@@ -15,6 +15,7 @@ import (
 
 	botDB "haruki-cloud/database/bot"
 	botcommandlog "haruki-cloud/database/bot/commandlog"
+	"haruki-cloud/database/bot/commandmanifest"
 	botdailyrequests "haruki-cloud/database/bot/dailyrequests"
 	botenttest "haruki-cloud/database/bot/enttest"
 	bothourlyrequests "haruki-cloud/database/bot/hourlyrequests"
@@ -29,6 +30,7 @@ import (
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/accountdata"
 	"haruki-cloud/internal/pjsk/drawing"
+	pjskhandler "haruki-cloud/internal/pjsk/handler"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/assets"
 	rendermysekai "haruki-cloud/internal/pjsk/render/mysekai"
@@ -3265,6 +3267,65 @@ func TestBotManifestEndpointIncludesClientPolicyScopes(t *testing.T) {
 	}
 	if len(want) > 0 {
 		t.Fatalf("manifest entries missing policy scopes: %#v", want)
+	}
+}
+
+func TestManifestDescribesMenuCommandsAndPrivateReplies(t *testing.T) {
+	client := newBotCommandTestClient(t, "manifest_menu")
+	t.Cleanup(func() { _ = client.Close() })
+	if err := SeedCommandManifests(t.Context(), client); err != nil {
+		t.Fatal(err)
+	}
+	entries := func(connections bool) map[string]ManifestEntry {
+		t.Helper()
+		payload, failure := buildManifestPayload(t.Context(), client, manifestSettings{Features: routeFeatures{Connections: connections}})
+		if failure != "" {
+			t.Fatal(failure)
+		}
+		var manifest ManifestResponse
+		if err := json.Unmarshal(payload, &manifest); err != nil {
+			t.Fatal(err)
+		}
+		byPath := make(map[string]ManifestEntry, len(manifest.Entries))
+		for _, entry := range manifest.Entries {
+			byPath[entry.CommandPath] = entry
+		}
+		return byPath
+	}
+
+	open := entries(true)
+	menus := 0
+	for path, entry := range open {
+		menu := pjskhandler.CommandMenus()[path]
+		if entry.MenuName != menu.Name || entry.MenuCommand != menu.Command || entry.MenuDescription != menu.Description {
+			t.Errorf("%s: menu = %q, %q, %q", path, entry.MenuName, entry.MenuCommand, entry.MenuDescription)
+		}
+		if entry.MenuName != "" {
+			menus++
+		}
+		if private := path == "profile/link" || path == "profile/unlink"; entry.PrivateReply != private {
+			t.Errorf("%s: private_reply = %v", path, entry.PrivateReply)
+		}
+	}
+	if menus != len(pjskhandler.CommandMenus()) {
+		t.Errorf("%d menu commands in the manifest, want %d", menus, len(pjskhandler.CommandMenus()))
+	}
+	// A command that is off is not offered in a menu either.
+	if _, ok := entries(false)["profile/link"]; ok {
+		t.Error("/关联 is listed while connections are off")
+	}
+
+	// A row that was not refreshed after a prefix change has no menu entry for
+	// a command it does not list.
+	if err := client.CommandManifest.Update().
+		Where(commandmanifest.CommandPath("card/detail")).
+		SetCommandPrefixes([]string{"/stale"}).
+		Exec(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	stale := entries(true)["card/detail"]
+	if len(stale.CommandPrefixes) != 1 || stale.MenuName != "" || stale.MenuCommand != "" || stale.MenuDescription != "" {
+		t.Errorf("stale row = %+v", stale)
 	}
 }
 

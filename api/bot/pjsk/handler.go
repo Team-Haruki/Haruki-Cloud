@@ -1161,7 +1161,7 @@ func buildManifestPayload(ctx context.Context, botDBClient *botDB.Client, settin
 		if !settings.Features.enabled(r.CommandPath) {
 			continue
 		}
-		entries = append(entries, ManifestEntry{
+		entry := ManifestEntry{
 			CommandPrefixes:         r.CommandPrefixes,
 			CommandPriority:         r.CommandPriority,
 			CommandMode:             r.CommandMode,
@@ -1169,7 +1169,16 @@ func buildManifestPayload(ctx context.Context, botDBClient *botDB.Client, settin
 			CommandPath:             r.CommandPath,
 			CommandAdditionalParams: r.CommandAdditionalParams,
 			ClientPolicyScope:       clientPolicyScopes[manifestKey(r.CommandModule, r.CommandPath)],
-		})
+		}
+		if r.CommandModule == pjskhandler.BotModulePJSK {
+			// A row the seed has not refreshed may lack the command; the client
+			// could not match a menu entry for it.
+			if menu := pjskhandler.CommandMenus()[r.CommandPath]; slices.Contains(r.CommandPrefixes, menu.Command) {
+				entry.MenuName, entry.MenuCommand, entry.MenuDescription = menu.Name, menu.Command, menu.Description
+			}
+			entry.PrivateReply = pjskhandler.PrivateReplyPath(r.CommandPath)
+		}
+		entries = append(entries, entry)
 	}
 	manifest := ManifestResponse{
 		Entries:                   entries,

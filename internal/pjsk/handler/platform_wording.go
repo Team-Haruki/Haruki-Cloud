@@ -6,6 +6,7 @@ import (
 	"haruki-cloud/internal/core/chatapp"
 	"haruki-cloud/internal/core/upstreamerr"
 	"haruki-cloud/internal/i18n"
+	"haruki-cloud/internal/pjsk/accountdata"
 	"haruki-cloud/utils/usererror"
 )
 
@@ -22,13 +23,16 @@ func withPlatformWording(platform string, connectionsOpen bool, err error) error
 		return nil
 	}
 	platform = strings.TrimSpace(platform)
+	if connectionsOpen {
+		platform = strings.ToLower(platform)
+	}
 	var wording func(string, i18n.Message) (i18n.Message, bool)
 	switch {
 	case platform == chatapp.QQBot && !connectionsOpen:
 		wording = qqBotWording
 	case chatapp.Is(platform):
 		wording = shortCodeWording
-	case connectionsOpen:
+	case connectionsOpen && platform == accountdata.PlatformQQ:
 		wording = qqNumberWording
 	default:
 		return err

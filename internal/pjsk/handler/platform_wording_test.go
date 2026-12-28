@@ -121,13 +121,20 @@ func TestWithPlatformWordingWhenConnectionsAreOpen(t *testing.T) {
 		"denied, not normalized": {sekaiapi.ErrInvalidPlatformUser, "upstream.toolbox.connection_required", "upstream.toolbox.connection_required_code", "授权"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			for platform, id := range map[string]string{"qq": tc.qq, "qqbot": tc.shortCode, "discord": tc.shortCode} {
+			for platform, id := range map[string]string{
+				"qq": tc.qq, " QQ": tc.qq, "qqbot": tc.shortCode, "QQBot": tc.shortCode, "discord": tc.shortCode,
+			} {
 				text := testutil.RequireUserError(t, withPlatformWording(platform, true, tc.err), usererror.CodeSetup, id).Error()
 				if !strings.Contains(text, "HarukiBot 数据授权") || !strings.Contains(text, tc.both) || strings.Contains(text, "<no value>") {
 					t.Errorf("%s reply = %q", platform, text)
 				}
-				if strings.Contains(text, "QID") || strings.Contains(text, "短码") == (platform == "qq") {
+				if strings.Contains(text, "QID") || strings.Contains(text, "短码") == (id == tc.qq) {
 					t.Errorf("%s reply names the wrong way to connect: %q", platform, text)
+				}
+			}
+			for _, platform := range []string{"", "other"} {
+				if got := withPlatformWording(platform, true, tc.err); !errors.Is(got, tc.err) || got.Error() != tc.err.Error() {
+					t.Errorf("platform %q: reply changed to %v", platform, got)
 				}
 			}
 		})

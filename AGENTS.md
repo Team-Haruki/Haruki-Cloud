@@ -77,6 +77,7 @@ Haruki-Cloud/
 │   ├── commandregistry/    # command trie + bot routes as a Registry value (no package-level state)
 │   ├── core/authban/       # AuthV3 login IP ban after repeated failures (docs/build-policy.cn.md)
 │   ├── core/buildpolicy/   # AuthV3 client build allowlist / revocations (docs/build-policy.cn.md)
+│   ├── core/buildproof/    # runs the private WebAssembly module that checks a build's login proof (docs/build-policy.cn.md); modules never enter the repo, prooftest/ has a fake one
 │   ├── core/crypto/        # Noise protocol helpers
 │   ├── core/chatapp/       # app platforms (qqbot, discord, telegram), their ID formats and the per-request app scope; every platform identity -> data lookup calls CheckIdentity
 │   ├── core/dbpool/        # database/sql pool sizing / recycling

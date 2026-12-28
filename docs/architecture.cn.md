@@ -447,6 +447,7 @@ AuthV3 契约（请求体 Noise NK Message 1，响应体 Message 2，payload 均
 | 请求 | `nonce` | 16 字节随机数的 hex（32 字符），按 bot_id + nonce 一次性消费；已消费的 nonce 保留 605s（2 倍窗口加 5s 余量：新鲜度按整秒判断且边界值也接受），时间戳偏向未来的请求在整个有效期内都无法重放 |
 | 请求 | `method`, `path` | 必须等于实际 HTTP 方法与路径，防止密文搬到其他接口 |
 | 请求 | `client_version`, `build_id` | 按构建许可策略判定，未放行或已撤销的构建会被拒绝登录（log-only 模式只记录）；已签发会话在中间件中复查撤销，见 [build-policy.cn.md](build-policy.cn.md) |
+| 请求 | `build_proof` | 可选，32 字节。策略为该构建启用构建证明时核对，见 [build-policy.cn.md](build-policy.cn.md)“构建证明” |
 | 请求 | `noise_key_id` | 握手所用服务端公钥 ID；为空不校验，非空必须与实际匹配 |
 | 响应 | `session_token`, `expires_at`, `session_id` | session 有效期由 `auth_v3_session_ttl` 决定，默认 1h |
 | 响应 | `echo_nonce`, `server_time`, `accepted_build_id` | 回显与服务端时间 |

@@ -110,6 +110,14 @@ func (s *UserService) WithBuildPolicy(store *buildpolicy.Store) *UserService {
 	return s
 }
 
+// WithBuildProof installs what checks the build proofs the policy asks for.
+func (s *UserService) WithBuildProof(opts BuildProofOptions) *UserService {
+	if s != nil {
+		s.buildProof = opts
+	}
+	return s
+}
+
 // WithSecurityReporter installs the security event sink.
 func (s *UserService) WithSecurityReporter(reporter secevent.Reporter) *UserService {
 	if s != nil {

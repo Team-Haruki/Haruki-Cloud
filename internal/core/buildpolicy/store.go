@@ -86,6 +86,9 @@ type Decision struct {
 	Code    string
 	Reason  string
 	Enforce bool
+	// Proof is how to check the build proof of a login that passed. A policy
+	// that only logs never requires one.
+	Proof Proof
 }
 
 // Store loads the policy file lazily and re-reads it when its mtime (or the
@@ -321,7 +324,14 @@ func (s *Store) Evaluate(req Request) Decision {
 	}
 	code, reason := evaluateLogin(doc, req, now)
 	passed := code == CodeOK
-	return Decision{Allowed: passed || !enforce, Passed: passed, Code: code, Reason: reason, Enforce: enforce}
+	decision := Decision{Allowed: passed || !enforce, Passed: passed, Code: code, Reason: reason, Enforce: enforce}
+	if passed {
+		decision.Proof = doc.findBuild(strings.TrimSpace(req.BuildID)).Proof
+		if decision.Proof.Mode == ProofRequire && !enforce {
+			decision.Proof.Mode = ProofObserve
+		}
+	}
+	return decision
 }
 
 func evaluateLogin(doc *Document, req Request, now time.Time) (string, string) {

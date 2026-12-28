@@ -46,6 +46,13 @@ const (
 	// KindIPBanned is a source address banned from AuthV3 login after too
 	// many failures. It alerts on every occurrence (see Event.Alert).
 	KindIPBanned Kind = "ip_banned"
+	// The build proof of a login (docs/build-policy.cn.md) is not there, is not
+	// one of the build, shows changed client code, or could not be checked.
+	// These alert once a day (see Event.Daily).
+	KindProofMissing     Kind = "proof_missing"
+	KindProofInvalid     Kind = "proof_invalid"
+	KindProofTampered    Kind = "proof_tampered"
+	KindProofUnavailable Kind = "proof_unavailable"
 )
 
 // Event is one occurrence. BotID is the counting subject when set, else
@@ -62,6 +69,20 @@ type Event struct {
 	// Alert, when set, raises an alert for this one event without counting
 	// it against the threshold; its numbers replace the monitor's.
 	Alert *AlertDetail
+	// Daily, when set, alerts on the first event of the day instead of
+	// counting against the threshold. It is for what matters even once and
+	// happens too seldom to add up: a bot logs in about twice an hour.
+	Daily *DailyAlert
+}
+
+// DailyAlert limits the alerts of a kind to one per Subject and UTC day.
+type DailyAlert struct {
+	Subject string
+	// Group is what many subjects can fail with at once, such as a build.
+	// After GroupLimit alerts of a group one more says so, and the rest of the
+	// day is silent. 0 means no limit.
+	Group      string
+	GroupLimit int
 }
 
 // AlertDetail carries the numbers of an event that is already the result of
@@ -124,6 +145,7 @@ type Monitor struct {
 	post func(ctx context.Context, payload []byte) error
 	// spawn runs the delivery; synchronous in tests.
 	spawn func(func())
+	now   func() time.Time
 }
 
 // New builds a monitor. counter may be nil, in which case events are logged
@@ -135,7 +157,7 @@ func New(cfg Config, counter Counter) *Monitor {
 	if cfg.Window <= 0 {
 		cfg.Window = DefaultWindow
 	}
-	m := &Monitor{cfg: cfg, counter: counter, logger: slog.Default(), spawn: func(f func()) { go f() }}
+	m := &Monitor{cfg: cfg, counter: counter, logger: slog.Default(), spawn: func(f func()) { go f() }, now: time.Now}
 	client := newWebhookClient()
 	m.post = func(ctx context.Context, payload []byte) error {
 		return m.postWebhook(ctx, client, payload)
@@ -202,6 +224,10 @@ func (m *Monitor) Report(ctx context.Context, ev Event) {
 	if m.counter == nil {
 		return
 	}
+	if ev.Daily != nil {
+		m.reportDaily(ctx, ev, attrs)
+		return
+	}
 	subject := ev.BotID
 	if subject == "" {
 		subject = ev.SourceIP
@@ -209,19 +235,49 @@ func (m *Monitor) Report(ctx context.Context, ev Event) {
 	if subject == "" {
 		subject = "global"
 	}
-	key := keyPrefix + string(ev.Kind) + ":" + subject
-	count, err := m.counter.Incr(ctx, key)
-	if err != nil {
-		m.logger.LogAttrs(ctx, slog.LevelWarn, "security event counter failed", slog.String("error_type", fmt.Sprintf("%T", err)))
-		return
-	}
-	if count == 1 {
-		_ = m.counter.Expire(ctx, key, m.cfg.Window)
-	}
-	if count != int64(m.cfg.Threshold) {
+	count, ok := m.count(ctx, keyPrefix+string(ev.Kind)+":"+subject, m.cfg.Window)
+	if !ok || count != int64(m.cfg.Threshold) {
 		return
 	}
 	m.raise(ctx, ev, attrs, count, m.cfg.Threshold, m.cfg.Window)
+}
+
+// count adds one to key, which is forgotten window after its first use.
+func (m *Monitor) count(ctx context.Context, key string, window time.Duration) (int64, bool) {
+	count, err := m.counter.Incr(ctx, key)
+	if err != nil {
+		m.logger.LogAttrs(ctx, slog.LevelWarn, "security event counter failed", slog.String("error_type", fmt.Sprintf("%T", err)))
+		return 0, false
+	}
+	if count == 1 {
+		_ = m.counter.Expire(ctx, key, window)
+	}
+	return count, true
+}
+
+const day = 24 * time.Hour
+
+// reportDaily raises the alert of ev.Daily. The date is part of the keys, so a
+// key that failed to get its expiry cannot silence the next day.
+func (m *Monitor) reportDaily(ctx context.Context, ev Event, attrs []slog.Attr) {
+	key := keyPrefix + "daily:" + m.now().UTC().Format(time.DateOnly) + ":" + string(ev.Kind) + ":"
+	if count, ok := m.count(ctx, key+ev.Daily.Subject, 2*day); !ok || count != 1 {
+		return
+	}
+	if ev.Daily.GroupLimit <= 0 {
+		m.raise(ctx, ev, attrs, 1, 1, day)
+		return
+	}
+	count, ok := m.count(ctx, key+"group:"+ev.Daily.Group, 2*day)
+	limit := int64(ev.Daily.GroupLimit)
+	if !ok || count > limit+1 {
+		return
+	}
+	if count == limit+1 {
+		ev.Reason = fmt.Sprintf("more than %d alerts of this kind for %s today, the next ones are only logged; this one: %s", limit, ev.Daily.Group, ev.Reason)
+		attrs = eventAttrs(ev)
+	}
+	m.raise(ctx, ev, attrs, count, 1, day)
 }
 
 // raise logs one alert and posts it to the webhook.

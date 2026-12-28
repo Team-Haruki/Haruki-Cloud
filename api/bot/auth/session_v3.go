@@ -62,7 +62,8 @@ func (h *UserHandler) AuthV3(c fiber.Ctx) error {
 		markLoginFailure(c, authErr, authban.ReasonAuthFailed)
 		return sendAuthResponseError(c, authErr)
 	}
-	if authErr := h.applyBuildPolicy(ctx, c, botIDStr, payload); authErr != nil {
+	proof, authErr := h.applyBuildPolicy(ctx, c, botIDStr, payload)
+	if authErr != nil {
 		markLoginFailure(c, authErr, authban.ReasonBuildRejected)
 		return sendAuthResponseError(c, authErr)
 	}
@@ -73,6 +74,12 @@ func (h *UserHandler) AuthV3(c fiber.Ctx) error {
 			ClientVersion: payload.ClientVersion, SourceIP: c.IP(), Reason: authErr.eventReason(), Enforced: true,
 		})
 		markLoginFailure(c, authErr, authban.ReasonAuthFailed)
+		return sendAuthResponseError(c, authErr)
+	}
+
+	proofResult, authErr := h.checkBuildProof(ctx, c, proof, payload)
+	if authErr != nil {
+		markLoginFailure(c, authErr, authban.ReasonBuildRejected)
 		return sendAuthResponseError(c, authErr)
 	}
 
@@ -111,6 +118,7 @@ func (h *UserHandler) AuthV3(c fiber.Ctx) error {
 		"client_version", payload.ClientVersion,
 		"build_id", payload.BuildID,
 		"noise_key_id", c.Locals(secure.LocalNoiseKeyID),
+		"build_proof", proofResult,
 	)
 
 	respBytes, err := msgpack.Marshal(AuthResponseV3{
@@ -173,7 +181,8 @@ func markLoginFailure(c fiber.Ctx, authErr *authResponseError, reason authban.Re
 // applyBuildPolicy evaluates the release allowlist / revocations before the
 // credential is checked, so a revoked build or blocked source never reaches
 // the database. Under log-only the outcome is reported but the login proceeds.
-func (h *UserHandler) applyBuildPolicy(ctx context.Context, c fiber.Ctx, botID string, payload AuthPayloadV3) *authResponseError {
+// It returns how to check the build proof, which has to wait for the credential.
+func (h *UserHandler) applyBuildPolicy(ctx context.Context, c fiber.Ctx, botID string, payload AuthPayloadV3) (buildpolicy.Proof, *authResponseError) {
 	decision := h.svc.buildPolicy.Evaluate(buildpolicy.Request{
 		BotID:         botID,
 		ClientVersion: payload.ClientVersion,
@@ -183,7 +192,7 @@ func (h *UserHandler) applyBuildPolicy(ctx context.Context, c fiber.Ctx, botID s
 		SourceIP:      c.IP(),
 	})
 	if decision.Passed {
-		return nil
+		return decision.Proof, nil
 	}
 	kind := secevent.KindBuildRejected
 	if decision.Code == buildpolicy.CodePolicyUnavailable {
@@ -194,9 +203,9 @@ func (h *UserHandler) applyBuildPolicy(ctx context.Context, c fiber.Ctx, botID s
 		SourceIP: c.IP(), Reason: decision.Code + ": " + decision.Reason, Enforced: !decision.Allowed,
 	})
 	if decision.Allowed {
-		return nil
+		return buildpolicy.Proof{}, nil
 	}
-	return &authResponseError{status: fiber.StatusForbidden, message: ErrClientNotAuthorized}
+	return buildpolicy.Proof{}, &authResponseError{status: fiber.StatusForbidden, message: ErrClientNotAuthorized}
 }
 
 // reportLoginAnomalies flags a successful login whose source address or

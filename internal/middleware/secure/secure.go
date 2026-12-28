@@ -22,6 +22,8 @@ const (
 	// LocalNoiseKeyID carries the id of the static key that decrypted the
 	// request.
 	LocalNoiseKeyID = "secure_noise_key_id"
+	// LocalNoiseServerKey carries the public half of that key ([]byte).
+	LocalNoiseServerKey = "secure_noise_server_key"
 	// LocalHandshakeFailed is set to true when the request was rejected
 	// before the handler because its body was empty or not a valid Noise NK
 	// message for any configured key (the login IP ban counts it).
@@ -94,6 +96,9 @@ func New(config Config) fiber.Handler {
 		c.Request().Header.Set("Content-Type", "application/msgpack")
 		c.Locals(LocalSecureNoise, true)
 		c.Locals(LocalNoiseKeyID, keyID)
+		if key, ok := ring.Lookup(keyID); ok {
+			c.Locals(LocalNoiseServerKey, key.Pair.Public)
+		}
 		c.Set(HeaderNoiseKeyID, keyID)
 
 		// 4. Continue stack. Once the Noise handshake succeeds, downstream

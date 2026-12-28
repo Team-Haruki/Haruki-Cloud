@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 )
@@ -39,6 +40,46 @@ type Build struct {
 	// Revoked pulls the build immediately, including active sessions.
 	Revoked bool   `json:"revoked,omitempty"`
 	Reason  string `json:"reason,omitempty"`
+	// Proof makes logins of the build prove that they come from its binary.
+	Proof Proof `json:"proof,omitzero"`
+}
+
+// ProofMode says what happens with the build proof of a login.
+type ProofMode string
+
+const (
+	// ProofOff does not check proofs. It is the default.
+	ProofOff ProofMode = "off"
+	// ProofObserve checks and reports.
+	ProofObserve ProofMode = "observe"
+	// ProofRequire also applies build_proof_failure_action.
+	ProofRequire ProofMode = "require"
+)
+
+// Proof names what checks the build proof of a build (internal/core/buildproof).
+type Proof struct {
+	// ModuleSHA256 is the hash of the private module of the build. The policy is
+	// signed, so the module needs no signature of its own.
+	ModuleSHA256 string    `json:"module_sha256,omitempty"`
+	Mode         ProofMode `json:"mode,omitempty"`
+}
+
+// Checked reports whether proofs are looked at.
+func (p Proof) Checked() bool { return p.Mode == ProofObserve || p.Mode == ProofRequire }
+
+func (p *Proof) validate() error {
+	p.ModuleSHA256 = strings.ToLower(strings.TrimSpace(p.ModuleSHA256))
+	switch p.Mode {
+	case "", ProofOff:
+		return nil
+	case ProofObserve, ProofRequire:
+	default:
+		return fmt.Errorf("mode %q is not off, observe or require", p.Mode)
+	}
+	if raw, err := hex.DecodeString(p.ModuleSHA256); err != nil || len(raw) != 32 {
+		return errors.New("module_sha256 must be 32 bytes hex")
+	}
+	return nil
 }
 
 // Document is the policy file. Every field except Version and Builds is
@@ -109,6 +150,9 @@ func (d *Document) Validate() error {
 				return fmt.Errorf("%w: builds[%d].sha256 must be 32 bytes hex", ErrInvalidDocument, i)
 			}
 		}
+		if err := b.Proof.validate(); err != nil {
+			return fmt.Errorf("%w: builds[%d].proof: %w", ErrInvalidDocument, i, err)
+		}
 		if b.NotAfter != 0 && b.NotBefore != 0 && b.NotAfter <= b.NotBefore {
 			return fmt.Errorf("%w: builds[%d] not_after must be after not_before", ErrInvalidDocument, i)
 		}
@@ -134,6 +178,17 @@ func (d *Document) Validate() error {
 // ExpiredAt reports whether the document is past its expires_at.
 func (d *Document) ExpiredAt(now time.Time) bool {
 	return d != nil && d.ExpiresAt != 0 && now.Unix() > d.ExpiresAt
+}
+
+// ProofModules returns the hashes of the modules the policy checks proofs with.
+func (d *Document) ProofModules() []string {
+	var modules []string
+	for _, build := range d.Builds {
+		if build.Proof.Checked() && !slices.Contains(modules, build.Proof.ModuleSHA256) {
+			modules = append(modules, build.Proof.ModuleSHA256)
+		}
+	}
+	return modules
 }
 
 func (d *Document) findBuild(buildID string) *Build {

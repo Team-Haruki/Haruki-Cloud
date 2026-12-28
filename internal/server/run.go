@@ -81,6 +81,7 @@ func Run(ctx context.Context) {
 	noiseKeys := initNoiseKeyRing(mainLogger)
 	manifestSigner := initManifestSigner(mainLogger)
 	buildPolicy := initBuildPolicy(mainLogger)
+	buildProof := initBuildProof(ctx, mainLogger, buildPolicy)
 	securityMonitor := initSecurityMonitor(mainLogger, redisClient)
 	authIPBan := initAuthIPBan(ctx, mainLogger, app, redisClient, securityMonitor)
 	timer.phase("auth_setup")
@@ -89,6 +90,7 @@ func Run(ctx context.Context) {
 		BanChecker:  banChecker,
 		BotRows:     banChecker,
 		BuildPolicy: buildPolicy,
+		BuildProof:  buildProof,
 		Security:    securityMonitor,
 		IPBan:       authIPBan,
 		ReadOnly:    nodeReadOnly(),
@@ -125,6 +127,7 @@ func Run(ctx context.Context) {
 	timer.phase("bot_routes")
 
 	defer closeClients(redisClient, censorService, usersClient, chunithmMainClient, chunithmMusicClient, pjskClient, sekaiClient, botDBClient)
+	defer func() { _ = buildProof.Modules.Close(context.WithoutCancel(ctx)) }()
 	if botRouteDispatchers != nil {
 		defer botRouteDispatchers.Close()
 	}

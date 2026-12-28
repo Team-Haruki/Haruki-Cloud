@@ -91,7 +91,7 @@ const (
 	// takes well below a millisecond, but on a busy machine it may have to wait
 	// for its turn, and a login must not count as unchecked for that.
 	defaultCallTimeout = 500 * time.Millisecond
-	loadTimeout        = 5 * time.Second
+	selfTestTimeout    = time.Second
 	// retryInterval is how long a module that could not be loaded is not tried
 	// again. The file may arrive after the policy that names it.
 	retryInterval = 30 * time.Second
@@ -118,6 +118,8 @@ type Verifier struct {
 }
 
 type module struct {
+	// mu is held while the module loads, so that only logins of its build wait.
+	mu       sync.Mutex
 	compiled wazero.CompiledModule
 	err      error
 	triedAt  time.Time
@@ -202,14 +204,20 @@ func (v *Verifier) Load(ctx context.Context, moduleSHA256 string) error {
 // release adds one per platform.
 func (v *Verifier) load(ctx context.Context, moduleSHA256 string) (wazero.CompiledModule, error) {
 	v.mu.Lock()
-	defer v.mu.Unlock()
-	known := v.modules[moduleSHA256]
-	if known != nil && (known.err == nil || v.now().Sub(known.triedAt) < retryInterval) {
-		return known.compiled, known.err
+	m := v.modules[moduleSHA256]
+	if m == nil {
+		m = &module{}
+		v.modules[moduleSHA256] = m
 	}
-	compiled, err := v.compile(ctx, moduleSHA256)
-	v.modules[moduleSHA256] = &module{compiled: compiled, err: err, triedAt: v.now()}
-	return compiled, err
+	v.mu.Unlock()
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.compiled == nil && (m.triedAt.IsZero() || v.now().Sub(m.triedAt) >= retryInterval) {
+		m.compiled, m.err = v.compile(ctx, moduleSHA256)
+		m.triedAt = v.now()
+	}
+	return m.compiled, m.err
 }
 
 func (v *Verifier) compile(ctx context.Context, moduleSHA256 string) (wazero.CompiledModule, error) {
@@ -239,7 +247,7 @@ var errTrapped = errors.New("module trapped")
 // afterwards, that is the fault of the input.
 func (v *Verifier) selfTest(ctx context.Context, compiled wazero.CompiledModule) error {
 	message := Login{BotID: "0", BuildID: "self-test", ServerKey: make([]byte, 32)}.message()
-	result, err := v.call(ctx, compiled, message, make([]byte, Size), loadTimeout)
+	result, err := v.call(ctx, compiled, message, make([]byte, Size), selfTestTimeout)
 	if err != nil {
 		return fmt.Errorf("module self-test: %w", err)
 	}

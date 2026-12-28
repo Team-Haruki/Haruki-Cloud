@@ -2,6 +2,7 @@ package buildproof
 
 import (
 	"bytes"
+	"context"
 	"encoding/hex"
 	"os"
 	"path/filepath"
@@ -122,6 +123,29 @@ func TestVerifyConcurrently(t *testing.T) {
 		})
 	}
 	group.Wait()
+}
+
+func TestLoadingAModuleKeepsNoOtherWaiting(t *testing.T) {
+	v, dir := newTestVerifier(t)
+	module := prooftest.Install(t, dir, prooftest.Module(1))
+	_ = v.Load(t.Context(), "other")
+	loading := &v.modules["other"].mu
+	loading.Lock() // as while it compiles
+	defer loading.Unlock()
+
+	done := make(chan Verdict, 1)
+	go func() {
+		got, _ := v.Verify(context.Background(), module, testLogin(), prooftest.Proof(prooftest.Good, testLogin().message()))
+		done <- got
+	}()
+	select {
+	case got := <-done:
+		if got != Passed {
+			t.Fatalf("verdict = %q", got)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("waits for the module of another build")
+	}
 }
 
 func TestVerifyWithoutAUsableModule(t *testing.T) {

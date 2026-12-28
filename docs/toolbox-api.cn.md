@@ -471,6 +471,10 @@ Toolbox 负责掉落过滤和事件载荷存储；Cloud 的 events 角色只保�
 不注册、不进指令清单，下面的错误码和响应头都不使用，回复和以前一样。打开前 Toolbox 必须已经提供这些接口；
 Toolbox 另有按用户放行的开关，没有放行的用户不受影响。
 
+`toolbox.connections_open_to_all`（env `HARUKI_TOOLBOX_CONNECTIONS_OPEN_TO_ALL`）在 Toolbox 对所有用户开放以后再打开，
+默认关闭。它只改提示：找不到数据或没有授权时，普通 QQ 引导到“HarukiBot 数据授权”页添加 QQ 号，QQ 官方机器人引导用
+短码和 `/关联`，不再引导 `/查qid`。试用期间大多数用户还看不到那个页面，所以和上面的开关分开。
+
 | 接口 | 用途 |
 | --- | --- |
 | `POST /api/private/connection-links/claim` | `/关联 <短码>`：把短码交给当前聊天身份，返回确认码 |

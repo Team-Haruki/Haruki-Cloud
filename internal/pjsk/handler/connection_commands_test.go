@@ -97,7 +97,7 @@ func TestRefusedReadsNameTheNextStep(t *testing.T) {
 		_, err := client.GetPrivateDataContext(t.Context(), "jp", sekaiapi.ToolboxDataTypeSuite, 1, "qqbot", "u")
 		reply := normalizeToolboxDataFetchError(err, privateDataSuite, nil, false)
 		for i, platform := range []string{"qq", "qqbot", "discord"} {
-			typed := testutil.RequireUserError(t, withPlatformWording(platform, reply), usererror.CodeSetup, ids[i])
+			typed := testutil.RequireUserError(t, withPlatformWording(platform, false, reply), usererror.CodeSetup, ids[i])
 			if platform == "qq" && strings.Contains(typed.Error(), "短码") {
 				t.Errorf("code %q: an ordinary QQ user is told about short codes: %s", code, typed.Error())
 			}

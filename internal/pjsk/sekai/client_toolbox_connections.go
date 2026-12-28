@@ -126,6 +126,12 @@ func (c *HarukiToolboxClient) ConnectionsEnabled() bool {
 	return c != nil && c.config != nil && c.config.ConnectionsEnabled
 }
 
+// ConnectionsOpenToAll reports whether every user can use connections
+// (toolbox.connections_open_to_all), not only those of a trial.
+func (c *HarukiToolboxClient) ConnectionsOpenToAll() bool {
+	return c.ConnectionsEnabled() && c.config.ConnectionsOpenToAll
+}
+
 // refusalOf is the typed error of a 403 body with a structured code, or nil
 // when the message has to decide: without a code, and while connections are
 // off here, because the codes lead to replies that need them.

@@ -541,6 +541,7 @@ func ApplyEnvOverrides(cfg *Config) error {
 	envDuration("HARUKI_TOOLBOX_TIMEOUT", &cfg.Toolbox.Timeout)
 	envStrPtr("HARUKI_TOOLBOX_SUITE_PROFILE", &cfg.Toolbox.SuiteProfile)
 	envBool("HARUKI_TOOLBOX_CONNECTIONS_ENABLED", &cfg.Toolbox.ConnectionsEnabled)
+	envBool("HARUKI_TOOLBOX_CONNECTIONS_OPEN_TO_ALL", &cfg.Toolbox.ConnectionsOpenToAll)
 	envRetry("HARUKI_TOOLBOX", &cfg.Toolbox.Retry)
 
 	// HMES
@@ -1624,8 +1625,13 @@ type ToolboxConfig struct {
 	// the replies that point at /关联, and the reminder about old grants.
 	// Requires a Toolbox with the connection endpoints. The Toolbox has its own
 	// switch per user; until that is open nothing changes for them.
-	ConnectionsEnabled bool                `yaml:"connections_enabled"`
-	Retry              UpstreamRetryConfig `yaml:"retry"`
+	ConnectionsEnabled bool `yaml:"connections_enabled"`
+	// ConnectionsOpenToAll says that the Toolbox has opened connections to every
+	// user. Replies about missing data or access then name the new page and
+	// /关联. Until then most users cannot see that page. Has no effect without
+	// ConnectionsEnabled.
+	ConnectionsOpenToAll bool                `yaml:"connections_open_to_all"`
+	Retry                UpstreamRetryConfig `yaml:"retry"`
 }
 
 // DefaultToolboxTimeout is the per-attempt Toolbox timeout used when

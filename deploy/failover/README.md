@@ -105,10 +105,12 @@ HARUKI_FENCE_CONFIRM=FENCE_PRIMARY \
   /data/HarukiServices/scripts/failover/fence-local-primary.sh
 ```
 
-3. On the secondary Cloud node, pull the backup dumps:
+3. On the secondary Cloud node, pull the backup dumps. The backup node has no
+   default, so name it:
 
 ```bash
-/data/HarukiServices/scripts/failover/sync-business-db-dumps-from-backup.sh
+HARUKI_BACKUP_SSH_HOST=<backup-node> \
+  /data/HarukiServices/scripts/failover/sync-business-db-dumps-from-backup.sh
 ```
 
 4. Restore local business DBs on the secondary:
@@ -151,7 +153,7 @@ HARUKI_FENCE_CONFIRM=FENCE_PRIMARY \
    secondary data is captured:
 
 ```bash
-HARUKI_ACTIVE_DATA_SSH_HOST=100.126.23.61
+HARUKI_ACTIVE_DATA_SSH_HOST=<temporary-writer>
 HARUKI_ACTIVE_DATA_SSH_PORT=40022
 HARUKI_ACTIVE_DATA_SSH_USER=root
 ```
@@ -159,7 +161,8 @@ HARUKI_ACTIVE_DATA_SSH_USER=root
 3. Pull backup dumps onto the primary and restore:
 
 ```bash
-/data/HarukiServices/scripts/failover/sync-business-db-dumps-from-backup.sh
+HARUKI_BACKUP_SSH_HOST=<backup-node> \
+  /data/HarukiServices/scripts/failover/sync-business-db-dumps-from-backup.sh
 
 HARUKI_RESTORE_CONFIRM=RESTORE_BUSINESS_DBS \
   /data/HarukiServices/scripts/failover/restore-business-db-dumps-local.sh

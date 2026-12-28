@@ -15,7 +15,7 @@ func TestMessageContainsSensitiveURL(t *testing.T) {
 		},
 		{
 			name: "internal ip",
-			in:   "toolbox failed: http://100.80.207.86:16666/api/private/game-data/jp/suite/123",
+			in:   "toolbox failed: http://100.64.0.11:16666/api/private/game-data/jp/suite/123",
 			want: true,
 		},
 		{

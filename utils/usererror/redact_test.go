@@ -14,7 +14,7 @@ func TestRedactForLog(t *testing.T) {
 	}{
 		{
 			name: "internal url and ids",
-			in:   `toolbox: Get "http://100.80.207.86:16666/api/private/game-data/cn/suite/7487590788965145370?key=abc": context deadline exceeded`,
+			in:   `toolbox: Get "http://100.64.0.11:16666/api/private/game-data/cn/suite/7487590788965145370?key=abc": context deadline exceeded`,
 			want: `toolbox: Get "<url>": context deadline exceeded`,
 		},
 		{

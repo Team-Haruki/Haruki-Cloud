@@ -18,7 +18,7 @@ func TestSanitizeNetworkErrorHidesSensitiveURLs(t *testing.T) {
 		},
 		{
 			name: "plain internal url",
-			err:  errors.New("connect failed: http://100.80.207.86:16666/api/private/game-data/jp/suite/123"),
+			err:  errors.New("connect failed: http://100.64.0.11:16666/api/private/game-data/jp/suite/123"),
 		},
 		{
 			name: "sensitive query url",

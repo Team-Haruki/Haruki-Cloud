@@ -9,7 +9,7 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 require_command rsync
 require_command ssh
 
-BACKUP_SSH_HOST=${HARUKI_BACKUP_SSH_HOST:-100.80.207.86}
+BACKUP_SSH_HOST=${HARUKI_BACKUP_SSH_HOST:?set HARUKI_BACKUP_SSH_HOST to the backup node}
 BACKUP_SSH_PORT=${HARUKI_BACKUP_SSH_PORT:-22}
 BACKUP_SSH_USER=${HARUKI_BACKUP_SSH_USER:-root}
 BACKUP_SSH_KEY=${HARUKI_BACKUP_SSH_KEY:-/root/.ssh/haruki_backup_sync_ed25519}

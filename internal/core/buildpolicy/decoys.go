@@ -77,6 +77,9 @@ func (d *Decoys) validate() error {
 		if raw, err := hex.DecodeString(h.ValueSHA256); err != nil || len(raw) != sha256.Size {
 			return fmt.Errorf("headers[%d]: value_sha256 must be 32 bytes hex", i)
 		}
+		if h.Matches("") {
+			return fmt.Errorf("headers[%d]: value must not be empty", i)
+		}
 	}
 	return nil
 }

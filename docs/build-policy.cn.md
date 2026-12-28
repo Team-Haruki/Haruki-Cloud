@@ -227,7 +227,7 @@ haruki_bot:
 路径和真实指令相同（包括没有开放的指令）的诱饵不生效，并上报 `decoy_ignored`。会话验证通过
 的请求才把 `decoy_hit` 记到 bot 上，其余只记来源地址，因为路径里的 `bot_id` 谁都能写。
 路径和请求头不在 Noise 密文里，能改动传输内容的中间方可以替别人加上，所以告警只是线索，
-是否停用 bot 由人判断。`build_policy_mode` 为 `off` 时不检查，`log-only` 和 `enforce` 没有区别。
+是否停用 bot 由人判断。`build_policy_mode` 为 `off` 时不检查，`log-only` 和 `enforce` 没有区别。策略过期后诱饵也不再生效。
 
 ## 安全事件
 

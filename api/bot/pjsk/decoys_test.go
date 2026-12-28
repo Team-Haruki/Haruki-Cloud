@@ -22,6 +22,7 @@ import (
 	"haruki-cloud/internal/core/crypto"
 	"haruki-cloud/internal/core/secevent"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
+	"haruki-cloud/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/shamaton/msgpack/v3"
@@ -30,11 +31,14 @@ import (
 type decoyReporter struct {
 	mu     sync.Mutex
 	events []secevent.Event
+	// log has a line for every event, with what the context adds to it.
+	log bytes.Buffer
 }
 
-func (r *decoyReporter) Report(_ context.Context, event secevent.Event) {
+func (r *decoyReporter) Report(ctx context.Context, event secevent.Event) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	logger.NewLogger("test", "INFO", &r.log).InfoContext(ctx, "event", "kind", event.Kind)
 	r.events = append(r.events, event)
 }
 
@@ -56,7 +60,12 @@ type decoyTestEnv struct {
 
 func newDecoyTestEnv(t *testing.T, decoys buildpolicy.Decoys) *decoyTestEnv {
 	t.Helper()
-	raw, err := json.Marshal(buildpolicy.Document{Version: 1, Decoys: decoys})
+	return newDecoyTestEnvWithPolicy(t, buildpolicy.Document{Version: 1, Decoys: decoys})
+}
+
+func newDecoyTestEnvWithPolicy(t *testing.T, policy buildpolicy.Document) *decoyTestEnv {
+	t.Helper()
+	raw, err := json.Marshal(policy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,10 +118,20 @@ func (e *decoyTestEnv) post(t *testing.T, path, token string, headers map[string
 		t.Fatal(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	raw, _ := io.ReadAll(resp.Body)
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode == fiber.StatusNotFound {
+		return resp.StatusCode, nil // of the router, not in the form of a reply
+	}
+	decrypted, err := initiator.DecryptPacket(raw)
+	if err != nil {
+		t.Fatalf("%s: reply with status %d: %v", path, resp.StatusCode, err)
+	}
 	reply := map[string]any{}
-	if decrypted, err := initiator.DecryptPacket(raw); err == nil {
-		_ = msgpack.Unmarshal(decrypted, &reply)
+	if err := msgpack.Unmarshal(decrypted, &reply); err != nil {
+		t.Fatalf("%s: reply with status %d: %v", path, resp.StatusCode, err)
 	}
 	return resp.StatusCode, reply
 }
@@ -152,6 +171,9 @@ func TestDecoyPath(t *testing.T) {
 		if len(events) != 1 || events[0].BotID != "" || events[0].SourceIP == "" || events[0].Daily.Subject != "unverified:p1" {
 			t.Fatalf("%s session: events %+v", name, events)
 		}
+	}
+	if log := env.reporter.log.String(); !strings.Contains(log, "request_id=") || strings.Contains(log, "bot_id=") {
+		t.Fatalf("the log has the bot ID from the path: %s", log)
 	}
 
 	if status, _ := env.post(t, "/42/pjsk/test/other", env.token, nil); status != fiber.StatusNotFound {
@@ -227,6 +249,31 @@ func TestCommandWinsOverADecoyWithItsPath(t *testing.T) {
 	}
 	if events := env.reporter.take(); len(events) != 1 || events[0].Reason != "decoy p3" {
 		t.Fatalf("events = %+v", events)
+	}
+}
+
+func TestUnverifiedHitsAreCountedByDecoy(t *testing.T) {
+	env := newDecoyTestEnv(t, buildpolicy.Decoys{Headers: []buildpolicy.DecoyHeader{
+		decoyHeader("h1", "X-Test-One", "1"), decoyHeader("h2", "X-Test-Two", "2"),
+	}})
+	both := map[string]string{"X-Test-One": "1", "X-Test-Two": "2"}
+	_, _ = env.post(t, "/42/pjsk/mysekai/blueprint", "wrong", both)
+	if events := env.reporter.take(); len(events) != 2 || events[0].Daily.Subject != "unverified:h1" || events[1].Daily.Subject != "unverified:h2" {
+		t.Fatalf("events = %+v", events)
+	}
+	_, _ = env.post(t, "/42/pjsk/mysekai/blueprint", env.token, both)
+	if events := env.reporter.take(); len(events) != 1 || events[0].Reason != "decoy h1, h2" {
+		t.Fatalf("events = %+v", events)
+	}
+}
+
+func TestExpiredPolicyHasNoDecoys(t *testing.T) {
+	env := newDecoyTestEnvWithPolicy(t, buildpolicy.Document{
+		Version: 1, ExpiresAt: time.Now().Add(-time.Minute).Unix(),
+		Decoys: buildpolicy.Decoys{Paths: []buildpolicy.DecoyPath{decoyPath("p1", "test/decoy")}},
+	})
+	if status, _ := env.post(t, "/42/pjsk/test/decoy", env.token, nil); status != fiber.StatusNotFound || len(env.reporter.take()) != 0 {
+		t.Fatalf("status %d, or the hit was reported", status)
 	}
 }
 

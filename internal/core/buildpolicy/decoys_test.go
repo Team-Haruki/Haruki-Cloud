@@ -30,6 +30,7 @@ func TestDecoyValidation(t *testing.T) {
 		"path without id":   {path("", "POST", "/api/v2/bot/{bot_id}/pjsk/test"), false},
 		"header":            {header("h1", "X-Test", strings.ToUpper(hash)), true},
 		"header value":      {header("h1", "X-Test", "value"), false},
+		"empty value":       {header("h1", "X-Test", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"), false},
 		"header name":       {header("h1", "X Test", hash), false},
 		"same id twice":     {strings.TrimSuffix(path("a", "POST", "/api/v2/bot/{bot_id}/pjsk/test"), "}") + "," + strings.TrimPrefix(header("a", "X-Test", hash), "{"), false},
 	} {

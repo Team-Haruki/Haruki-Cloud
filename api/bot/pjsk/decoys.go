@@ -4,11 +4,13 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"haruki-cloud/api"
 	"haruki-cloud/internal/core/buildpolicy"
 	"haruki-cloud/internal/core/secevent"
 	"haruki-cloud/internal/onebot11"
+	"haruki-cloud/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -31,7 +33,7 @@ type decoyWatch struct {
 // command has taken.
 func (w *decoyWatch) current(c fiber.Ctx) buildpolicy.Decoys {
 	doc, err := w.policy.Document()
-	if err != nil {
+	if err != nil || doc.ExpiredAt(time.Now()) {
 		return buildpolicy.Decoys{}
 	}
 	w.mu.Lock()
@@ -46,7 +48,7 @@ func (w *decoyWatch) current(c fiber.Ctx) buildpolicy.Decoys {
 			w.active.Paths = append(w.active.Paths, decoy)
 			continue
 		}
-		secevent.Report(c.Context(), w.reporter, secevent.Event{
+		w.send(c, secevent.Event{
 			Kind: secevent.KindDecoyIgnored, Reason: "decoy " + decoy.ID + " has the path of a command",
 			Daily: &secevent.DailyAlert{Subject: decoy.ID},
 		})
@@ -85,17 +87,28 @@ func (w *decoyWatch) report(c fiber.Ctx) error {
 	}
 	botID := strings.Clone(c.Params("botId"))
 	err := c.Next()
-	event := secevent.Event{Kind: secevent.KindDecoyHit, SourceIP: c.IP(), Reason: "decoy " + strings.Join(hits, ", ")}
 	if api.BotSessionVerified(c) {
-		event.BotID = botID
-		event.Daily = &secevent.DailyAlert{Subject: botID}
-	} else {
-		// Whoever has no session has any number of addresses.
-		event.Reason += ", without a valid session"
-		event.Daily = &secevent.DailyAlert{Subject: "unverified:" + hits[0]}
+		w.send(c, secevent.Event{
+			Kind: secevent.KindDecoyHit, BotID: botID, SourceIP: c.IP(), Reason: "decoy " + strings.Join(hits, ", "),
+			Daily: &secevent.DailyAlert{Subject: botID},
+		})
+		return err
 	}
-	secevent.Report(c.Context(), w.reporter, event)
+	// Whoever has no session has any number of addresses, so the alerts are
+	// counted by decoy.
+	for _, id := range hits {
+		w.send(c, secevent.Event{
+			Kind: secevent.KindDecoyHit, SourceIP: c.IP(), Reason: "decoy " + id + ", without a valid session",
+			Daily: &secevent.DailyAlert{Subject: "unverified:" + id},
+		})
+	}
 	return err
+}
+
+// send reports event without the bot ID that the log context has from the path:
+// only event.BotID is proven.
+func (w *decoyWatch) send(c fiber.Ctx, event secevent.Event) {
+	secevent.Report(logger.WithoutContextAttr(c.Context(), "bot_id"), w.reporter, event)
 }
 
 // answer replies to a decoy path like a command that has nothing to say. It is

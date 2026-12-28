@@ -525,9 +525,10 @@ func TestDisconnectIsLoggedAndUnregistered(t *testing.T) {
 	waitFor(t, 2*time.Second, func() bool { return env.svc.Hub().Count() == 1 })
 	stream.close()
 	waitFor(t, 5*time.Second, func() bool { return env.svc.Hub().Count() == 0 })
-	logs := env.logs.String()
-	if !strings.Contains(logs, "sse connected") || !strings.Contains(logs, "sse disconnected") {
-		t.Fatalf("connect/disconnect not logged: %s", logs)
+	// The connection leaves the hub before its line is written.
+	waitFor(t, 5*time.Second, func() bool { return strings.Contains(env.logs.String(), "sse disconnected") })
+	if logs := env.logs.String(); !strings.Contains(logs, "sse connected") {
+		t.Fatalf("connect not logged: %s", logs)
 	}
 }
 

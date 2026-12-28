@@ -101,6 +101,8 @@ type Document struct {
 	RevokedBots []string `json:"revoked_bots,omitempty"`
 	// BlockedSources lists client IPs or CIDRs refused at login.
 	BlockedSources []string `json:"blocked_sources,omitempty"`
+	// Decoys are reported when a request uses one.
+	Decoys Decoys `json:"decoys,omitzero"`
 
 	// SignedBy is the envelope key_id the loaded document was verified with
 	// (empty for a bare document). Set by Parse; not part of the file.
@@ -171,6 +173,9 @@ func (d *Document) Validate() error {
 		if _, err := parseSource(src); err != nil {
 			return fmt.Errorf("%w: blocked_sources[%d]: %v", ErrInvalidDocument, i, err)
 		}
+	}
+	if err := d.Decoys.validate(); err != nil {
+		return fmt.Errorf("%w: decoys.%w", ErrInvalidDocument, err)
 	}
 	return nil
 }

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -300,6 +301,14 @@ func WithContextAttrs(ctx context.Context, attrs ...slog.Attr) context.Context {
 	combined = append(combined, existing...)
 	combined = append(combined, attrs...)
 	return context.WithValue(ctx, contextAttrsKey{}, combined)
+}
+
+// WithoutContextAttr takes back an attribute of WithContextAttrs, for records
+// it would be wrong on.
+func WithoutContextAttr(ctx context.Context, key string) context.Context {
+	existing, _ := nonNilContext(ctx).Value(contextAttrsKey{}).([]slog.Attr)
+	kept := slices.DeleteFunc(slices.Clone(existing), func(attr slog.Attr) bool { return attr.Key == key })
+	return context.WithValue(nonNilContext(ctx), contextAttrsKey{}, kept)
 }
 
 // DetachedContext keeps only structured log attributes from ctx. It is safe to

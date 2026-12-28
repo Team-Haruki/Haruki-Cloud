@@ -108,6 +108,7 @@ func Run(ctx context.Context) {
 		NoiseKeys:      noiseKeys,
 		ManifestSigner: manifestSigner,
 		SessionPolicy:  sessionPolicyFor(buildPolicy),
+		Decoys:         buildPolicy,
 		Security:       securityMonitor,
 		AppCheck:       initBotAppCheck(mainLogger, botDBClient),
 

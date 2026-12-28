@@ -53,6 +53,11 @@ const (
 	KindProofInvalid     Kind = "proof_invalid"
 	KindProofTampered    Kind = "proof_tampered"
 	KindProofUnavailable Kind = "proof_unavailable"
+	// KindDecoyHit is a request that used a decoy of the build policy.
+	// KindDecoyIgnored is a decoy that does not work, because a command has its
+	// path. Both alert once a day.
+	KindDecoyHit     Kind = "decoy_hit"
+	KindDecoyIgnored Kind = "decoy_ignored"
 )
 
 // Event is one occurrence. BotID is the counting subject when set, else

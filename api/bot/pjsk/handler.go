@@ -22,6 +22,7 @@ import (
 	botapps "haruki-cloud/internal/bot/apps"
 	botelection "haruki-cloud/internal/bot/election"
 	"haruki-cloud/internal/commandregistry"
+	"haruki-cloud/internal/core/buildpolicy"
 	"haruki-cloud/internal/core/chatapp"
 	"haruki-cloud/internal/core/crypto"
 	"haruki-cloud/internal/core/secevent"
@@ -79,7 +80,9 @@ type BotRouteOptions struct {
 	ManifestSigner *trustsign.Signer
 	// SessionPolicy re-checks live sessions against build-policy revocations.
 	SessionPolicy api.SessionPolicy
-	// Security receives replay and revocation events.
+	// Decoys is the policy whose decoys are watched; nil watches none.
+	Decoys *buildpolicy.Store
+	// Security receives replay, revocation and decoy events.
 	Security secevent.Reporter
 	// AppCheck checks requests of the chatapp platforms against the registered
 	// apps. Nil checks no official bot and refuses Discord and Telegram.
@@ -167,7 +170,8 @@ func RegisterPJSKBotRoutesWithOptions(initCtx context.Context, app *fiber.App, d
 	readOnly := deps.ReadOnly
 	seedBotCommandManifests(initCtx, botDBClient, readOnly)
 	logPanicStack := !opts.Profile.IsProduction()
-	bot := app.Group(botRouteBase+"/:botId", newCommandTraceMiddleware(logPanicStack))
+	decoys := &decoyWatch{policy: opts.Decoys, reporter: opts.Security}
+	bot := app.Group(botRouteBase+"/:botId", newCommandTraceMiddleware(logPanicStack), decoys.report)
 	ownerGuard := botOwnerGuardMiddleware(deps.OwnerBans, botDBClient)
 
 	features := routeFeatures{Preview3D: deps.Preview3DEnabled, Connections: deps.ConnectionsEnabled}
@@ -210,6 +214,12 @@ func RegisterPJSKBotRoutesWithOptions(initCtx context.Context, app *fiber.App, d
 		// /msb until they refresh to the canonical mysekai/talk-list path.
 		pjsk.Post("/mysekai/blueprint", makeBotHandler(rt, commandElection, telemetry, replay, "mysekai/blueprint", nil))
 	}
+	commandPaths := make([]string, 0, 128)
+	for _, route := range pjskhandler.Commands().ListBotRoutes() {
+		commandPaths = append(commandPaths, route.Path)
+	}
+	decoys.protect(app, commandPaths)
+	pjsk.Use(decoys.answer)
 	return &BotRouteDispatchers{guard: guard, election: coordinator, telemetry: telemetry}
 }
 

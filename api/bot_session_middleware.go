@@ -51,9 +51,22 @@ func (v BotSessionVerifier) Middleware() fiber.Handler {
 			finish()
 			return JSONResponse(c, failure.Status, failure.Message)
 		}
+		MarkBotSessionVerified(c)
 		finish()
 		return c.Next()
 	}
+}
+
+const localBotSessionVerified = "haruki.bot_session_verified"
+
+// MarkBotSessionVerified records that the request has a valid session of the bot
+// in its path.
+func MarkBotSessionVerified(c fiber.Ctx) { c.Locals(localBotSessionVerified, true) }
+
+// BotSessionVerified reports whether MarkBotSessionVerified was called.
+func BotSessionVerified(c fiber.Ctx) bool {
+	verified, _ := c.Locals(localBotSessionVerified).(bool)
+	return verified
 }
 
 // SessionPolicy re-checks an issued session against build-policy revocations

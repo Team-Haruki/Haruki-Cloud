@@ -50,6 +50,7 @@ func verifyBotSessionFromPayload(verifier api.BotSessionVerifier) fiber.Handler 
 			finish()
 			return botResponse(c, failure.Status, failure.Message)
 		}
+		api.MarkBotSessionVerified(c)
 		finish()
 		return c.Next()
 	}

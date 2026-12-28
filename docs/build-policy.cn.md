@@ -1,6 +1,6 @@
 # 客户端构建许可与安全事件
 
-本文描述 Cloud 侧的四项机制：
+本文描述 Cloud 侧的五项机制：
 
 1. **构建许可与撤销**：AuthV3 登录时按发布清单放行客户端构建，并能紧急撤销某个
    build、版本、bot 凭据或来源地址；已签发的会话同样受撤销约束。
@@ -8,6 +8,7 @@
    突变等事件统一打点，超阈值时推送 webhook。
 3. **登录失败自动封禁**：同一来源地址登录失败次数过多时，自动禁止它登录一段时间。
 4. **构建证明**：登录时用该构建的私有模块核对客户端算出的证明，按构建启用。
+5. **诱饵**：发现请求用了官方客户端从不使用的路径或请求头时上报。
 
 代码位置：`internal/core/buildpolicy`（策略文档与判定）、`internal/core/buildproof`
 （运行证明模块）、`internal/core/secevent`（事件与告警）、`internal/core/authban`（登录失败自动封禁）、
@@ -57,6 +58,7 @@ TPM / TEE，这不是远程证明：改过的二进制可以伪造任何一个�
 | `builds[].revoked` | 立即撤销该构建，包括已签发的会话。 |
 | `revoked_versions` | 精确版本或前缀加 `*`。 |
 | `revoked_bots` | 撤销 bot 凭据：登录拒绝、活动会话拒绝。 |
+| `decoys` | 可选，见“诱饵”。 |
 | `blocked_sources` | 登录来源 IP 或 CIDR。 |
 
 判定顺序：bot 撤销 → 来源封禁 → 版本撤销 → `build_id` 缺失 / 未登记 → 构建撤销 →
@@ -203,6 +205,29 @@ haruki_bot:
 `nonce`、`client_version`、`build_id`、`target`、`method`、`path` 和本次握手所用的服务端静态
 公钥（32 字节）。每一项前面是两字节大端长度，内容用载荷里的原文。
 
+## 诱饵
+
+诱饵是官方客户端里有、但从不使用的路径和请求头。用了诱饵的请求来自照着客户端内容写出来的
+程序。机制是公开的，具体的值只写在策略文件和客户端里，不要写进仓库、测试和工单：
+
+```json
+"decoys": {
+  "paths":   [{ "id": "p1", "method": "POST", "path": "/api/v2/bot/{bot_id}/pjsk/…" }],
+  "headers": [{ "id": "h1", "name": "X-…", "value_sha256": "…64 hex…" }]
+}
+```
+
+- `paths`：走和指令相同的 Noise、会话等检查，通过后返回没有内容的正常回复。只能是
+  `/pjsk/` 下的小写路径，方法是 `POST`。
+- `headers`：在 `/api/v2/bot/{bot_id}/` 下的请求里检查，包括指令清单，不检查登录。请求本身
+  照常处理。
+- `id`：日志和告警里只写它，最长 32 个字符，不能重复。
+
+路径和真实指令相同（包括没有开放的指令）的诱饵不生效，并上报 `decoy_ignored`。会话验证通过
+的请求才把 `decoy_hit` 记到 bot 上，其余只记来源地址，因为路径里的 `bot_id` 谁都能写。
+路径和请求头不在 Noise 密文里，能改动传输内容的中间方可以替别人加上，所以告警只是线索，
+是否停用 bot 由人判断。`build_policy_mode` 为 `off` 时不检查，`log-only` 和 `enforce` 没有区别。
+
 ## 安全事件
 
 所有事件以 `event=security` 打日志，字段：`kind`、`bot_id`、`build_id`、
@@ -223,6 +248,8 @@ haruki_bot:
 | `proof_invalid` | 构建证明不是这个构建的。官方客户端不会产生。 |
 | `proof_tampered` | 证明的形式对，但参与计算的客户端代码和发布时不同，或客户端读不到自己的代码。 |
 | `proof_unavailable` | 模块不可用，登录已放行。 |
+| `decoy_hit` | 请求用了诱饵，`reason` 是诱饵的 `id`。没有 `bot_id` 时表示会话没有验证通过。 |
+| `decoy_ignored` | 诱饵的路径和真实指令相同，没有生效。 |
 
 ### 告警
 
@@ -259,8 +286,9 @@ security:
  "time":"2026-10-10T09:00:00Z","ban_seconds":21600,"bot_ids":["30042042"]}
 ```
 
-`proof_*` 也不走阈值，因为一个 bot 每小时只登录几次，凑不够次数。它们按 UTC 日期每天告警
-一次：`proof_unavailable` 每个构建一次，其余每个 bot 一次。同一个构建当天的
+`proof_*` 和 `decoy_*` 也不走阈值，因为一个 bot 每小时只登录几次，凑不够次数。它们按 UTC
+日期每天告警一次：`proof_unavailable` 每个构建一次，`decoy_ignored` 和没有有效会话的
+`decoy_hit` 每个诱饵一次，其余每个 bot 一次。同一个构建当天的
 `proof_tampered` 告警超过 `build_proof_tampered_alert_limit` 之后，再发一条说明，其余只记
 日志，因为大面积出现多半是构建本身有问题。这些告警的 `threshold` 是 1，`window_seconds` 是
 86400。

@@ -35,6 +35,7 @@ type BotAuthOptions struct {
 	// it; it must be an untyped nil, never a typed-nil pointer.
 	BotRows     BotRowCache
 	BuildPolicy *buildpolicy.Store
+	BuildProof  BuildProofOptions
 	Security    secevent.Reporter
 	IPBan       *authban.Guard
 	// ReadOnly is node.read_only: login bookkeeping and statistics writes

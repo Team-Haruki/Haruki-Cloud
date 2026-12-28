@@ -1,15 +1,16 @@
 # 客户端构建许可与安全事件
 
-本文描述 Cloud 侧的三项机制：
+本文描述 Cloud 侧的四项机制：
 
 1. **构建许可与撤销**：AuthV3 登录时按发布清单放行客户端构建，并能紧急撤销某个
    build、版本、bot 凭据或来源地址；已签发的会话同样受撤销约束。
 2. **安全事件与告警**：登录失败、重放、限速、构建被拒、登录来源突变、客户端身份
    突变等事件统一打点，超阈值时推送 webhook。
 3. **登录失败自动封禁**：同一来源地址登录失败次数过多时，自动禁止它登录一段时间。
+4. **构建证明**：登录时用该构建的私有模块核对客户端算出的证明，按构建启用。
 
-代码位置：`internal/core/buildpolicy`（策略文档与判定）、`internal/core/secevent`
-（事件与告警）、`internal/core/authban`（登录失败自动封禁）、
+代码位置：`internal/core/buildpolicy`（策略文档与判定）、`internal/core/buildproof`
+（运行证明模块）、`internal/core/secevent`（事件与告警）、`internal/core/authban`（登录失败自动封禁）、
 `api/bot/auth/session_v3.go`（登录接入）、`api/bot_session_middleware.go`（会话撤销）。
 
 ## 前提与边界
@@ -52,6 +53,7 @@ TPM / TEE，这不是远程证明：改过的二进制可以伪造任何一个�
 | `builds[].version` | 该构建发布时的版本；同一 `build_id` 报了别的版本会被拒绝。 |
 | `builds[].target` / `sha256` | 可选；仅当客户端也上报 `target` / `binary_sha256` 时比对。 |
 | `builds[].not_before` / `not_after` | 许可窗口，0 表示不限制。 |
+| `builds[].proof` | 可选，见“构建证明”。 |
 | `builds[].revoked` | 立即撤销该构建，包括已签发的会话。 |
 | `revoked_versions` | 精确版本或前缀加 `*`。 |
 | `revoked_bots` | 撤销 bot 凭据：登录拒绝、活动会话拒绝。 |
@@ -140,6 +142,67 @@ AuthV3 签发的 session JWT 带 `bid`（build_id）和 `cv`（client_version）
 `/internal/bot/verify-session` 走同一检查，命中时返回 `valid: false`（log-only 下只记录）。未登记的构建不在
 会话阶段拒绝，因为它当初是在当时的模式下被放行的。
 
+## 构建证明
+
+上面的字段都是自报的，构建证明补一样只有该构建的代码才算得出来的东西。每个构建有一个
+带密钥的函数，客户端登录时用它对本次登录的内容算出 32 字节，放在 AuthV3 载荷的
+`build_proof` 里；Cloud 用同一个构建的私有模块核对。它仍然不是远程证明。
+
+在策略的构建条目里启用：
+
+```json
+{ "build_id": "ab12cd34ef-linux-x64", "version": "3.3.0",
+  "target": "x86_64-unknown-linux-musl", "sha256": "…",
+  "proof": { "module_sha256": "…64 hex…", "mode": "observe" } }
+```
+
+| `mode` | 行为 |
+|--------|------|
+| `off` 或没有 `proof` | 不核对。更早的客户端都属于这一类。自部署的 Cloud 没有这些模块，保持这样即可。 |
+| `observe` | 核对，失败只上报。 |
+| `require` | 核对，失败时按 `build_proof_failure_action` 处理。 |
+
+`build_policy_mode` 为 `log-only` 时，`require` 按 `observe` 执行；为 `off` 时不核对。
+
+```yaml
+haruki_bot:
+  build_proof_module_dir: /config/trust/proof-modules
+  build_proof_failure_action: alert       # alert：放行，只告警（默认）；reject：拒绝登录
+  build_proof_tampered_alert_limit: 0     # 见“安全事件”，0 = 不限
+```
+
+环境变量：`HARUKI_BOT_BUILD_PROOF_MODULE_DIR`、`HARUKI_BOT_BUILD_PROOF_FAILURE_ACTION`、
+`HARUKI_BOT_BUILD_PROOF_TAMPERED_ALERT_LIMIT`。
+
+核对的顺序固定为构建策略、凭据、证明。凭据通过之前，`bot_id` 只是对方自报的，那时上报会
+把别人的失败记到这个 bot 上。结果只进日志和告警，登录响应和会话里都没有；`reject` 时对
+客户端返回和策略拒绝相同的 403，并计入登录失败自动封禁。登录成功的日志带 `build_proof`
+（`off`、`passed`、`missing`、`invalid`、`tampered`、`unavailable`），可以用来算误报的比例。
+
+### 模块
+
+文件名是 `<module_sha256>.wasm`，放在 `build_proof_module_dir`。**模块是秘密**：拿到它就
+能替这个构建算出任何证明。不要放进仓库、镜像、日志和测试；只读挂载，权限 0600，和策略
+文件一起放到每个 Cloud 节点。先放模块，再发布引用它的策略。
+
+启动时加载当前策略用到的模块，缺少的会记 WARN；之后新策略用到的模块在第一次登录时加载，
+失败后每 30 秒最多重试一次。以下情况都放行并上报 `proof_unavailable`：没有配置目录、文件
+不存在、哈希不符、不能运行、自检没有通过、0.5 秒内没有返回。自检通过的模块在核对某次登录
+时出错，算 `proof_invalid`，否则构造出这种输入就能通过。
+
+模块不能有任何导入，内存最多 1 MiB，导出如下：
+
+| 导出 | 说明 |
+|------|------|
+| `memory` | 线性内存 |
+| `hp_abi() -> i32` | 返回 1 |
+| `hp_buffer() -> i32` | 输入缓冲区的地址，容量 4096 字节 |
+| `hp_verify(msg_len: i32, proof_len: i32) -> i32` | 缓冲区里先是消息，后是证明。0：通过；1：不是这个构建的证明；2：参与计算的客户端代码和发布时不同 |
+
+消息是 `haruki-build-proof/v1`、一个零字节，然后依次是 `bot_id`、`timestamp`（十进制）、
+`nonce`、`client_version`、`build_id`、`target`、`method`、`path` 和本次握手所用的服务端静态
+公钥（32 字节）。每一项前面是两字节大端长度，内容用载荷里的原文。
+
 ## 安全事件
 
 所有事件以 `event=security` 打日志，字段：`kind`、`bot_id`、`build_id`、
@@ -156,6 +219,10 @@ AuthV3 签发的 session JWT 带 `bid`（build_id）和 `cv`（client_version）
 | `client_changed` | 登录成功，但 `client_version` 或 `build_id` 与上次不同。 |
 | `policy_unavailable` | 策略文件读不到或已过期，登录被放行。 |
 | `ip_banned` | 来源地址因登录失败过多被封禁（见下文“登录失败自动封禁”）。每次封禁都告警，不走阈值。 |
+| `proof_missing` | 凭据正确，但登录没有带策略要求的构建证明。 |
+| `proof_invalid` | 构建证明不是这个构建的。官方客户端不会产生。 |
+| `proof_tampered` | 证明的形式对，但参与计算的客户端代码和发布时不同，或客户端读不到自己的代码。 |
+| `proof_unavailable` | 模块不可用，登录已放行。 |
 
 ### 告警
 
@@ -192,6 +259,12 @@ security:
  "time":"2026-10-10T09:00:00Z","ban_seconds":21600,"bot_ids":["30042042"]}
 ```
 
+`proof_*` 也不走阈值，因为一个 bot 每小时只登录几次，凑不够次数。它们按 UTC 日期每天告警
+一次：`proof_unavailable` 每个构建一次，其余每个 bot 一次。同一个构建当天的
+`proof_tampered` 告警超过 `build_proof_tampered_alert_limit` 之后，再发一条说明，其余只记
+日志，因为大面积出现多半是构建本身有问题。这些告警的 `threshold` 是 1，`window_seconds` 是
+86400。
+
 投递规则：
 
 - 请求头 `Content-Type: application/json`；配置了 `alert_webhook_token` 时再带
@@ -201,7 +274,8 @@ security:
 - 失败记一条 WARN `security alert webhook failed`：非 2xx 只带 `status`（状态码），
   不记录响应体；连接类错误只带 `error_type`。失败不重试，该窗口内也不会再发。
 
-计数放在 Redis（`haruki:sec:<kind>:<subject>`），多实例共享。环境变量：
+计数放在 Redis（`haruki:sec:<kind>:<subject>`，每天一次的是 `haruki:sec:daily:<日期>:…`），
+多实例共享。环境变量：
 `HARUKI_SECURITY_ALERT_WEBHOOK_URL`、`HARUKI_SECURITY_ALERT_WEBHOOK_TOKEN`、
 `HARUKI_SECURITY_ALERT_THRESHOLD`、`HARUKI_SECURITY_ALERT_WINDOW`。
 

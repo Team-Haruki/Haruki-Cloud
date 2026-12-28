@@ -254,6 +254,15 @@ haruki_bot:
   build_policy_path: ""
   build_policy_mode: ""
   build_policy_root_public_key: ""
+  # Build proofs, only for builds with a "proof" in the policy (see
+  # docs/build-policy.cn.md). The modules are private: never put them in an
+  # image or a repository.
+  # build_proof_failure_action: alert | reject (empty = alert).
+  # build_proof_tampered_alert_limit: proof_tampered alerts per build and day
+  # before a summary replaces them (0 = no limit).
+  build_proof_module_dir: ""
+  build_proof_failure_action: ""
+  build_proof_tampered_alert_limit: 0
   # Official QQ bots (platform qqbot): self_id must be an AppID registered for
   # the calling bot in the bot_app table, and the user and group must belong to
   # that app. off | log-only | enforce (empty = log-only: failures are logged

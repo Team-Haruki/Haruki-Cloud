@@ -497,6 +497,9 @@ func ApplyEnvOverrides(cfg *Config) error {
 	envStr("HARUKI_BOT_BUILD_POLICY_PATH", &cfg.HarukiBotDB.BuildPolicyPath)
 	envStr("HARUKI_BOT_BUILD_POLICY_MODE", &cfg.HarukiBotDB.BuildPolicyMode)
 	envStr("HARUKI_BOT_BUILD_POLICY_ROOT_PUBLIC_KEY", &cfg.HarukiBotDB.BuildPolicyRootPublicKey)
+	envStr("HARUKI_BOT_BUILD_PROOF_MODULE_DIR", &cfg.HarukiBotDB.BuildProofModuleDir)
+	envStr("HARUKI_BOT_BUILD_PROOF_FAILURE_ACTION", &cfg.HarukiBotDB.BuildProofFailureAction)
+	envInt("HARUKI_BOT_BUILD_PROOF_TAMPERED_ALERT_LIMIT", &cfg.HarukiBotDB.BuildProofTamperedAlertLimit)
 	envStr("HARUKI_SECURITY_ALERT_WEBHOOK_URL", &cfg.Security.AlertWebhookURL)
 	envStr("HARUKI_SECURITY_ALERT_WEBHOOK_TOKEN", &cfg.Security.AlertWebhookToken)
 	envInt("HARUKI_SECURITY_ALERT_THRESHOLD", &cfg.Security.AlertThreshold)
@@ -1350,6 +1353,17 @@ type HarukiBotDBConfig struct {
 	// a release key the root delegated through the keyset at TrustKeysetPath.
 	// Without it the file is trusted as-is (host filesystem integrity only).
 	BuildPolicyRootPublicKey string `yaml:"build_policy_root_public_key"`
+	// BuildProofModuleDir holds the private modules that check the build
+	// proofs the policy asks for, each named <sha256>.wasm. Without a module
+	// logins are admitted and reported.
+	BuildProofModuleDir string `yaml:"build_proof_module_dir"`
+	// BuildProofFailureAction is what a failed proof of a build in "require"
+	// does: "alert" (the default) lets the login through, "reject" refuses it.
+	BuildProofFailureAction string `yaml:"build_proof_failure_action"`
+	// BuildProofTamperedAlertLimit is how many bots of one build raise a
+	// proof_tampered alert of their own in a day; the next one is a summary.
+	// 0 = no limit.
+	BuildProofTamperedAlertLimit int `yaml:"build_proof_tampered_alert_limit"`
 	// QQBotAppCheckMode checks requests of official QQ bots against the apps
 	// registered in bot_app: "off", "log-only" or "enforce". Empty means
 	// "log-only": failures are logged and the request runs. Discord and

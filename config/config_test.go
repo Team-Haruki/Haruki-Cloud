@@ -1064,6 +1064,21 @@ func TestDrawingTargetsParseTheBackupFlag(t *testing.T) {
 		"drawing_targets = %+v, %v", targets, err)
 }
 
+func TestBuildProofConfig(t *testing.T) {
+	var cfg Config
+	err := yaml.Unmarshal([]byte("haruki_bot:\n  build_proof_module_dir: /a\n  build_proof_failure_action: alert\n  build_proof_tampered_alert_limit: 3\n"), &cfg)
+	testutil.Require(t, err == nil, "unmarshal: %v", err)
+	bot := cfg.HarukiBotDB
+	testutil.Check(t, bot.BuildProofModuleDir == "/a" && bot.BuildProofFailureAction == "alert" && bot.BuildProofTamperedAlertLimit == 3, "yaml = %+v", bot)
+
+	t.Setenv("HARUKI_BOT_BUILD_PROOF_MODULE_DIR", "/b")
+	t.Setenv("HARUKI_BOT_BUILD_PROOF_FAILURE_ACTION", "reject")
+	t.Setenv("HARUKI_BOT_BUILD_PROOF_TAMPERED_ALERT_LIMIT", "7")
+	testutil.Require(t, ApplyEnvOverrides(&cfg) == nil, "ApplyEnvOverrides failed")
+	bot = cfg.HarukiBotDB
+	testutil.Check(t, bot.BuildProofModuleDir == "/b" && bot.BuildProofFailureAction == "reject" && bot.BuildProofTamperedAlertLimit == 7, "env = %+v", bot)
+}
+
 func TestQQBotAppCheckConfig(t *testing.T) {
 	var cfg Config
 	err := yaml.Unmarshal([]byte("haruki_bot:\n  qqbot_app_check_mode: enforce\n  qqbot_app_check_log_only_bots: [11111111, \"22222222\"]\n"), &cfg)

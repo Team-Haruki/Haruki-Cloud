@@ -29,6 +29,7 @@ func registerUserRoutes(app *fiber.App, dbClient *ent.Client, redisClient *redis
 		WithGlobalBanChecker(opts.BanChecker).
 		WithBotRowCache(opts.BotRows).
 		WithBuildPolicy(opts.BuildPolicy).
+		WithBuildProof(opts.BuildProof).
 		WithSecurityReporter(opts.Security).
 		WithReadOnly(opts.ReadOnly).
 		WithSigningKeys(opts.SessionSignToken, opts.CredentialSignToken).

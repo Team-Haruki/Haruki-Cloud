@@ -34,6 +34,8 @@ type AuthPayloadV3 struct {
 	Path   string `msgpack:"path"`
 	// NoiseKeyID 为客户端本次握手使用的服务端公钥 ID；为空时不校验。
 	NoiseKeyID string `msgpack:"noise_key_id"`
+	// BuildProof 是构建证明，可选，见 internal/core/buildproof。
+	BuildProof []byte `msgpack:"build_proof"`
 }
 
 // InternalVerifyRequest 内部服务验证请求
@@ -140,6 +142,7 @@ type UserService struct {
 	globalBanChecker GlobalBanChecker
 	botRows          BotRowCache
 	buildPolicy      *buildpolicy.Store
+	buildProof       BuildProofOptions
 	security         secevent.Reporter
 	// readOnly skips the login bookkeeping writes on a read-only node.
 	readOnly bool

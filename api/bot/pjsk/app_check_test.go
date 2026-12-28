@@ -22,6 +22,8 @@ import (
 	"haruki-cloud/internal/pjsk/accountdata"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 
+	"entgo.io/ent/dialect"
+	entsql "entgo.io/ent/dialect/sql"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gofiber/fiber/v3"
 	"github.com/redis/go-redis/v9"
@@ -47,7 +49,13 @@ func appCheckApp(t *testing.T, mode botapps.Mode, source botapps.Source) (*fiber
 func appCheckAppWith(t *testing.T, checker *botapps.Checker, electionWindow time.Duration) (*fiber.App, *usersdb.Client) {
 	t.Helper()
 	pjskClient := newAPIBirthdayDB(t)
-	usersClient := usersenttest.Open(t, "sqlite3", fmt.Sprintf("file:app_check_users_%d?mode=memory&cache=shared&_fk=1", time.Now().UnixNano()))
+	driver, err := entsql.Open(dialect.SQLite, fmt.Sprintf("file:app_check_users_%d?mode=memory&cache=shared&_fk=1", time.Now().UnixNano()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Two requests at once would get "database table is locked" from SQLite.
+	driver.DB().SetMaxOpenConns(1)
+	usersClient := usersenttest.NewClient(t, usersenttest.WithOptions(usersdb.Driver(driver)))
 	t.Cleanup(func() { _ = usersClient.Close() })
 	deps := newTestBotRouteDeps(t, &renderapp.App{
 		PJSK:     pjskClient,

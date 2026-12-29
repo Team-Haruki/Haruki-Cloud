@@ -132,7 +132,8 @@ func NewRuntime(app *renderapp.App) *Runtime {
 			sekaiProfiles: profiles,
 			snapshots:     snapshots,
 		},
-		characters: characters,
+		characters:      characters,
+		connectionsOpen: app != nil && app.Toolbox.ConnectionsOpenToAll(),
 	}
 
 	// Command families, in dependency order.

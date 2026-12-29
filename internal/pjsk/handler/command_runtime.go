@@ -56,6 +56,9 @@ type requestServices struct {
 	publicProfiles *publicProfiles
 	// characters resolves characters, World Link chapters and their names.
 	characters *characterResolver
+	// connectionsOpen selects the replies for the time when every user can use
+	// connections; see withPlatformWording.
+	connectionsOpen bool
 }
 
 // commandFamilies holds one executor family per command group; registry

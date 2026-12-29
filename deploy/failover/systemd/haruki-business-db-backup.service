@@ -5,6 +5,8 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
+# Has to set HARUKI_ACTIVE_DATA_SSH_HOST.
+EnvironmentFile=/etc/default/haruki-db-sync
 Environment=HARUKI_BUSINESS_DB_DBS=haruki_bot,haruki_pjsk,haruki_users
 Environment=HARUKI_BUSINESS_DB_DUMP_RETENTION=36
 ExecStart=/data/HarukiServices/scripts/failover/dump-business-dbs-from-active.sh

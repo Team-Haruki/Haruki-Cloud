@@ -5,7 +5,7 @@ set -Eeuo pipefail
 # writes them through the storage.user_upload slot. Stop this script's timer on the secondary
 # before storage.user_upload points at s3 (release R6, profile_bg flip to Garage).
 
-PRIMARY_SSH_HOST=${HARUKI_PRIMARY_SSH_HOST:-yamamoto.j8.network}
+PRIMARY_SSH_HOST=${HARUKI_PRIMARY_SSH_HOST:?set HARUKI_PRIMARY_SSH_HOST to the primary node}
 PRIMARY_SSH_PORT=${HARUKI_PRIMARY_SSH_PORT:-60022}
 PRIMARY_SSH_USER=${HARUKI_PRIMARY_SSH_USER:-root}
 PRIMARY_SSH_KEY=${HARUKI_PRIMARY_SSH_KEY:-/root/.ssh/haruki_primary_sync_ed25519}

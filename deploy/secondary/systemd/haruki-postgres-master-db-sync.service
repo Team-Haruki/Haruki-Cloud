@@ -5,6 +5,8 @@ Wants=docker.service network-online.target
 
 [Service]
 Type=oneshot
+# Has to set HARUKI_PRIMARY_SSH_HOST.
+EnvironmentFile=/etc/default/haruki-db-sync
 Environment=HARUKI_SYNC_POSTGRES_DBS=haruki_sekai
 Environment=HARUKI_MASTERDATA_DB_DUMP_RETENTION=6
 ExecStart=/data/HarukiServices/scripts/sync-postgres-master-db-from-primary.sh

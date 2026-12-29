@@ -5,6 +5,8 @@ Wants=docker.service network-online.target
 
 [Service]
 Type=oneshot
+# Has to set HARUKI_PRIMARY_SSH_HOST.
+EnvironmentFile=/etc/default/haruki-db-sync
 Environment=HARUKI_BUSINESS_DB_DBS=haruki_bot,haruki_pjsk,haruki_users
 Environment=HARUKI_BUSINESS_DB_DUMP_RETENTION=72
 ExecStart=/data/HarukiServices/scripts/sync-business-db-dumps-from-primary.sh

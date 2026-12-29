@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,6 +94,7 @@ func TestVerify(t *testing.T) {
 		"fields too long":       {long, make([]byte, Size), Invalid},
 		"module traps":          {testLogin(), prooftest.Proof(prooftest.Trap, message), Invalid},
 		"value without meaning": {testLogin(), prooftest.Proof(prooftest.Seven, message), Invalid},
+		"signals in ABI 1":      {testLogin(), prooftest.Proof(prooftest.Flagged, message), Invalid},
 		"module never returns":  {testLogin(), prooftest.Proof(prooftest.Endless, message), Unavailable},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -105,6 +107,37 @@ func TestVerify(t *testing.T) {
 				t.Fatalf("took %v", elapsed)
 			}
 		})
+	}
+}
+
+func TestVerifyWithSignals(t *testing.T) {
+	v, dir := newTestVerifier(t)
+	module := prooftest.Install(t, dir, prooftest.Module(2))
+	for kind, want := range map[byte]Verdict{
+		prooftest.Good:     Passed,
+		prooftest.Flagged:  Flagged,
+		prooftest.Unsigned: Invalid,
+		prooftest.Seven:    Invalid,
+		prooftest.Tampered: Tampered,
+		prooftest.Trap:     Invalid,
+	} {
+		got, err := v.Verify(t.Context(), module, testLogin(), prooftest.Proof(kind, testLogin().message()))
+		if got != want || (err == nil) != (want == Passed) {
+			t.Errorf("proof %x: verdict = %q, %v; want %q", kind, got, err, want)
+		}
+		if signals, ok := errors.AsType[Signals](err); ok != (want == Flagged) || ok && signals != prooftest.Signals {
+			t.Errorf("proof %x: signals = %d, %v", kind, signals, ok)
+		}
+	}
+}
+
+func TestSignalsOfAnAnswer(t *testing.T) {
+	for given, want := range map[answer]Signals{
+		{2, 0x101}: 1, {2, 0x1ff}: 255, {2, 0x100}: 0, {2, 0x200}: 0, {2, 0}: 0, {2, 2}: 0, {2, -1}: 0, {1, 0x101}: 0,
+	} {
+		if got := given.signals(); got != want {
+			t.Errorf("signals of %+v = %d, want %d", given, got, want)
+		}
 	}
 }
 
@@ -157,7 +190,7 @@ func TestVerifyWithoutAUsableModule(t *testing.T) {
 	proof := prooftest.Proof(prooftest.Good, testLogin().message())
 
 	for name, code := range map[string][]byte{
-		"other ABI":       prooftest.Module(2),
+		"other ABI":       prooftest.Module(3),
 		"not WebAssembly": []byte("text"),
 		"accepts all":     acceptsAll,
 		"no export":       noExport,

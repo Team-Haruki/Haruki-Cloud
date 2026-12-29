@@ -21,7 +21,8 @@ type BuildProofOptions struct {
 	Reject bool
 	// TamperedAlertLimit is how many bots of one build raise a proof_tampered
 	// alert of their own in a day. More than a few at once are rather a fault of
-	// the build than so many changed clients.
+	// the build than so many changed clients. It counts proof_flagged alerts too,
+	// apart from the others.
 	TamperedAlertLimit int
 }
 
@@ -32,6 +33,7 @@ var proofKinds = map[buildproof.Verdict]secevent.Kind{
 	buildproof.Missing:     secevent.KindProofMissing,
 	buildproof.Invalid:     secevent.KindProofInvalid,
 	buildproof.Tampered:    secevent.KindProofTampered,
+	buildproof.Flagged:     secevent.KindProofFlagged,
 	buildproof.Unavailable: secevent.KindProofUnavailable,
 }
 
@@ -55,13 +57,15 @@ func (h *UserHandler) checkBuildProof(ctx context.Context, c fiber.Ctx, proof bu
 		return verdict, nil
 	}
 
-	// A module that is out of order says nothing about the client.
-	reject := h.svc.buildProof.Reject && proof.Mode == buildpolicy.ProofRequire && verdict != buildproof.Unavailable
+	// A module that is out of order says nothing about the client, and a flagged
+	// proof is a right one.
+	failed := verdict != buildproof.Unavailable && verdict != buildproof.Flagged
+	reject := failed && h.svc.buildProof.Reject && proof.Mode == buildpolicy.ProofRequire
 	daily := &secevent.DailyAlert{Subject: payload.BotID}
 	switch verdict {
 	case buildproof.Unavailable:
 		daily.Subject = payload.BuildID
-	case buildproof.Tampered:
+	case buildproof.Tampered, buildproof.Flagged:
 		daily.Group, daily.GroupLimit = payload.BuildID, h.svc.buildProof.TamperedAlertLimit
 	}
 	h.reportSecurity(ctx, secevent.Event{

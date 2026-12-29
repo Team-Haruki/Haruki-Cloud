@@ -47,11 +47,13 @@ const (
 	// many failures. It alerts on every occurrence (see Event.Alert).
 	KindIPBanned Kind = "ip_banned"
 	// The build proof of a login (docs/build-policy.cn.md) is not there, is not
-	// one of the build, shows changed client code, or could not be checked.
+	// one of the build, shows changed client code, comes with run signals, or
+	// could not be checked.
 	// These alert once a day (see Event.Daily).
 	KindProofMissing     Kind = "proof_missing"
 	KindProofInvalid     Kind = "proof_invalid"
 	KindProofTampered    Kind = "proof_tampered"
+	KindProofFlagged     Kind = "proof_flagged"
 	KindProofUnavailable Kind = "proof_unavailable"
 	// KindDecoyHit is a request that used a decoy of the build policy.
 	// KindDecoyIgnored is a decoy that does not work, because a command has its

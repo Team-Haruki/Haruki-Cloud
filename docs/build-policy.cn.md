@@ -179,7 +179,12 @@ haruki_bot:
 核对的顺序固定为构建策略、凭据、证明。凭据通过之前，`bot_id` 只是对方自报的，那时上报会
 把别人的失败记到这个 bot 上。结果只进日志和告警，登录响应和会话里都没有；`reject` 时对
 客户端返回和策略拒绝相同的 403，并计入登录失败自动封禁。登录成功的日志带 `build_proof`
-（`off`、`passed`、`missing`、`invalid`、`tampered`、`unavailable`），可以用来算误报的比例。
+（`off`、`passed`、`flagged`、`missing`、`invalid`、`tampered`、`unavailable`），可以用来算
+误报的比例。
+
+`flagged` 表示证明正确，客户端代码也没有改动，但客户端报告了运行信号。信号是一个数字，各位的
+含义由客户端定义，Cloud 只记录。正常用户也可能触发，所以任何模式下都放行，`require` 加
+`reject` 也一样。只有 ABI 2 的模块会给出这个结果。
 
 ### 模块
 
@@ -198,9 +203,9 @@ haruki_bot:
 | 导出 | 说明 |
 |------|------|
 | `memory` | 线性内存 |
-| `hp_abi() -> i32` | 返回 1 |
+| `hp_abi() -> i32` | 返回 1 或 2 |
 | `hp_buffer() -> i32` | 输入缓冲区的地址，容量 4096 字节 |
-| `hp_verify(msg_len: i32, proof_len: i32) -> i32` | 缓冲区里先是消息，后是证明。0：通过；1：不是这个构建的证明；2：参与计算的客户端代码和发布时不同 |
+| `hp_verify(msg_len: i32, proof_len: i32) -> i32` | 缓冲区里先是消息，后是证明。0：通过；1：不是这个构建的证明；2：参与计算的客户端代码和发布时不同；257～511（只限 ABI 2）：通过，减去 256 是运行信号 |
 
 消息是 `haruki-build-proof/v1`、一个零字节，然后依次是 `bot_id`、`timestamp`（十进制）、
 `nonce`、`client_version`、`build_id`、`target`、`method`、`path` 和本次握手所用的服务端静态
@@ -248,6 +253,7 @@ haruki_bot:
 | `proof_missing` | 凭据正确，但登录没有带策略要求的构建证明。 |
 | `proof_invalid` | 构建证明不是这个构建的。官方客户端不会产生。 |
 | `proof_tampered` | 证明的形式对，但参与计算的客户端代码和发布时不同，或客户端读不到自己的代码。 |
+| `proof_flagged` | 证明正确，但客户端报告了运行信号，数字在 `reason` 里。登录已放行。 |
 | `proof_unavailable` | 模块不可用，登录已放行。 |
 | `decoy_hit` | 请求用了诱饵，`reason` 是诱饵的 `id`。没有 `bot_id` 时表示会话没有验证通过。 |
 | `decoy_ignored` | 诱饵的路径和真实指令相同，没有生效。 |
@@ -291,8 +297,8 @@ security:
 日期每天告警一次：`proof_unavailable` 每个构建一次，`decoy_ignored` 和没有有效会话的
 `decoy_hit` 每个诱饵一次，其余每个 bot 一次。同一个构建当天的
 `proof_tampered` 告警超过 `build_proof_tampered_alert_limit` 之后，再发一条说明，其余只记
-日志，因为大面积出现多半是构建本身有问题。这些告警的 `threshold` 是 1，`window_seconds` 是
-86400。
+日志，因为大面积出现多半是构建本身有问题。`proof_flagged` 用同一个上限，单独计数。这些告警的
+`threshold` 是 1，`window_seconds` 是 86400。
 
 投递规则：
 

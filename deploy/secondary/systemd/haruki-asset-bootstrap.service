@@ -5,6 +5,8 @@ Wants=docker.service network-online.target
 
 [Service]
 Type=oneshot
+# Has to set HARUKI_PRIMARY_SSH_HOST.
+EnvironmentFile=/etc/default/haruki-db-sync
 ExecStart=/data/HarukiServices/scripts/bootstrap-assets-and-extras.sh
 Nice=10
 IOSchedulingClass=best-effort

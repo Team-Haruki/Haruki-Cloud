@@ -25,17 +25,23 @@ Install `dump-business-dbs-from-active.sh` and
 /data/HarukiServices/scripts/failover/
 ```
 
-Install the timer files from `systemd/` into `/etc/systemd/system/`, then run:
+Install the timer files from `systemd/` into `/etc/systemd/system/`. The active
+data node has no default, so name it in `/etc/default/haruki-db-sync`:
+
+```bash
+HARUKI_ACTIVE_DATA_SSH_HOST=<active-data-node>
+```
+
+Then run:
 
 ```bash
 systemctl daemon-reload
 systemctl enable --now haruki-business-db-backup.timer
 ```
 
-Defaults pull from the primary node as `root` with the configured SSH key:
+The other settings and their defaults, which can go into the same file:
 
 ```bash
-HARUKI_ACTIVE_DATA_SSH_HOST=yamamoto.j8.network
 HARUKI_ACTIVE_DATA_SSH_PORT=60022
 HARUKI_ACTIVE_DATA_SSH_USER=root
 HARUKI_ACTIVE_DATA_SSH_KEY=/root/.ssh/haruki_active_data_ed25519
@@ -73,6 +79,12 @@ Install these files on the secondary:
 /data/HarukiServices/scripts/sync-business-db-dumps-from-primary.sh
 /etc/systemd/system/haruki-business-db-dump-sync.service
 /etc/systemd/system/haruki-business-db-dump-sync.timer
+```
+
+Name the primary node in `/etc/default/haruki-db-sync`, it has no default:
+
+```bash
+HARUKI_PRIMARY_SSH_HOST=<primary-node>
 ```
 
 Then enable the timer:

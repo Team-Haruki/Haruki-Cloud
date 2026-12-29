@@ -8,7 +8,7 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 
 require_command ssh
 
-ACTIVE_SSH_HOST=${HARUKI_ACTIVE_DATA_SSH_HOST:-yamamoto.j8.network}
+ACTIVE_SSH_HOST=${HARUKI_ACTIVE_DATA_SSH_HOST:?set HARUKI_ACTIVE_DATA_SSH_HOST to the active data node}
 ACTIVE_SSH_PORT=${HARUKI_ACTIVE_DATA_SSH_PORT:-60022}
 ACTIVE_SSH_USER=${HARUKI_ACTIVE_DATA_SSH_USER:-root}
 ACTIVE_SSH_KEY=${HARUKI_ACTIVE_DATA_SSH_KEY:-/root/.ssh/haruki_active_data_ed25519}

@@ -87,6 +87,7 @@ func (c *Controller) recommendChallengeAllBatch(ctx context.Context, recommender
 		MusicMeta:         req.MusicMeta,
 		MusicMetaFilePath: req.MusicMetaFilePath,
 		BatchOption:       batchOptions,
+		MusicCharts:       req.MusicCharts,
 		musicMetaDigest:   req.musicMetaDigest,
 	})
 	if err != nil {
@@ -184,6 +185,9 @@ func (a *challengeRecommendAccumulator) add(result *RecommendResult, charID int,
 			alg = result.DeckAlgs[0]
 		}
 		a.result.DeckAlgs = append(a.result.DeckAlgs, alg)
+	}
+	if len(a.result.MicroPoints) == 0 {
+		a.result.MicroPoints = result.MicroPoints
 	}
 	for alg, cost := range result.CostTimes {
 		a.costSamples[alg] = append(a.costSamples[alg], cost)

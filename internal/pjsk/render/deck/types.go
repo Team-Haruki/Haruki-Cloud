@@ -86,6 +86,7 @@ type Controller struct {
 	defaultRegion renderregion.Value
 	recommendCfg  RecommendConfig
 	metaLoader    MusicMetaSource
+	musicCharts   MusicChartSource
 	engine        engineProvider
 	// logger and userDataFilePathFallbacks observe the C10 producer side. The
 	// counter is a pointer so per-request clones share it; a nil logger falls
@@ -155,6 +156,8 @@ type RecommendRequest struct {
 	MusicMeta         []byte
 	MusicMetaFilePath string
 	BatchOption       []map[string]any
+	// MusicCharts holds the charts BatchOption names by musicChartRefKey.
+	MusicCharts map[string]string
 	// musicMetaDigest is the hex SHA-256 of MusicMeta when its source
 	// already had it; empty means the engine hashes MusicMeta itself.
 	musicMetaDigest string
@@ -165,6 +168,8 @@ type RecommendResult struct {
 	CostTimes map[string]float64
 	WaitTimes map[string]float64
 	DeckAlgs  []string
+	// MicroPoints depend on the chart and the timing, not on the deck.
+	MicroPoints []MicroPoint
 }
 
 type RecommendDeck struct {
@@ -179,6 +184,10 @@ type RecommendDeck struct {
 	SupportDeckBonusRate        float64         `json:"support_deck_bonus_rate"`
 	MultiLiveScoreUp            float64         `json:"multi_live_score_up"`
 	ChallengeScoreDelta         int             `json:"challenge_score_delta"`
+	// ScoreSource says where the scores come from: scoreSourceChart, or anything
+	// else (also empty) for the music metas.
+	ScoreSource string      `json:"score_source,omitempty"`
+	ChartScore  *ChartScore `json:"chart_score,omitempty"`
 	// ChallengeCharacterID is set only on all-character challenge results, where every
 	// deck belongs to a different challenge character.
 	ChallengeCharacterID int      `json:"-"`
@@ -315,7 +324,10 @@ func remoteTargetKey(target upstream.TargetConfig) string {
 }
 
 type remoteRecommendResult struct {
-	Decks []remoteRecommendDeck `json:"decks"`
+	Decks          []remoteRecommendDeck `json:"decks"`
+	ScoreSource    string                `json:"score_source"`
+	ChartErrorCode string                `json:"chart_error_code"`
+	MicroPoints    []MicroPoint          `json:"micro_points"`
 }
 
 type remoteBatchRecommendResult struct {
@@ -347,6 +359,7 @@ type remoteRecommendDeck struct {
 	EventBonusRate              float64                      `json:"event_bonus_rate"`
 	SupportDeckBonusRate        float64                      `json:"support_deck_bonus_rate"`
 	MultiLiveScoreUp            float64                      `json:"multi_live_score_up"`
+	ChartScore                  *ChartScore                  `json:"chart_score"`
 	Cards                       []remoteRecommendCard        `json:"cards"`
 }
 
@@ -402,66 +415,72 @@ type SingleCardConfigPatch struct {
 }
 
 type AutoQuery struct {
-	Region                        string                              `json:"region"`
-	RecommendType                 string                              `json:"recommend_type"`
-	EventID                       *int                                `json:"event_id,omitempty"`
-	Limit                         int                                 `json:"limit,omitempty"`
-	TargetBonuses                 []int                               `json:"target_bonuses,omitempty"`
-	Boost                         *int                                `json:"boost,omitempty"`
-	AreaItemLevel                 *int                                `json:"area_item_level,omitempty"`
-	UnitFilter                    string                              `json:"unit_filter,omitempty"`
-	AttrFilter                    string                              `json:"attr_filter,omitempty"`
-	ExcludedCards                 []int                               `json:"excluded_cards,omitempty"`
-	UseCurrentDeck                bool                                `json:"use_current_deck,omitempty"`
-	UseExactCardState             bool                                `json:"use_exact_card_state,omitempty"`
-	MaxProfile                    bool                                `json:"max_profile,omitempty"`
-	SubMaxProfile                 bool                                `json:"sub_max_profile,omitempty"`
-	SupportMasterMax              bool                                `json:"support_master_max,omitempty"`
-	SupportSkillMax               bool                                `json:"support_skill_max,omitempty"`
-	MusicCompare                  bool                                `json:"music_compare,omitempty"`
-	MusicCompareQueries           []string                            `json:"music_compare_queries,omitempty"`
-	MusicCompareSelections        []MusicCompareSelection             `json:"music_compare_selections,omitempty"`
-	SpecificSkillOrder            []int                               `json:"specific_skill_order,omitempty"`
-	Args                          string                              `json:"args,omitempty"`
-	Algorithm                     string                              `json:"algorithm,omitempty"`
-	LiveType                      string                              `json:"live_type,omitempty"`
-	Target                        string                              `json:"target,omitempty"`
-	MusicQuery                    string                              `json:"music_query,omitempty"`
-	MusicID                       *int                                `json:"music_id,omitempty"`
-	MusicDiff                     string                              `json:"music_diff,omitempty"`
-	MusicTitle                    string                              `json:"music_title,omitempty"`
-	MusicCoverPath                string                              `json:"music_cover_path,omitempty"`
-	EventMEUnit                   string                              `json:"event_me_unit,omitempty"`
-	EventAttr                     string                              `json:"event_attr,omitempty"`
-	EventUnit                     string                              `json:"event_unit,omitempty"`
-	WorldBloomCharacterID         *int                                `json:"world_bloom_character_id,omitempty"`
-	WorldBloomCharacterQuery      string                              `json:"world_bloom_character_query,omitempty"`
-	WorldBloomEventTurn           *int                                `json:"world_bloom_event_turn,omitempty"`
-	WorldBloomFinaleTurn          *int                                `json:"world_bloom_finale_turn,omitempty"`
-	MetadataWorldBloomCharacterID *int                                `json:"-"`
-	MetadataWorldBloomEventTurn   *int                                `json:"-"`
-	MetadataWorldBloomFinale      bool                                `json:"-"`
-	ForcedLeaderCharacterID       *int                                `json:"forced_leader_character_id,omitempty"`
-	ForcedLeaderCharacterQuery    string                              `json:"forced_leader_character_query,omitempty"`
-	ChallengeLiveCharacterID      *int                                `json:"challenge_live_character_id,omitempty"`
-	ChallengeLiveCharacterQuery   string                              `json:"challenge_live_character_query,omitempty"`
-	FixedCards                    []int                               `json:"fixed_cards,omitempty"`
-	FixedCharacters               []int                               `json:"fixed_characters,omitempty"`
-	FixedCharacterQueries         []string                            `json:"fixed_character_queries,omitempty"`
-	Rarity1Config                 *CardConfigPatch                    `json:"rarity_1_config,omitempty"`
-	Rarity2Config                 *CardConfigPatch                    `json:"rarity_2_config,omitempty"`
-	Rarity3Config                 *CardConfigPatch                    `json:"rarity_3_config,omitempty"`
-	Rarity4Config                 *CardConfigPatch                    `json:"rarity_4_config,omitempty"`
-	RarityBirthdayConfig          *CardConfigPatch                    `json:"rarity_birthday_config,omitempty"`
-	SingleCardConfigs             []SingleCardConfigPatch             `json:"single_card_configs,omitempty"`
-	MultiLiveTeammatePower        *int                                `json:"multi_live_teammate_power,omitempty"`
-	MultiLiveTeammateScoreUp      *int                                `json:"multi_live_teammate_score_up,omitempty"`
-	MultiLiveScoreUpLowerBound    *float64                            `json:"multi_live_score_up_lower_bound,omitempty"`
-	SkillOrderChooseStrategy      string                              `json:"skill_order_choose_strategy,omitempty"`
-	SkillReferenceChooseStrategy  string                              `json:"skill_reference_choose_strategy,omitempty"`
-	KeepAfterTrainingState        bool                                `json:"keep_after_training_state,omitempty"`
-	Profile                       *drawing.DetailedProfileCardRequest `json:"-"`
-	PublicProfileResp             *sekaiapi.GetAnotherProfileResponse `json:"-"`
+	Region                        string                  `json:"region"`
+	RecommendType                 string                  `json:"recommend_type"`
+	EventID                       *int                    `json:"event_id,omitempty"`
+	Limit                         int                     `json:"limit,omitempty"`
+	TargetBonuses                 []int                   `json:"target_bonuses,omitempty"`
+	Boost                         *int                    `json:"boost,omitempty"`
+	AreaItemLevel                 *int                    `json:"area_item_level,omitempty"`
+	UnitFilter                    string                  `json:"unit_filter,omitempty"`
+	AttrFilter                    string                  `json:"attr_filter,omitempty"`
+	ExcludedCards                 []int                   `json:"excluded_cards,omitempty"`
+	UseCurrentDeck                bool                    `json:"use_current_deck,omitempty"`
+	UseExactCardState             bool                    `json:"use_exact_card_state,omitempty"`
+	MaxProfile                    bool                    `json:"max_profile,omitempty"`
+	SubMaxProfile                 bool                    `json:"sub_max_profile,omitempty"`
+	SupportMasterMax              bool                    `json:"support_master_max,omitempty"`
+	SupportSkillMax               bool                    `json:"support_skill_max,omitempty"`
+	MusicCompare                  bool                    `json:"music_compare,omitempty"`
+	MusicCompareQueries           []string                `json:"music_compare_queries,omitempty"`
+	MusicCompareSelections        []MusicCompareSelection `json:"music_compare_selections,omitempty"`
+	SpecificSkillOrder            []int                   `json:"specific_skill_order,omitempty"`
+	Args                          string                  `json:"args,omitempty"`
+	Algorithm                     string                  `json:"algorithm,omitempty"`
+	LiveType                      string                  `json:"live_type,omitempty"`
+	Target                        string                  `json:"target,omitempty"`
+	MusicQuery                    string                  `json:"music_query,omitempty"`
+	MusicID                       *int                    `json:"music_id,omitempty"`
+	MusicDiff                     string                  `json:"music_diff,omitempty"`
+	MusicTitle                    string                  `json:"music_title,omitempty"`
+	MusicCoverPath                string                  `json:"music_cover_path,omitempty"`
+	EventMEUnit                   string                  `json:"event_me_unit,omitempty"`
+	EventAttr                     string                  `json:"event_attr,omitempty"`
+	EventUnit                     string                  `json:"event_unit,omitempty"`
+	WorldBloomCharacterID         *int                    `json:"world_bloom_character_id,omitempty"`
+	WorldBloomCharacterQuery      string                  `json:"world_bloom_character_query,omitempty"`
+	WorldBloomEventTurn           *int                    `json:"world_bloom_event_turn,omitempty"`
+	WorldBloomFinaleTurn          *int                    `json:"world_bloom_finale_turn,omitempty"`
+	MetadataWorldBloomCharacterID *int                    `json:"-"`
+	MetadataWorldBloomEventTurn   *int                    `json:"-"`
+	MetadataWorldBloomFinale      bool                    `json:"-"`
+	ForcedLeaderCharacterID       *int                    `json:"forced_leader_character_id,omitempty"`
+	ForcedLeaderCharacterQuery    string                  `json:"forced_leader_character_query,omitempty"`
+	ChallengeLiveCharacterID      *int                    `json:"challenge_live_character_id,omitempty"`
+	ChallengeLiveCharacterQuery   string                  `json:"challenge_live_character_query,omitempty"`
+	FixedCards                    []int                   `json:"fixed_cards,omitempty"`
+	FixedCharacters               []int                   `json:"fixed_characters,omitempty"`
+	FixedCharacterQueries         []string                `json:"fixed_character_queries,omitempty"`
+	Rarity1Config                 *CardConfigPatch        `json:"rarity_1_config,omitempty"`
+	Rarity2Config                 *CardConfigPatch        `json:"rarity_2_config,omitempty"`
+	Rarity3Config                 *CardConfigPatch        `json:"rarity_3_config,omitempty"`
+	Rarity4Config                 *CardConfigPatch        `json:"rarity_4_config,omitempty"`
+	RarityBirthdayConfig          *CardConfigPatch        `json:"rarity_birthday_config,omitempty"`
+	SingleCardConfigs             []SingleCardConfigPatch `json:"single_card_configs,omitempty"`
+	MultiLiveTeammatePower        *int                    `json:"multi_live_teammate_power,omitempty"`
+	MultiLiveTeammateScoreUp      *int                    `json:"multi_live_teammate_score_up,omitempty"`
+	MultiLiveScoreUpLowerBound    *float64                `json:"multi_live_score_up_lower_bound,omitempty"`
+	SkillOrderChooseStrategy      string                  `json:"skill_order_choose_strategy,omitempty"`
+	SkillReferenceChooseStrategy  string                  `json:"skill_reference_choose_strategy,omitempty"`
+	KeepAfterTrainingState        bool                    `json:"keep_after_training_state,omitempty"`
+	// ChartScoring scores from the song's chart instead of the music metas and
+	// MicroTiming adds the deliberate timing of notes at the edge of a skill
+	// window. Both are off unless the user asked for them.
+	ChartScoring      bool                                `json:"chart_scoring,omitempty"`
+	MicroTiming       bool                                `json:"micro_timing,omitempty"`
+	RoomOwner         bool                                `json:"room_owner,omitempty"`
+	Profile           *drawing.DetailedProfileCardRequest `json:"-"`
+	PublicProfileResp *sekaiapi.GetAnotherProfileResponse `json:"-"`
 }
 
 // ── Compare ─────────────────────────────────────────────────────────────────

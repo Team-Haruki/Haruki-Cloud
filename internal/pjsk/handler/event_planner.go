@@ -132,6 +132,9 @@ func parseEventPlannerDeckParams(args string, params *deckAutoQueryParams, trigg
 	if err != nil {
 		return err
 	}
+	if params.ChartScoring {
+		return usererror.Misuse(i18n.M("deck.chart.not_in_planner"))
+	}
 	if err := validateDeckQueryParams(params); err != nil {
 		return err
 	}

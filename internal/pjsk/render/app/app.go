@@ -79,6 +79,7 @@ func New(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Client, cfg Config) *Ap
 	)
 	databaseControllers.setAssetReader(dependencies.assetReader)
 	deckController = databaseControllers.decks
+	deckController.SetMusicChartSource(music.NewChartTextSource(dependencies.assetReader))
 	musicController := databaseControllers.music
 	cardController := databaseControllers.cards
 	costumeController := databaseControllers.costumes

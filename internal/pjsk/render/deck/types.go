@@ -478,6 +478,7 @@ type AutoQuery struct {
 	// window. Both are off unless the user asked for them.
 	ChartScoring      bool                                `json:"chart_scoring,omitempty"`
 	MicroTiming       bool                                `json:"micro_timing,omitempty"`
+	MicroOptions      *MicroOptions                       `json:"micro_options,omitempty"`
 	RoomOwner         bool                                `json:"room_owner,omitempty"`
 	Profile           *drawing.DetailedProfileCardRequest `json:"-"`
 	PublicProfileResp *sekaiapi.GetAnotherProfileResponse `json:"-"`

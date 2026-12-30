@@ -24,12 +24,57 @@ const (
 
 	scoreSourceChart = "chart"
 
-	// Assumptions of micro-timing: the frame rate of the game and the random
-	// scatter and constant offset of the player's hits.
+	// Assumptions of micro-timing for whatever MicroOptions leaves out: the
+	// frame rate of the game and the random scatter and constant offset of the
+	// player's hits.
 	microTimingFPS        = 120.0
 	microTimingHitSigmaMs = 13.0
 	microTimingHitBiasMs  = 0.0
 )
+
+// MicroOptions are the micro-timing assumptions the user wrote; nil keeps the
+// default. A negative HitBiasMs is early. SuccessPercent is one rate for every
+// point and replaces the other three.
+type MicroOptions struct {
+	FPS            *int `json:"fps,omitempty"`
+	HitSigmaMs     *int `json:"hit_sigma_ms,omitempty"`
+	HitBiasMs      *int `json:"hit_bias_ms,omitempty"`
+	SuccessPercent *int `json:"success_percent,omitempty"`
+}
+
+// timing is what the calculation uses and the picture shows.
+func (o *MicroOptions) timing() drawing.DeckMicroTiming {
+	timing := drawing.DeckMicroTiming{
+		FPS: microTimingFPS, HitSigmaMs: microTimingHitSigmaMs, HitBiasMs: microTimingHitBiasMs,
+	}
+	if o == nil {
+		return timing
+	}
+	if o.FPS != nil {
+		timing.FPS = float64(*o.FPS)
+	}
+	if o.HitSigmaMs != nil {
+		timing.HitSigmaMs = float64(*o.HitSigmaMs)
+	}
+	if o.HitBiasMs != nil {
+		timing.HitBiasMs = float64(*o.HitBiasMs)
+	}
+	if o.SuccessPercent != nil {
+		rate := float64(*o.SuccessPercent) / 100
+		timing.SuccessRate = &rate
+	}
+	return timing
+}
+
+func microRequestOptions(timing drawing.DeckMicroTiming) map[string]any {
+	options := map[string]any{
+		"enabled": true, "fps": timing.FPS, "hit_sigma_ms": timing.HitSigmaMs, "hit_bias_ms": timing.HitBiasMs,
+	}
+	if timing.SuccessRate != nil {
+		options["success_rate"] = *timing.SuccessRate
+	}
+	return options
+}
 
 // MusicChartSource returns official charts byte for byte. found is false when
 // the region has no chart for that difficulty.
@@ -178,9 +223,8 @@ func applyChartScoring(request *drawing.DeckRequest, option map[string]any, quer
 		return
 	}
 	scoring.RoomOwner = liveType == "multi"
-	scoring.Micro = &drawing.DeckMicroTiming{
-		FPS: microTimingFPS, HitSigmaMs: microTimingHitSigmaMs, HitBiasMs: microTimingHitBiasMs,
-	}
+	timing := query.MicroOptions.timing()
+	scoring.Micro = &timing
 	if query.MusicCompare {
 		// Every compared song has its own points.
 		return

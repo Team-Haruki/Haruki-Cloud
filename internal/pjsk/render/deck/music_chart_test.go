@@ -220,6 +220,52 @@ func TestChartScoringIsOffByDefault(t *testing.T) {
 	}
 }
 
+// The request to deck-service and the picture have to name the same numbers,
+// and leaving them out has to give what was sent before they existed.
+func TestMicroOptionsReachTheRequestAndThePicture(t *testing.T) {
+	number := func(value int) *int { return &value }
+	for name, test := range map[string]struct {
+		options       *MicroOptions
+		sent, drawing string
+	}{
+		"none": {
+			sent:    `{"enabled":true,"fps":120,"hit_bias_ms":0,"hit_sigma_ms":13}`,
+			drawing: `{"fps":120,"hit_sigma_ms":13,"hit_bias_ms":0,"success_rate":null}`,
+		},
+		"one of them": {
+			options: &MicroOptions{FPS: number(60)},
+			sent:    `{"enabled":true,"fps":60,"hit_bias_ms":0,"hit_sigma_ms":13}`,
+			drawing: `{"fps":60,"hit_sigma_ms":13,"hit_bias_ms":0,"success_rate":null}`,
+		},
+		"early, no scatter": {
+			options: &MicroOptions{FPS: number(60), HitSigmaMs: number(0), HitBiasMs: number(-5)},
+			sent:    `{"enabled":true,"fps":60,"hit_bias_ms":-5,"hit_sigma_ms":0}`,
+			drawing: `{"fps":60,"hit_sigma_ms":0,"hit_bias_ms":-5,"success_rate":null}`,
+		},
+		"one rate": {
+			options: &MicroOptions{SuccessPercent: number(80)},
+			sent:    `{"enabled":true,"fps":120,"hit_bias_ms":0,"hit_sigma_ms":13,"success_rate":0.8}`,
+			drawing: `{"fps":120,"hit_sigma_ms":13,"hit_bias_ms":0,"success_rate":0.8}`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			query := AutoQuery{ChartScoring: true, MicroTiming: true, MicroOptions: test.options}
+			option := map[string]any{"live_type": "solo"}
+			applyRecommendOptionOverrides(option, "no_event", query)
+			sent, err := json.Marshal(option[microOptionsKey])
+			if err != nil || string(sent) != test.sent {
+				t.Fatalf("sent %s (%v), want %s", sent, err, test.sent)
+			}
+			request := &drawing.DeckRequest{DeckData: make([]drawing.DeckData, 1)}
+			applyChartScoring(request, option, query, &RecommendResult{Decks: []RecommendDeck{{ScoreSource: scoreSourceChart, ChartScore: &ChartScore{Score: 900}}}})
+			drawn, err := json.Marshal(request.ChartScoring.Micro)
+			if err != nil || string(drawn) != test.drawing {
+				t.Fatalf("drawn %s (%v), want %s", drawn, err, test.drawing)
+			}
+		})
+	}
+}
+
 func TestApplyChartScoring(t *testing.T) {
 	micro := 910
 	chartDeck := RecommendDeck{ScoreSource: scoreSourceChart, ChartScore: &ChartScore{Score: 900, ScoreMin: 800, ScoreMax: 950, MicroScore: &micro}}

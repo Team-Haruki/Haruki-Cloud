@@ -25,7 +25,10 @@ func extractDeckCommonParams(args string, params *deckAutoQueryParams, cfg deckC
 		args = extractDeckLiveType(args, params)
 	}
 	if cfg.allowChartScoring {
-		args = extractDeckChartScoring(args, params)
+		args, err = extractDeckChartScoring(args, params)
+		if err != nil {
+			return "", err
+		}
 	}
 	if cfg.allowRandom {
 		args, err = extractDeckRandomStrategies(args, params)

@@ -476,6 +476,34 @@ other = "自动 Live 不能微操，请去掉“微操”或“自动”"
 description = "用户在多人 Live 里要求微操，但没有写“房主”。非房主的技能时间会晚一点，按房主算的收益拿不到。“房主”“单人”是用户输入的关键词，不能改写。"
 other = "多人 Live 的微操只对房主有效：你是房主就加上“房主”，自己单独打请加上“单人”"
 
+[deck.chart.micro_options_need_micro]
+description = "用户写了帧率、误差、偏早、偏晚或成功率，也写了“精算”，但没有写“微操”。这些参数只影响微操。引号里都是用户输入的关键词，不能改写。"
+other = "帧率、误差、偏早、偏晚和成功率只影响微操，请加上“微操”"
+
+[deck.chart.micro_fps]
+description = "微操的帧率不是整数或超出范围，作为 common.bad_param 的原因行。引号里是可以直接输入的写法。"
+other = "帧率应为 20 到 1000 的整数，例如“60 帧”"
+
+[deck.chart.micro_sigma]
+description = "微操的打击误差不是整数或超出范围，作为 common.bad_param 的原因行。引号里是可以直接输入的写法。"
+other = "打击误差应为 0 到 1000 的整数，单位毫秒，例如“误差 20”"
+
+[deck.chart.micro_bias]
+description = "微操的习惯偏移（偏早或偏晚）不是整数或超出范围，作为 common.bad_param 的原因行。引号里是可以直接输入的写法。"
+other = "偏早和偏晚应为 0 到 1000 的整数，单位毫秒，例如“偏早 5”"
+
+[deck.chart.micro_success_rate]
+description = "微操的成功率不是整数或超出范围，作为 common.bad_param 的原因行。引号里是可以直接输入的写法。"
+other = "成功率应为 0 到 100 的整数，例如“成功率 80”"
+
+[deck.chart.micro_repeated]
+description = "同一个微操参数写了两次，或同时写了偏早和偏晚，作为 common.bad_param 的原因行。"
+other = "每个微操参数只能写一次，偏早和偏晚也只能选一个"
+
+[deck.chart.micro_rate_conflict]
+description = "用户同时写了成功率和帧率、误差、偏早或偏晚。成功率直接指定每处微操的成功率，另外几项不再起作用。"
+other = "写了成功率就不能再写帧率、误差、偏早或偏晚，请只保留一种"
+
 [deck.chart.not_in_planner]
 description = "用户在活动规划里写了“精算”或“微操”，活动规划不支持。"
 other = "活动规划暂不支持“精算”和“微操”，请去掉后重试"

@@ -65,6 +65,7 @@ type deckAutoQueryParams struct {
 	KeepAfterTrainingState       bool                               `json:"keep_after_training_state,omitempty"`
 	ChartScoring                 bool                               `json:"chart_scoring,omitempty"`
 	MicroTiming                  bool                               `json:"micro_timing,omitempty"`
+	MicroOptions                 *renderdeck.MicroOptions           `json:"micro_options,omitempty"`
 	RoomOwner                    bool                               `json:"room_owner,omitempty"`
 }
 

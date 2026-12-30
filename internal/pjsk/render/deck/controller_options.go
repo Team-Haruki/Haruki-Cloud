@@ -213,10 +213,7 @@ func applyRecommendMultiLiveOverrides(option map[string]any, query AutoQuery) {
 		option["keep_after_training_state"] = true
 	}
 	if query.ChartScoring && query.MicroTiming {
-		option[microOptionsKey] = map[string]any{
-			"enabled": true, "fps": microTimingFPS,
-			"hit_sigma_ms": microTimingHitSigmaMs, "hit_bias_ms": microTimingHitBiasMs,
-		}
+		option[microOptionsKey] = microRequestOptions(query.MicroOptions.timing())
 	}
 }
 

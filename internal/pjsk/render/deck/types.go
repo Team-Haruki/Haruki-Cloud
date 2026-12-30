@@ -86,6 +86,7 @@ type Controller struct {
 	defaultRegion renderregion.Value
 	recommendCfg  RecommendConfig
 	metaLoader    MusicMetaSource
+	musicCharts   MusicChartSource
 	engine        engineProvider
 	// logger and userDataFilePathFallbacks observe the C10 producer side. The
 	// counter is a pointer so per-request clones share it; a nil logger falls
@@ -155,6 +156,8 @@ type RecommendRequest struct {
 	MusicMeta         []byte
 	MusicMetaFilePath string
 	BatchOption       []map[string]any
+	// MusicCharts holds the charts BatchOption names by musicChartRefKey.
+	MusicCharts map[string]string
 	// musicMetaDigest is the hex SHA-256 of MusicMeta when its source
 	// already had it; empty means the engine hashes MusicMeta itself.
 	musicMetaDigest string
@@ -165,6 +168,8 @@ type RecommendResult struct {
 	CostTimes map[string]float64
 	WaitTimes map[string]float64
 	DeckAlgs  []string
+	// MicroPoints depend on the chart and the timing, not on the deck.
+	MicroPoints []MicroPoint
 }
 
 type RecommendDeck struct {
@@ -179,6 +184,10 @@ type RecommendDeck struct {
 	SupportDeckBonusRate        float64         `json:"support_deck_bonus_rate"`
 	MultiLiveScoreUp            float64         `json:"multi_live_score_up"`
 	ChallengeScoreDelta         int             `json:"challenge_score_delta"`
+	// ScoreSource says where the scores come from: scoreSourceChart, or anything
+	// else (also empty) for the music metas.
+	ScoreSource string      `json:"score_source,omitempty"`
+	ChartScore  *ChartScore `json:"chart_score,omitempty"`
 	// ChallengeCharacterID is set only on all-character challenge results, where every
 	// deck belongs to a different challenge character.
 	ChallengeCharacterID int      `json:"-"`
@@ -315,7 +324,10 @@ func remoteTargetKey(target upstream.TargetConfig) string {
 }
 
 type remoteRecommendResult struct {
-	Decks []remoteRecommendDeck `json:"decks"`
+	Decks          []remoteRecommendDeck `json:"decks"`
+	ScoreSource    string                `json:"score_source"`
+	ChartErrorCode string                `json:"chart_error_code"`
+	MicroPoints    []MicroPoint          `json:"micro_points"`
 }
 
 type remoteBatchRecommendResult struct {
@@ -347,6 +359,7 @@ type remoteRecommendDeck struct {
 	EventBonusRate              float64                      `json:"event_bonus_rate"`
 	SupportDeckBonusRate        float64                      `json:"support_deck_bonus_rate"`
 	MultiLiveScoreUp            float64                      `json:"multi_live_score_up"`
+	ChartScore                  *ChartScore                  `json:"chart_score"`
 	Cards                       []remoteRecommendCard        `json:"cards"`
 }
 

@@ -403,6 +403,9 @@ func (r *RemoteDeckRecommender) doRecommendWithUserdataHash(ctx context.Context,
 		"batch_options": req.BatchOption,
 		"userdata_hash": hash,
 	}
+	if len(req.MusicCharts) > 0 {
+		recommendPayload[musicChartsKey] = req.MusicCharts
+	}
 	finishEncode := commandtrace.MeasureOperation(ctx, "deck.encode")
 	recommendJSON, err := json.Marshal(recommendPayload)
 	finishEncode()
@@ -418,7 +421,12 @@ func (r *RemoteDeckRecommender) doRecommendWithUserdataHash(ctx context.Context,
 	if err := r.postBinary(ctx, exec, "/recommend", recommendPayloadBytes, &raw); err != nil {
 		return nil, err
 	}
-	return parseRemoteRecommendBatch(raw, req.BatchOption)
+	results, err := parseRemoteRecommendBatch(raw, req.BatchOption)
+	if err != nil {
+		return nil, err
+	}
+	r.logMusicChartErrors(ctx, req, results)
+	return results, nil
 }
 
 func (r *RemoteDeckRecommender) doRecommendLegacy(ctx context.Context, exec *remoteExecution, req RecommendRequest) ([]remoteBatchRecommendResult, error) {
@@ -476,7 +484,7 @@ type remoteLegacyPartial struct {
 func (r *RemoteDeckRecommender) recommendLegacyPartial(ctx context.Context, exec *remoteExecution, req RecommendRequest, option map[string]any, index int) remoteLegacyPartial {
 	alg, _ := option["algorithm"].(string)
 	start := time.Now()
-	decks, err := r.doRecommendLegacyOption(ctx, exec, req, option)
+	result, err := r.doRecommendLegacyOption(ctx, exec, req, option)
 	if err != nil {
 		return remoteLegacyPartial{
 			index: index, err: err,
@@ -487,17 +495,18 @@ func (r *RemoteDeckRecommender) recommendLegacyPartial(ctx context.Context, exec
 		index: index,
 		item: remoteBatchRecommendResult{
 			Alg: alg, CostTime: time.Since(start).Seconds(),
-			Result: &remoteRecommendResult{Decks: decks},
+			Result: result,
 		},
 	}
 }
 
-func (r *RemoteDeckRecommender) doRecommendLegacyOption(ctx context.Context, exec *remoteExecution, req RecommendRequest, option map[string]any) ([]remoteRecommendDeck, error) {
+func (r *RemoteDeckRecommender) doRecommendLegacyOption(ctx context.Context, exec *remoteExecution, req RecommendRequest, option map[string]any) (*remoteRecommendResult, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	payload := cloneRecommendOption(option)
 	payload["region"] = strings.ToLower(strings.TrimSpace(req.Region))
+	inlineMusicChart(payload, req.MusicCharts)
 	if len(req.UserData) > 0 {
 		payload["user_data_str"] = string(req.UserData)
 	} else if path := strings.TrimSpace(req.UserDataFilePath); path != "" {
@@ -511,7 +520,7 @@ func (r *RemoteDeckRecommender) doRecommendLegacyOption(ctx context.Context, exe
 	if err := r.postJSON(ctx, exec, "/recommend", payload, &response); err != nil {
 		return nil, err
 	}
-	return response.Decks, nil
+	return &response, nil
 }
 
 // ensureReady makes exec's target hold the region's masterdata and music

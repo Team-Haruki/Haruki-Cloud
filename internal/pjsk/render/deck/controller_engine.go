@@ -12,7 +12,6 @@ import (
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	"haruki-cloud/internal/pjsk/render/snapshot"
-	"haruki-cloud/utils/logger"
 	"haruki-cloud/utils/usererror"
 )
 
@@ -102,7 +101,7 @@ func (c *Controller) prepareAutoRecommendExecution(ctx context.Context, query Au
 		return autoRecommendExecution{}, err
 	}
 
-	return autoRecommendExecution{
+	prepared := autoRecommendExecution{
 		region:          resources.region,
 		recType:         resources.recType,
 		query:           query,
@@ -120,7 +119,15 @@ func (c *Controller) prepareAutoRecommendExecution(ctx context.Context, query Au
 			MusicMetaFilePath: resources.musicMetaPath,
 			musicMetaDigest:   resources.musicMetaDigest,
 		},
-	}, nil
+	}
+	if !query.MusicCompare {
+		// A comparison attaches the chart of each song it compares.
+		c.attachMusicChart(ctx, &prepared.request, option)
+	}
+	if err := ctx.Err(); err != nil {
+		return autoRecommendExecution{}, err
+	}
+	return prepared, nil
 }
 
 type autoRecommendResources struct {
@@ -345,11 +352,7 @@ func (c *Controller) userDataFilePathForRequest(ctx context.Context, region rend
 	if c.userDataFilePathFallbacks != nil {
 		count = c.userDataFilePathFallbacks.Add(1)
 	}
-	log := c.logger
-	if log == nil {
-		log = logger.NewLoggerFromGlobal("Deck")
-	}
-	log.ErrorContext(ctx, "deck user_data_file_path fallback resolved",
+	c.deckLogger().ErrorContext(ctx, "deck user_data_file_path fallback resolved",
 		"region", region.String(), "path_base", filepath.Base(path), "count", count)
 	return path
 }

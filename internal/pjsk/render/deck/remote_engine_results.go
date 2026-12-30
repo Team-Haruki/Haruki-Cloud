@@ -58,6 +58,7 @@ func convertRemoteDecks(src []remoteRecommendDeck) []RecommendDeck {
 			EventBonusRate:              d.EventBonusRate,
 			SupportDeckBonusRate:        d.SupportDeckBonusRate,
 			MultiLiveScoreUp:            d.MultiLiveScoreUp,
+			ChartScore:                  d.ChartScore,
 		})
 	}
 	return out
@@ -151,6 +152,12 @@ func (a *remoteResultAccumulator) add(item remoteBatchRecommendResult, recType s
 	decks := convertRemoteDecks(item.Decks)
 	if item.Result != nil {
 		decks = convertRemoteDecks(item.Result.Decks)
+		for index := range decks {
+			decks[index].ScoreSource = item.Result.ScoreSource
+		}
+		if len(a.result.MicroPoints) == 0 {
+			a.result.MicroPoints = item.Result.MicroPoints
+		}
 	}
 	if len(decks) == 0 {
 		return

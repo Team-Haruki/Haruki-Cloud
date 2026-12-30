@@ -190,7 +190,7 @@ func (c *Controller) recommendMusicCompare(ctx context.Context, recommender Pjsk
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		result, err := recommendMusicCompareSelection(ctx, recommender, req, option, selection, recType)
+		result, err := c.recommendMusicCompareSelection(ctx, recommender, req, option, selection, recType)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -205,11 +205,12 @@ func (c *Controller) recommendMusicCompare(ctx context.Context, recommender Pjsk
 	return accumulator.finish(recType, optionString(option, "target"), showNum)
 }
 
-func recommendMusicCompareSelection(ctx context.Context, recommender PjskDeckRecommender, req RecommendRequest, option map[string]any, selection MusicCompareSelection, recType string) (*RecommendResult, error) {
+func (c *Controller) recommendMusicCompareSelection(ctx context.Context, recommender PjskDeckRecommender, req RecommendRequest, option map[string]any, selection MusicCompareSelection, recType string) (*RecommendResult, error) {
 	compareOption := cloneRecommendOption(option)
 	compareOption["limit"] = 1
 	compareOption["music_id"] = selection.MusicID
 	compareOption["music_diff"] = normalizeMusicCompareDifficulty(selection.MusicDiff)
+	c.attachMusicChart(ctx, &req, compareOption)
 	req.BatchOption = expandRecommendBatchOptions(recommender, recType, compareOption)
 	return recommendWithContext(ctx, recommender, req)
 }

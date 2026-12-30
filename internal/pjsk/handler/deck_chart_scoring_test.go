@@ -1,11 +1,11 @@
 package handler
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 
 	"haruki-cloud/internal/i18n"
+	json "haruki-cloud/internal/jsonutil"
 	renderdeck "haruki-cloud/internal/pjsk/render/deck"
 	"haruki-cloud/internal/testutil"
 	"haruki-cloud/utils/usererror"

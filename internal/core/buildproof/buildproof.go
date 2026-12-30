@@ -14,6 +14,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -79,12 +80,23 @@ const (
 	// takes part in it is not the released code. A client that cannot read its
 	// own code gets it too.
 	Tampered Verdict = "tampered"
+	// Flagged: a proof of this build made by released code, with run signals
+	// (see Signals). It is no failure: they have harmless causes too.
+	Flagged Verdict = "flagged"
 	// Unavailable: the module could not answer. It says nothing about the client.
 	Unavailable Verdict = "unavailable"
 )
 
+// Signals is what a client says about the process it runs in, the error of a
+// Flagged verdict. The client defines the bits; here they are only a number.
+type Signals uint8
+
+func (s Signals) Error() string { return fmt.Sprintf("client reports run signals %d", uint8(s)) }
+
 const (
 	abiVersion = 1
+	// abiSignals is the version whose hp_verify can also return signals.
+	abiSignals = 2
 	// memoryPages is 1 MiB.
 	memoryPages = 16
 	// defaultCallTimeout only has to stop a module that does not return. A check
@@ -102,7 +114,20 @@ const (
 	modulePassed = iota
 	moduleInvalid
 	moduleTampered
+	// moduleSignals plus Signals, which are not 0, is a Flagged proof.
+	moduleSignals = 0x100
 )
+
+// answer is what a module says about a proof.
+type answer struct{ abi, value int32 }
+
+// signals returns the signals of a Flagged proof and 0 for any other answer.
+func (a answer) signals() Signals {
+	if a.abi < abiSignals || a.value <= moduleSignals || a.value > moduleSignals+math.MaxUint8 {
+		return 0
+	}
+	return Signals(a.value - moduleSignals)
+}
 
 // Verifier runs the modules of one directory, each in a file named
 // <sha256>.wasm. A nil *Verifier has no modules.
@@ -179,7 +204,10 @@ func (v *Verifier) Verify(ctx context.Context, moduleSHA256 string, login Login,
 	case err != nil:
 		return Unavailable, err
 	}
-	switch result {
+	if signals := result.signals(); signals != 0 {
+		return Flagged, signals
+	}
+	switch result.value {
 	case modulePassed:
 		return Passed, nil
 	case moduleInvalid:
@@ -187,7 +215,7 @@ func (v *Verifier) Verify(ctx context.Context, moduleSHA256 string, login Login,
 	case moduleTampered:
 		return Tampered, errors.New("client code differs from the release")
 	}
-	return Invalid, fmt.Errorf("module returned %d", result)
+	return Invalid, fmt.Errorf("module returned %d", result.value)
 }
 
 // Load gets the module ready, so that a missing one shows before the first login
@@ -251,55 +279,55 @@ func (v *Verifier) selfTest(ctx context.Context, compiled wazero.CompiledModule)
 	if err != nil {
 		return fmt.Errorf("module self-test: %w", err)
 	}
-	if result != moduleInvalid {
-		return fmt.Errorf("module self-test: returned %d for a wrong proof", result)
+	if result.value != moduleInvalid {
+		return fmt.Errorf("module self-test: returned %d for a wrong proof", result.value)
 	}
 	return nil
 }
 
 // call runs hp_verify in an instance of its own.
-func (v *Verifier) call(ctx context.Context, compiled wazero.CompiledModule, message, proof []byte, timeout time.Duration) (int32, error) {
+func (v *Verifier) call(ctx context.Context, compiled wazero.CompiledModule, message, proof []byte, timeout time.Duration) (answer, error) {
 	// A client that hangs up must not end the check early.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
 	result, err := v.run(ctx, compiled, message, proof)
 	if err != nil && ctx.Err() != nil {
-		return 0, fmt.Errorf("module did not answer within %s", timeout)
+		return answer{}, fmt.Errorf("module did not answer within %s", timeout)
 	}
 	return result, err
 }
 
-func (v *Verifier) run(ctx context.Context, compiled wazero.CompiledModule, message, proof []byte) (int32, error) {
+func (v *Verifier) run(ctx context.Context, compiled wazero.CompiledModule, message, proof []byte) (answer, error) {
 	// An unnamed module can have any number of instances. There are no imports to
 	// give it: a module that wants some does not start.
 	instance, err := v.runtime.InstantiateModule(ctx, compiled, wazero.NewModuleConfig().WithName("").WithStartFunctions())
 	if err != nil {
-		return 0, errors.New("module does not start")
+		return answer{}, errors.New("module does not start")
 	}
 	defer func() { _ = instance.Close(context.WithoutCancel(ctx)) }()
 
 	abi, err := callExport(ctx, instance, "hp_abi")
 	if err != nil {
-		return 0, err
+		return answer{}, err
 	}
-	if abi != abiVersion {
-		return 0, fmt.Errorf("module has ABI %d, want %d", abi, abiVersion)
+	if abi != abiVersion && abi != abiSignals {
+		return answer{}, fmt.Errorf("module has ABI %d, want %d or %d", abi, abiVersion, abiSignals)
 	}
 	buffer, err := callExport(ctx, instance, "hp_buffer")
 	if err != nil {
-		return 0, err
+		return answer{}, err
 	}
 	memory := instance.Memory()
 	if memory == nil || uint64(uint32(buffer))+bufferSize > uint64(memory.Size()) {
-		return 0, errors.New("module has no buffer")
+		return answer{}, errors.New("module has no buffer")
 	}
 	memory.Write(uint32(buffer), message)
 	memory.Write(uint32(buffer)+uint32(len(message)), proof)
 	result, err := callExport(ctx, instance, "hp_verify", uint64(len(message)), uint64(len(proof)))
 	if err != nil {
-		return 0, errTrapped
+		return answer{}, errTrapped
 	}
-	return result, nil
+	return answer{abi, result}, nil
 }
 
 func callExport(ctx context.Context, instance api.Module, name string, params ...uint64) (int32, error) {

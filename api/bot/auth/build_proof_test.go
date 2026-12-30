@@ -42,7 +42,7 @@ type proofTestEnv struct {
 func newProofTestEnv(t *testing.T, policyMode buildpolicy.Mode, proofMode buildpolicy.ProofMode, reject bool) *proofTestEnv {
 	t.Helper()
 	dir := t.TempDir()
-	module := prooftest.Install(t, dir, prooftest.Module(1))
+	module := prooftest.Install(t, dir, prooftest.Module(2))
 	modules := buildproof.New(t.Context(), dir)
 	t.Cleanup(func() { _ = modules.Close(t.Context()) })
 	doc := releasedPolicy()
@@ -147,6 +147,27 @@ func TestBuildProofFailures(t *testing.T) {
 				t.Fatalf("%d proof events, want 4", got)
 			}
 		})
+	}
+}
+
+// Run signals have harmless causes, so nothing turns such a login away, and the
+// client does not learn that they were seen.
+func TestFlaggedProofIsReportedOnly(t *testing.T) {
+	env := newProofTestEnv(t, buildpolicy.ModeEnforce, buildpolicy.ProofRequire, true)
+	_, passed := env.login(t, env.current, prooftest.Good)
+	status, flagged := env.login(t, env.current, prooftest.Flagged)
+	if status != fiber.StatusOK {
+		t.Fatalf("status %d body %q", status, flagged)
+	}
+	sameReply(t, passed, flagged)
+	events := env.proofEvents()
+	if len(events) != 1 {
+		t.Fatalf("events = %+v", events)
+	}
+	want := secevent.DailyAlert{Subject: env.botStr, Group: "build-abc123", GroupLimit: 4}
+	if event := events[0]; event.Kind != secevent.KindProofFlagged || event.Enforced || *event.Daily != want ||
+		event.Reason != buildproof.Signals(prooftest.Signals).Error() {
+		t.Fatalf("event = %+v", event)
 	}
 }
 

@@ -14,10 +14,15 @@ import (
 const (
 	Good     = 0xA0 // passes when the second byte is the checksum
 	Tampered = 0xA2
+	Flagged  = 0xA5 // returns Signals as ABI 2 does
+	Unsigned = 0xA6 // returns signals that are 0, which has no meaning
 	Seven    = 0xA7 // returns a value without a meaning
 	Trap     = 0xAE
 	Endless  = 0xAF
 )
+
+// Signals is what the client reports in a Flagged proof.
+const Signals = 5
 
 // Proof returns a proof for message that starts with kind.
 func Proof(kind byte, message []byte) []byte {
@@ -43,6 +48,8 @@ func Module(abi byte) []byte {
 	verify := join(
 		[]byte{1, 2, 0x7f}, // locals: 2 = index, 3 = sum
 		when(Tampered, 0x41, 2, 0x0f),
+		when(Flagged, 0x41, 0x80|Signals, 0x02, 0x0f), // 0x100 + Signals
+		when(Unsigned, 0x41, 0x80, 0x02, 0x0f),        // 0x100
 		when(Seven, 0x41, 7, 0x0f),
 		when(Trap, 0x00),
 		when(Endless, 0x03, 0x40, 0x0c, 0, 0x0b),

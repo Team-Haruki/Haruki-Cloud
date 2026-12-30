@@ -194,6 +194,52 @@ type DeckData struct {
 	ChallengeCharacterID *int    `json:"challenge_character_id,omitempty"`
 	CharaIconPath        *string `json:"chara_icon_path,omitempty"`
 	CharaName            *string `json:"chara_name,omitempty"`
+	// ChartScore is set only for a deck that was scored from the chart.
+	ChartScore *DeckChartScore `json:"chart_score,omitempty"`
+}
+
+// DeckChartScore holds live scores computed from the chart: for the requested,
+// the worst and the best skill order, and with micro-timing the expected score
+// and the score when every attempt succeeds.
+type DeckChartScore struct {
+	Score         int  `json:"score"`
+	ScoreMin      int  `json:"score_min"`
+	ScoreMax      int  `json:"score_max"`
+	MicroScore    *int `json:"micro_score"`
+	MicroScoreMax *int `json:"micro_score_max"`
+}
+
+// DeckChartScoring is present when the user asked for scoring from the chart.
+type DeckChartScoring struct {
+	// Exact is true for solo and challenge live; other live types stay an estimate.
+	Exact bool `json:"exact"`
+	// RoomOwner marks micro-timing in multi live, which counts for the owner only.
+	RoomOwner bool             `json:"room_owner"`
+	Micro     *DeckMicroTiming `json:"micro"`
+	// MicroPoints is null when the picture has no single list of points.
+	MicroPoints []DeckMicroPoint `json:"micro_points"`
+	Notice      *string          `json:"notice,omitempty"`
+}
+
+type DeckMicroTiming struct {
+	FPS         float64  `json:"fps"`
+	HitSigmaMs  float64  `json:"hit_sigma_ms"`
+	HitBiasMs   float64  `json:"hit_bias_ms"`
+	SuccessRate *float64 `json:"success_rate"`
+}
+
+// DeckMicroPoint is a note to hit early (negative) or late to settle it inside
+// a skill window. Offsets are in milliseconds from the note.
+type DeckMicroPoint struct {
+	Time        float64 `json:"time"`
+	NoteType    string  `json:"note_type"`
+	Critical    bool    `json:"critical"`
+	SkillIndex  int     `json:"skill_index"`
+	AimMs       float64 `json:"aim_ms"`
+	EarliestMs  float64 `json:"earliest_ms"`
+	LatestMs    float64 `json:"latest_ms"`
+	SuccessRate float64 `json:"success_rate"`
+	SkillScore  float64 `json:"skill_score"`
 }
 
 type DeckRequest struct {
@@ -238,4 +284,5 @@ type DeckRequest struct {
 	FixedCharactersID            []int                      `json:"fixed_characters_id,omitempty"`
 	CostTimes                    map[string]any             `json:"cost_times,omitempty"`
 	WaitTimes                    map[string]any             `json:"wait_times,omitempty"`
+	ChartScoring                 *DeckChartScoring          `json:"chart_scoring,omitempty"`
 }

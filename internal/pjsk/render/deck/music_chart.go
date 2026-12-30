@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 
+	"haruki-cloud/internal/i18n"
+	"haruki-cloud/internal/pjsk/drawing"
 	"haruki-cloud/utils/logger"
 )
 
@@ -15,11 +17,18 @@ const (
 	musicChartsKey   = "music_charts"
 	musicChartRefKey = "music_chart_ref"
 	musicChartKey    = "music_chart"
+	microOptionsKey  = "micro_options"
 
 	// omakaseMusicID is the stand-in for a random song: it has no chart.
 	omakaseMusicID = 10000
 
 	scoreSourceChart = "chart"
+
+	// Assumptions of micro-timing: the frame rate of the game and the random
+	// scatter and constant offset of the player's hits.
+	microTimingFPS        = 120.0
+	microTimingHitSigmaMs = 13.0
+	microTimingHitBiasMs  = 0.0
 )
 
 // MusicChartSource returns official charts byte for byte. found is false when
@@ -28,8 +37,8 @@ type MusicChartSource interface {
 	ChartText(ctx context.Context, region string, musicID int, difficulty string) (text string, found bool, err error)
 }
 
-// SetMusicChartSource lets recommendations score from the chart of their song.
-// Without a source they are scored from the music metas.
+// SetMusicChartSource enables AutoQuery.ChartScoring. Without a source every
+// recommendation is scored from the music metas.
 func (c *Controller) SetMusicChartSource(source MusicChartSource) {
 	if c == nil {
 		return
@@ -139,4 +148,45 @@ type MicroPoint struct {
 	LatestMs    float64 `json:"latest_ms"`
 	SuccessRate float64 `json:"success_rate"`
 	SkillScore  float64 `json:"skill_score"`
+}
+
+// applyChartScoring describes the chart scoring the user asked for. A request
+// without it is left as it is, so the picture stays the same.
+func applyChartScoring(request *drawing.DeckRequest, option map[string]any, query AutoQuery, result *RecommendResult) {
+	if !query.ChartScoring {
+		return
+	}
+	used := false
+	for index, deck := range result.Decks {
+		if deck.ScoreSource != scoreSourceChart || deck.ChartScore == nil || index >= len(request.DeckData) {
+			continue
+		}
+		used = true
+		request.DeckData[index].ChartScore = &drawing.DeckChartScore{
+			Score: deck.ChartScore.Score, ScoreMin: deck.ChartScore.ScoreMin, ScoreMax: deck.ChartScore.ScoreMax,
+			MicroScore: deck.ChartScore.MicroScore, MicroScoreMax: deck.ChartScore.MicroScoreMax,
+		}
+	}
+	liveType := optionString(option, "live_type")
+	scoring := &drawing.DeckChartScoring{Exact: liveType == "solo" || liveType == "challenge"}
+	request.ChartScoring = scoring
+	if !used {
+		scoring.Notice = drawing.StringPtr(i18n.T("deck.chart.unavailable"))
+		return
+	}
+	if !query.MicroTiming {
+		return
+	}
+	scoring.RoomOwner = liveType == "multi"
+	scoring.Micro = &drawing.DeckMicroTiming{
+		FPS: microTimingFPS, HitSigmaMs: microTimingHitSigmaMs, HitBiasMs: microTimingHitBiasMs,
+	}
+	if query.MusicCompare {
+		// Every compared song has its own points.
+		return
+	}
+	scoring.MicroPoints = make([]drawing.DeckMicroPoint, 0, len(result.MicroPoints))
+	for _, point := range result.MicroPoints {
+		scoring.MicroPoints = append(scoring.MicroPoints, drawing.DeckMicroPoint(point))
+	}
 }

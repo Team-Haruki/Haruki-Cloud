@@ -37,6 +37,9 @@ func buildDeckQueryParams(ctx HarrukiSekaiHandlerContext, mode string) (deckAuto
 	if err != nil {
 		return deckAutoQueryParams{}, err
 	}
+	if err := validateDeckChartScoring(&params, mode); err != nil {
+		return deckAutoQueryParams{}, err
+	}
 	if err := validateDeckQueryParams(&params); err != nil {
 		return deckAutoQueryParams{}, err
 	}
@@ -84,6 +87,7 @@ func buildEventDeckParams(args string, params *deckAutoQueryParams, trigger stri
 		allowRandom:        true,
 		allowFixed:         true,
 		allowCardConfig:    true,
+		allowChartScoring:  true,
 		defaultArgsTrigger: trigger,
 	})
 	if err != nil {
@@ -103,12 +107,13 @@ func buildEventDeckParams(args string, params *deckAutoQueryParams, trigger stri
 
 func buildChallengeDeckParams(args string, params *deckAutoQueryParams) (string, error) {
 	args, err := extractDeckCommonParams(args, params, deckCommonConfig{
-		allowLiveType:   true,
-		allowTarget:     true,
-		allowAlgorithm:  true,
-		allowRandom:     true,
-		allowFixed:      true,
-		allowCardConfig: true,
+		allowLiveType:     true,
+		allowTarget:       true,
+		allowAlgorithm:    true,
+		allowRandom:       true,
+		allowFixed:        true,
+		allowCardConfig:   true,
+		allowChartScoring: true,
 	})
 	if err != nil {
 		return "", err
@@ -146,13 +151,14 @@ func buildChallengeDeckParams(args string, params *deckAutoQueryParams) (string,
 
 func buildNoEventDeckParams(args string, params *deckAutoQueryParams, trigger string) (string, error) {
 	args, err := extractDeckCommonParams(args, params, deckCommonConfig{
-		allowLiveType:   true,
-		allowMultiLive:  true,
-		allowTarget:     true,
-		allowAlgorithm:  true,
-		allowRandom:     true,
-		allowFixed:      true,
-		allowCardConfig: true,
+		allowLiveType:     true,
+		allowMultiLive:    true,
+		allowTarget:       true,
+		allowAlgorithm:    true,
+		allowRandom:       true,
+		allowFixed:        true,
+		allowCardConfig:   true,
+		allowChartScoring: true,
 	})
 	if err != nil {
 		return "", err

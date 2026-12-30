@@ -63,6 +63,9 @@ type deckAutoQueryParams struct {
 	SkillOrderChooseStrategy     string                             `json:"skill_order_choose_strategy,omitempty"`
 	SkillReferenceChooseStrategy string                             `json:"skill_reference_choose_strategy,omitempty"`
 	KeepAfterTrainingState       bool                               `json:"keep_after_training_state,omitempty"`
+	ChartScoring                 bool                               `json:"chart_scoring,omitempty"`
+	MicroTiming                  bool                               `json:"micro_timing,omitempty"`
+	RoomOwner                    bool                               `json:"room_owner,omitempty"`
 }
 
 type deckCommonConfig struct {
@@ -73,6 +76,7 @@ type deckCommonConfig struct {
 	allowRandom        bool
 	allowFixed         bool
 	allowCardConfig    bool
+	allowChartScoring  bool
 	defaultArgsTrigger string
 }
 
@@ -110,6 +114,9 @@ var (
 	deckMaxKeywords               = []string{"最高", "最大", "最优", "最强", "最佳"}
 	deckMinKeywords               = []string{"最低", "最小", "最差", "最弱", "最烂"}
 	deckAverageKeywords           = []string{"平均", "均值", "期望"}
+	deckChartScoringKeywords      = []string{"精算", "谱面精算"}
+	deckMicroTimingKeywords       = []string{"微操"}
+	deckRoomOwnerKeywords         = []string{"房主"}
 )
 
 //copylint:ignore-block 解析关键字

@@ -463,3 +463,23 @@ other = "{{.Name}}：卡牌 ID {{.CardIDs}}"
 [deck.fixed.character_label]
 description = "冲突卡牌的角色名称不可用时显示角色 ID。占位符：ID=卡牌主数据中的角色 ID。"
 other = "角色 ID {{.ID}}"
+
+[deck.chart.needs_song]
+description = "用户要求谱面精算或微操，但没有写歌曲（默认的野车没有固定谱面）。“精算”“微操”是用户输入的关键词，不能改写。"
+other = "谱面精算需要指定歌曲，例如“/组卡 单人 精算 龙 master”"
+
+[deck.chart.micro_auto]
+description = "用户在自动 Live 里要求微操。“微操”是用户输入的关键词，不能改写。"
+other = "自动 Live 不能微操，请去掉“微操”或“自动”"
+
+[deck.chart.micro_multi]
+description = "用户在多人 Live 里要求微操，但没有写“房主”。非房主的技能时间会晚一点，按房主算的收益拿不到。“房主”“单人”是用户输入的关键词，不能改写。"
+other = "多人 Live 的微操只对房主有效：你是房主就加上“房主”，自己单独打请加上“单人”"
+
+[deck.chart.not_in_planner]
+description = "用户在活动规划里写了“精算”或“微操”，活动规划不支持。"
+other = "活动规划暂不支持“精算”和“微操”，请去掉后重试"
+
+[deck.chart.unavailable]
+description = "组卡图片里的提示：用户要求谱面精算，但这首歌的谱面读不到或与主数据不符，已改用平时的算法。"
+other = "这首歌暂时没有可用的谱面，以下结果按普通方式估算"

@@ -51,6 +51,7 @@ func (c *Controller) buildDrawingRequestFromRecommendResult(region renderregion.
 	c.applyCommonRecommendMetadata(request, region, recType, metadataOption(option, recType, query), query)
 	c.applyChallengeAllDeckCharacters(request, region, recType, option, result.Decks)
 	applyLimitedAutoScoreNotice(request, result.Decks)
+	applyChartScoring(request, option, query, result)
 	return request, nil
 }
 

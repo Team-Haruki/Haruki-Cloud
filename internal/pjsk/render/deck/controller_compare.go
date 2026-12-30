@@ -175,7 +175,7 @@ func compareMusicCandidateValue(item map[string]any, liveType string, useEventRa
 	return value
 }
 
-func (c *Controller) recommendMusicCompare(ctx context.Context, recommender PjskDeckRecommender, req RecommendRequest, option map[string]any, selections []MusicCompareSelection, showNum int, recType string) (*RecommendResult, []MusicCompareSelection, error) {
+func (c *Controller) recommendMusicCompare(ctx context.Context, recommender PjskDeckRecommender, req RecommendRequest, option map[string]any, selections []MusicCompareSelection, showNum int, recType string, chartScoring bool) (*RecommendResult, []MusicCompareSelection, error) {
 	if recommender == nil {
 		return nil, nil, usererror.Misconfigured(errors.New("deck recommender is not configured"))
 	}
@@ -190,7 +190,7 @@ func (c *Controller) recommendMusicCompare(ctx context.Context, recommender Pjsk
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		result, err := c.recommendMusicCompareSelection(ctx, recommender, req, option, selection, recType)
+		result, err := c.recommendMusicCompareSelection(ctx, recommender, req, option, selection, recType, chartScoring)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -205,12 +205,14 @@ func (c *Controller) recommendMusicCompare(ctx context.Context, recommender Pjsk
 	return accumulator.finish(recType, optionString(option, "target"), showNum)
 }
 
-func (c *Controller) recommendMusicCompareSelection(ctx context.Context, recommender PjskDeckRecommender, req RecommendRequest, option map[string]any, selection MusicCompareSelection, recType string) (*RecommendResult, error) {
+func (c *Controller) recommendMusicCompareSelection(ctx context.Context, recommender PjskDeckRecommender, req RecommendRequest, option map[string]any, selection MusicCompareSelection, recType string, chartScoring bool) (*RecommendResult, error) {
 	compareOption := cloneRecommendOption(option)
 	compareOption["limit"] = 1
 	compareOption["music_id"] = selection.MusicID
 	compareOption["music_diff"] = normalizeMusicCompareDifficulty(selection.MusicDiff)
-	c.attachMusicChart(ctx, &req, compareOption)
+	if chartScoring {
+		c.attachMusicChart(ctx, &req, compareOption)
+	}
 	req.BatchOption = expandRecommendBatchOptions(recommender, recType, compareOption)
 	return recommendWithContext(ctx, recommender, req)
 }

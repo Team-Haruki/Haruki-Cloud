@@ -120,7 +120,7 @@ func (c *Controller) prepareAutoRecommendExecution(ctx context.Context, query Au
 			musicMetaDigest:   resources.musicMetaDigest,
 		},
 	}
-	if !query.MusicCompare {
+	if query.ChartScoring && !query.MusicCompare {
 		// A comparison attaches the chart of each song it compares.
 		c.attachMusicChart(ctx, &prepared.request, option)
 	}
@@ -198,6 +198,7 @@ func (c *Controller) runAutoRecommendExecution(ctx context.Context, prepared *au
 			prepared.musicSelections,
 			prepared.musicShowNum,
 			prepared.recType,
+			prepared.query.ChartScoring,
 		)
 		return result, selections, err
 	}
@@ -214,6 +215,7 @@ func (c *Controller) runChallengeRecommendExecution(ctx context.Context, prepare
 			prepared.musicSelections,
 			prepared.musicShowNum,
 			prepared.recType,
+			prepared.query.ChartScoring,
 		)
 	}
 	if shouldRunChallengeAll(prepared.option) {

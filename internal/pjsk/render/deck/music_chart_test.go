@@ -1,6 +1,7 @@
 package deck
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 
 	json "haruki-cloud/internal/jsonutil"
 	"haruki-cloud/internal/pjsk/drawing"
+	"haruki-cloud/utils/logger"
 )
 
 type chartSourceStub struct {
@@ -178,6 +180,24 @@ func TestRemoteLegacyRequestCarriesTheChartInline(t *testing.T) {
 	}
 	if req.BatchOption[0][musicChartRefKey] != "1-master" {
 		t.Fatal("the shared option was changed")
+	}
+}
+
+func TestRemoteLegacyRequestLogsARefusedChartOnce(t *testing.T) {
+	recommender := newChartTestRecommender(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.Header.Get("Content-Type"), "application/octet-stream") {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{"decks":[{"score":1,"score_source":"music_metas"}],"chart_error":"bad line","chart_error_code":"parse_failed"}`))
+	})
+	var logs bytes.Buffer
+	recommender.logger = logger.NewLogger("DeckRemoteChart", "WARN", &logs)
+	if _, err := recommender.Recommend(chartTestRequest("broken")); err != nil {
+		t.Fatalf("Recommend() error = %v", err)
+	}
+	if got := strings.Count(logs.String(), "code=parse_failed"); got != 1 {
+		t.Fatalf("refusal logged %d times: %s", got, logs.String())
 	}
 }
 

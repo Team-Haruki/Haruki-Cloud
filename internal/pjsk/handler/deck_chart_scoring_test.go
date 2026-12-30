@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"haruki-cloud/internal/testutil"
+	"haruki-cloud/utils/usererror"
 )
 
 func TestExtractDeckChartScoring(t *testing.T) {
@@ -48,9 +49,13 @@ func TestValidateDeckChartScoring(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := validateDeckChartScoring(&test.params, test.mode)
-			if got := testutil.MessageID(err); (err == nil) != (test.want == "") || (err != nil && got != test.want) {
-				t.Fatalf("error = %v (%s), want %q", err, got, test.want)
+			if test.want == "" {
+				if err != nil {
+					t.Fatalf("error = %v, want none", err)
+				}
+				return
 			}
+			testutil.RequireUserError(t, err, usererror.CodeUsage, test.want)
 		})
 	}
 }
@@ -58,7 +63,5 @@ func TestValidateDeckChartScoring(t *testing.T) {
 func TestEventPlannerRefusesChartScoring(t *testing.T) {
 	var params deckAutoQueryParams
 	err := parseEventPlannerDeckParams("精算 龙ma", &params, "/活动规划")
-	if testutil.MessageID(err) != "deck.chart.not_in_planner" {
-		t.Fatalf("error = %v", err)
-	}
+	testutil.RequireUserError(t, err, usererror.CodeUsage, "deck.chart.not_in_planner")
 }

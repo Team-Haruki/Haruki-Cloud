@@ -472,6 +472,7 @@ func (r *RemoteDeckRecommender) doRecommendLegacy(ctx context.Context, exec *rem
 	if successCount == 0 && firstErr != nil {
 		return nil, firstErr
 	}
+	r.logMusicChartErrors(ctx, req, out)
 	return out, nil
 }
 

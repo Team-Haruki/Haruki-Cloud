@@ -75,6 +75,9 @@ func Run(ctx context.Context) {
 	}
 	startImageCacheGC(ctx, harukiConfig.Cfg.PJSKRender.ImageCache, renderRuntime, mainLogger)
 	if renderRuntime != nil {
+		renderRuntime.OverseasAgeLimit.Start(ctx)
+	}
+	if renderRuntime != nil {
 		groupGuardAPI.RegisterGroupGuardRoutes(app, renderRuntime.Toolbox, internalAuth)
 	}
 	validateBotAuthSecrets(mainLogger)

@@ -537,7 +537,9 @@ domain ∈ { "haruki-cloud/keyset/v1", "haruki-cloud/manifest/v1", "haruki-cloud
      用到抓包数据的图，只有工具箱在**每次**读取的回答里都带
      `X-Haruki-Abroad-Render: allowed` 才会送到海外，否则这个请求之后的图都留在国内
      （`internal/pjsk/drawsite`）。玩家上传了背景的名片和 3D 服装图固定在国内。海外失败、
-     超时由国内接手，国内失败不会改送海外
+     超时由国内接手，国内失败不会改送海外。海外存储里的图从存入算起不到 3 天就删除，
+     再次用到也不延长（`imagecache.AgeLimit`，按对象的修改时间列出，不依赖索引）；
+     没有这项清理时海外链路不启用
 7. 生日监听的三个路由（`mysekai/birthday-monitor` 订阅/取消、`/render`、`/ack`）不走
    指令注册表，由各自的 handler 补齐与注册表指令相同的守卫：
    - 重放保护：订阅/取消与普通指令一致（`replayGuard.allow`，受

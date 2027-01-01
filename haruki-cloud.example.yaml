@@ -697,9 +697,11 @@ pjsk_render:
   # request field render_region ("cn" | "overseas" | "auto"); "auto" means overseas only on platforms
   # whose bots run there (chatapp.Closed). Pictures of captured game data go there only when the Toolbox answer to that read carries
   # the player's consent. China takes over when the chain fails. It shares nothing with the chain in
-  # China, and its database must be a different one (schema: run once with render_index.ddl_enabled).
-  # Nothing deletes the pictures of this chain yet (image_cache.gc_* covers China only): keep it off
-  # until its cleanup exists.
+  # China, and its database must be a different one (schema: run once with
+  # render_index.ddl_enabled; without the schema the chain is not used).
+  # Its pictures are deleted less than three days after they were stored, used or not; image_cache.gc_*
+  # does not apply. The bucket must belong to this chain alone, because whatever looks like a picture in
+  # it is deleted. Progress: expvar image_cache_age_limit, and an ERROR log when a picture stays too long.
   overseas:
     enabled: false          # (env HARUKI_PJSK_RENDER_OVERSEAS_ENABLED)
     drawing_targets: []     # [{ name: jp01, base_url: "http://100.64.0.21:8000", concurrency: 8 }]

@@ -284,8 +284,11 @@ type App struct {
 	// OverseasImageIndex is the index of the overseas render chain
 	// (pjsk_render.overseas), nil unless that chain is in use.
 	OverseasImageIndex *imagecache.PGStore
-	Censor             *censor.Service
-	SekaiAPI           *sekaiapi.HarukiSekaiAPIClient
+	// OverseasAgeLimit deletes the pictures of that chain; the chain is not
+	// used without it.
+	OverseasAgeLimit *imagecache.AgeLimit
+	Censor           *censor.Service
+	SekaiAPI         *sekaiapi.HarukiSekaiAPIClient
 	// SekaiProfiles caches SekaiAPI profile responses as configured by
 	// Config.SekaiProfileCache; nil fetches every profile directly.
 	SekaiProfiles *sekaiapi.ProfileCache

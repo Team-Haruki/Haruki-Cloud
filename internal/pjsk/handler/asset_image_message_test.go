@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"haruki-cloud/internal/core/chatapp"
 	"haruki-cloud/internal/core/urlhost"
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/drawsite"
@@ -62,6 +63,48 @@ func TestAssetImageMessageUsesTheHostsOfTheRequest(t *testing.T) {
 		} else if got := imageSegmentFile(t, message); got != tc.want+file {
 			t.Errorf("%s: %s", name, got)
 		}
+	}
+}
+
+type namedImageStore string
+
+func (s namedImageStore) StoreAndGetURL(context.Context, []byte, string) (string, error) {
+	return string(s), nil
+}
+
+func TestClosedPlatformImagesAreStoredApart(t *testing.T) {
+	closed := drawsite.WithRequest(t.Context(), chatapp.Discord, "")
+	for name, tc := range map[string]struct {
+		ctx   context.Context
+		apart imageStore
+		want  string
+	}{
+		"closed platform":            {closed, namedImageStore("apart"), "apart"},
+		"other platform":             {drawsite.WithRequest(t.Context(), "qq", drawsite.Overseas), namedImageStore("apart"), "ordinary"},
+		"no request":                 {t.Context(), namedImageStore("apart"), "ordinary"},
+		"no separate store wanted":   {closed, nil, "ordinary"},
+		"separate store not working": {closed, (*imagecache.Client)(nil), ""},
+	} {
+		images := &imageOutput{store: namedImageStore("ordinary"), closedPlatformStore: tc.apart, storesClosedApart: tc.apart != nil}
+		message, err := images.imageMessage(tc.ctx, []byte("x"), BotModulePJSK)
+		switch {
+		case tc.want == "":
+			if err == nil {
+				t.Errorf("%s: the picture was sent: %+v", name, message)
+			}
+		case err != nil:
+			t.Errorf("%s: %v", name, err)
+		default:
+			if got := imageSegmentFile(t, message); got != tc.want {
+				t.Errorf("%s: stored in %q", name, got)
+			}
+		}
+	}
+	if NewRuntime(&renderapp.App{}).services.images.storesClosedApart {
+		t.Error("a separate store is used without an overseas chain")
+	}
+	if !NewRuntime(&renderapp.App{Config: renderapp.Config{Overseas: &renderapp.OverseasConfig{}}}).services.images.storesClosedApart {
+		t.Error("closed platforms share the image cache while their store does not work")
 	}
 }
 

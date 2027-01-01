@@ -47,21 +47,22 @@ func NewRuntime(app *renderapp.App) *Runtime {
 
 	// Request services.
 	var (
-		imageCache  *imagecache.Client
-		banService  *accountdata.BanService
-		drawingAPI  *drawing.HarukiDrawingClient
-		images      = &imageOutput{configured: app != nil}
-		mysekaiGate = &mysekaiGate{}
-		bindings    *accountdata.BindingService
-		settings    = accountdata.NewUserSettingsStore(nil)
-		prefs       = &userPreferences{}
-		targets     = &targetResolver{}
-		profiles    = &sekaiProfileFetcher{}
-		snapshots   = &snapshotService{}
-		providers   *snapshot.RequestProviderFactory
-		profileCtrl *profile.Controller
-		characters  = &characterResolver{}
-		aliases     *pjskalias.Service
+		imageCache   *imagecache.Client
+		closedImages *imagecache.Client
+		banService   *accountdata.BanService
+		drawingAPI   *drawing.HarukiDrawingClient
+		images       = &imageOutput{configured: app != nil}
+		mysekaiGate  = &mysekaiGate{}
+		bindings     *accountdata.BindingService
+		settings     = accountdata.NewUserSettingsStore(nil)
+		prefs        = &userPreferences{}
+		targets      = &targetResolver{}
+		profiles     = &sekaiProfileFetcher{}
+		snapshots    = &snapshotService{}
+		providers    *snapshot.RequestProviderFactory
+		profileCtrl  *profile.Controller
+		characters   = &characterResolver{}
+		aliases      *pjskalias.Service
 	)
 	if app != nil {
 		imageCache = app.ImageCache
@@ -71,6 +72,8 @@ func NewRuntime(app *renderapp.App) *Runtime {
 		images.imageHosts = app.ImageHosts
 		images.assetHosts = app.AssetHosts
 		images.overseasAssetHosts = app.OverseasAssetHosts
+		closedImages = app.ClosedPlatformImages
+		images.storesClosedApart = app.Config.Overseas != nil
 		images.assetReader = app.AssetReader
 		mysekaiGate.allowCN = app.Config.AllowCNMySekai
 		bindings = app.Bindings
@@ -112,6 +115,7 @@ func NewRuntime(app *renderapp.App) *Runtime {
 		aliases = app.Aliases
 	}
 	images.store = imageCache
+	images.closedPlatformStore = closedImages
 	mysekaiGate.attempts = banService
 	prefs.bindings = bindings
 	prefs.settings = settings

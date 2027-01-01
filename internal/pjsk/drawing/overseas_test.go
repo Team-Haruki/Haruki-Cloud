@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"haruki-cloud/internal/core/chatapp"
 	"haruki-cloud/internal/core/urlhost"
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/pjsk/drawsite"
@@ -135,6 +137,61 @@ func TestOverseasFailureFallsBackToChina(t *testing.T) {
 				t.Fatalf("trace ops = %v", ops)
 			}
 		})
+	}
+}
+
+// Pictures for closed platforms that are drawn in China must leave nothing in
+// the image store there and take nothing from it.
+func TestClosedPlatformPicturesInChinaAreNotStoredThere(t *testing.T) {
+	var instructed atomic.Int64
+	china := newCountingServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(headerArtifact) != "" {
+			instructed.Add(1)
+		}
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write([]byte("png-bytes"))
+	})
+	build := func() *HarukiDrawingClient {
+		client := failoverClient(t, []string{china.URL}, WithArtifactConfig(ArtifactConfig{Endpoints: []string{"*"}}))
+		client.SetOverseas(failoverClient(t, []string{refusedURL(t)}), overseasHosts(t))
+		client.StoreClosedPlatformsApart()
+		return client
+	}
+	background := "asset/profile_bg/1.png"
+	draw := func(t *testing.T, client *HarukiDrawingClient) {
+		t.Helper()
+		for range 2 {
+			image, err := client.GenerateProfileImage(&ProfileRequest{})
+			if data, _ := image.Bytes(t.Context()); err != nil || string(data) != "png-bytes" || image.Ref() != nil {
+				t.Fatalf("image = %q, %v", data, err)
+			}
+			if _, err := client.GenerateProfileImage(&ProfileRequest{BgSettings: &ProfileBgSettings{ImgPath: &background}}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := client.GenerateAliasListImage(&AliasListRequest{}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := client.GenerateCostumeDetailWithContextPrepareImage(&CostumeDetailRequest{}, &CostumeDetailRequest{}, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for name, region := range map[string]string{"overseas fails": drawsite.Overseas, "China asked for": drawsite.China} {
+		t.Run(name, func(t *testing.T) {
+			china.hits.Store(0)
+			instructed.Store(0)
+			draw(t, build().WithContext(drawsite.WithRequest(t.Context(), chatapp.Discord, region)))
+			if china.hits.Load() != 8 || instructed.Load() != 0 {
+				t.Fatalf("%d renders, %d with a storage instruction; want 8 and 0", china.hits.Load(), instructed.Load())
+			}
+		})
+	}
+	// The others use the image store in China as before.
+	china.hits.Store(0)
+	instructed.Store(0)
+	draw(t, build().WithContext(drawsite.WithRequest(t.Context(), "qq", "")))
+	if instructed.Load() == 0 || china.hits.Load() == 8 {
+		t.Fatalf("ordinary requests: %d renders, %d with a storage instruction", china.hits.Load(), instructed.Load())
 	}
 }
 

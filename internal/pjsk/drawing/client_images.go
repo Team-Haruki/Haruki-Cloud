@@ -186,6 +186,7 @@ func (c *HarukiDrawingClient) GenerateSKWinRateImage(req *WinRateRequest) (Image
 
 func (c *HarukiDrawingClient) GenerateCostumeDetailWithContextPrepareImage(cacheReq any, req *CostumeDetailRequest, prepare func(context.Context, any) error) (ImageResult, error) {
 	// Always in China: the prepare hook stores a capture there that the picture shows.
+	c = c.inChina()
 	return c.renderImageWithCacheRequestAndPrepare(costumeDetailEndpoint, cacheReq, req, prepare, func(renderCtx context.Context, prepared any) ([]byte, error) {
 		return c.WithContext(renderCtx).postPrepared(costumeDetailEndpoint, prepared)
 	}, false)

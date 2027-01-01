@@ -40,6 +40,21 @@ func TestWishOfTheRequest(t *testing.T) {
 	}
 }
 
+func TestClosedPlatformIsTheSenderNotTheSite(t *testing.T) {
+	for platform, want := range map[string]bool{"qq": false, chatapp.QQBot: false, chatapp.Discord: true, chatapp.Telegram: true} {
+		for _, region := range []string{China, Overseas} {
+			ctx := WithRequest(t.Context(), platform, region)
+			KeepInChina(ctx)
+			if IsClosedPlatform(ctx) != want {
+				t.Errorf("%s/%s: closed platform = %v", platform, region, !want)
+			}
+		}
+	}
+	if IsClosedPlatform(t.Context()) {
+		t.Error("work without a request belongs to a closed platform")
+	}
+}
+
 func TestWorkWithoutARequestStaysInChina(t *testing.T) {
 	ctx := context.Background()
 	NoteCapturedRead(ctx, answer("allowed"))

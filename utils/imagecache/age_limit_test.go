@@ -16,15 +16,15 @@ func TestAgeLimitNeedsLocksAndObjects(t *testing.T) {
 	locked := &PGStore{}
 	locked.lifecycle.Store(true)
 	for name, build := range map[string]func() (*AgeLimit, error){
-		"no index":   func() (*AgeLimit, error) { return NewAgeLimit(nil, storagetest.NewMemory(), nil) },
-		"no objects": func() (*AgeLimit, error) { return NewAgeLimit(locked, storage.Disabled(), nil) },
-		"no locks":   func() (*AgeLimit, error) { return NewAgeLimit(&PGStore{}, storagetest.NewMemory(), nil) },
+		"no index":   func() (*AgeLimit, error) { return NewAgeLimit("test", nil, storagetest.NewMemory(), nil) },
+		"no objects": func() (*AgeLimit, error) { return NewAgeLimit("test", locked, storage.Disabled(), nil) },
+		"no locks":   func() (*AgeLimit, error) { return NewAgeLimit("test", &PGStore{}, storagetest.NewMemory(), nil) },
 	} {
 		if limit, err := build(); err == nil || limit != nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if limit, err := NewAgeLimit(locked, storagetest.NewMemory(), nil); err != nil || limit == nil {
+	if limit, err := NewAgeLimit("test", locked, storagetest.NewMemory(), nil); err != nil || limit == nil {
 		t.Errorf("complete: %v", err)
 	}
 	var none *AgeLimit
@@ -48,7 +48,7 @@ func ageLimitFixture(t *testing.T, age time.Duration) (*AgeLimit, *PGStore, *sto
 	store := lifecyclePG(t)
 	memory := storagetest.NewMemory()
 	client := lifecycleClient(t, store, memory)
-	limit, err := NewAgeLimit(store, memory, nil)
+	limit, err := NewAgeLimit("test", store, memory, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

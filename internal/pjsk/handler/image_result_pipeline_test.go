@@ -52,7 +52,7 @@ func TestCommandImagePipelinePreservesArtifact(t *testing.T) {
 		{"score-control", drawing.ScoreControlRequest{MusicID: 1, TargetPoint: 1000, ValidScores: []drawing.ScoreData{{EventBonus: 100, Boost: 5, ScoreMin: 1, ScoreMax: 2}}}, executeScoreFamily},
 		{"score-custom-room", drawing.CustomRoomScoreRequest{TargetPoint: 1000, CandidatePairs: [][]int{{100, 200}}, MusicListMap: map[int][]map[string]any{1: {{"music_cover": "jacket/a/a.png"}}}}, executeScoreFamily},
 		{"score-music-board", drawing.MusicBoardRequest{Items: []drawing.MusicBoardItem{{MusicID: 1, Difficulty: "master"}}}, executeScoreFamily},
-		{"sk-winrate", drawing.WinRateRequest{TeamInfo: []drawing.TeamInfo{{TeamID: 1, TeamName: "one", WinRate: 0.5}}}, func(fs *commandFamilies, rc *RequestContext) (onebot11.Message, error) { return fs.sk.executeSK(rc) }},
+		{"sk-winrate", drawing.WinRateRequest{TeamInfo: []drawing.TeamInfo{{TeamID: 1, TeamName: "one", WinRate: 0.5}, {TeamID: 2, TeamName: "two", WinRate: 0.5}}}, func(fs *commandFamilies, rc *RequestContext) (onebot11.Message, error) { return fs.sk.executeSK(rc) }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.mode, func(t *testing.T) {

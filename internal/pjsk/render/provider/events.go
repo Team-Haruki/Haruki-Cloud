@@ -18,6 +18,7 @@ func eventCardsNotFound(eventID int) error {
 
 // EventProvider exposes event-related masterdata queries.
 type EventProvider interface {
+	GetCheerfulTeams(ctx context.Context, eventID int) ([]masterdata.CheerfulTeam, error)
 	GetByID(ctx context.Context, id int) (*masterdata.Event, error)
 	GetByCardID(ctx context.Context, cardID int) (*masterdata.Event, error)
 	GetAll(ctx context.Context) []*masterdata.Event

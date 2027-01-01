@@ -12,6 +12,7 @@ import (
 	sekaiDB "haruki-cloud/database/sekai"
 	"haruki-cloud/database/sekai/card"
 	"haruki-cloud/database/sekai/cardsupplie"
+	"haruki-cloud/database/sekai/cheerfulcarnivalteam"
 	"haruki-cloud/database/sekai/event"
 	"haruki-cloud/database/sekai/worldbloomchapterrankingrewardrange"
 	"haruki-cloud/internal/i18n"
@@ -65,6 +66,26 @@ func (p *dbEventProvider) init() {
 		p.supplyCache = make(map[int]string)
 		p.wbRangesByChapter = make(map[worldBloomChapterRankingRewardKey][]masterdata.WorldBloomChapterRankingRewardRange)
 	})
+}
+
+func (p *dbEventProvider) GetCheerfulTeams(ctx context.Context, eventID int) ([]masterdata.CheerfulTeam, error) {
+	rows, err := p.client.Cheerfulcarnivalteam.Query().Where(
+		cheerfulcarnivalteam.ServerRegionEQ(p.region.String()),
+		cheerfulcarnivalteam.EventIDEQ(int64(eventID)),
+	).Order(cheerfulcarnivalteam.ByGameID()).All(ctx)
+	if p.local != nil && (err != nil || len(rows) == 0) {
+		if teams, localErr := p.local.GetCheerfulTeams(ctx, eventID); localErr == nil && len(teams) > 0 {
+			return teams, nil
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	teams := make([]masterdata.CheerfulTeam, 0, len(rows))
+	for _, row := range rows {
+		teams = append(teams, masterdata.CheerfulTeam{ID: int(row.GameID), EventID: eventID, Name: row.TeamName, AssetBundleName: row.AssetbundleName})
+	}
+	return teams, nil
 }
 
 func (p *dbEventProvider) GetByID(ctx context.Context, id int) (*masterdata.Event, error) {

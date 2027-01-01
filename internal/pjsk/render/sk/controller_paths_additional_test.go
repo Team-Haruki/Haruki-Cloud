@@ -239,7 +239,7 @@ func TestQueryAndWinRateRequestValidationAdditional(t *testing.T) {
 		testutil.RequireArgs(t, !(err == nil), "win-rate request without teams unexpectedly succeeded")
 	}
 
-	winRate := drawing.WinRateRequest{TeamInfo: []drawing.TeamInfo{{TeamID: 1}}}
+	winRate := drawing.WinRateRequest{TeamInfo: []drawing.TeamInfo{{TeamID: 1}, {TeamID: 2}}}
 	{
 		got, err := controller.BuildWinRateRequest(winRate)
 		{

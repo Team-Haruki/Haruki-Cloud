@@ -18,6 +18,7 @@ import (
 // Default third-party forecast sources (pjsk_render.sk_forecast.*_url).
 const (
 	DefaultForecast33KitURL           = "https://sekai-data.3-3.dev/predict.json"
+	DefaultForecast33KitCheerfulURL   = "https://sekai-data.3-3.dev/cheerful_predict.json"
 	DefaultForecastMoesekaiBaseURL    = "https://rk.exmeaning.com"
 	DefaultForecastSnowyLegacyBaseURL = "https://sekaibangdan.exmeaning.com"
 	DefaultForecastSekaRunBaseURL     = "https://jiiku831.github.io"
@@ -28,13 +29,14 @@ const (
 )
 
 // ForecastSourceURLs locates the third-party forecast sources. Empty fields
-// select the Default* values. ThirtyThreeKit is the full predict.json URL;
+// select the Default* values. Both 33Kit settings are full URLs;
 // the others are base URLs the source paths are appended to.
 type ForecastSourceURLs struct {
-	ThirtyThreeKit string
-	Moesekai       string
-	SnowyLegacy    string
-	SekaRun        string
+	ThirtyThreeKit         string
+	ThirtyThreeKitCheerful string
+	Moesekai               string
+	SnowyLegacy            string
+	SekaRun                string
 }
 
 func forecastSourceURL(configured, fallback string) string {
@@ -77,6 +79,7 @@ func NewRemoteForecastProviderWithConfig(cfg ForecastConfig) *RemoteForecastProv
 		external:         external,
 		localForecastURL: localBaseURL,
 		sources:          cfg.Sources,
+		winRate:          &winRateCache{},
 	}
 }
 

@@ -246,7 +246,9 @@ pjsk_render:               # 渲染引擎配置
   drawing_artifact: {}     # Artifact 模式放量白名单
   local_masterdata: {}     # legacy/dev 本地 Masterdata fallback；生产默认关闭。所有 master 读取（含库存道具表、自定义名片资源、MySekai 大门皮肤/自定义谱面标签、JP musicCategories）都先走 DB，只有开启 enabled+allow_fallback（或 allow_leaks）且某张表为空/不可用时才读本地 JSON
   masterdata_registry: {}  # url / poll_interval / settle_delays：轮询 master registry 的 /v1/master/{region}/current，contentHash（缺省时 ETag）变化时立即重置该区服 DB provider 缓存，并在 settle_delays（默认 5m、15m）后再重置以等待 DB ingest 落库；每轮同时读取 sekai 库 master_ingest_version，ingest hash 变化即重置，hash 未变的重置会被跳过；url 为空时依次取 deck_recommend.registry_url、music_meta.base_url（source=registry）
-  sk_forecast: {}          # local_base_url（本地预测服务，留空不用）/ proxy_url（只用于第三方来源）/ cache_path；第三方来源地址 thirty_three_kit_url（完整 predict.json URL）、moesekai_base_url、snowy_legacy_base_url、sekarun_base_url 留空取内置默认
+  sk_forecast: {}          # local_base_url（本地预测服务，留空不用）/ proxy_url（只用于第三方来源）/ cache_path
+                           # 33Kit 的榜线和 5v5 胜率分别用 thirty_three_kit_url 和 thirty_three_kit_cheerful_url 指定完整 URL
+                           # 其他来源用 moesekai_base_url、snowy_legacy_base_url、sekarun_base_url，所有来源地址留空时均使用内置默认值
   mysekai_fixture_friendcodes: {} # MySekai 家具卡片上的第三方好友码来源（归 MySekai Controller 所有，无包级状态）：disabled / url / label / ttl（默认 3h）/ failure_ttl（默认 5m：抓取失败后在此期间不再重试，继续用上次成功的索引）/ timeout（默认 10s）
 
 sekai:                     # Sekai Masterdata 数据库

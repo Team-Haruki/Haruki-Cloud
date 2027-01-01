@@ -112,7 +112,7 @@ func TestExecuteSKDrawingModesCoverage(t *testing.T) {
 			assertExecutionCoverageOutcome(t, message, err)
 		})
 	}
-	winRate := drawing.WinRateRequest{TeamInfo: []drawing.TeamInfo{{TeamID: 1, TeamName: "one", WinRate: 0.5}}}
+	winRate := drawing.WinRateRequest{TeamInfo: []drawing.TeamInfo{{TeamID: 1, TeamName: "one", WinRate: 0.5}, {TeamID: 2, TeamName: "two", WinRate: 0.5}}}
 	message, err := family.executeSK(executionCoverageContext(t, app, "sk-winrate", winRate))
 	if err != nil || len(message) == 0 {
 		t.Fatalf("executeSK winrate success = %#v, %v", message, err)

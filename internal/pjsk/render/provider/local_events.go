@@ -43,6 +43,20 @@ type localEventProvider struct {
 	worldBloomChapterRankingRewardRanges lazyValue[map[worldBloomChapterRankingRewardKey][]masterdata.WorldBloomChapterRankingRewardRange]
 }
 
+func (p *localEventProvider) GetCheerfulTeams(_ context.Context, eventID int) ([]masterdata.CheerfulTeam, error) {
+	items, err := p.store.loadJSON[masterdata.CheerfulTeam]("cheerfulCarnivalTeams.json")
+	if err != nil {
+		return nil, err
+	}
+	var teams []masterdata.CheerfulTeam
+	for _, item := range items {
+		if item.EventID == eventID {
+			teams = append(teams, item)
+		}
+	}
+	return teams, nil
+}
+
 func (p *localEventProvider) ensureEvents() error {
 	return p.events.init(func() (eventIndex, error) {
 		items, err := p.store.loadJSON[localEventJSON]("events.json")

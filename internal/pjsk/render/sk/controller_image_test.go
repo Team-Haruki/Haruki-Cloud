@@ -72,7 +72,7 @@ func TestImageRenderersPreserveArtifactUntilBytesRequested(t *testing.T) {
 			return controller.RenderRankTraceImage(drawing.RankTraceRequest{Region: "jp", Ranks: ranks})
 		},
 		"winrate": func() (drawing.ImageResult, error) {
-			return controller.RenderWinRateImage(drawing.WinRateRequest{TeamInfo: []drawing.TeamInfo{{TeamID: 1}}})
+			return controller.RenderWinRateImage(drawing.WinRateRequest{TeamInfo: []drawing.TeamInfo{{TeamID: 1}, {TeamID: 2}}})
 		},
 	}
 	for name, render := range calls {

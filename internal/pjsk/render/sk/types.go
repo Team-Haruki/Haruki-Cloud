@@ -164,6 +164,7 @@ type RemoteForecastProvider struct {
 	external         *resty.Client
 	localForecastURL string
 	sources          ForecastSourceURLs
+	winRate          *winRateCache
 }
 
 type ForecastConfig struct {

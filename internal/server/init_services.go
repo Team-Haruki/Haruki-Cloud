@@ -125,8 +125,8 @@ func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logge
 	if !harukiConfig.Cfg.PJSKRender.Enabled {
 		return nil
 	}
-	if err := harukiConfig.Cfg.PJSKRender.ValidateCacheVersions(); err != nil {
-		fatalStartup(mainLogger, "drawing cache version configuration invalid", "error", err)
+	if err := harukiConfig.Cfg.PJSKRender.Validate(); err != nil {
+		fatalStartup(mainLogger, "PJSK render configuration invalid", "error", err)
 	}
 	if sekaiClient == nil {
 		fatalStartup(mainLogger, "PJSK render runtime requires Sekai database")
@@ -176,9 +176,15 @@ func initPJSKRenderIfEnabled(ctx context.Context, mainLogger *harukiLogger.Logge
 		fatalStartup(mainLogger, "public host configuration invalid", "error", err)
 	}
 
+	overseas, err := buildOverseasChain(harukiConfig.Cfg.PJSKRender.Overseas, mainLogger)
+	if err != nil {
+		fatalStartup(mainLogger, "overseas render configuration invalid", "error", err)
+	}
+
 	sekaiServices := newSekaiRuntimeServices(sekaiClient, pjskClient, deps, sekaiAPIClient, toolboxClient, stores)
 
 	runtime := renderapp.New(sekaiClient, pjskClient, renderapp.Config{
+		Overseas:             overseas,
 		PlayerFrameOverrides: harukiConfig.Cfg.PJSKRender.PlayerFrameOverrides,
 		SponsorFrame: renderplayerframe.PreferencesConfig{
 			CacheTTL:    harukiConfig.Cfg.PJSKRender.SponsorFrame.CacheTTL,
@@ -387,6 +393,32 @@ func buildRenderStores(cfg harukiConfig.PJSKRenderConfig, log *harukiLogger.Logg
 		CacheDir:      cfg.DrawingCache.StorageDir,
 		ImageCacheDir: cfg.ImageCache.Dir,
 	}, storage.Backends{S3: storages3.Open}, log)
+}
+
+// buildOverseasChain opens the bucket and public hosts of
+// pjsk_render.overseas; nil when it is off. The bucket gets an I/O budget of
+// its own, so a slow line cannot hold up the stores in China.
+func buildOverseasChain(cfg harukiConfig.OverseasRenderConfig, log *harukiLogger.Logger) (*renderapp.OverseasConfig, error) {
+	if !cfg.Enabled {
+		return nil, nil
+	}
+	hosts, err := urlhost.New(cfg.Hosts, urlhost.Options{Order: cfg.HostOrder})
+	if err != nil {
+		return nil, fmt.Errorf("overseas.hosts: %w", err)
+	}
+	bucket := imageCacheBucket(cfg.Storage)
+	if bucket == "" {
+		return nil, errors.New("overseas.storage must be an s3 bucket")
+	}
+	stores, err := storage.BuildSet(storage.SetConfig{ImageCache: cfg.Storage}, storage.LegacyRoots{}, storage.Backends{S3: storages3.Open}, log)
+	if err != nil {
+		return nil, fmt.Errorf("overseas.storage: %w", err)
+	}
+	return &renderapp.OverseasConfig{
+		DrawingTargets: cfg.DrawingTargets, DrawingTimeout: cfg.DrawingTimeout, DialTimeout: cfg.DialTimeout,
+		PGURL: cfg.PGURL, PGMaxOpen: cfg.PGMaxOpen,
+		Objects: stores.ImageCache, Bucket: bucket, Hosts: hosts,
+	}, nil
 }
 
 // renderInitFailure classifies the runtime's recorded initialisation error. It

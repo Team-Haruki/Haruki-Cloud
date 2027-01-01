@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"haruki-cloud/internal/pjsk/drawsite"
 	"slices"
 	"strconv"
 	"strings"
@@ -582,6 +583,7 @@ func executeSharedBotCommand(
 		Outcome:       "error",
 		ExecutorBotID: executorBotID,
 	}
+	ctx = drawsite.WithRequest(ctx, req.Platform, req.RenderRegion)
 	finishResolve := commandtrace.MeasurePhase(ctx, "command_resolve")
 	resolved, err := resolveBotCommandWithCompat(ctx, expectedPath, traceCommand, allowCompatReroute, req, executorBotID)
 	finishResolve()
@@ -807,6 +809,7 @@ func detachBotCommandRequest(req BotCommandRequest) BotCommandRequest {
 	req.SelfID = strings.Clone(req.SelfID)
 	req.Server = strings.Clone(req.Server)
 	req.MatchedCommand = strings.Clone(req.MatchedCommand)
+	req.RenderRegion = strings.Clone(req.RenderRegion)
 	message := make(onebot11.Message, len(req.Message))
 	for index, segment := range req.Message {
 		message[index].Type = strings.Clone(segment.Type)

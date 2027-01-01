@@ -120,6 +120,7 @@ Haruki-Cloud/
 | `connection/`     | `/关联`, `/取消关联`, automatic binding of confirmed accounts and the reminder about old grants (`toolbox.connections_enabled`) |
 | `displaytime/`    | Time/region display helpers                                         |
 | `drawing/`        | Image rendering helpers (`ProfileBgSettings`, etc.)                 |
+| `drawsite/`       | Where the pictures of one request are drawn (China / overseas): the client's wish, and the player's consent noted at every read of captured data |
 | `eventutil/`      | Event windows; `SelectCurrentOrNext` is the default-event pick (deck: ranking-open window, sk: until closedAt) |
 | `filteralias/`    | Attribute / filter keyword alias tables; `NormalizeUnit` / `IsUnit` are the only unit-name normalisation |
 | `handler/`        | Bot command parsing + execution dispatch (NOT the upstream client)  |

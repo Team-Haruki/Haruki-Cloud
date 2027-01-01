@@ -3,6 +3,7 @@ package snapshot
 import (
 	"context"
 	"errors"
+	"haruki-cloud/internal/pjsk/drawsite"
 
 	"haruki-cloud/internal/pjsk/drawing"
 	renderregion "haruki-cloud/internal/pjsk/region"
@@ -70,7 +71,9 @@ func NewStaticSnapshotProvider(snapshot Snapshot) *StaticSnapshotProvider {
 	return &StaticSnapshotProvider{snapshot: snapshot}
 }
 
-func (p *StaticSnapshotProvider) Resolve(_ context.Context, _ Selector, _ ResolveOptions) (Snapshot, error) {
+func (p *StaticSnapshotProvider) Resolve(ctx context.Context, _ Selector, _ ResolveOptions) (Snapshot, error) {
+	// Nobody was asked for consent to this data.
+	drawsite.KeepInChina(ctx)
 	if p == nil || p.snapshot == nil {
 		return nil, ErrSnapshotUnavailable
 	}

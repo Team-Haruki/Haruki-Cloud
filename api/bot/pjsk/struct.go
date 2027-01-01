@@ -29,6 +29,11 @@ type BotCommandRequest struct {
 	// QQ group message_seq). Reserved for exact event identity; not yet used in
 	// dedup decisions.
 	EventID string `json:"event_id,omitempty" msgpack:"event_id,omitempty"`
+	// RenderRegion says where the operator of the bot wants pictures drawn:
+	// "cn", "overseas" or "auto" (also for an absent or unknown value). It is
+	// a wish (see internal/pjsk/drawsite) and not part of the dedup decisions:
+	// bots in one group may differ, and the one that executes decides.
+	RenderRegion string `json:"render_region,omitempty" msgpack:"render_region,omitempty"`
 	// Timestamp (unix seconds) and Nonce provide replay protection for the
 	// Noise-encrypted channel: the server validates the timestamp window and
 	// rejects a reused Nonce. Both are required unless

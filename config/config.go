@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -606,6 +607,8 @@ func ApplyEnvOverrides(cfg *Config) error {
 	}
 	envDuration("HARUKI_PJSK_RENDER_DRAWING_ARTIFACT_FETCH_TIMEOUT", &cfg.PJSKRender.DrawingArtifact.FetchTimeout)
 	envDuration("HARUKI_PJSK_RENDER_DRAWING_ARTIFACT_ARTIFACT_TIMEOUT", &cfg.PJSKRender.DrawingArtifact.ArtifactTimeout)
+	envBool("HARUKI_PJSK_RENDER_OVERSEAS_ENABLED", &cfg.PJSKRender.Overseas.Enabled)
+	envStr("HARUKI_PJSK_RENDER_OVERSEAS_PG_URL", &cfg.PJSKRender.Overseas.PGURL)
 	envStr("HARUKI_PJSK_RENDER_IMAGE_CACHE_URI", &cfg.PJSKRender.ImageCache.URI)
 	envStr("HARUKI_PJSK_RENDER_IMAGE_CACHE_DIR", &cfg.PJSKRender.ImageCache.Dir)
 	envStr("HARUKI_PJSK_RENDER_IMAGE_CACHE_PG_URL", &cfg.PJSKRender.ImageCache.PGURL)
@@ -1229,6 +1232,50 @@ type MySekaiCNWhitelistEntry struct {
 	BotID    string `yaml:"bot_id"`
 }
 
+// OverseasRenderConfig is pjsk_render.overseas: a second render chain for
+// pictures that may be drawn outside China (see internal/pjsk/drawsite). It
+// has its own Drawing nodes, image bucket, image cache database and public
+// hosts, and shares nothing with the chain in China, which takes over when it
+// fails.
+type OverseasRenderConfig struct {
+	Enabled        bool                    `yaml:"enabled"` // default false
+	DrawingTargets []upstream.TargetConfig `yaml:"drawing_targets"`
+	// DrawingTimeout bounds one render before China takes over; 0 = default (12s).
+	DrawingTimeout time.Duration `yaml:"drawing_timeout"`
+	// DialTimeout bounds connecting to a node; 0 = default (3s).
+	DialTimeout time.Duration `yaml:"dial_timeout"`
+	// PGURL is the image cache database of this chain. It must not be the one
+	// of image_cache.pg_url: a picture has one location per database.
+	PGURL     string `yaml:"pg_url"`
+	PGMaxOpen int    `yaml:"pg_max_open"` // 0 = default (8)
+	// Storage is the image bucket next to the nodes (an s3 block).
+	Storage storage.ProviderConfig `yaml:"storage"`
+	// Hosts maps a Drawing node name to the public base URL of the bucket.
+	Hosts     map[string]string `yaml:"hosts"`
+	HostOrder []string          `yaml:"host_order"`
+}
+
+// Validate refuses a half-configured chain.
+func (c OverseasRenderConfig) Validate(chinaPGURL string) error {
+	if !c.Enabled {
+		return nil
+	}
+	pgURL := strings.TrimSpace(c.PGURL)
+	switch {
+	case len(c.DrawingTargets) == 0:
+		return errors.New("pjsk_render.overseas.drawing_targets is empty")
+	case pgURL == "":
+		return errors.New("pjsk_render.overseas.pg_url is empty")
+	case pgURL == strings.TrimSpace(chinaPGURL):
+		return errors.New("pjsk_render.overseas.pg_url must not be the database of image_cache.pg_url")
+	case c.Storage.IsZero():
+		return errors.New("pjsk_render.overseas.storage is empty")
+	case len(c.Hosts) == 0:
+		return errors.New("pjsk_render.overseas.hosts is empty")
+	}
+	return nil
+}
+
 type PJSKRenderConfig struct {
 	PlayerFrameOverrides      []PlayerFrameOverride           `yaml:"player_frame_overrides"`
 	SponsorFrame              SponsorFrameConfig              `yaml:"sponsor_frame"`
@@ -1258,6 +1305,7 @@ type PJSKRenderConfig struct {
 	DeckRecommend             DeckRecommendConfig             `yaml:"deck_recommend"`
 	Storage                   StorageConfig                   `yaml:"storage"`
 	AssetProbe                AssetProbeConfig                `yaml:"asset_probe"`
+	Overseas                  OverseasRenderConfig            `yaml:"overseas"`
 }
 
 // ValidateCacheVersions rejects a partial protocol rollout: Drawing only reads
@@ -1272,6 +1320,11 @@ func (c PJSKRenderConfig) ValidateCacheVersions() error {
 		}
 	}
 	return fmt.Errorf("pjsk_render.drawing_cache_versions.enabled requires drawing_artifact.endpoints to contain '*'")
+}
+
+// Validate refuses settings that contradict each other.
+func (c PJSKRenderConfig) Validate() error {
+	return errors.Join(c.ValidateCacheVersions(), c.Overseas.Validate(c.ImageCache.PGURL))
 }
 
 // StorageConfig is pjsk_render.storage: one Asset-Updater style provider
@@ -1851,7 +1904,7 @@ func ReadConfig(path string) (Config, error) {
 		return Config{}, err
 	}
 	if cfg.PJSKRender.Enabled {
-		if err := cfg.PJSKRender.ValidateCacheVersions(); err != nil {
+		if err := cfg.PJSKRender.Validate(); err != nil {
 			return Config{}, err
 		}
 	}

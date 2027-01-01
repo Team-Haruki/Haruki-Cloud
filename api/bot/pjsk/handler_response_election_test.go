@@ -194,6 +194,7 @@ func TestElectionRequestCarriesOnlyIdentityFields(t *testing.T) {
 	changed.NotifyEmpty = true
 	changed.EnableParamEcho = true
 	changed.EventID = "event-b"
+	changed.RenderRegion = "overseas"
 	changed.Timestamp = 1700000001
 	changed.Nonce = "nonce-b"
 	changed.SessionToken = "session-b"

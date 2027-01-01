@@ -69,7 +69,11 @@ func (o *imageOutput) renderedImageMessage(ctx context.Context, image drawing.Im
 	}
 	if ref := image.Ref(); ref != nil && o.configured {
 		finishURL := commandtrace.MeasureOperation(ctx, "image.result_url")
-		url, ok := o.imageHosts.URL(ref.NodeName, ref.EscapedCDNPath())
+		hosts := image.Hosts()
+		if hosts == nil {
+			hosts = o.imageHosts
+		}
+		url, ok := hosts.URL(ref.NodeName, ref.EscapedCDNPath())
 		if ok {
 			message := onebot11.Message{onebot11.Image(url, "")}
 			finishURL()

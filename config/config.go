@@ -1255,6 +1255,9 @@ type OverseasRenderConfig struct {
 	// Hosts maps a Drawing node name to the public base URL of the bucket.
 	Hosts     map[string]string `yaml:"hosts"`
 	HostOrder []string          `yaml:"host_order"`
+	// AssetsBaseURLs serve the game assets that are sent as a link to requests
+	// of this chain; empty = asset_dirs.assets_base_urls.
+	AssetsBaseURLs []string `yaml:"assets_base_urls"`
 }
 
 // Validate refuses a half-configured chain, and one whose bucket is also used

@@ -181,6 +181,7 @@ func New(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Client, cfg Config) *Ap
 		ImageIndex:         imgStore,
 		OverseasImageIndex: dependencies.overseas.index,
 		OverseasAgeLimit:   dependencies.overseas.ageLimit,
+		OverseasAssetHosts: dependencies.overseas.assetHosts,
 		Censor:             cfg.CensorService,
 		SekaiAPI:           cfg.SekaiAPI,
 		SekaiProfiles:      sekaiapi.NewProfileCache(cfg.SekaiProfileCache),
@@ -457,8 +458,9 @@ const (
 
 // overseasChain is what the runtime owns of the chain in use; zero without one.
 type overseasChain struct {
-	index    *imagecache.PGStore
-	ageLimit *imagecache.AgeLimit
+	index      *imagecache.PGStore
+	ageLimit   *imagecache.AgeLimit
+	assetHosts *urlhost.Set
 }
 
 // attachOverseasChain gives client the overseas chain. It returns the zero
@@ -483,7 +485,7 @@ func attachOverseasChain(initCtx context.Context, client *drawing.HarukiDrawingC
 	}
 	client.SetOverseas(overseas, chain.ImageHosts)
 	logger.InfoContext(initCtx, "overseas drawing enabled", "nodes", len(chain.DrawingTargets), "timeout", chain.DrawingTimeout)
-	return overseasChain{index: index, ageLimit: ageLimit}
+	return overseasChain{index: index, ageLimit: ageLimit, assetHosts: cfg.Overseas.AssetHosts}
 }
 
 // overseasChainConfig is cfg with everything that names a place replaced by

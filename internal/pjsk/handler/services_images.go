@@ -14,6 +14,7 @@ import (
 	"haruki-cloud/internal/observability/commandtrace"
 	"haruki-cloud/internal/onebot11"
 	"haruki-cloud/internal/pjsk/drawing"
+	"haruki-cloud/internal/pjsk/drawsite"
 	"haruki-cloud/internal/pjsk/render/assets"
 	"haruki-cloud/utils/usererror"
 )
@@ -37,6 +38,9 @@ type imageOutput struct {
 	// imageHosts serve the image cache, assetHosts the static assets.
 	imageHosts *urlhost.Set
 	assetHosts *urlhost.Set
+	// overseasAssetHosts serve the static assets to requests whose pictures are
+	// drawn overseas (nil or empty: assetHosts serve them too).
+	overseasAssetHosts *urlhost.Set
 	// assetReader is the shared asset reader (nil: read through the
 	// request's asset helper).
 	assetReader *assets.AssetReader
@@ -125,7 +129,7 @@ func (o *imageOutput) assetImageMessage(ctx context.Context, path string, reques
 	}
 	// With public asset hosts configured, send a direct URL built by the one
 	// Drawing-path -> URL rule instead of relaying the bytes.
-	if hosts := o.assetHosts; hosts.Len() > 0 {
+	if hosts := o.assetHostsFor(ctx); hosts.Len() > 0 {
 		url, err := assets.PublicAssetURL(hosts.Base(""), path)
 		if err != nil {
 			return nil, err
@@ -139,6 +143,13 @@ func (o *imageOutput) assetImageMessage(ctx context.Context, path string, reques
 		return nil, err
 	}
 	return o.imageMessage(ctx, data, group)
+}
+
+func (o *imageOutput) assetHostsFor(ctx context.Context) *urlhost.Set {
+	if o.overseasAssetHosts.Len() > 0 && drawsite.IsOverseas(ctx) {
+		return o.overseasAssetHosts
+	}
+	return o.assetHosts
 }
 
 // readAssetBytes reads one asset through the shared AssetReader, or through

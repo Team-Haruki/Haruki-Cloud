@@ -59,6 +59,9 @@ type OverseasConfig struct {
 	Objects storage.Store
 	Bucket  string
 	Hosts   *urlhost.Set
+	// AssetHosts serve game assets to requests of the chain; empty = those in
+	// China.
+	AssetHosts *urlhost.Set
 }
 
 type Config struct {
@@ -284,6 +287,9 @@ type App struct {
 	// OverseasImageIndex is the index of the overseas render chain
 	// (pjsk_render.overseas), nil unless that chain is in use.
 	OverseasImageIndex *imagecache.PGStore
+	// OverseasAssetHosts serve game assets to requests of that chain; nil or
+	// empty while AssetHosts serve them to everyone.
+	OverseasAssetHosts *urlhost.Set
 	// OverseasAgeLimit deletes the pictures of that chain; the chain is not
 	// used without it.
 	OverseasAgeLimit *imagecache.AgeLimit

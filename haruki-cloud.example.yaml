@@ -712,6 +712,7 @@ pjsk_render:
     storage: {}             # s3 block like storage.image_cache
     hosts: {}               # Drawing node name -> public base URL of that bucket
     host_order: []
+    assets_base_urls: []    # hosts for game assets sent as a link (one card, one stamp) to these requests; same layout as asset_dirs.assets_base_urls, [] = those
   asset_probe:
     # Store-backed asset path choice (startapp vs ondemand, exact key casing) against
     # storage.assets when asset_dirs.primary is "" (a node without a local asset tree).

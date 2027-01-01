@@ -45,6 +45,26 @@ func (c *HarukiDrawingClient) SetOverseas(client *HarukiDrawingClient, hosts *ur
 	c.overseas = &overseasSite{client: client, hosts: hosts, now: time.Now}
 }
 
+// StoreClosedPlatformsApart makes pictures of closed platforms that are drawn
+// in China come back as bytes: nothing is looked up in or added to the image
+// store there, and the caller stores them elsewhere. Call it before the first
+// render.
+func (c *HarukiDrawingClient) StoreClosedPlatformsApart() {
+	if c != nil {
+		c.closedApart = true
+	}
+}
+
+// inChina returns the client that draws the request of c in China.
+func (c *HarukiDrawingClient) inChina() *HarukiDrawingClient {
+	if c == nil || !c.closedApart || !drawsite.IsClosedPlatform(c.requestCtx) {
+		return c
+	}
+	clone := *c
+	clone.cache, clone.localCache, clone.artifact = nil, nil, nil
+	return &clone
+}
+
 // WithDialTimeout bounds opening a connection to a Drawing node.
 func WithDialTimeout(timeout time.Duration) ClientOption {
 	return func(client *resty.Client, _ *HarukiDrawingClient) {
@@ -80,7 +100,7 @@ func (s *overseasSite) note(failed bool) {
 func (c *HarukiDrawingClient) atSite(endpoint string, body any, render func(*HarukiDrawingClient) (ImageResult, error)) (ImageResult, error) {
 	site := c.overseasFor(body)
 	if site == nil {
-		return render(c)
+		return render(c.inChina())
 	}
 	ctx := c.requestCtx
 	finish := commandtrace.MeasureOperation(ctx, "drawing.overseas")
@@ -106,7 +126,7 @@ func (c *HarukiDrawingClient) atSite(endpoint string, body any, render func(*Har
 	commandtrace.RecordOperation(ctx, "drawing.overseas_fallback", 0)
 	c.logger.WarnContext(ctx, "overseas drawing failed; drawing in China",
 		"upstream", "drawing", "upstream_path", endpoint, "error", err)
-	return render(c)
+	return render(c.inChina())
 }
 
 // overseasFor returns the overseas site when the picture of body may be drawn

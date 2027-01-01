@@ -609,6 +609,7 @@ func ApplyEnvOverrides(cfg *Config) error {
 	envDuration("HARUKI_PJSK_RENDER_DRAWING_ARTIFACT_ARTIFACT_TIMEOUT", &cfg.PJSKRender.DrawingArtifact.ArtifactTimeout)
 	envBool("HARUKI_PJSK_RENDER_OVERSEAS_ENABLED", &cfg.PJSKRender.Overseas.Enabled)
 	envStr("HARUKI_PJSK_RENDER_OVERSEAS_PG_URL", &cfg.PJSKRender.Overseas.PGURL)
+	envStr("HARUKI_PJSK_RENDER_OVERSEAS_CHINA_STORE_PG_URL", &cfg.PJSKRender.Overseas.ChinaStore.PGURL)
 	envStr("HARUKI_PJSK_RENDER_IMAGE_CACHE_URI", &cfg.PJSKRender.ImageCache.URI)
 	envStr("HARUKI_PJSK_RENDER_IMAGE_CACHE_DIR", &cfg.PJSKRender.ImageCache.Dir)
 	envStr("HARUKI_PJSK_RENDER_IMAGE_CACHE_PG_URL", &cfg.PJSKRender.ImageCache.PGURL)
@@ -1258,34 +1259,70 @@ type OverseasRenderConfig struct {
 	// AssetsBaseURLs serve the game assets that are sent as a link to requests
 	// of this chain; empty = asset_dirs.assets_base_urls.
 	AssetsBaseURLs []string `yaml:"assets_base_urls"`
+	// ChinaStore keeps the pictures for closed platforms that are drawn in
+	// China, because overseas failed or the picture needs something that exists
+	// only there. They follow the three days of this chain too, so they must
+	// not share files with the image cache in China, which keeps what is used.
+	ChinaStore ShortLivedStoreConfig `yaml:"china_store"`
 }
 
-// Validate refuses a half-configured chain, and one whose bucket is also used
-// for something else: everything in it is deleted after three days.
+// ShortLivedStoreConfig is an image store whose pictures are deleted once they
+// are three days old (imagecache.AgeLimit). Its database and its bucket must
+// belong to it alone.
+type ShortLivedStoreConfig struct {
+	PGURL     string                 `yaml:"pg_url"`
+	PGMaxOpen int                    `yaml:"pg_max_open"` // 0 = default (8)
+	Storage   storage.ProviderConfig `yaml:"storage"`
+	// Hosts maps a name to a public base URL of the bucket. They must not be
+	// cached by a CDN for longer than the three days.
+	Hosts     map[string]string `yaml:"hosts"`
+	HostOrder []string          `yaml:"host_order"`
+}
+
+// Validate refuses a half-configured chain, and a store that is also used for
+// something else: everything in it is deleted after three days.
 func (c OverseasRenderConfig) Validate(chinaPGURL string, china StorageConfig) error {
 	if !c.Enabled {
 		return nil
 	}
+	if len(c.DrawingTargets) == 0 {
+		return errors.New("pjsk_render.overseas.drawing_targets is empty")
+	}
+	overseas := ShortLivedStoreConfig{PGURL: c.PGURL, Storage: c.Storage, Hosts: c.Hosts}
+	if err := overseas.validate("pjsk_render.overseas", chinaPGURL, china); err != nil {
+		return err
+	}
+	if err := c.ChinaStore.validate("pjsk_render.overseas.china_store", chinaPGURL, china); err != nil {
+		return err
+	}
+	if strings.TrimSpace(c.ChinaStore.PGURL) == strings.TrimSpace(c.PGURL) {
+		return errors.New("pjsk_render.overseas.china_store.pg_url must not be the database of overseas.pg_url")
+	}
+	if strings.TrimSpace(c.ChinaStore.Storage.Bucket) == strings.TrimSpace(c.Storage.Bucket) {
+		return errors.New("pjsk_render.overseas.china_store.storage.bucket must not have the name of overseas.storage.bucket")
+	}
+	return nil
+}
+
+func (c ShortLivedStoreConfig) validate(name, chinaPGURL string, china StorageConfig) error {
 	pgURL := strings.TrimSpace(c.PGURL)
 	switch {
-	case len(c.DrawingTargets) == 0:
-		return errors.New("pjsk_render.overseas.drawing_targets is empty")
 	case pgURL == "":
-		return errors.New("pjsk_render.overseas.pg_url is empty")
+		return fmt.Errorf("%s.pg_url is empty", name)
 	case pgURL == strings.TrimSpace(chinaPGURL):
-		return errors.New("pjsk_render.overseas.pg_url must not be the database of image_cache.pg_url")
+		return fmt.Errorf("%s.pg_url must not be the database of image_cache.pg_url", name)
 	case c.Storage.IsZero():
-		return errors.New("pjsk_render.overseas.storage is empty")
+		return fmt.Errorf("%s.storage is empty", name)
 	case len(c.Hosts) == 0:
-		return errors.New("pjsk_render.overseas.hosts is empty")
-	case strings.Trim(c.Storage.Root, "/ ") != "":
-		return errors.New("pjsk_render.overseas.storage.root must be empty: the chain needs a bucket of its own")
+		return fmt.Errorf("%s.hosts is empty", name)
+	case strings.Trim(c.Storage.Root+c.Storage.Prefix, "/ ") != "":
+		return fmt.Errorf("%s.storage must have neither root nor prefix: it needs a bucket of its own", name)
 	}
 	bucket := strings.TrimSpace(c.Storage.Bucket)
 	for _, slot := range storage.Slots {
 		for provider := china.Provider(slot); provider != nil; provider = provider.Mirror {
 			if bucket != "" && strings.TrimSpace(provider.Bucket) == bucket {
-				return fmt.Errorf("pjsk_render.overseas.storage.bucket %q is also the bucket of storage.%s", bucket, slot)
+				return fmt.Errorf("%s.storage.bucket %q is also the bucket of storage.%s", name, bucket, slot)
 			}
 		}
 	}

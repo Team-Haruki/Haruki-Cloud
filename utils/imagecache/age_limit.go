@@ -24,8 +24,8 @@ const (
 	ageLimitRowBatch   = 1000
 )
 
-// ageLimitMetrics is the expvar "image_cache_age_limit" map (/debug/vars).
-// last_success_unix standing still means pictures are no longer deleted.
+// ageLimitMetrics is the expvar "image_cache_age_limit" map (/debug/vars), with
+// one map per bucket. last_success_unix standing still means pictures are no longer deleted.
 var ageLimitMetrics = expvar.NewMap("image_cache_age_limit")
 
 // ageLimitKey matches the keys Cloud and Drawing give to pictures.
@@ -39,6 +39,8 @@ var ageLimitKey = regexp.MustCompile(`^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*/([0-
 // was never written is found too. It deletes everything old that looks like a
 // picture, so the bucket must belong to one image cache alone.
 type AgeLimit struct {
+	name    string
+	metrics *expvar.Map
 	index   *PGStore
 	objects storage.Store
 	log     *logger.Logger
@@ -58,9 +60,9 @@ type AgeLimitReport struct {
 	Oldest time.Duration
 }
 
-// NewAgeLimit needs an index whose writers hold content locks: with them a
+// NewAgeLimit names the bucket in logs and metrics. It needs an index whose writers hold content locks: with them a
 // picture that is drawn again never reuses the key of the object just deleted.
-func NewAgeLimit(index *PGStore, objects storage.Store, log *logger.Logger) (*AgeLimit, error) {
+func NewAgeLimit(name string, index *PGStore, objects storage.Store, log *logger.Logger) (*AgeLimit, error) {
 	if index == nil || objects == nil || objects == storage.Disabled() {
 		return nil, errors.New("imagecache: the age limit requires index and objects")
 	}
@@ -70,7 +72,9 @@ func NewAgeLimit(index *PGStore, objects storage.Store, log *logger.Logger) (*Ag
 	if log == nil {
 		log = logger.NewLoggerFromGlobal("ImageCacheAgeLimit")
 	}
-	return &AgeLimit{index: index, objects: objects, log: log, now: time.Now}, nil
+	metrics := new(expvar.Map).Init()
+	ageLimitMetrics.Set(name, metrics)
+	return &AgeLimit{name: name, metrics: metrics, index: index, objects: objects, log: log, now: time.Now}, nil
 }
 
 // Start runs a cycle soon after startup and then every half hour, until ctx is
@@ -79,7 +83,7 @@ func (a *AgeLimit) Start(ctx context.Context) {
 	if a == nil {
 		return
 	}
-	a.log.InfoContext(ctx, "image cache age limit started", "max_age", ageLimitMaxAge.String(), "interval", ageLimitInterval.String())
+	a.log.InfoContext(ctx, "image cache age limit started", "bucket", a.name, "max_age", ageLimitMaxAge.String(), "interval", ageLimitInterval.String())
 	go func() {
 		timer := time.NewTimer(ageLimitFirstDelay)
 		defer timer.Stop()
@@ -113,7 +117,7 @@ func (a *AgeLimit) RunOnce(ctx context.Context) (AgeLimitReport, error) {
 
 	a.record(report, err, now)
 	args := []any{
-		"objects", report.Objects, "deleted_objects", report.DeletedObjects, "deleted_rows", report.DeletedRows,
+		"bucket", a.name, "objects", report.Objects, "deleted_objects", report.DeletedObjects, "deleted_rows", report.DeletedRows,
 		"unknown_objects", report.Unknown, "oldest", report.Oldest.Round(time.Minute).String(),
 	}
 	switch {
@@ -243,20 +247,20 @@ func (a *AgeLimit) dropRows(ctx context.Context, hash, path string) (int, error)
 }
 
 func (a *AgeLimit) record(report AgeLimitReport, err error, now time.Time) {
-	ageLimitMetrics.Add("cycles", 1)
-	ageLimitMetrics.Add("deleted_objects", int64(report.DeletedObjects))
+	a.metrics.Add("cycles", 1)
+	a.metrics.Add("deleted_objects", int64(report.DeletedObjects))
 	gauges := map[string]int64{
 		"last_objects": int64(report.Objects), "last_unknown_objects": int64(report.Unknown),
 		"last_oldest_age_seconds": int64(report.Oldest.Seconds()),
 	}
 	if err != nil {
-		ageLimitMetrics.Add("failed_cycles", 1)
+		a.metrics.Add("failed_cycles", 1)
 	} else {
 		gauges["last_success_unix"] = now.Unix()
 	}
 	for name, value := range gauges {
 		gauge := new(expvar.Int)
 		gauge.Set(value)
-		ageLimitMetrics.Set(name, gauge)
+		a.metrics.Set(name, gauge)
 	}
 }

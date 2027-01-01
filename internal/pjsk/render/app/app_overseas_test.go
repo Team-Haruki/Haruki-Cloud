@@ -1,6 +1,12 @@
 package app
 
 import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"net/url"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -67,12 +73,69 @@ func TestIncompleteOverseasChainIsNotUsed(t *testing.T) {
 	for name, pgURL := range map[string]string{"no index": "", "broken index": "://invalid"} {
 		overseas := complete()
 		overseas.PGURL = pgURL
-		if chain := attachOverseasChain(t.Context(), client, Config{Overseas: overseas}, nil); chain != (overseasChain{}) {
+		if chain := attachOverseasChain(t.Context(), client, Config{Overseas: overseas}, nil); !chain.empty() {
 			t.Errorf("%s: the chain is in use", name)
 		}
 	}
-	if attachOverseasChain(t.Context(), client, Config{}, nil) != (overseasChain{}) ||
-		attachOverseasChain(t.Context(), nil, Config{Overseas: complete()}, nil) != (overseasChain{}) {
+	if !attachOverseasChain(t.Context(), client, Config{}, nil).empty() || !attachOverseasChain(t.Context(), nil, Config{Overseas: complete()}, nil).empty() {
 		t.Error("a chain without settings or without China is in use")
+	}
+}
+
+func (c overseasChain) empty() bool {
+	return c.index == nil && c.assetHosts == nil && c.closedPlatforms == nil && len(c.ageLimits) == 0
+}
+
+func TestShortLivedImagesNeedTheirDatabase(t *testing.T) {
+	for _, pgURL := range []string{"", "://invalid"} {
+		client, limit, err := newShortLivedImages(t.Context(), Config{Overseas: &OverseasConfig{ChinaStore: ShortLivedStore{
+			PGURL: pgURL, Objects: storagetest.NewMemory(), Hosts: urlhost.Single("https://short.example"),
+		}}})
+		if err == nil || client != nil || limit != nil {
+			t.Errorf("%q: client %v, limit %v, %v", pgURL, client, limit, err)
+		}
+	}
+}
+
+// Opt-in like the lifecycle tests of imagecache: a disposable local PostgreSQL.
+func TestShortLivedImagesPGStoreAndDelete(t *testing.T) {
+	dsn := os.Getenv("HARUKI_IMAGECACHE_TEST_DSN")
+	if dsn == "" {
+		t.Skip("HARUKI_IMAGECACHE_TEST_DSN not set")
+	}
+	u, err := url.Parse(dsn)
+	if err != nil || (u.Hostname() != "127.0.0.1" && u.Hostname() != "::1") {
+		t.Fatal("a loopback PostgreSQL is required")
+	}
+	admin, err := sql.Open("postgres", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := "short_lived_" + strings.ToLower(rand.Text())
+	if _, err := admin.ExecContext(t.Context(), `CREATE SCHEMA `+schema); err != nil {
+		t.Fatal(err)
+	}
+	query := u.Query()
+	query.Set("search_path", schema)
+	u.RawQuery = query.Encode()
+	objects := storagetest.NewMemory()
+	client, limit, err := newShortLivedImages(t.Context(), Config{
+		ImageCacheRenderIndexDDL: true,
+		Overseas:                 &OverseasConfig{ChinaStore: ShortLivedStore{PGURL: u.String(), Objects: objects, Hosts: urlhost.Single("https://short.example")}},
+	})
+	t.Cleanup(func() {
+		_ = client.Close()
+		_, _ = admin.ExecContext(context.Background(), `DROP SCHEMA `+schema+` CASCADE`)
+		_ = admin.Close()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	address, err := client.StoreAndGetURL(t.Context(), []byte("picture"), "pjsk")
+	if err != nil || !strings.HasPrefix(address, "https://short.example/pjsk/") {
+		t.Fatalf("address = %q, %v", address, err)
+	}
+	if report, err := limit.RunOnce(t.Context()); err != nil || report.Objects != 1 || report.DeletedObjects != 0 {
+		t.Fatalf("first cycle: %+v, %v", report, err)
 	}
 }

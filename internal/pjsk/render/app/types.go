@@ -62,6 +62,18 @@ type OverseasConfig struct {
 	// AssetHosts serve game assets to requests of the chain; empty = those in
 	// China.
 	AssetHosts *urlhost.Set
+	// ChinaStore keeps the pictures for closed platforms that are drawn in
+	// China.
+	ChinaStore ShortLivedStore
+}
+
+// ShortLivedStore is an image store whose pictures are deleted once they are
+// three days old.
+type ShortLivedStore struct {
+	PGURL     string
+	PGMaxOpen int
+	Objects   storage.Store
+	Hosts     *urlhost.Set
 }
 
 type Config struct {
@@ -290,11 +302,15 @@ type App struct {
 	// OverseasAssetHosts serve game assets to requests of that chain; nil or
 	// empty while AssetHosts serve them to everyone.
 	OverseasAssetHosts *urlhost.Set
-	// OverseasAgeLimit deletes the pictures of that chain; the chain is not
-	// used without it.
-	OverseasAgeLimit *imagecache.AgeLimit
-	Censor           *censor.Service
-	SekaiAPI         *sekaiapi.HarukiSekaiAPIClient
+	// ClosedPlatformImages stores the pictures for closed platforms that are
+	// drawn in China. While Config.Overseas is set they go nowhere else, so nil
+	// then means that they cannot be sent.
+	ClosedPlatformImages *imagecache.Client
+	// ImageAgeLimits delete the pictures of the stores that keep them for three
+	// days; such a store is not used without its limit.
+	ImageAgeLimits []*imagecache.AgeLimit
+	Censor         *censor.Service
+	SekaiAPI       *sekaiapi.HarukiSekaiAPIClient
 	// SekaiProfiles caches SekaiAPI profile responses as configured by
 	// Config.SekaiProfileCache; nil fetches every profile directly.
 	SekaiProfiles *sekaiapi.ProfileCache

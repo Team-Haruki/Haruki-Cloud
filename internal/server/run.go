@@ -75,7 +75,9 @@ func Run(ctx context.Context) {
 	}
 	startImageCacheGC(ctx, harukiConfig.Cfg.PJSKRender.ImageCache, renderRuntime, mainLogger)
 	if renderRuntime != nil {
-		renderRuntime.OverseasAgeLimit.Start(ctx)
+		for _, limit := range renderRuntime.ImageAgeLimits {
+			limit.Start(ctx)
+		}
 	}
 	if renderRuntime != nil {
 		groupGuardAPI.RegisterGroupGuardRoutes(app, renderRuntime.Toolbox, internalAuth)

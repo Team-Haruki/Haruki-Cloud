@@ -34,8 +34,9 @@ const (
 // request is the site state of one bot request, shared by everything that
 // works for it.
 type request struct {
-	wantsOverseas bool
-	keepInChina   atomic.Bool
+	wantsOverseas  bool
+	closedPlatform bool
+	keepInChina    atomic.Bool
 }
 
 type requestKey struct{}
@@ -43,7 +44,9 @@ type requestKey struct{}
 // WithRequest returns ctx for a bot request of platform whose client sent
 // renderRegion. Work without a request draws in China.
 func WithRequest(ctx context.Context, platform, renderRegion string) context.Context {
-	return context.WithValue(ctx, requestKey{}, &request{wantsOverseas: wantsOverseas(platform, renderRegion)})
+	return context.WithValue(ctx, requestKey{}, &request{
+		wantsOverseas: wantsOverseas(platform, renderRegion), closedPlatform: chatapp.Closed(platform),
+	})
 }
 
 func wantsOverseas(platform, renderRegion string) bool {
@@ -71,6 +74,14 @@ func from(ctx context.Context) *request {
 func IsOverseas(ctx context.Context) bool {
 	r := from(ctx)
 	return r != nil && r.wantsOverseas && !r.keepInChina.Load()
+}
+
+// IsClosedPlatform reports whether the request of ctx comes from a closed
+// platform. Its pictures are kept for three days at most at either site, so in
+// China they are stored apart from the others.
+func IsClosedPlatform(ctx context.Context) bool {
+	r := from(ctx)
+	return r != nil && r.closedPlatform
 }
 
 // KeepInChina keeps every later picture of the request in China.

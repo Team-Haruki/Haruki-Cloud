@@ -713,6 +713,15 @@ pjsk_render:
     hosts: {}               # Drawing node name -> public base URL of that bucket
     host_order: []
     assets_base_urls: []    # hosts for game assets sent as a link (one card, one stamp) to these requests; same layout as asset_dirs.assets_base_urls, [] = those
+    # Pictures for closed platforms that are drawn in China after all. Required with the chain; deleted
+    # after three days like the others, so it needs a database and a bucket of its own in China, and
+    # hosts that no CDN caches for longer. While it does not work, these pictures are not sent.
+    china_store:
+      pg_url: ""            # env HARUKI_PJSK_RENDER_OVERSEAS_CHINA_STORE_PG_URL
+      pg_max_open: 8
+      storage: {}
+      hosts: {}             # name -> public base URL of that bucket
+      host_order: []
   asset_probe:
     # Store-backed asset path choice (startapp vs ondemand, exact key casing) against
     # storage.assets when asset_dirs.primary is "" (a node without a local asset tree).

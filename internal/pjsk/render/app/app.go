@@ -143,60 +143,61 @@ func New(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Client, cfg Config) *Ap
 	skController.StartDefaultPredictWarmupContext(initCtx)
 
 	runtime := &App{
-		Sekai:              sekaiClient,
-		PJSK:               pjskClient,
-		Drawing:            drawingClient,
-		Assets:             assetHelper,
-		MetaLoader:         cfg.MetaLoader,
-		Provider:           masterProvider,
-		Providers:          providersByRegion,
-		Cards:              cardController,
-		Costumes:           costumeController,
-		Decks:              deckController,
-		Edu:                educationController,
-		Events:             eventController,
-		Gachas:             gachaController,
-		Honors:             honorController,
-		Inventory:          inventoryController,
-		Misc:               miscController,
-		MySekai:            mysekaiController,
-		Music:              musicController,
-		Aliases:            aliasService,
-		Profiles:           profileController,
-		FrameOverrides:     playerframe.NewOverrides(cfg.PlayerFrameOverrides),
-		FramePreferences:   framePreferences,
-		Score:              scoreController,
-		SK:                 skController,
-		Stamps:             stampController,
-		VLive:              vliveController,
-		Bindings:           cfg.Bindings,
-		BanChecker:         cfg.BanChecker,
-		Snapshots:          accounts.snapshots,
-		MySekaiPayloads:    accounts.mySekaiPayloads,
-		PrivateDataCache:   accounts.privateDataCache,
-		BuiltSnapshotCache: accounts.builtSnapshotCache,
-		EventStreams:       cfg.EventStreams,
-		HMES:               subscription.NewHMESClient(cfg.HMES),
-		ImageCache:         newAppImageCache(initCtx, cfg, imgStore),
-		ImageIndex:         imgStore,
-		OverseasImageIndex: dependencies.overseas.index,
-		OverseasAgeLimit:   dependencies.overseas.ageLimit,
-		OverseasAssetHosts: dependencies.overseas.assetHosts,
-		Censor:             cfg.CensorService,
-		SekaiAPI:           cfg.SekaiAPI,
-		SekaiProfiles:      sekaiapi.NewProfileCache(cfg.SekaiProfileCache),
-		Toolbox:            cfg.Toolbox,
-		Tracker:            cfg.Tracker,
-		Stores:             cfg.Stores,
-		ImageHosts:         cfg.ImageHosts,
-		AssetHosts:         cfg.AssetHosts,
-		AssetReader:        dependencies.assetReader,
-		AssetIndex:         dependencies.assetIndex,
-		lifecycleCancel:    lifecycleCancel,
-		masterdataWarm:     newMasterdataWarmup(),
-		cardNicknames:      cardNicknames,
-		Config:             cfg,
-		initErr:            dependencies.initErr,
+		Sekai:                sekaiClient,
+		PJSK:                 pjskClient,
+		Drawing:              drawingClient,
+		Assets:               assetHelper,
+		MetaLoader:           cfg.MetaLoader,
+		Provider:             masterProvider,
+		Providers:            providersByRegion,
+		Cards:                cardController,
+		Costumes:             costumeController,
+		Decks:                deckController,
+		Edu:                  educationController,
+		Events:               eventController,
+		Gachas:               gachaController,
+		Honors:               honorController,
+		Inventory:            inventoryController,
+		Misc:                 miscController,
+		MySekai:              mysekaiController,
+		Music:                musicController,
+		Aliases:              aliasService,
+		Profiles:             profileController,
+		FrameOverrides:       playerframe.NewOverrides(cfg.PlayerFrameOverrides),
+		FramePreferences:     framePreferences,
+		Score:                scoreController,
+		SK:                   skController,
+		Stamps:               stampController,
+		VLive:                vliveController,
+		Bindings:             cfg.Bindings,
+		BanChecker:           cfg.BanChecker,
+		Snapshots:            accounts.snapshots,
+		MySekaiPayloads:      accounts.mySekaiPayloads,
+		PrivateDataCache:     accounts.privateDataCache,
+		BuiltSnapshotCache:   accounts.builtSnapshotCache,
+		EventStreams:         cfg.EventStreams,
+		HMES:                 subscription.NewHMESClient(cfg.HMES),
+		ImageCache:           newAppImageCache(initCtx, cfg, imgStore),
+		ImageIndex:           imgStore,
+		OverseasImageIndex:   dependencies.overseas.index,
+		OverseasAssetHosts:   dependencies.overseas.assetHosts,
+		ClosedPlatformImages: dependencies.overseas.closedPlatforms,
+		ImageAgeLimits:       dependencies.overseas.ageLimits,
+		Censor:               cfg.CensorService,
+		SekaiAPI:             cfg.SekaiAPI,
+		SekaiProfiles:        sekaiapi.NewProfileCache(cfg.SekaiProfileCache),
+		Toolbox:              cfg.Toolbox,
+		Tracker:              cfg.Tracker,
+		Stores:               cfg.Stores,
+		ImageHosts:           cfg.ImageHosts,
+		AssetHosts:           cfg.AssetHosts,
+		AssetReader:          dependencies.assetReader,
+		AssetIndex:           dependencies.assetIndex,
+		lifecycleCancel:      lifecycleCancel,
+		masterdataWarm:       newMasterdataWarmup(),
+		cardNicknames:        cardNicknames,
+		Config:               cfg,
+		initErr:              dependencies.initErr,
 	}
 	if localMasterdataFallback {
 		runtime.startLocalMasterdataRefresh(initCtx, localMasterdataDir, cfg.LocalMasterdata.RefreshInterval)
@@ -458,34 +459,70 @@ const (
 
 // overseasChain is what the runtime owns of the chain in use; zero without one.
 type overseasChain struct {
-	index      *imagecache.PGStore
-	ageLimit   *imagecache.AgeLimit
-	assetHosts *urlhost.Set
+	index           *imagecache.PGStore
+	assetHosts      *urlhost.Set
+	closedPlatforms *imagecache.Client
+	ageLimits       []*imagecache.AgeLimit
 }
 
-// attachOverseasChain gives client the overseas chain. It returns the zero
-// value when the chain is off or incomplete: pictures that nothing would
-// delete again must not be stored there in the first place.
+// attachOverseasChain gives client the overseas chain. An incomplete chain is
+// left out: pictures that nothing would delete again must not be stored there
+// in the first place. The store in China for closed platforms does not depend
+// on the rest; while it is unusable their pictures drawn there are not sent.
 func attachOverseasChain(initCtx context.Context, client *drawing.HarukiDrawingClient, cfg Config, resources drawing.ResourceVersionSource) overseasChain {
 	if cfg.Overseas == nil || client == nil {
 		return overseasChain{}
+	}
+	var used overseasChain
+	client.StoreClosedPlatformsApart()
+	closedPlatforms, closedLimit, err := newShortLivedImages(initCtx, cfg)
+	if err != nil {
+		logger.ErrorContext(initCtx, "pictures for closed platforms cannot be stored in China", "error", err)
+	} else {
+		used.closedPlatforms, used.ageLimits = closedPlatforms, append(used.ageLimits, closedLimit)
 	}
 	chain := overseasChainConfig(cfg)
 	overseas, index, err := newAppDrawingChain(initCtx, chain, resources, drawing.WithDialTimeout(cmp.Or(cfg.Overseas.DialTimeout, defaultOverseasDialTimeout)))
 	var ageLimit *imagecache.AgeLimit
 	if err == nil {
-		ageLimit, err = imagecache.NewAgeLimit(index, chain.Stores.ImageCache, nil)
+		ageLimit, err = imagecache.NewAgeLimit("overseas", index, chain.Stores.ImageCache, nil)
 	}
 	if err != nil || overseas == nil || chain.ImageHosts.Len() == 0 {
 		logger.ErrorContext(initCtx, "overseas drawing disabled: its render chain is incomplete", "error", err,
 			"has_client", overseas != nil, "has_index", index != nil, "hosts", chain.ImageHosts.Len())
 		_ = overseas.Close()
 		_ = index.Close()
-		return overseasChain{}
+		return used
 	}
 	client.SetOverseas(overseas, chain.ImageHosts)
 	logger.InfoContext(initCtx, "overseas drawing enabled", "nodes", len(chain.DrawingTargets), "timeout", chain.DrawingTimeout)
-	return overseasChain{index: index, ageLimit: ageLimit, assetHosts: cfg.Overseas.AssetHosts}
+	used.index, used.assetHosts = index, cfg.Overseas.AssetHosts
+	used.ageLimits = append(used.ageLimits, ageLimit)
+	return used
+}
+
+// newShortLivedImages opens the store in China for closed platforms with the
+// limit that empties it. It returns either both or an error.
+func newShortLivedImages(initCtx context.Context, cfg Config) (*imagecache.Client, *imagecache.AgeLimit, error) {
+	store := cfg.Overseas.ChinaStore
+	index, err := openAppImageStore(initCtx, store.PGURL, imagecache.PGStoreOptions{
+		MaxOpen: store.PGMaxOpen, RenderIndexDDL: cfg.ImageCacheRenderIndexDDL,
+	})
+	if err != nil {
+		_ = index.Close()
+		return nil, nil, err
+	}
+	limit, err := imagecache.NewAgeLimit("china_closed_platforms", index, store.Objects, nil)
+	if err != nil {
+		_ = index.Close()
+		return nil, nil, err
+	}
+	client, err := imagecache.NewClient(imagecache.ClientConfig{Hosts: store.Hosts, Objects: store.Objects, Index: index})
+	if err != nil {
+		_ = index.Close()
+		return nil, nil, err
+	}
+	return client, limit, nil
 }
 
 // overseasChainConfig is cfg with everything that names a place replaced by
@@ -768,7 +805,7 @@ func (a *App) Close() error {
 	}
 	// The index can be configured even when no object client could be built.
 	// sql.DB.Close is idempotent when ImageCache already closed the shared pool.
-	err = errors.Join(err, a.ImageIndex.Close(), a.OverseasImageIndex.Close())
+	err = errors.Join(err, a.ImageIndex.Close(), a.OverseasImageIndex.Close(), a.ClosedPlatformImages.Close())
 	closeProvider := func(p provider.MasterDataProvider) {
 		if closer, ok := p.(interface{ Close() error }); ok {
 			err = errors.Join(err, closer.Close())

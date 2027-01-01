@@ -402,28 +402,43 @@ func buildOverseasChain(cfg harukiConfig.OverseasRenderConfig, log *harukiLogger
 	if !cfg.Enabled {
 		return nil, nil
 	}
-	hosts, err := urlhost.New(cfg.Hosts, urlhost.Options{Order: cfg.HostOrder})
+	objects, hosts, err := openOverseasStore("overseas", cfg.Storage, cfg.Hosts, cfg.HostOrder, log)
 	if err != nil {
-		return nil, fmt.Errorf("overseas.hosts: %w", err)
+		return nil, err
+	}
+	china := cfg.ChinaStore
+	chinaObjects, chinaHosts, err := openOverseasStore("overseas.china_store", china.Storage, china.Hosts, china.HostOrder, log)
+	if err != nil {
+		return nil, err
 	}
 	assetHosts, err := urlhost.FromList(cfg.AssetsBaseURLs, urlhost.Options{})
 	if err != nil {
 		return nil, fmt.Errorf("overseas.assets_base_urls: %w", err)
 	}
-	bucket := imageCacheBucket(cfg.Storage)
-	if bucket == "" {
-		return nil, errors.New("overseas.storage must be an s3 bucket")
-	}
-	stores, err := storage.BuildSet(storage.SetConfig{ImageCache: cfg.Storage}, storage.LegacyRoots{}, storage.Backends{S3: storages3.Open}, log)
-	if err != nil {
-		return nil, fmt.Errorf("overseas.storage: %w", err)
-	}
 	return &renderapp.OverseasConfig{
 		DrawingTargets: cfg.DrawingTargets, DrawingTimeout: cfg.DrawingTimeout, DialTimeout: cfg.DialTimeout,
 		PGURL: cfg.PGURL, PGMaxOpen: cfg.PGMaxOpen,
-		Objects: stores.ImageCache, Bucket: bucket, Hosts: hosts,
+		Objects: objects, Bucket: imageCacheBucket(cfg.Storage), Hosts: hosts,
 		AssetHosts: assetHosts,
+		ChinaStore: renderapp.ShortLivedStore{
+			PGURL: china.PGURL, PGMaxOpen: china.PGMaxOpen, Objects: chinaObjects, Hosts: chinaHosts,
+		},
 	}, nil
+}
+
+func openOverseasStore(name string, cfg storage.ProviderConfig, baseURLs map[string]string, order []string, log *harukiLogger.Logger) (storage.Store, *urlhost.Set, error) {
+	hosts, err := urlhost.New(baseURLs, urlhost.Options{Order: order})
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s.hosts: %w", name, err)
+	}
+	if imageCacheBucket(cfg) == "" {
+		return nil, nil, fmt.Errorf("%s.storage must be an s3 bucket", name)
+	}
+	stores, err := storage.BuildSet(storage.SetConfig{ImageCache: cfg}, storage.LegacyRoots{}, storage.Backends{S3: storages3.Open}, log)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s.storage: %w", name, err)
+	}
+	return stores.ImageCache, hosts, nil
 }
 
 // renderInitFailure classifies the runtime's recorded initialisation error. It

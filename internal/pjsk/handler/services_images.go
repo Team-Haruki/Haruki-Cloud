@@ -35,6 +35,11 @@ type imageOutput struct {
 	// store is the image cache; hasStore reports whether one is configured.
 	store    imageStore
 	hasStore bool
+	// closedPlatformStore replaces store for requests of closed platforms when
+	// storesClosedApart is set, also while it is a nil client whose calls fail:
+	// those pictures must not end up in store, which keeps them longer.
+	closedPlatformStore imageStore
+	storesClosedApart   bool
 	// imageHosts serve the image cache, assetHosts the static assets.
 	imageHosts *urlhost.Set
 	assetHosts *urlhost.Set
@@ -104,7 +109,11 @@ func (o *imageOutput) canSendRendered(image drawing.ImageResult) bool {
 // image message.
 func (o *imageOutput) imageMessage(ctx context.Context, img []byte, group string) (onebot11.Message, error) {
 	tStore := time.Now()
-	url, err := o.store.StoreAndGetURL(ctx, img, group)
+	store := o.store
+	if o.storesClosedApart && drawsite.IsClosedPlatform(ctx) {
+		store = o.closedPlatformStore
+	}
+	url, err := store.StoreAndGetURL(ctx, img, group)
 	recordCommandStage(ctx, "image.store", time.Since(tStore))
 	if err != nil {
 		return nil, err

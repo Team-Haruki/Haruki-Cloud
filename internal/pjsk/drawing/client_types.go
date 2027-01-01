@@ -35,4 +35,6 @@ type HarukiDrawingClient struct {
 	health *nodeHealth
 	// overseas is nil unless pictures may also be drawn there (SetOverseas).
 	overseas *overseasSite
+	// closedApart: see StoreClosedPlatformsApart.
+	closedApart bool
 }

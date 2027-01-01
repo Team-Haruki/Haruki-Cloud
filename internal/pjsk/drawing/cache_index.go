@@ -2,6 +2,7 @@ package drawing
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"sync"
 	"sync/atomic"
@@ -323,5 +324,5 @@ func (c *HarukiDrawingClient) Close() error {
 		return nil
 	}
 	c.versions.Close()
-	return c.cache.Close()
+	return errors.Join(c.cache.Close(), c.overseas.close())
 }

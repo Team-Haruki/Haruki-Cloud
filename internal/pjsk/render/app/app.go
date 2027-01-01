@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -178,6 +179,7 @@ func New(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Client, cfg Config) *Ap
 		HMES:               subscription.NewHMESClient(cfg.HMES),
 		ImageCache:         newAppImageCache(initCtx, cfg, imgStore),
 		ImageIndex:         imgStore,
+		OverseasImageIndex: dependencies.overseasImageStore,
 		Censor:             cfg.CensorService,
 		SekaiAPI:           cfg.SekaiAPI,
 		SekaiProfiles:      sekaiapi.NewProfileCache(cfg.SekaiProfileCache),
@@ -229,6 +231,7 @@ type appDependencies struct {
 	staticSnapshots         snapshot.HarukiSnapshotProvider
 	drawing                 *drawing.HarukiDrawingClient
 	imageStore              *imagecache.PGStore
+	overseasImageStore      *imagecache.PGStore
 	initErr                 error
 	localMasterdataFallback bool
 	localMasterdataDir      string
@@ -418,11 +421,11 @@ func newAppDependencies(initCtx context.Context, sekaiClient *sekaiDB.Client, cf
 		go assetHelper.WarmLoop(initCtx)
 	}
 	snapshotService, staticSnapshotProvider := newAppSnapshotServices(initCtx, sekaiClient, assetHelper, cfg)
-	drawingClient, imageStore, imageStoreErr := newAppDrawingClient(initCtx, cfg, index)
+	drawingClient, imageStore, overseasImageStore, imageStoreErr := newAppDrawingClient(initCtx, cfg, index)
 	localFallback, localDir, inventoryDir := appMasterdataDirs(cfg)
 	return appDependencies{
 		assets: assetHelper, assetReader: assetReader, assetIndex: index, snapshots: snapshotService, staticSnapshots: staticSnapshotProvider,
-		drawing: drawingClient, imageStore: imageStore, initErr: imageStoreErr, localMasterdataFallback: localFallback,
+		drawing: drawingClient, imageStore: imageStore, overseasImageStore: overseasImageStore, initErr: imageStoreErr, localMasterdataFallback: localFallback,
 		localMasterdataDir: localDir, inventoryMasterdataDir: inventoryDir,
 	}
 }
@@ -438,7 +441,63 @@ func newAppSnapshotServices(initCtx context.Context, sekaiClient *sekaiDB.Client
 	return service, snapshot.NewStaticSnapshotProvider(service)
 }
 
-func newAppDrawingClient(initCtx context.Context, cfg Config, resources drawing.ResourceVersionSource) (*drawing.HarukiDrawingClient, *imagecache.PGStore, error) {
+// newAppDrawingClient builds the render chain in China and, when configured,
+// the one overseas behind it. Only the index of the chain in China and its
+// error are returned: a broken overseas chain is left out and everything is
+// drawn in China.
+func newAppDrawingClient(initCtx context.Context, cfg Config, resources drawing.ResourceVersionSource) (*drawing.HarukiDrawingClient, *imagecache.PGStore, *imagecache.PGStore, error) {
+	client, index, err := newAppDrawingChain(initCtx, cfg, resources)
+	return client, index, attachOverseasChain(initCtx, client, cfg, resources), err
+}
+
+const (
+	defaultOverseasDrawingTimeout = 12 * time.Second
+	defaultOverseasDialTimeout    = 3 * time.Second
+)
+
+// attachOverseasChain gives client the overseas chain and returns its index,
+// or nil when the chain is off or incomplete. Without its index nothing could
+// delete the pictures stored there, so the chain is then not used at all.
+func attachOverseasChain(initCtx context.Context, client *drawing.HarukiDrawingClient, cfg Config, resources drawing.ResourceVersionSource) *imagecache.PGStore {
+	if cfg.Overseas == nil || client == nil {
+		return nil
+	}
+	chain := overseasChainConfig(cfg)
+	overseas, index, err := newAppDrawingChain(initCtx, chain, resources, drawing.WithDialTimeout(cmp.Or(cfg.Overseas.DialTimeout, defaultOverseasDialTimeout)))
+	if err != nil || index == nil || overseas == nil || chain.ImageHosts.Len() == 0 || chain.Stores.ImageCache == storage.Disabled() {
+		logger.ErrorContext(initCtx, "overseas drawing disabled: its render chain is incomplete", "error", err,
+			"has_client", overseas != nil, "has_index", index != nil, "hosts", chain.ImageHosts.Len())
+		_ = overseas.Close()
+		_ = index.Close()
+		return nil
+	}
+	client.SetOverseas(overseas, chain.ImageHosts)
+	logger.InfoContext(initCtx, "overseas drawing enabled", "nodes", len(chain.DrawingTargets), "timeout", chain.DrawingTimeout)
+	return index
+}
+
+// overseasChainConfig is cfg with everything that names a place replaced by
+// the overseas one; what is rendered and how it is cached stays the same.
+func overseasChainConfig(cfg Config) Config {
+	overseas := cfg.Overseas
+	cfg.Overseas = nil
+	cfg.DrawingBaseURL, cfg.DrawingTargets = "", overseas.DrawingTargets
+	cfg.DrawingTimeout = cmp.Or(overseas.DrawingTimeout, defaultOverseasDrawingTimeout)
+	// China takes over instead of a second try.
+	cfg.DrawingRetryCount = 0
+	cfg.SharedUpstreamResources = &upstream.SharedResources{}
+	cfg.ImageCachePGURL, cfg.ImageCachePGMaxOpen = overseas.PGURL, overseas.PGMaxOpen
+	cfg.ImageCacheLocalRoot = ""
+	cfg.Stores.ImageCache = overseas.Objects
+	cfg.Stores = cfg.Stores.Normalized()
+	cfg.ImageHosts = overseas.Hosts
+	cfg.DrawingArtifact.Objects, cfg.DrawingArtifact.Hosts = nil, nil
+	cfg.DrawingArtifact.StoreRefIndexer, cfg.DrawingArtifact.CacheRefIndexer = nil, nil
+	cfg.DrawingArtifact.StoreRefBucket = overseas.Bucket
+	return cfg
+}
+
+func newAppDrawingChain(initCtx context.Context, cfg Config, resources drawing.ResourceVersionSource, extra ...drawing.ClientOption) (*drawing.HarukiDrawingClient, *imagecache.PGStore, error) {
 	imageStore, imageStoreErr := openAppImageStore(initCtx, cfg.ImageCachePGURL, imagecache.PGStoreOptions{
 		MaxOpen: cfg.ImageCachePGMaxOpen, RenderIndexDDL: cfg.ImageCacheRenderIndexDDL,
 	})
@@ -447,6 +506,7 @@ func newAppDrawingClient(initCtx context.Context, cfg Config, resources drawing.
 	configureRenderIndex(initCtx, &cacheConfig, imageStore, cfg)
 	options := appDrawingOptions(initCtx, cfg, imageStore)
 	options = append(options, drawing.WithCacheVersions(initCtx, cfg.DrawingCacheVersions, resources, upstream.ResolveTargets(cfg.DrawingBaseURL, cfg.DrawingTargets, "drawing")))
+	options = append(options, extra...)
 	client := drawing.NewHarukiDrawingClientWithTargetsAndResources(
 		cfg.DrawingBaseURL, cfg.DrawingTargets, cfg.SharedUpstreamResources, options...,
 	)
@@ -696,7 +756,7 @@ func (a *App) Close() error {
 	}
 	// The index can be configured even when no object client could be built.
 	// sql.DB.Close is idempotent when ImageCache already closed the shared pool.
-	err = errors.Join(err, a.ImageIndex.Close())
+	err = errors.Join(err, a.ImageIndex.Close(), a.OverseasImageIndex.Close())
 	closeProvider := func(p provider.MasterDataProvider) {
 		if closer, ok := p.(interface{ Close() error }); ok {
 			err = errors.Join(err, closer.Close())

@@ -172,6 +172,12 @@ func (c *HarukiDrawingClient) activeDirective() *renderDirective {
 // a store-ref path it asks Drawing for a store-ref and returns the ref
 // instead of bytes.
 func (c *HarukiDrawingClient) postUncachedImage(endpoint string, body any) (ImageResult, error) {
+	return c.atSite(endpoint, body, func(client *HarukiDrawingClient) (ImageResult, error) {
+		return client.renderUncachedImage(endpoint, body)
+	})
+}
+
+func (c *HarukiDrawingClient) renderUncachedImage(endpoint string, body any) (ImageResult, error) {
 	var requestCtx context.Context
 	if c != nil {
 		requestCtx = c.requestCtx

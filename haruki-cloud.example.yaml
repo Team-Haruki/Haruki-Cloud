@@ -693,6 +693,23 @@ pjsk_render:
     #   endpoints: [...]
     #   mirror: { scheme: fs, root: "/asset" }
     #   mirror_mode: write        # write (read-through to the mirror) | write_only
+  # Second render chain for pictures that may be drawn outside China. A client asks for it with the
+  # request field render_region ("cn" | "overseas" | "auto"); "auto" means overseas only on platforms
+  # whose bots run there (chatapp.Closed). Pictures of captured game data go there only when the Toolbox answer to that read carries
+  # the player's consent. China takes over when the chain fails. It shares nothing with the chain in
+  # China, and its database must be a different one (schema: run once with render_index.ddl_enabled).
+  # Nothing deletes the pictures of this chain yet (image_cache.gc_* covers China only): keep it off
+  # until its cleanup exists.
+  overseas:
+    enabled: false          # (env HARUKI_PJSK_RENDER_OVERSEAS_ENABLED)
+    drawing_targets: []     # [{ name: jp01, base_url: "http://100.64.0.21:8000", concurrency: 8 }]
+    drawing_timeout: "12s"  # one render, before China takes over
+    dial_timeout: "3s"
+    pg_url: ""              # own image cache database (env HARUKI_PJSK_RENDER_OVERSEAS_PG_URL)
+    pg_max_open: 8
+    storage: {}             # s3 block like storage.image_cache
+    hosts: {}               # Drawing node name -> public base URL of that bucket
+    host_order: []
   asset_probe:
     # Store-backed asset path choice (startapp vs ondemand, exact key casing) against
     # storage.assets when asset_dirs.primary is "" (a node without a local asset tree).

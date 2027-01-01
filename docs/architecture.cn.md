@@ -525,13 +525,19 @@ domain ∈ { "haruki-cloud/keyset/v1", "haruki-cloud/manifest/v1", "haruki-cloud
    的结果同时带两种回复，由实际投递的 bot 按自己的设置选择
 5. `BotCommandRequest.server` 非空时必须是 `region.Parse` 接受的区服（jp/en/tw/kr/cn），
    否则在请求边界直接返回 400（指令路由与生日监听路由相同）；字段原样参与去重与重放键
-6. `BotCommandRequest` 另有四个可选字段：
+6. `BotCommandRequest` 另有五个可选字段：
    - `event_time` / `event_id`：平台事件时间戳（OneBot time）用于事件级去重——
      同一条消息被多个 bot 观测到时时间一致，已消费的响应选举保留 120s，可区分
      重复投递（同时间 → 拒绝）与用户重发（更新时间 → 新选举）；未带该字段的请求
      沿用旧的 3s 宽限
    - `timestamp` / `nonce`：Noise 通道的按次投递重放保护（窗口校验 + SET NX
      单次 nonce，nonce 保留 2 倍窗口加 5s 余量）；默认强制，仅 `haruki_bot.allow_requests_without_nonce=true` 时放宽
+   - `render_region`：运行机器人的人希望在哪里出图（`cn` / `overseas` / `auto`），不认识的
+     值当作 `auto`。它只是意愿，不参与去重；`pjsk_render.overseas` 没有启用时一律在国内出图。
+     用到抓包数据的图，只有工具箱在**每次**读取的回答里都带
+     `X-Haruki-Abroad-Render: allowed` 才会送到海外，否则这个请求之后的图都留在国内
+     （`internal/pjsk/drawsite`）。玩家上传了背景的名片和 3D 服装图固定在国内。海外失败、
+     超时由国内接手，国内失败不会改送海外
 7. 生日监听的三个路由（`mysekai/birthday-monitor` 订阅/取消、`/render`、`/ack`）不走
    指令注册表，由各自的 handler 补齐与注册表指令相同的守卫：
    - 重放保护：订阅/取消与普通指令一致（`replayGuard.allow`，受

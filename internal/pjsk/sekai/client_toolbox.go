@@ -3,6 +3,7 @@ package sekai
 import (
 	"context"
 	"fmt"
+	"haruki-cloud/internal/pjsk/drawsite"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -424,6 +425,7 @@ func (c *HarukiToolboxClient) getPrivateDataBody(ctx context.Context, server str
 
 	if status := resp.StatusCode(); status == http.StatusOK || status == http.StatusNotModified {
 		noteLegacyGrant(ctx, resp.Header(), platform, platformUserID)
+		drawsite.NoteCapturedRead(ctx, resp.Header())
 	}
 	switch resp.StatusCode() {
 	case http.StatusOK:
@@ -537,6 +539,7 @@ func (c *HarukiToolboxClient) GetPrivateDataValueContext(ctx context.Context, se
 
 	if resp.StatusCode() == http.StatusOK {
 		noteLegacyGrant(ctx, resp.Header(), platform, platformUserID)
+		drawsite.NoteCapturedRead(ctx, resp.Header())
 		return c.decompressContext(ctx, resp)
 	}
 	return nil, c.mapPrivateDataStatusError(ctx, resp)

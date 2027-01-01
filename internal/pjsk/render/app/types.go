@@ -47,7 +47,23 @@ import (
 
 // ── Config types ────────────────────────────────────────────────────────────
 
+// OverseasConfig is the render chain outside China (pjsk_render.overseas).
+type OverseasConfig struct {
+	DrawingTargets []upstream.TargetConfig
+	DrawingTimeout time.Duration
+	DialTimeout    time.Duration
+	PGURL          string
+	PGMaxOpen      int
+	// Objects is the image bucket of the chain, Bucket its name and Hosts its
+	// public base URLs.
+	Objects storage.Store
+	Bucket  string
+	Hosts   *urlhost.Set
+}
+
 type Config struct {
+	// Overseas is nil while pictures are drawn in China only.
+	Overseas             *OverseasConfig
 	PlayerFrameOverrides []config.PlayerFrameOverride
 	// SponsorFrame sets how long Toolbox sponsor-frame answers are reused.
 	SponsorFrame playerframe.PreferencesConfig
@@ -265,8 +281,11 @@ type App struct {
 	// ImageIndex is the image cache index (image_cache.pg_url), nil when it
 	// is not configured or failed to open. Image cache GC runs on it.
 	ImageIndex *imagecache.PGStore
-	Censor     *censor.Service
-	SekaiAPI   *sekaiapi.HarukiSekaiAPIClient
+	// OverseasImageIndex is the index of the overseas render chain
+	// (pjsk_render.overseas), nil unless that chain is in use.
+	OverseasImageIndex *imagecache.PGStore
+	Censor             *censor.Service
+	SekaiAPI           *sekaiapi.HarukiSekaiAPIClient
 	// SekaiProfiles caches SekaiAPI profile responses as configured by
 	// Config.SekaiProfileCache; nil fetches every profile directly.
 	SekaiProfiles *sekaiapi.ProfileCache

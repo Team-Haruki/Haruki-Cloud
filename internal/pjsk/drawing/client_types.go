@@ -33,4 +33,6 @@ type HarukiDrawingClient struct {
 	// health holds the nodes skipped after a connection failure; shared by
 	// clones.
 	health *nodeHealth
+	// overseas is nil unless pictures may also be drawn there (SetOverseas).
+	overseas *overseasSite
 }

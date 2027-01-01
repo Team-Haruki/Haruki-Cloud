@@ -106,6 +106,13 @@ type EventRankingRecord struct {
 	RankingRewardRanges []byte
 }
 
+type CheerfulTeam struct {
+	ID              int    `json:"id"`
+	EventID         int    `json:"eventId"`
+	Name            string `json:"teamName"`
+	AssetBundleName string `json:"assetbundleName"`
+}
+
 type EventDeckBonus struct {
 	ID                  int
 	EventID             int

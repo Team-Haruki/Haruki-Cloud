@@ -486,7 +486,7 @@ func executeSKPredict(rc *RequestContext, skCtrl *sk.Controller) (drawing.ImageR
 }
 
 func executeSKWinRate(rc *RequestContext, skCtrl *sk.Controller) (drawing.ImageResult, error) {
-	req := drawing.WinRateRequest{}
+	req := drawing.WinRateRequest{Region: rc.Cmd.Region}
 	mergeParams(rc.Cmd.Params, &req)
 	return skCtrl.RenderWinRateImage(req)
 }

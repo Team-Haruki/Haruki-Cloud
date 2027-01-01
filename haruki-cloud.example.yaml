@@ -507,6 +507,7 @@ pjsk_render:
     cache_path: "/data/haruki/cache/drawing/sk_forecast_cache.json"  # env HARUKI_PJSK_RENDER_SK_FORECAST_CACHE_PATH
     # Third-party source locations; empty = the built-in defaults shown here.
     thirty_three_kit_url: ""  # https://sekai-data.3-3.dev/predict.json (full URL) (env HARUKI_PJSK_RENDER_SK_FORECAST_THIRTY_THREE_KIT_URL)
+    thirty_three_kit_cheerful_url: ""  # https://sekai-data.3-3.dev/cheerful_predict.json (full URL) (env HARUKI_PJSK_RENDER_SK_FORECAST_THIRTY_THREE_KIT_CHEERFUL_URL)
     moesekai_base_url: ""     # https://rk.exmeaning.com (env HARUKI_PJSK_RENDER_SK_FORECAST_MOESEKAI_BASE_URL)
     snowy_legacy_base_url: "" # https://sekaibangdan.exmeaning.com (env HARUKI_PJSK_RENDER_SK_FORECAST_SNOWY_LEGACY_BASE_URL)
     sekarun_base_url: ""      # https://jiiku831.github.io (env HARUKI_PJSK_RENDER_SK_FORECAST_SEKARUN_BASE_URL)

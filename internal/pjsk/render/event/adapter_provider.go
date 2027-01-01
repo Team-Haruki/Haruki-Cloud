@@ -26,6 +26,10 @@ func (a *ProviderAdapter) GetEventByCardID(cardID int) (*masterdata.Event, error
 	return a.P.Events().GetByCardID(a.Context(), cardID)
 }
 
+func (a *ProviderAdapter) GetCheerfulTeams(eventID int) ([]masterdata.CheerfulTeam, error) {
+	return a.P.Events().GetCheerfulTeams(a.Context(), eventID)
+}
+
 func (a *ProviderAdapter) GetEvents() []*masterdata.Event {
 	return a.P.Events().GetAll(a.Context())
 }

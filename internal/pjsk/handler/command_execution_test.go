@@ -3834,6 +3834,10 @@ func (p *bridgeDeckTestEventProvider) GetPublishedEventIDs(context.Context) (map
 	return nil, nil
 }
 
+func (p *bridgeDeckTestEventProvider) GetCheerfulTeams(context.Context, int) ([]masterdata.CheerfulTeam, error) {
+	return nil, nil
+}
+
 func (p *bridgeDeckTestEventProvider) GetRankingRecords(context.Context) ([]*masterdata.EventRankingRecord, error) {
 	return nil, nil
 }

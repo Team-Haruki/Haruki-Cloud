@@ -672,6 +672,7 @@ func ApplyEnvOverrides(cfg *Config) error {
 	envStr("HARUKI_PJSK_RENDER_MYSEKAI_HOUSING_COMPETITION_CACHE_PATH", &cfg.PJSKRender.MySekaiHousingCompetition.CachePath)
 	envDuration("HARUKI_PJSK_RENDER_MYSEKAI_HOUSING_COMPETITION_REFRESH_INTERVAL", &cfg.PJSKRender.MySekaiHousingCompetition.RefreshInterval)
 	envStr("HARUKI_PJSK_RENDER_SK_FORECAST_THIRTY_THREE_KIT_URL", &cfg.PJSKRender.SKForecast.ThirtyThreeKitURL)
+	envStr("HARUKI_PJSK_RENDER_SK_FORECAST_THIRTY_THREE_KIT_CHEERFUL_URL", &cfg.PJSKRender.SKForecast.ThirtyThreeKitCheerfulURL)
 	envStr("HARUKI_PJSK_RENDER_SK_FORECAST_MOESEKAI_BASE_URL", &cfg.PJSKRender.SKForecast.MoesekaiBaseURL)
 	envStr("HARUKI_PJSK_RENDER_SK_FORECAST_SNOWY_LEGACY_BASE_URL", &cfg.PJSKRender.SKForecast.SnowyLegacyBaseURL)
 	envStr("HARUKI_PJSK_RENDER_SK_FORECAST_SEKARUN_BASE_URL", &cfg.PJSKRender.SKForecast.SekaRunBaseURL)
@@ -1173,12 +1174,13 @@ type SKForecastConfig struct {
 	ProxyURL     string `yaml:"proxy_url"` // HTTP proxy for the third-party forecast sources only
 	CachePath    string `yaml:"cache_path"`
 	// Third-party forecast source locations; empty selects the built-in
-	// defaults. ThirtyThreeKitURL is the full predict.json URL, the others
+	// defaults. Both 33Kit settings are full URLs, the others
 	// are base URLs.
-	ThirtyThreeKitURL  string `yaml:"thirty_three_kit_url"`
-	MoesekaiBaseURL    string `yaml:"moesekai_base_url"`
-	SnowyLegacyBaseURL string `yaml:"snowy_legacy_base_url"`
-	SekaRunBaseURL     string `yaml:"sekarun_base_url"`
+	ThirtyThreeKitURL         string `yaml:"thirty_three_kit_url"`
+	ThirtyThreeKitCheerfulURL string `yaml:"thirty_three_kit_cheerful_url"`
+	MoesekaiBaseURL           string `yaml:"moesekai_base_url"`
+	SnowyLegacyBaseURL        string `yaml:"snowy_legacy_base_url"`
+	SekaRunBaseURL            string `yaml:"sekarun_base_url"`
 }
 
 type MySekaiHousingCompetitionConfig struct {

@@ -7,6 +7,7 @@ import (
 
 func TestThirdPartySourceEnvOverrides(t *testing.T) {
 	t.Setenv("HARUKI_PJSK_RENDER_SK_FORECAST_THIRTY_THREE_KIT_URL", "https://kit.invalid/predict.json")
+	t.Setenv("HARUKI_PJSK_RENDER_SK_FORECAST_THIRTY_THREE_KIT_CHEERFUL_URL", "https://kit.invalid/cheerful_predict.json")
 	t.Setenv("HARUKI_PJSK_RENDER_SK_FORECAST_MOESEKAI_BASE_URL", "https://moe.invalid")
 	t.Setenv("HARUKI_PJSK_RENDER_SK_FORECAST_SNOWY_LEGACY_BASE_URL", "https://snowy.invalid")
 	t.Setenv("HARUKI_PJSK_RENDER_SK_FORECAST_SEKARUN_BASE_URL", "https://seka.invalid")
@@ -22,7 +23,8 @@ func TestThirdPartySourceEnvOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 	forecast := cfg.PJSKRender.SKForecast
-	if forecast.ThirtyThreeKitURL != "https://kit.invalid/predict.json" || forecast.MoesekaiBaseURL != "https://moe.invalid" ||
+	if forecast.ThirtyThreeKitCheerfulURL != "https://kit.invalid/cheerful_predict.json" ||
+		forecast.ThirtyThreeKitURL != "https://kit.invalid/predict.json" || forecast.MoesekaiBaseURL != "https://moe.invalid" ||
 		forecast.SnowyLegacyBaseURL != "https://snowy.invalid" || forecast.SekaRunBaseURL != "https://seka.invalid" {
 		t.Fatalf("forecast sources = %+v", forecast)
 	}

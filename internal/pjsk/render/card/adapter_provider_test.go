@@ -97,6 +97,10 @@ func (p *adapterTestEventProvider) GetPublishedEventIDs(context.Context) (map[in
 	return nil, nil
 }
 
+func (p *adapterTestEventProvider) GetCheerfulTeams(context.Context, int) ([]masterdata.CheerfulTeam, error) {
+	return nil, nil
+}
+
 func (p *adapterTestEventProvider) GetRankingRecords(context.Context) ([]*masterdata.EventRankingRecord, error) {
 	return nil, nil
 }

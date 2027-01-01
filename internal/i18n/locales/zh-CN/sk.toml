@@ -64,6 +64,10 @@ other = "玩家轨迹数据不足，暂时无法生成图片"
 description = "名次追踪指令按玩家查询时的提示。"
 other = "名次追踪不支持按玩家查询，请使用名次"
 
+[sk.winrate.inactive]
+description = "胜率指令在日服没有进行中的欢乐嘉年华活动时的提示。"
+other = "日服当前没有进行中的欢乐嘉年华活动"
+
 [sk.winrate.teams_required]
 description = "胜率指令没有可比较的队伍。"
 other = "没有可比较的队伍"

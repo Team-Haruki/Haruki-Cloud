@@ -156,6 +156,9 @@ type RankTraceRequest struct {
 }
 
 type WinRateRequest struct {
+	EventID          int        `json:"event_id"`
+	EventName        string     `json:"event_name"`
+	Region           string     `json:"region"`
 	WlCharaIconPath  *string    `json:"wl_chara_icon_path,omitempty"`
 	UpdatedAt        int64      `json:"updated_at"`
 	EventStartAt     int64      `json:"event_start_at"`

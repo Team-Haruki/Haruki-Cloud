@@ -10,6 +10,7 @@ import (
 
 	"haruki-cloud/internal/core/urlhost"
 	"haruki-cloud/internal/onebot11"
+	"haruki-cloud/internal/pjsk/drawsite"
 	renderregion "haruki-cloud/internal/pjsk/region"
 	renderapp "haruki-cloud/internal/pjsk/render/app"
 	"haruki-cloud/internal/pjsk/render/assets"
@@ -39,6 +40,29 @@ func testAssetImageMessage(ctx context.Context, path string, app *renderapp.App,
 		requestAssets = app.Assets
 	}
 	return NewRuntime(app).services.images.assetImageMessage(ctx, path, requestAssets, group)
+}
+
+func TestAssetImageMessageUsesTheHostsOfTheRequest(t *testing.T) {
+	const path, file = "/srv/assets/jp-assets/startapp/music/jacket/j/j.png", "/jp-assets/startapp/music/jacket/j/j.png"
+	app := &renderapp.App{AssetHosts: urlhost.Single("https://cn.example"), OverseasAssetHosts: urlhost.Single("https://overseas.example")}
+	overseas := drawsite.WithRequest(t.Context(), "qq", drawsite.Overseas)
+	for name, tc := range map[string]struct {
+		ctx  context.Context
+		app  *renderapp.App
+		want string
+	}{
+		"overseas request":             {overseas, app, "https://overseas.example"},
+		"request in China":             {drawsite.WithRequest(t.Context(), "qq", ""), app, "https://cn.example"},
+		"no request":                   {t.Context(), app, "https://cn.example"},
+		"no overseas hosts configured": {overseas, &renderapp.App{AssetHosts: app.AssetHosts}, "https://cn.example"},
+	} {
+		message, err := testAssetImageMessage(tc.ctx, path, tc.app, BotModulePJSK)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+		} else if got := imageSegmentFile(t, message); got != tc.want+file {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
 }
 
 func TestAssetImageMessageUsesPublicAssetURL(t *testing.T) {

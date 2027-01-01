@@ -539,7 +539,8 @@ domain ∈ { "haruki-cloud/keyset/v1", "haruki-cloud/manifest/v1", "haruki-cloud
      （`internal/pjsk/drawsite`）。玩家上传了背景的名片和 3D 服装图固定在国内。海外失败、
      超时由国内接手，国内失败不会改送海外。海外存储里的图从存入算起不到 3 天就删除，
      再次用到也不延长（`imagecache.AgeLimit`，按对象的修改时间列出，不依赖索引）；
-     没有这项清理时海外链路不启用
+     没有这项清理时海外链路不启用。直接发素材链接的回复（单张卡面、单个表情）在这样的请求里
+     用 `overseas.assets_base_urls`，没配置就用国内的素材域名
 7. 生日监听的三个路由（`mysekai/birthday-monitor` 订阅/取消、`/render`、`/ack`）不走
    指令注册表，由各自的 handler 补齐与注册表指令相同的守卫：
    - 重放保护：订阅/取消与普通指令一致（`replayGuard.allow`，受

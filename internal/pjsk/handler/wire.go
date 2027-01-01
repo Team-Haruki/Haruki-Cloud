@@ -70,6 +70,7 @@ func NewRuntime(app *renderapp.App) *Runtime {
 		images.hasStore = app.ImageCache != nil
 		images.imageHosts = app.ImageHosts
 		images.assetHosts = app.AssetHosts
+		images.overseasAssetHosts = app.OverseasAssetHosts
 		images.assetReader = app.AssetReader
 		mysekaiGate.allowCN = app.Config.AllowCNMySekai
 		bindings = app.Bindings

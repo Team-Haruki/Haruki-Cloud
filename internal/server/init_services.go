@@ -406,6 +406,10 @@ func buildOverseasChain(cfg harukiConfig.OverseasRenderConfig, log *harukiLogger
 	if err != nil {
 		return nil, fmt.Errorf("overseas.hosts: %w", err)
 	}
+	assetHosts, err := urlhost.FromList(cfg.AssetsBaseURLs, urlhost.Options{})
+	if err != nil {
+		return nil, fmt.Errorf("overseas.assets_base_urls: %w", err)
+	}
 	bucket := imageCacheBucket(cfg.Storage)
 	if bucket == "" {
 		return nil, errors.New("overseas.storage must be an s3 bucket")
@@ -418,6 +422,7 @@ func buildOverseasChain(cfg harukiConfig.OverseasRenderConfig, log *harukiLogger
 		DrawingTargets: cfg.DrawingTargets, DrawingTimeout: cfg.DrawingTimeout, DialTimeout: cfg.DialTimeout,
 		PGURL: cfg.PGURL, PGMaxOpen: cfg.PGMaxOpen,
 		Objects: stores.ImageCache, Bucket: bucket, Hosts: hosts,
+		AssetHosts: assetHosts,
 	}, nil
 }
 

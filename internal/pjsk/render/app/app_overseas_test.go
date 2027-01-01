@@ -67,11 +67,12 @@ func TestIncompleteOverseasChainIsNotUsed(t *testing.T) {
 	for name, pgURL := range map[string]string{"no index": "", "broken index": "://invalid"} {
 		overseas := complete()
 		overseas.PGURL = pgURL
-		if index := attachOverseasChain(t.Context(), client, Config{Overseas: overseas}, nil); index != nil {
+		if chain := attachOverseasChain(t.Context(), client, Config{Overseas: overseas}, nil); chain != (overseasChain{}) {
 			t.Errorf("%s: the chain is in use", name)
 		}
 	}
-	if attachOverseasChain(t.Context(), client, Config{}, nil) != nil || attachOverseasChain(t.Context(), nil, Config{Overseas: complete()}, nil) != nil {
+	if attachOverseasChain(t.Context(), client, Config{}, nil) != (overseasChain{}) ||
+		attachOverseasChain(t.Context(), nil, Config{Overseas: complete()}, nil) != (overseasChain{}) {
 		t.Error("a chain without settings or without China is in use")
 	}
 }

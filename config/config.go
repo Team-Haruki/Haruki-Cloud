@@ -1248,15 +1248,18 @@ type OverseasRenderConfig struct {
 	// of image_cache.pg_url: a picture has one location per database.
 	PGURL     string `yaml:"pg_url"`
 	PGMaxOpen int    `yaml:"pg_max_open"` // 0 = default (8)
-	// Storage is the image bucket next to the nodes (an s3 block).
+	// Storage is the image bucket next to the nodes (an s3 block). It must
+	// belong to this chain alone: whatever is in it is deleted once it is
+	// three days old (imagecache.AgeLimit).
 	Storage storage.ProviderConfig `yaml:"storage"`
 	// Hosts maps a Drawing node name to the public base URL of the bucket.
 	Hosts     map[string]string `yaml:"hosts"`
 	HostOrder []string          `yaml:"host_order"`
 }
 
-// Validate refuses a half-configured chain.
-func (c OverseasRenderConfig) Validate(chinaPGURL string) error {
+// Validate refuses a half-configured chain, and one whose bucket is also used
+// for something else: everything in it is deleted after three days.
+func (c OverseasRenderConfig) Validate(chinaPGURL string, china StorageConfig) error {
 	if !c.Enabled {
 		return nil
 	}
@@ -1272,6 +1275,16 @@ func (c OverseasRenderConfig) Validate(chinaPGURL string) error {
 		return errors.New("pjsk_render.overseas.storage is empty")
 	case len(c.Hosts) == 0:
 		return errors.New("pjsk_render.overseas.hosts is empty")
+	case strings.Trim(c.Storage.Root, "/ ") != "":
+		return errors.New("pjsk_render.overseas.storage.root must be empty: the chain needs a bucket of its own")
+	}
+	bucket := strings.TrimSpace(c.Storage.Bucket)
+	for _, slot := range storage.Slots {
+		for provider := china.Provider(slot); provider != nil; provider = provider.Mirror {
+			if bucket != "" && strings.TrimSpace(provider.Bucket) == bucket {
+				return fmt.Errorf("pjsk_render.overseas.storage.bucket %q is also the bucket of storage.%s", bucket, slot)
+			}
+		}
 	}
 	return nil
 }
@@ -1324,7 +1337,7 @@ func (c PJSKRenderConfig) ValidateCacheVersions() error {
 
 // Validate refuses settings that contradict each other.
 func (c PJSKRenderConfig) Validate() error {
-	return errors.Join(c.ValidateCacheVersions(), c.Overseas.Validate(c.ImageCache.PGURL))
+	return errors.Join(c.ValidateCacheVersions(), c.Overseas.Validate(c.ImageCache.PGURL, c.Storage))
 }
 
 // StorageConfig is pjsk_render.storage: one Asset-Updater style provider

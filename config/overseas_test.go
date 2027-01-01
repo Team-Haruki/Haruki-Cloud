@@ -29,26 +29,33 @@ func TestOverseasRenderConfigValidate(t *testing.T) {
 		Storage:        storage.ProviderConfig{Scheme: "s3", Bucket: "jp"},
 		Hosts:          map[string]string{"jp": "https://jp.example"},
 	}
-	if err := complete.Validate(china); err != nil {
+	slots := StorageConfig{
+		ImageCache: storage.ProviderConfig{Scheme: "s3", Bucket: "cn-images"},
+		UserUpload: storage.ProviderConfig{Scheme: "s3", Bucket: "cn-uploads", Mirror: &storage.ProviderConfig{Scheme: "s3", Bucket: "cn-mirror"}},
+	}
+	if err := complete.Validate(china, StorageConfig{}); err != nil {
 		t.Fatalf("complete chain refused: %v", err)
 	}
-	if err := (OverseasRenderConfig{}).Validate(""); err != nil {
+	if err := (OverseasRenderConfig{}).Validate("", StorageConfig{}); err != nil {
 		t.Fatalf("absent chain refused: %v", err)
 	}
 	for want, change := range map[string]func(*OverseasRenderConfig){
-		"drawing_targets is empty":                func(c *OverseasRenderConfig) { c.DrawingTargets = nil },
-		"pg_url is empty":                         func(c *OverseasRenderConfig) { c.PGURL = " " },
-		"must not be the database of image_cache": func(c *OverseasRenderConfig) { c.PGURL = china + " " },
-		"storage is empty":                        func(c *OverseasRenderConfig) { c.Storage = storage.ProviderConfig{} },
-		"hosts is empty":                          func(c *OverseasRenderConfig) { c.Hosts = nil },
+		"drawing_targets is empty":                  func(c *OverseasRenderConfig) { c.DrawingTargets = nil },
+		"pg_url is empty":                           func(c *OverseasRenderConfig) { c.PGURL = " " },
+		"must not be the database of image_cache":   func(c *OverseasRenderConfig) { c.PGURL = china + " " },
+		"storage is empty":                          func(c *OverseasRenderConfig) { c.Storage = storage.ProviderConfig{} },
+		"hosts is empty":                            func(c *OverseasRenderConfig) { c.Hosts = nil },
+		"is also the bucket of storage.image_cache": func(c *OverseasRenderConfig) { c.Storage.Bucket = "cn-images" },
+		"is also the bucket of storage.user_upload": func(c *OverseasRenderConfig) { c.Storage.Bucket = "cn-mirror" },
+		"storage.root must be empty":                func(c *OverseasRenderConfig) { c.Storage.Root = "images" },
 	} {
 		cfg := complete
 		change(&cfg)
-		if err := (PJSKRenderConfig{Overseas: cfg, ImageCache: ImageCacheConfig{PGURL: china}}).Validate(); err == nil || !strings.Contains(err.Error(), want) {
+		if err := (PJSKRenderConfig{Overseas: cfg, ImageCache: ImageCacheConfig{PGURL: china}, Storage: slots}).Validate(); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("error = %v, want %q", err, want)
 		}
 		cfg.Enabled = false
-		if err := cfg.Validate(china); err != nil {
+		if err := cfg.Validate(china, slots); err != nil {
 			t.Errorf("disabled chain refused: %v", err)
 		}
 	}

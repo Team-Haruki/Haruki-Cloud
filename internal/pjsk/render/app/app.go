@@ -179,7 +179,8 @@ func New(sekaiClient *sekaiDB.Client, pjskClient *pjskDB.Client, cfg Config) *Ap
 		HMES:               subscription.NewHMESClient(cfg.HMES),
 		ImageCache:         newAppImageCache(initCtx, cfg, imgStore),
 		ImageIndex:         imgStore,
-		OverseasImageIndex: dependencies.overseasImageStore,
+		OverseasImageIndex: dependencies.overseas.index,
+		OverseasAgeLimit:   dependencies.overseas.ageLimit,
 		Censor:             cfg.CensorService,
 		SekaiAPI:           cfg.SekaiAPI,
 		SekaiProfiles:      sekaiapi.NewProfileCache(cfg.SekaiProfileCache),
@@ -231,7 +232,7 @@ type appDependencies struct {
 	staticSnapshots         snapshot.HarukiSnapshotProvider
 	drawing                 *drawing.HarukiDrawingClient
 	imageStore              *imagecache.PGStore
-	overseasImageStore      *imagecache.PGStore
+	overseas                overseasChain
 	initErr                 error
 	localMasterdataFallback bool
 	localMasterdataDir      string
@@ -421,11 +422,11 @@ func newAppDependencies(initCtx context.Context, sekaiClient *sekaiDB.Client, cf
 		go assetHelper.WarmLoop(initCtx)
 	}
 	snapshotService, staticSnapshotProvider := newAppSnapshotServices(initCtx, sekaiClient, assetHelper, cfg)
-	drawingClient, imageStore, overseasImageStore, imageStoreErr := newAppDrawingClient(initCtx, cfg, index)
+	drawingClient, imageStore, overseas, imageStoreErr := newAppDrawingClient(initCtx, cfg, index)
 	localFallback, localDir, inventoryDir := appMasterdataDirs(cfg)
 	return appDependencies{
 		assets: assetHelper, assetReader: assetReader, assetIndex: index, snapshots: snapshotService, staticSnapshots: staticSnapshotProvider,
-		drawing: drawingClient, imageStore: imageStore, overseasImageStore: overseasImageStore, initErr: imageStoreErr, localMasterdataFallback: localFallback,
+		drawing: drawingClient, imageStore: imageStore, overseas: overseas, initErr: imageStoreErr, localMasterdataFallback: localFallback,
 		localMasterdataDir: localDir, inventoryMasterdataDir: inventoryDir,
 	}
 }
@@ -442,10 +443,9 @@ func newAppSnapshotServices(initCtx context.Context, sekaiClient *sekaiDB.Client
 }
 
 // newAppDrawingClient builds the render chain in China and, when configured,
-// the one overseas behind it. Only the index of the chain in China and its
-// error are returned: a broken overseas chain is left out and everything is
-// drawn in China.
-func newAppDrawingClient(initCtx context.Context, cfg Config, resources drawing.ResourceVersionSource) (*drawing.HarukiDrawingClient, *imagecache.PGStore, *imagecache.PGStore, error) {
+// the one overseas behind it. The error is that of the chain in China: a broken
+// overseas chain is left out and everything is drawn in China.
+func newAppDrawingClient(initCtx context.Context, cfg Config, resources drawing.ResourceVersionSource) (*drawing.HarukiDrawingClient, *imagecache.PGStore, overseasChain, error) {
 	client, index, err := newAppDrawingChain(initCtx, cfg, resources)
 	return client, index, attachOverseasChain(initCtx, client, cfg, resources), err
 }
@@ -455,25 +455,35 @@ const (
 	defaultOverseasDialTimeout    = 3 * time.Second
 )
 
-// attachOverseasChain gives client the overseas chain and returns its index,
-// or nil when the chain is off or incomplete. Without its index nothing could
-// delete the pictures stored there, so the chain is then not used at all.
-func attachOverseasChain(initCtx context.Context, client *drawing.HarukiDrawingClient, cfg Config, resources drawing.ResourceVersionSource) *imagecache.PGStore {
+// overseasChain is what the runtime owns of the chain in use; zero without one.
+type overseasChain struct {
+	index    *imagecache.PGStore
+	ageLimit *imagecache.AgeLimit
+}
+
+// attachOverseasChain gives client the overseas chain. It returns the zero
+// value when the chain is off or incomplete: pictures that nothing would
+// delete again must not be stored there in the first place.
+func attachOverseasChain(initCtx context.Context, client *drawing.HarukiDrawingClient, cfg Config, resources drawing.ResourceVersionSource) overseasChain {
 	if cfg.Overseas == nil || client == nil {
-		return nil
+		return overseasChain{}
 	}
 	chain := overseasChainConfig(cfg)
 	overseas, index, err := newAppDrawingChain(initCtx, chain, resources, drawing.WithDialTimeout(cmp.Or(cfg.Overseas.DialTimeout, defaultOverseasDialTimeout)))
-	if err != nil || index == nil || overseas == nil || chain.ImageHosts.Len() == 0 || chain.Stores.ImageCache == storage.Disabled() {
+	var ageLimit *imagecache.AgeLimit
+	if err == nil {
+		ageLimit, err = imagecache.NewAgeLimit(index, chain.Stores.ImageCache, nil)
+	}
+	if err != nil || overseas == nil || chain.ImageHosts.Len() == 0 {
 		logger.ErrorContext(initCtx, "overseas drawing disabled: its render chain is incomplete", "error", err,
 			"has_client", overseas != nil, "has_index", index != nil, "hosts", chain.ImageHosts.Len())
 		_ = overseas.Close()
 		_ = index.Close()
-		return nil
+		return overseasChain{}
 	}
 	client.SetOverseas(overseas, chain.ImageHosts)
 	logger.InfoContext(initCtx, "overseas drawing enabled", "nodes", len(chain.DrawingTargets), "timeout", chain.DrawingTimeout)
-	return index
+	return overseasChain{index: index, ageLimit: ageLimit}
 }
 
 // overseasChainConfig is cfg with everything that names a place replaced by
